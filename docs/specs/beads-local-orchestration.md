@@ -4,7 +4,7 @@ Source: wayfinder map "Beads-backed local orchestration setup" (local beads, `wf
 
 ## Problem Statement
 
-The user plans work with wayfinder or grill-me, to-spec and to-tickets, then runs `orchestrate-using-herdr-app` to deliver it through herdr-core workers. Orchestration state is scattered across five stores that do not talk to each other: the remote tracker, the orchestrator's TSV log, brief and handoff files under the briefs folder, Pi's private ulw notepad, and Pi's Task tool. The orchestrator cannot read a worker's notes, so it scrapes the worker's screen. The task graph lives twice, as tracker blocking links and as hand-written `queued needs=` log rows. Every brief re-types the same standing rules by hand, and they drift: real briefs miss whole sections or carry outdated contract text. A handoff is a one-shot file that nothing tracks afterwards. Ticket close-out comments push agent output to the remote, which the user wants only for human viewing.
+The user plans work with wayfinder or grill-me, to-spec and to-tickets, then runs `orchestrate-using-herdr` to deliver it through herdr-core workers. Orchestration state is scattered across five stores that do not talk to each other: the remote tracker, the orchestrator's TSV log, brief and handoff files under the briefs folder, Pi's private ulw notepad, and Pi's Task tool. The orchestrator cannot read a worker's notes, so it scrapes the worker's screen. The task graph lives twice, as tracker blocking links and as hand-written `queued needs=` log rows. Every brief re-types the same standing rules by hand, and they drift: real briefs miss whole sections or carry outdated contract text. A handoff is a one-shot file that nothing tracks afterwards. Ticket close-out comments push agent output to the remote, which the user wants only for human viewing.
 
 ## Solution
 
@@ -156,7 +156,6 @@ One local beads database on each machine holds all orchestration state and agent
 ## Out of Scope
 
 - Changes to the planning skills (wayfinder, grill-me, to-spec, to-tickets).
-- `orchestrate-using-t3code`; it may adopt this contract later.
 - Replacing Pi's Task tool with beads; a later effort.
 - Pushing beads data, Dolt remotes, or two-way tracker sync.
 - Retention, pruning, compaction and backup of beads; revisited only if problems show up.

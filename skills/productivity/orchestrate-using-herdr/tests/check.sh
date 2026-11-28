@@ -468,12 +468,12 @@ out=$(BEADS_ACTOR=w-worker-a ORCH_BEAD="$launch_task" "$scripts/worker-context.s
 rm "$tmp/bin/bd"
 # Installed layout: the skill folder is a symlink into a store without siblings.
 mkdir -p "$tmp/store/pkg" "$tmp/harness"
-cp -r "$scripts/.." "$tmp/store/pkg/orchestrate-using-herdr-app"
-ln -s "$tmp/store/pkg/orchestrate-using-herdr-app" "$tmp/harness/orchestrate-using-herdr-app"
+cp -r "$scripts/.." "$tmp/store/pkg/orchestrate-using-herdr"
+ln -s "$tmp/store/pkg/orchestrate-using-herdr" "$tmp/harness/orchestrate-using-herdr"
 printf 'Installed standing contract\n' > "$tmp/installed-skill"
 mkdir -p "$tmp/harness/orchestrated-worker"
 ln -s "$tmp/installed-skill" "$tmp/harness/orchestrated-worker/SKILL.md"
-out=$(BEADS_ACTOR=w-worker-a ORCH_BEAD="$launch_task" "$tmp/harness/orchestrate-using-herdr-app/scripts/worker-context.sh")
+out=$(BEADS_ACTOR=w-worker-a ORCH_BEAD="$launch_task" "$tmp/harness/orchestrate-using-herdr/scripts/worker-context.sh")
 [[ $out == 'Installed standing contract'* && $out == *'context fixture notes'* ]]
 current=$(bd create 'Current assigned work' --assignee w-context --silent)
 bd update "$current" --status in_progress --notes 'Current notepad' >/dev/null

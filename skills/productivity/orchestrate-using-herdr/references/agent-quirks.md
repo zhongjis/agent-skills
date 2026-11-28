@@ -25,7 +25,7 @@ Send every re-instruction with `scripts/send-reinstruction.sh <name> <worktree> 
 - **Crash:** Pi can exit on `uncaughtException` (`AbortError: The operation was aborted`) mid-turn; the watcher reports `settled: exited`. Revive it with `scripts/send-reinstruction.sh` and the same re-instruction, opened with a line that the previous session crashed so it checks `git status` for work already done.
 - **Compact:** type `/compact [what to preserve]` with `scripts/type-command.sh <name> "/compact …"`; status can read `done` while compaction runs, and a message queued during compaction is dropped. Send the follow-up only once `hc read <name>` no longer shows "Compacting".
 - **Handoff:** type `/handoff <follow-up request> ulw` with `scripts/type-command.sh <name> "/handoff …"`. Pi summarizes into a new session and **preloads** the summary plus request in the editor without submitting it; once the agent is `idle`, submit with `hc keys <name> enter`. The terminal name survives.
-- **Peer orchestrator** ([handoff.md](handoff.md)): argv `["pi"]`; with flags, the first prompt opens with `$skill:orchestrate-using-herdr-app <flags>`; every peer first prompt ends with `ulw`.
+- **Peer orchestrator** ([handoff.md](handoff.md)): argv `["pi"]`; with flags, the first prompt opens with `$skill:orchestrate-using-herdr <flags>`; every peer first prompt ends with `ulw`.
 - **Reviewer on another model** ([supervise.md](supervise.md) step 2): start it with `scripts/start-worker.sh r-<stem> <worktree> <bead>`, then `hc interrupt r-<stem>`, type `/mode-model <provider/model>` with `scripts/type-command.sh r-<stem> "/mode-model …"`, confirm the status line shows that model, and `hc send` the same first prompt (standing skill, `bd prime`, `bd show <bead>`, review bead design skill tokens, final `ulw`).
 
 ## claude
@@ -39,7 +39,7 @@ Worker and reviewer prompts tell Claude to load `orchestrated-worker`, run `bd p
   1. Type `/handoff <follow-up focus>` with `scripts/type-command.sh <name> "/handoff …"`; the worker writes a handoff document to `$TMPDIR` and prints its path.
   2. Take only the path from the worker's output; do not read the document yourself.
   3. Type `/new` with `scripts/type-command.sh <name> /new`, then prompt the worker to read that path and continue with the follow-up request.
-- **Peer orchestrator** ([handoff.md](handoff.md)): argv `["claude"]`; with flags, the first prompt opens with `/orchestrate-using-herdr-app <flags>`. Expect the folder-trust dialog in an untrusted folder.
+- **Peer orchestrator** ([handoff.md](handoff.md)): argv `["claude"]`; with flags, the first prompt opens with `/orchestrate-using-herdr <flags>`. Expect the folder-trust dialog in an untrusted folder.
 
 ## codex
 

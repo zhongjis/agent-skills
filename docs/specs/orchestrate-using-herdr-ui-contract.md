@@ -1,4 +1,4 @@
-# Spec: orchestrate-using-herdr-app UI contract and script fixes
+# Spec: orchestrate-using-herdr UI contract and script fixes
 
 Status: implemented
 

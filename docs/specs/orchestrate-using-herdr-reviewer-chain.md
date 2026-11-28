@@ -1,4 +1,4 @@
-# Spec: orchestrate-using-herdr-app reviewer chain
+# Spec: orchestrate-using-herdr reviewer chain
 
 ## Problem Statement
 

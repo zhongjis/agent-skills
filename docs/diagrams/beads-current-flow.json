@@ -54,7 +54,7 @@
       "id": "orch",
       "type": "backend",
       "label": "Orchestrator",
-      "sublabel": "orchestrate-using-herdr-app",
+      "sublabel": "orchestrate-using-herdr",
       "pos": [
         640,
         200

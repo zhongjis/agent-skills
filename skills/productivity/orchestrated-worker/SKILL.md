@@ -1,6 +1,6 @@
 ---
 name: orchestrated-worker
-description: Standing contract for agents dispatched a bead as a w- worker or r- reviewer by orchestrate-using-herdr-app. Use only in that dispatched role, including after compaction or re-instruction.
+description: Standing contract for agents dispatched a bead as a w- worker or r- reviewer by orchestrate-using-herdr. Use only in that dispatched role, including after compaction or re-instruction.
 ---
 
 # Orchestrated worker

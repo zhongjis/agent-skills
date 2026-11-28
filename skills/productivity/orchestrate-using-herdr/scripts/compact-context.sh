@@ -19,7 +19,7 @@ mode=$(jq -r '[.[] | .text | split("\n")[0] | select(test("^event=mode( |$)"))] 
 [[ " $mode " != *' flags=--off '* ]] || exit 0
 here="$(dirname -- "${BASH_SOURCE[0]}")"
 table=$("$here/status.sh" "$epic" --live 2>/dev/null || "$here/status.sh" "$epic" 2>/dev/null) || exit 0
-printf 'Orchestrator mode ON (orchestrate-using-herdr-app). Latest mode event: %s\n' "${mode:-none}"
+printf 'Orchestrator mode ON (orchestrate-using-herdr). Latest mode event: %s\n' "${mode:-none}"
 root=$(cd -- "$here/.." && pwd -P)
 files=(SKILL.md references/{import,delegation-contract,preflight,worker-context,agent-quirks}.md)
 padded=" ${mode//=/ } " # so the first flag, after `flags=`, also has a leading space

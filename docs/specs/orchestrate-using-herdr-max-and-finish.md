@@ -1,8 +1,8 @@
-# Spec: orchestrate-using-herdr-app `--max` and finish banner
+# Spec: orchestrate-using-herdr `--max` and finish banner
 
 ## Problem Statement
 
-The user runs several `orchestrate-using-herdr-app` workers on one host. When four workers run test suites at once, the CPU sits at 99-100% and tests fail on timeouts. The skill has no way to cap how many agents work at the same time; a "limit" exists only as conversation text with no enforcement.
+The user runs several `orchestrate-using-herdr` workers on one host. When four workers run test suites at once, the CPU sits at 99-100% and tests fail on timeouts. The skill has no way to cap how many agents work at the same time; a "limit" exists only as conversation text with no enforcement.
 
 When a supervised orchestration ends, its final report has no fixed marker and no total time, so the user cannot tell at a glance that all work finished or how long it took.
 
@@ -25,7 +25,7 @@ When a supervised orchestration ends, its final report has no fixed marker and n
 
 ## Implementation Decisions
 
-- **Flag:** `/orchestrate-using-herdr-app [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]`. N is a positive integer. Without `--max`, behavior is unchanged: every ready task launches at once.
+- **Flag:** `/orchestrate-using-herdr [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]`. N is a positive integer. Without `--max`, behavior is unchanged: every ready task launches at once.
 - **Slot:** an agent occupies a slot while its `hc` status is `working`. Count = live terminals labelled `orch=$HC_TERMINAL_ID`, named `w-*` or `r-*`, with status `working`. `blocked`, `idle`, `done`, and finished terminals hold no slot. Workers end their turn at every handoff point and the orchestrator runs `pr-wait` (delegation-contract Waits, supervise.md), so `working` tracks local work.
 - **Scope label:** `start-worker.sh` starts each terminal with `hc run --label orch=$HC_TERMINAL_ID`, so it counts from launch; revival through `send-followup.sh` goes through `start-worker.sh`, so revived workers keep it. Query: `hc ls --json --label orch=$HC_TERMINAL_ID`.
 - **Init:** `orchestrate-init.sh` reads `--max <N>` from `--mode`, refuses it without `--watch` or `--auto` (or with a non-positive N) before logging, and prints `export ORCH_MAX=<N>` beside `export ORCH_LOG=…`, or `unset ORCH_MAX` without `--max`, since a flag applies only to its invocation. The flags stay in the `mode` row, so `compact-context.sh` already restores them after compaction.
@@ -53,7 +53,6 @@ When a supervised orchestration ends, its final report has no fixed marker and n
 - A host-wide cap across orchestrators or other `hc` terminals.
 - Throttling a single agent's own test parallelism (jest workers, pytest-xdist, `make -j`); a brief's Scope field can carry that per project.
 - Load-average or CPU sampling.
-- Any change to `orchestrate-using-t3code`.
 
 ## Further Notes
 

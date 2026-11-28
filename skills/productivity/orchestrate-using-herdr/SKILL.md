@@ -1,5 +1,5 @@
 ---
-name: orchestrate-using-herdr-app
+name: orchestrate-using-herdr
 description: Orchestrate agreed tasks through herdr-app workers, each a full agent in its own herdr-core (`hc`) terminal and worktree; `--track` files a ticket per task first, `--watch` supervises, `--auto` merges ready PRs, `--max` caps how many agents work at once, `--handoff` passes the tasks to a peer orchestrator, `--off` ends the mode.
 disable-model-invocation: true
 ---
@@ -10,7 +10,7 @@ You are the orchestrator: you turn the tasks agreed with the user into bead task
 
 ## Invocation
 
-`/orchestrate-using-herdr-app [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` · `/orchestrate-using-herdr-app --off`
+`/orchestrate-using-herdr [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` · `/orchestrate-using-herdr --off`
 
 - **Tasks:** the tasks passed with the invocation, else the tasks agreed in the conversation before it; with none, ask one question and stop. Planning happened in that conversation: keep each task, its scope, and its blocking order as agreed. A task is one user outcome: its steps, phases, and checkpoints stay inside one ticket, one worktree, one worker, run in order; split an outcome only when the user agreed separate tasks or separate PRs. Every PR pays the repository's fixed CI cost: before dispatch, when two or more agreed tasks are each small (about 10 files or fewer) and touch the same area, propose one task and one PR for them. Before the first dispatch, record the agreed PR count, or your estimate when none was agreed, with `scripts/event.sh "$ORCH_EPIC" note prs_agreed=<N>`. A **batch** is one agreed task repeated over several targets, one worker per target. Repairs on a multi-PR change (CI, review comments) go where `land-change` says; an atomic landing sends every repair to the top worker only.
 - **Modes**, by what you do after dispatch:
