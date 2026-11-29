@@ -54,6 +54,16 @@ ev "$sum_epic" mode 'flags=--auto --max 3' max=3
 check 1 usage "$scripts/status.sh" "$sum_epic" --live --summary
 checks=$((checks + 1))
 
+# A comment history past the 128 KiB per-argument limit still renders its row and summary.
+long_epic=$(bd create 'Long history' --type epic --silent)
+long_task=$(bd create Long --parent "$long_epic" --metadata '{"key":"long"}' --silent)
+ev "$long_epic" mode 'flags=--watch' max=none
+long_body=$(head -c 4096 /dev/zero | tr '\0' x)
+for _ in $(seq 40); do bd comments add "$long_task" "event=note detail=x"$'\n\n'"$long_body" --actor o-sum-orch >/dev/null; done
+[[ $("$scripts/status.sh" "$long_epic") == *'| long |'* ]]
+[[ $("$scripts/status.sh" "$long_epic" --summary) == '1 tasks, '* ]]
+checks=$((checks + 1))
+
 # status-summary.jq on fixed timestamps: full-precision order, the first mode event
 # starts the clock, quoted values hide their key= text, and only o- events count.
 sumjq() {

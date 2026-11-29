@@ -64,7 +64,8 @@ printf '\n'
 while IFS= read -r task; do
 	id=$(jq -r '.id' <<<"$task")
 	comments=$(bd comments "$id" --json)
-	row=$(jq -cn --argjson task "$task" --argjson comments "$comments" '
+	# Comments through a pipe: a long history exceeds the per-argument limit, and -e fails on empty input.
+	row=$(printf '%s' "$comments" | jq -ce --argjson task "$task" '. as $comments |
 		def field($key): [scan("(?:^| )" + $key + "=([^ ]+)") | .[0]] | first;
 		($comments | map(select(.text | test("^event=[a-z-]+( |$)")))) as $events |
 		($events | last // {}) as $latest |
