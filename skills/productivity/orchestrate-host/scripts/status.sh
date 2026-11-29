@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
-# Usage: status.sh [<epic>] [--live]
+# Usage: status.sh [<epic>] [--live | --summary]
 # Read one row per child task bead. Default to ORCH_EPIC or this terminal's epic.
 # --live adds hc state from the latest worker dispatch, not a reviewer dispatch.
+# --summary prints the final-brief line instead (status-summary.jq): units, time from
+# the epic's first event=mode comment to the latest event, results from each unit's
+# latest settled event, distinct merged PRs since that first mode event against
+# prs_agreed, and max <N> working when the latest mode set --max. A unit is a child
+# task bead, or each of its batch targets (children with key metadata) when it has any.
+# Only orchestrator (o-) events count, including for the latest-event time.
 # Exit nonzero on bd errors or hc errors other than missing terminals (gone).
 set -euo pipefail
 
 epic=
 live=
+summary=
+usage() { printf 'usage: status.sh [<epic>] [--live | --summary]\n' >&2; exit 1; }
 for arg in "$@"; do
 	case "$arg" in
 		--live) live=--live ;;
-		-*) printf 'usage: status.sh [<epic>] [--live]\n' >&2; exit 1 ;;
-		*) [ -z "$epic" ] || { printf 'usage: status.sh [<epic>] [--live]\n' >&2; exit 1; }; epic="$arg" ;;
+		--summary) summary=1 ;;
+		-*) usage ;;
+		*) [ -z "$epic" ] || usage; epic="$arg" ;;
 	esac
 done
+[ -z "$live" ] || [ -z "$summary" ] || usage
 epic="${epic:-${ORCH_EPIC:-}}"
 if [ -z "$epic" ]; then
 	[ -n "${HC_TERMINAL_ID:-}" ] || { printf 'no session epic: set ORCH_EPIC or HC_TERMINAL_ID\n' >&2; exit 1; }
@@ -24,6 +34,27 @@ fi
 bd show "$epic" --json >/dev/null
 children=$(bd list --parent "$epic" --all --limit 0 --json)
 comments=$(bd comments "$epic" --json)
+if [ -n "$summary" ]; then
+	# Files, not arguments: long comment histories exceed the argument limit.
+	work=$(mktemp -d)
+	trap 'rm -rf -- "$work"' EXIT
+	printf '%s' "$comments" > "$work/epic.json"
+	: > "$work/tasks.jsonl"
+	ids=$(jq -r 'sort_by(.created_at, .id)[].id' <<<"$children")
+	while IFS= read -r id; do
+		[ -n "$id" ] || continue
+		bd comments "$id" --json > "$work/c.json"
+		# Batch targets carry key metadata; review beads, also children of a task, do not.
+		targets=$(bd list --parent "$id" --all --limit 0 --json | jq -r 'map(select(.metadata.key != null)) | sort_by(.created_at, .id)[].id')
+		: > "$work/k.jsonl"
+		while IFS= read -r target; do
+			[ -z "$target" ] || bd comments "$target" --json >> "$work/k.jsonl"
+		done <<<"$targets"
+		jq -cn --slurpfile c "$work/c.json" --slurpfile k "$work/k.jsonl" '{c: $c[0], k: $k}' >> "$work/tasks.jsonl"
+	done <<<"$ids"
+	jq -rn --slurpfile epic "$work/epic.json" --slurpfile tasks "$work/tasks.jsonl" -f "$(dirname -- "${BASH_SOURCE[0]}")/status-summary.jq"
+	exit
+fi
 notes=$(jq '[.[] | select(.text | test("^event=note( |$)"))] | length' <<<"$comments")
 printf '| Task | Worker | Event | Result | Evidence | Since |'
 [ -z "$live" ] || printf ' Live |'

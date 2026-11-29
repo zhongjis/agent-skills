@@ -19,7 +19,7 @@ Planning sources remain authoritative. Import only the agreed tickets and their 
 
 ## Re-pull, then claim
 
-A task bead is dispatchable when it is not `closed` and every `blocks` prerequisite is `closed`; its pulled status may be `open`, `in_progress`, `blocked`, or `deferred` from the tracker map. `bd ready` excludes non-open beads, so list candidates with `bd list --parent "$ORCH_EPIC" --limit 0 --json` (the default limit is 50), check prerequisites with `bd show <bead> --json` (`dependencies[]` with `dependency_type == "blocks"`), and wait for a free worker slot. A queued task receives its re-pull only when it can first dispatch, not when its blocker merely reports a commit. Prerequisites close only on a verified target merge SHA, or successful settlement for non-merge work.
+A task bead is dispatchable when it is not `closed` and every `blocks` prerequisite is `closed`; its pulled status may be `open`, `in_progress`, `blocked`, or `deferred` from the tracker map. `scripts/ready.sh` lists them (`bd ready` would skip non-open beads); then wait for a free worker slot. A queued task receives its re-pull only when it can first dispatch, not when its blocker merely reports a commit. Prerequisites close only on a verified target merge SHA, or successful settlement for non-merge work.
 
 Immediately before first dispatch, run:
 

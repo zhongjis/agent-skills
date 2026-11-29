@@ -1163,6 +1163,10 @@ check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" mod
 out=$(MODE=status-live "$scripts/compact-context.sh" "$status_epic")
 [[ $out == *'flags=--watch --max 2'* && $out != *'flags=--auto'* ]]
 [[ $out == *"$mode_root/references/supervise.md"* && $out == *"$mode_root/references/reap.md"* && $out == *"$mode_root/references/events.md"* && $out != *auto-merge.md* && $out == *"$host_root/references/agent-quirks.md"* ]]
+# An unsupervised mode reads neither supervision nor event references.
+check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" mode flags=none max=none
+out=$(MODE=status-live "$scripts/compact-context.sh" "$status_epic")
+[[ $out == *"$mode_root/references/import.md"* && $out != *events.md* && $out != *supervise.md* ]]
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" mode flags=--off max=none
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" note detail=after-off
 [[ -z $("$scripts/compact-context.sh" "$status_epic") ]]
@@ -1171,6 +1175,8 @@ checks=$((checks + 1))
 # Import fixtures reuse this isolated DB and real bd for every non-pull call.
 # shellcheck source=import.sh
 source "$(dirname -- "${BASH_SOURCE[0]}")/import.sh"
+# shellcheck source=ready-summary.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/ready-summary.sh"
 
 rm -f "$tmp/keys-call"
 check 0 '' env MODE=ok "$scripts/type-command.sh" w-a '/mode-model a/B-1.2 x'

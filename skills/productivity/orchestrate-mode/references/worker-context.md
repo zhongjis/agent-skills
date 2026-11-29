@@ -13,6 +13,6 @@ Work related to a dispatched task goes to that task's worker. Before each work i
 
 Keep active work in its session until a safe transition boundary. When changing context, use [agent-quirks.md](../../orchestrate-host/references/agent-quirks.md) for the worker's kind. Complete the transition before dispatch: for New or Handoff, verify the replacement session is active. Idle alone does not establish that the session changed.
 
-Send every work instruction through `scripts/send-reinstruction.sh <name> <worktree> <bead> <text> [--last-reviewed <commit>] [--new-context]`. It stores the full instruction in an `event=re-instructed agent=<name>` comment and sends a pointer to the latest comment with that agent. After `/new`, `--new-context` adds the skill/prime/show bootstrap and, for Pi, the skill triggers; revival gets them from startup. Reviewer re-instructions name the new claimed review bead and require `--last-reviewed`; slot limits still apply.
+Send every work instruction through `scripts/send-reinstruction.sh`, with `--new-context` after `/new`; its delivery, revival and reviewer rules are in [agent-quirks.md](../../orchestrate-host/references/agent-quirks.md#hibernated-or-finished-workers). Slot limits still apply.
 
 Dispatch is complete when the intended session has received the instruction and started work or reported a blocker. Inspect uncertain delivery before retrying.

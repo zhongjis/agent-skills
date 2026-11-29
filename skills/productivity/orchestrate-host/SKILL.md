@@ -26,7 +26,8 @@ Run the scripts directly by absolute path, never through a command string stored
 | Start or end an orchestrator session | `scripts/orchestrate-init.sh` |
 | Record a bead event | `scripts/event.sh` |
 | Import a ticket, re-pull, claim | `scripts/import-ticket.sh` |
-| Task table; compaction context | `scripts/status.sh`, `scripts/compact-context.sh` |
+| Task table; final-brief line; compaction context | `scripts/status.sh`, `scripts/status.sh --summary`, `scripts/compact-context.sh` |
+| List dispatchable task beads | `scripts/ready.sh` |
 | Launch an agent on a claimed bead | `scripts/start-worker.sh <name> <worktree> <bead> [--kind <kind>]` |
 | Read an agent's model family | `scripts/model-family.sh <terminal>` |
 | Send a later instruction; revive a finished agent | `scripts/send-reinstruction.sh` |

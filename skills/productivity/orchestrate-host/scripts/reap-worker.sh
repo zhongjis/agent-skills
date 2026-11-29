@@ -20,6 +20,10 @@
 # is clean, and the local tip is the head of the newest orchestrator `ready` event before the
 # `merged` event (else an ancestor of the base ref) and the remote branch, if any, is at the
 # local tip. The remote branch is deleted first, leased on that verified tip.
+# On that merge path it also deletes sibling branches of a task split into several PRs: each
+# branch this worktree's HEAD reflog checked out whose tip is the head of the newest orchestrator
+# `ready` before a `merged` event whose merged_sha is on the base ref, with its remote (if any)
+# at that tip, leased. Every other branch the worktree checked out is kept and named.
 # --ported <checkout> is the same full cleanup for non-merge work whose diff was ported to
 # another checkout (the local branch is the worktree's current branch; a remote branch is never
 # deleted). It needs --bead and the same binding as --full, the bead closed with its newest
@@ -87,6 +91,7 @@ fi
 inside() { [ "$1" = "$root" ] || [[ "$1" == "$root"/* ]]; }
 
 remote_deleted=""
+siblings=()
 if [ -n "$branch" ] && [ -z "$keep_remote" ]; then
 	[ -n "$bead" ] || { printf 'refusing: %s needs --bead\n' "${ported:+--ported}${ported:---full without --keep-remote}" >&2; exit 1; }
 	refuse() { printf 'refusing: %s\n' "$*" >&2; exit 1; }
@@ -175,6 +180,30 @@ if [ -n "$branch" ] && [ -z "$keep_remote" ]; then
 				refuse "$branch has commits not on $ref"
 			fi
 		fi
+		# A task split into several PRs leaves sibling branches in the same worktree. A sibling
+		# is a branch this worktree's HEAD reflog checked out whose tip is the head of the newest
+		# orchestrator ready event before a merged event whose merged_sha is on the base ref.
+		base_sha=$(git -C "$root" rev-parse FETCH_HEAD)
+		merged_heads=()
+		while read -r m h; do
+			git -C "$root" merge-base --is-ancestor "$m" "$base_sha" 2>/dev/null && merged_heads+=("$h")
+		done < <(jq -r "$line_def"'
+			to_entries as $e |
+			$e[] | select((.value.author // "") | startswith("o-")) | select(.value | line | test("^event=merged( |$)")) |
+			.key as $k | (.value | line | capture(" merged_sha=(?<m>[0-9a-f]{40})( |$)")?.m) as $m | select($m != null) |
+			([$e[] | select(.key < $k) | select((.value.author // "") | startswith("o-")) | .value | select(line | test("^event=ready( |$)")) | line | capture(" head=(?<h>[0-9a-f]{7,40})( |$)")? | .h] | last) as $h |
+			select($h != null) | "\($m) \($h)"' <<<"$comments")
+		reflog=$(git -C "$root" rev-parse --path-format=absolute --git-path logs/HEAD)
+		checked_out=$(git -C "$root" worktree list --porcelain | sed -n 's#^branch refs/heads/##p')
+		while read -r b; do
+			[ "$b" != "$branch" ] && git -C "$root" show-ref --verify -q "refs/heads/$b" || continue
+			! grep -qxF -- "$b" <<<"$checked_out" || { printf 'kept branch %s: checked out in another worktree\n' "$b"; continue; }
+			btip=$(git -C "$root" rev-parse "refs/heads/$b")
+			match=""
+			for h in "${merged_heads[@]}"; do [[ $btip == "$h"* ]] && match=1; done
+			[ -n "$match" ] || { printf 'kept branch %s: tip %s is no merged ready head\n' "$b" "${btip:0:12}"; continue; }
+			siblings+=("$b")
+		done < <({ [ -f "$reflog" ] && sed -n 's/.*\tcheckout: moving from \([^ ]*\) to \([^ ]*\)$/\1\n\2/p' "$reflog"; } | sort -u)
 	fi
 	if [ -z "$ported" ]; then
 		rc=0
@@ -290,11 +319,17 @@ git -C "$source" worktree remove --force "$root"
 git -C "$source" branch -D "$branch" >/dev/null
 stopped+=(worktree branch)
 [ -z "$remote_deleted" ] || stopped+=(remote-branch)
+for b in "${siblings[@]}"; do
+	git -C "$source" branch -D "$b" >/dev/null
+	printf 'sibling branch %s: removed\n' "$b"
+done
+[ "${#siblings[@]}" -eq 0 ] || stopped+=(sibling-branches)
 left=""
 for name in "w-$stem" "r-$stem"; do hc get "$name" --json >/dev/null 2>&1 && left+=" terminal $name"; done
 git -C "$source" worktree list --porcelain | grep -qxF "worktree $root" && left+=" worktree"
 [ ! -e "$root" ] || left+=" path"
 git -C "$source" rev-parse --verify -q "refs/heads/$branch" >/dev/null && left+=" branch"
+for b in "${siblings[@]}"; do git -C "$source" rev-parse --verify -q "refs/heads/$b" >/dev/null && left+=" branch $b"; done
 if [ -n "$left" ]; then
 	printf 'full cleanup incomplete:%s\n' "$left" >&2
 	exit 1

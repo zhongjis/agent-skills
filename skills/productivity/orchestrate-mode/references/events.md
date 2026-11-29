@@ -7,11 +7,9 @@ Owns `event.sh` validation and field encoding, bead status and closure, PR metad
 `scripts/event.sh` validates the event name and first-line `event=<name> k=v…` format and writes a comment as actor `o-$HC_TERMINAL_ID`. `--body "<text>"` is accepted anywhere after the event name; the body follows the parseable first line, and k=v values hold IDs, SHAs, URLs, fixed words, and short text such as `q=`. Values may contain spaces and line breaks.
 
 - The script rejects `merged` without `merged_sha=<40-hex sha>` (it also sets that metadata) or `pr=<PR URL>`, and `settled` without `result=succeeded|abandoned|failed|blocked|uncertain`.
-- `reaped` is recorded by `reap-worker.sh --bead`; `start-worker.sh` records `dispatched` on its explicit bead through `event.sh`.
 - `ready` is a PR whose gates closed (`pr-wait` exit 0, and every check on its head passed or skipped), with its head SHA.
 - `blocked reason=needs-user` and `decided`: see [Blocking questions](../SKILL.md#blocking-questions).
-- `send-reinstruction.sh <name> <worktree> <bead> <text>` writes the full `event=re-instructed` comment before sending a pointer; reviewer calls require a newly assigned review bead and `--last-reviewed <commit>`.
-- Record every other orchestrator event yourself.
+- Which events scripts record themselves: [Records](../SKILL.md#records).
 
 **Field encoding:** `event.sh` writes `key=value` bare unless the value (a) contains a newline, CR or tab, (b) starts with `"`, or (c) contains a space followed by `[a-z][a-z0-9_-]*=`; it then writes `key="<escaped>"`, where `\` becomes `\\`, `"` becomes `\"`, newline `\n`, CR `\r`, tab `\t`. Readers: a value that starts with `"` and has a closing unescaped `"` followed by a space or the end of the line is decoded with those escapes, and the next field starts at the next `key=` token; any other value runs to the next known ` key=` as before. Short tokens such as `result=abandoned` are never quoted. Consumers extract only known keys (including `question`, `reviewer`, `model`) rather than treating every whitespace token as a field.
 
