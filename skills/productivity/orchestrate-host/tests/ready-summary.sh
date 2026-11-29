@@ -60,7 +60,8 @@ long_task=$(bd create Long --parent "$long_epic" --metadata '{"key":"long"}' --s
 ev "$long_epic" mode 'flags=--watch' max=none
 long_body=$(head -c 4096 /dev/zero | tr '\0' x)
 for _ in $(seq 40); do bd comments add "$long_task" "event=note detail=x"$'\n\n'"$long_body" --actor o-sum-orch >/dev/null; done
-[[ $("$scripts/status.sh" "$long_epic") == *'| long |'* ]]
+out=$("$scripts/status.sh" "$long_epic")
+[[ $out == *'| long |  | note | open | detail=x |'* ]]
 [[ $("$scripts/status.sh" "$long_epic" --summary) == '1 tasks, '* ]]
 checks=$((checks + 1))
 

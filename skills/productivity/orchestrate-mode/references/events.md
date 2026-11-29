@@ -1,6 +1,6 @@
 # Events and bead state
 
-Owns `event.sh` validation and field encoding, bead status and closure, PR metadata, and reading worker results. The routine recording rule lives in [SKILL.md](../SKILL.md#records); the needs-user hold and `decided` answers live in [SKILL.md](../SKILL.md#blocking-questions).
+Owns `event.sh` validation and field encoding, bead status and closure, PR metadata, merged-work settlement, and reading worker results. The routine recording rule lives in [SKILL.md](../SKILL.md#records); the needs-user hold and `decided` answers live in [SKILL.md](../SKILL.md#blocking-questions).
 
 ## Events
 
@@ -18,6 +18,10 @@ Owns `event.sh` validation and field encoding, bead status and closure, PR metad
 Bead status is coarse state: queued `open`, working `in_progress` claimed by the worker's full name (`w-<key>` or `w-<key>-<slug>`, also its `BEADS_ACTOR`), `blocked`, done `closed`. Before claim, an imported bead keeps its pulled status. Write current PR facts only after claim, as metadata: `pr_url`, `head_sha`, `merged_sha`, `review_round`, `blocked_reason`; a repair’s second PR replaces `pr_url`, while report comments retain the history. Write `base` metadata as `<ref>@<sha>`.
 
 Close a task bead only after verifying its merge SHA on the target branch; non-merge work closes at `settled result=succeeded`. Close it as its claimant, `bd close <bead> --actor <assignee>`, and clean up only after the close succeeds. Work the user drops (a PR closed unmerged, a scrapped experiment) settles `result=abandoned`, never `succeeded`; before closing it, ask the user what each `blocks` dependent should do, because closure makes dependents dispatchable. A changed PR head reopens the task bead for re-review; earlier readiness does not cover the new head. Closure does not replace the prerequisite's `settled result=succeeded` release gate.
+
+## Merged work
+
+This applies whoever merged the PR: you under `--auto`, or the user under `--watch` or after unsupervised dispatch. Read back the merged state (`gh pr view <pr> --json state,mergeCommit`) and verify the merge SHA on the target branch before reporting success or closing the task bead; record `scripts/event.sh <bead> merged merged_sha=<sha> pr=<PR URL>`, which also sets `merged_sha` metadata. When the repository deploys on merge, wait for that merge's release with `scripts/wait-until.sh <check>` (fixed 1-hour deadline; never a bare loop). The check passes when the newest production deploy contains the merge (`git merge-base --is-ancestor <merge> <deployed-sha>`) or skipped the build for it, which you record as not deployed. Exit 3 is a shared blocker: report it that turn. Then the task is settled only when every deploy job that built the merge succeeded; record `settled result=succeeded` only with that evidence. A failed release is a shared blocker ([supervise.md](supervise.md)): merge nothing more until it is understood. Report a merged change as live only with that evidence. When the repository deploys nothing on merge, the task is settled once the merge is verified: record `settled result=succeeded` and report it as merged, not live (no deploy on merge). Then reap the settled task with full cleanup ([reap.md](reap.md)).
 
 ## Worker results
 

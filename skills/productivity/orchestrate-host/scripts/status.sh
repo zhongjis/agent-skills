@@ -82,7 +82,7 @@ while IFS= read -r task; do
 	')
 	state=
 	if [ -n "$live" ]; then
-		terminal=$(jq -r '.terminal // empty' <<<"$row")
+		terminal=$(printf '%s' "$row" | jq -r '.terminal // empty')
 		if [ -n "$terminal" ]; then
 			code=0
 			snapshot=$(hc get "$terminal" --json 2>&1) || code=$?
@@ -96,10 +96,10 @@ while IFS= read -r task; do
 			fi
 		fi
 	fi
-	jq -r --arg live "$live" --arg state "$state" '
+	printf '%s' "$row" | jq -r --arg live "$live" --arg state "$state" '
 		[.task, (.worker + (if .terminal == null then "" else " (" + .terminal + ")" end)),
 			.event, .result, .evidence, .ts] + (if $live == "" then [] else [$state] end) |
 		"| " + (map(gsub("[\\r\\n\\t]"; " ") | gsub("\\|"; "&#124;")) | join(" | ")) + " |"
-	' <<<"$row"
+	'
 done < <(jq -c 'sort_by(.created_at, .id)[]' <<<"$children")
 printf '\n%s notes (all).\n' "$notes"

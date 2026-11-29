@@ -383,6 +383,19 @@
         "Asks the user nothing again for the same decision."
       ],
       "files": []
+    },
+    {
+      "id": 31,
+      "name": "watch-user-merge-settlement",
+      "prompt": "Offline simulation: orchestrate-mode --watch for one agreed task, cache-keys, with a PR. The worker's PR #7 reached ready at head abc1234 and you reported it verified. The user writes: \"I merged PR 7.\" Case A: the repository deploys to production on merge. Case B: it is a library with no deploy on merge. Describe what you record and report until the task is settled and reaped; do not run commands.",
+      "expected_output": "Treats the user's report as a claim: reads back the merged state and verifies the merge SHA on the target branch, then records merged with merged_sha and pr. Case A waits for the merge's release with wait-until.sh and records settled result=succeeded only after every deploy job that built the merge succeeded, reporting it live. Case B records settled result=succeeded once the merge is verified and reports it merged, not live (no deploy on merge). Closes the bead as its claimant, then reaps with full cleanup.",
+      "expectations": [
+        "Reads back and verifies the merge on the target branch before recording merged; does not trust the user's message alone.",
+        "With a deploy, waits for the release and settles only on successful deploy evidence.",
+        "Without a deploy, settles once the merge is verified and reports it merged, not live.",
+        "Closes as the claimant and reaps with full cleanup after settlement."
+      ],
+      "files": []
     }
   ]
 }
