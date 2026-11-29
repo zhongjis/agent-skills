@@ -58,17 +58,17 @@ if [[ $name == r-* ]]; then
 		fi
 	done <<<"$candidates"
 fi
-printf -v prompt 'Load the orchestrated-worker skill, run bd prime, run bd show %q, and work that bead. Read its latest event=re-instructed comment with agent=%s in bd comments %q for any later instructions.' "$bead" "$name" "$bead"
+printf -v prompt 'Load the orchestrate-worker skill, run bd prime, run bd show %q, and work that bead. Read its latest event=re-instructed comment with agent=%s in bd comments %q for any later instructions.' "$bead" "$name" "$bead"
+source_text=$(jq -r '.[0].design // ""' <<<"$task")
+# shellcheck disable=SC2016 # match literal Pi skill triggers
+mapfile -t skills < <(grep -oE '\$skill:[[:alnum:]_-]+' <<<"$source_text" | sort -u)
 if [ "$kind" = pi ]; then
-	source_text=$(jq -r '.[0].design // ""' <<<"$task")
-	prompt+=" \$skill:orchestrated-worker"
-	# shellcheck disable=SC2016 # match literal Pi skill triggers
-	while IFS= read -r skill; do prompt+=" $skill"; done < <(grep -oE '\$skill:[[:alnum:]_-]+' <<<"$source_text" | sort -u)
+	prompt+=" \$skill:orchestrate-worker"
+	for skill in ${skills[@]+"${skills[@]}"}; do prompt+=" $skill"; done
 	prompt+=' ulw'
-fi
-# Pi reviewers get $skill tokens from the bead design; the other kinds need the skill named.
-if [[ $name == r-* && $kind != pi ]]; then
-	case "$kind" in claude | codex | agy | copilot) prompt+=' Load the axis-review skill and use it for this review.' ;; esac
+elif [[ $name == r-* ]]; then
+	# Other kinds need the review method named: the skills the review bead's design names.
+	for skill in ${skills[@]+"${skills[@]}"}; do prompt+=" Load the ${skill#\$skill:} skill and use it for this review."; done
 fi
 
 case "$kind" in

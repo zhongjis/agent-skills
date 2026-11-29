@@ -1,6 +1,6 @@
 ---
-name: orchestrated-worker
-description: Standing contract for agents dispatched a bead as a w- worker or r- reviewer by orchestrate-using-herdr. Use only in that dispatched role, including after compaction or re-instruction.
+name: orchestrate-worker
+description: Standing contract for agents dispatched a bead as a w- worker or r- reviewer by orchestrate-mode or swarm-mind. Use only in that dispatched role, including after compaction or re-instruction.
 ---
 
 # Orchestrated worker
@@ -15,7 +15,7 @@ A reviewer follows this same contract on its current review bead, with the revie
 
 ## Scope and authority
 
-- **Worktree:** work only in the assigned worktree and branch. Before work, confirm it is clean, belongs to the intended repository, and sits on its dedicated branch from the agreed base. Report unexpected dirty work; preserve changes you did not make.
+- **Worktree:** work only in the assigned worktree and branch. Before work, confirm it is clean, belongs to the intended repository, and sits on its dedicated branch from the agreed base. Report unexpected dirty work; preserve changes you did not make. A reviewer's workspace may instead be a detached checkout at the pinned target its review bead names.
 - **In scope:** what the ticket, or the agreed outcome without a ticket, requires, plus the root cause of its symptom and any bug in code your diff already changes that needs no new contract, migration, auth or public API change. Report any other gap with its size and area; never close it unasked.
 - **Out of scope:** follow the task definition's explicit exclusions and protected work; the base branch's current behavior is the baseline. Route discovered overlap to the orchestrator for coordination.
 - **Authority:** everything the agreed outcome needs on your own branch is authorized, including history rewrites, lease-guarded pushes, and edits wherever the change reaches within scope; stop only at a Tripwire. Publication, merge, deployment, and shared-branch rewrites only as Deliverables grant.

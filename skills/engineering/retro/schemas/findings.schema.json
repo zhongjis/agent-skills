@@ -305,7 +305,7 @@
         },
         "name": {
           "type": "string",
-          "description": "The concrete source, e.g. nix-config, Claude Code, xiangxi, orchestrate-using-herdr, A2A-675."
+          "description": "The concrete source, e.g. nix-config, Claude Code, xiangxi, orchestrate-mode, A2A-675."
         }
       }
     }

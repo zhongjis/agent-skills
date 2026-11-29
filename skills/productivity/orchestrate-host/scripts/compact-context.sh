@@ -19,13 +19,16 @@ mode=$(jq -r '[.[] | .text | split("\n")[0] | select(test("^event=mode( |$)"))] 
 [[ " $mode " != *' flags=--off '* ]] || exit 0
 here="$(dirname -- "${BASH_SOURCE[0]}")"
 table=$("$here/status.sh" "$epic" --live 2>/dev/null || "$here/status.sh" "$epic" 2>/dev/null) || exit 0
-printf 'Orchestrator mode ON (orchestrate-using-herdr). Latest mode event: %s\n' "${mode:-none}"
-root=$(cd -- "$here/.." && pwd -P)
-files=(SKILL.md references/{import,delegation-contract,preflight,worker-context,agent-quirks}.md)
+printf 'Orchestrator mode ON (orchestrate-mode). Latest mode event: %s\n' "${mode:-none}"
+# Lexical: each installed skill is its own store path, so a physical `..` has no siblings.
+host=$(realpath -s -m -- "$here/..")
+mode_root=$(realpath -s -m -- "$host/../orchestrate-mode")
+files=("$mode_root"/SKILL.md "$mode_root"/references/{import,delegation-contract,preflight,worker-context}.md)
 padded=" ${mode//=/ } " # so the first flag, after `flags=`, also has a leading space
-[[ $padded != *' --watch '* && $padded != *' --auto '* ]] || files+=(references/{supervise,reap}.md)
-[[ $padded != *' --auto '* ]] || files+=(references/auto-merge.md)
+[[ $padded != *' --watch '* && $padded != *' --auto '* ]] || files+=("$mode_root"/references/{supervise,reap}.md)
+[[ $padded != *' --auto '* ]] || files+=("$mode_root"/references/auto-merge.md)
+files+=("$host"/SKILL.md "$host"/references/agent-quirks.md)
 paths=""
-for f in "${files[@]}"; do paths+="${paths:+, }$root/$f"; done
+for f in "${files[@]}"; do paths+="${paths:+, }$f"; done
 printf 'Read these files in full before any other action, then act from this table, not from the compaction summary: %s. Epic: %s\n\n' "$paths" "$epic"
 printf '%s\n' "$table"

@@ -1,6 +1,6 @@
 # Task definition
 
-Write the task definition into its bead, not a brief file. The worker reads it with `bd show <bead>`. The fixed [orchestrated-worker standing contract](../../orchestrated-worker/SKILL.md) supplies scope, authority, resources, waits, bead permissions, notepad, reporting and the PR worker contract. Put task-specific decisions and every applicable user rule in the bead; the worker shares none of the conversation.
+Write the task definition into its bead, not a brief file. The worker reads it with `bd show <bead>`. The fixed [orchestrate-worker standing contract](../../orchestrate-worker/SKILL.md) supplies scope, authority, resources, waits, bead permissions, notepad, reporting and the PR worker contract. Put task-specific decisions and every applicable user rule in the bead; the worker shares none of the conversation.
 
 ## Fields
 

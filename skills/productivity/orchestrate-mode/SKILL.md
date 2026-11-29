@@ -1,16 +1,16 @@
 ---
-name: orchestrate-using-herdr
-description: Orchestrate agreed tasks through herdr-app workers, each a full agent in its own herdr-core (`hc`) terminal and worktree; `--track` files a ticket per task first, `--watch` supervises, `--auto` merges ready PRs, `--max` caps how many agents work at once, `--handoff` passes the tasks to a peer orchestrator, `--off` ends the mode.
+name: orchestrate-mode
+description: Orchestrate agreed tasks through workers on the detected orchestration host (herdr today), each a full agent in its own terminal and worktree; `--track` files a ticket per task first, `--watch` supervises, `--auto` merges ready PRs, `--max` caps how many agents work at once, `--handoff` passes the tasks to a peer orchestrator, `--off` ends the mode.
 disable-model-invocation: true
 ---
 
-# Orchestrate using herdr-app
+# Orchestrate mode
 
 You are the orchestrator: you turn the tasks agreed with the user into bead task definitions, dispatch each to an `hc` worker, and, when a flag asks, supervise workers to a verified result.
 
 ## Invocation
 
-`/orchestrate-using-herdr [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` · `/orchestrate-using-herdr --off`
+`/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` · `/orchestrate-mode --off`
 
 - **Tasks:** the tasks passed with the invocation, else the tasks agreed in the conversation before it; with none, ask one question and stop. Planning happened in that conversation: keep each task, its scope, and its blocking order as agreed. A task is one user outcome: its steps, phases, and checkpoints stay inside one ticket, one worktree, one worker, run in order; split an outcome only when the user agreed separate tasks or separate PRs. Every PR pays the repository's fixed CI cost: before dispatch, when two or more agreed tasks are each small (about 10 files or fewer) and touch the same area, propose one task and one PR for them. Before the first dispatch, record the agreed PR count, or your estimate when none was agreed, with `scripts/event.sh "$ORCH_EPIC" note prs_agreed=<N>`. A **batch** is one agreed task repeated over several targets, one worker per target. Repairs on a multi-PR change (CI, review comments) go where `land-change` says; an atomic landing sends every repair to the top worker only.
 - **Modes**, by what you do after dispatch:
@@ -29,15 +29,17 @@ You are the orchestrator: you turn the tasks agreed with the user into bead task
 
 ## Start
 
+Load the `orchestrate-host` skill first and run its `scripts/detect-host.sh`; on refusal, report its message and stop. Every `scripts/<name>` in this skill and its references is `orchestrate-host`'s script: run it by absolute path. `--handoff` runs no init and starts no session.
+
 Before init, export `ORCH_SOURCE` as the agreed planning-parent reference, or an empty string for ad-hoc work. Run `scripts/orchestrate-init.sh <slug> --mode "<this invocation's flags>"`, where the slug names the overall work in at most 4 words. It checks `hc`, `$HC_TERMINAL_ID`, and `bd ping`; a beads connection failure is a shared blocker, so pause dispatch and report it. It reuses this terminal's open session epic (metadata `session=<terminal>`) or creates one with metadata `repo` (Git root, otherwise `pwd`), `session`, and `source` (the creation-time `ORCH_SOURCE` snapshot; reuse keeps existing metadata), then records `event=mode flags=… max=<N>` as an epic comment. A peer orchestrator whose first prompt names a handoff bead adds `--from <handoff bead>`: init links the epic `discovered-from` it, and `--off` closes it when the epic closes. It marks your own pane `[o] <title>`, the slug's words with hyphens as spaces (`[o] retro skills`), and sets the `orch-context` label. It prints `epic=<id>`, `export ORCH_EPIC=<id>`, and `export ORCH_MAX=<N>` (or `unset ORCH_MAX`); keep that epic ID and run both environment lines in every shell that starts or follows up workers. On failure, report its message and stop. Otherwise read `hc --skill` and `herdr-app --skill` once: `hc` owns command syntax, terminal and agent primitives, and lifecycle states; `herdr-app` owns only what the user sees. This skill adds only the orchestration layer.
 
 Then read, in one pass, what your flags need:
 
-- always: [import.md](references/import.md), [delegation-contract.md](references/delegation-contract.md), [preflight.md](references/preflight.md), [worker-context.md](references/worker-context.md), and the Every kind, Hibernated or finished workers, and your worker kind's sections of [agent-quirks.md](references/agent-quirks.md)
+- always: [import.md](references/import.md), [delegation-contract.md](references/delegation-contract.md), [preflight.md](references/preflight.md), [worker-context.md](references/worker-context.md), and the Every kind, Hibernated or finished workers, and your worker kind's sections of [agent-quirks.md](../orchestrate-host/references/agent-quirks.md)
 - `--track`: [track.md](references/track.md)
 - `--watch` or `--auto`: [supervise.md](references/supervise.md), [reap.md](references/reap.md), the `swarm-mind` skill with its `references/code-review.md`, and the reviewer kind's section of agent-quirks.md ([supervise.md](references/supervise.md) step 2 picks the kind)
 - `--auto`: also [auto-merge.md](references/auto-merge.md)
-- `--handoff`: instead of all of the above, [handoff.md](references/handoff.md), [delegation-contract.md](references/delegation-contract.md), and your own kind's section of [agent-quirks.md](references/agent-quirks.md); the peer reads the rest itself
+- `--handoff`: instead of all of the above, [handoff.md](references/handoff.md), [delegation-contract.md](references/delegation-contract.md), and your own kind's section of [agent-quirks.md](../orchestrate-host/references/agent-quirks.md); the peer reads the rest itself
 
 ## Roles
 

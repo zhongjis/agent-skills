@@ -69,9 +69,9 @@ if [ -n "$base" ]; then
 fi
 if [ -n "$new_context" ]; then
 	if [ -n "$base" ]; then
-		pointer="Load the orchestrated-worker skill and run bd prime. $pointer"
+		pointer="Load the orchestrate-worker skill and run bd prime. $pointer"
 	else
-		printf -v pointer 'Load the orchestrated-worker skill, run bd prime, run bd show %q, then: %s' "$bead" "$pointer"
+		printf -v pointer 'Load the orchestrate-worker skill, run bd prime, run bd show %q, then: %s' "$bead" "$pointer"
 	fi
 fi
 
@@ -89,7 +89,7 @@ case "$state" in
 		# start-worker launches through env; hc preserves that complete argv.
 		if [ -n "$new_context" ] && jq -e '.argv | index("pi") != null' <<<"$snapshot" >/dev/null; then
 			source_text=$(bd show "$bead" --json | jq -r '.[0].design // ""')
-			pointer+=" \$skill:orchestrated-worker"
+			pointer+=" \$skill:orchestrate-worker"
 			# shellcheck disable=SC2016 # literal Pi skill triggers
 			while IFS= read -r skill; do pointer+=" $skill"; done < <(grep -oE '\$skill:[[:alnum:]_-]+' <<<"$source_text" | sort -u)
 			pointer+=' ulw'

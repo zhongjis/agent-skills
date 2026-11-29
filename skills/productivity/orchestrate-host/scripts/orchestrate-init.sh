@@ -44,10 +44,7 @@ for i in "${!flags[@]}"; do
 	fi
 done
 
-if ! command -v hc >/dev/null || [ -z "${HC_TERMINAL_ID:-}" ]; then
-	printf 'not inside a herdr-core terminal (hc missing or HC_TERMINAL_ID unset)\n' >&2
-	exit 1
-fi
+"$(dirname -- "${BASH_SOURCE[0]}")/detect-host.sh" >/dev/null
 
 # Best effort: without an open window the orchestration still runs.
 mark_pane() {

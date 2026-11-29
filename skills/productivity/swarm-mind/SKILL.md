@@ -5,7 +5,7 @@ description: Principles for getting second opinions from external agents on othe
 
 # Swarm mind
 
-You are the **caller**: you ask external **reviewers** for a second opinion and judge what comes back. A reviewer is worth its cost only for what you cannot see yourself, so every rule here protects its independence and keeps its output honest. This skill is method only: the calling skill or your harness owns the commands that start, message and record reviewers, and decides how many reviewers to use and what to do with the findings.
+You are the **caller**: you ask external **reviewers** for a second opinion and judge what comes back. A reviewer is worth its cost only for what you cannot see yourself, so every rule here protects its independence and keeps its output honest. The calling skill decides how many reviewers to use and what to do with the findings, and owns the commands that start, message and record reviewers when it has them; otherwise run them per [references/run-on-host.md](references/run-on-host.md) on a supported host, or through your harness.
 
 - For a code change, read [references/code-review.md](references/code-review.md).
 - For a plan (spec, ticket breakdown), read [references/plan-review.md](references/plan-review.md).

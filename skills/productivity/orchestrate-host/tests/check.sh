@@ -237,7 +237,7 @@ check 0 'turn 1' env MODE=start-turn "$scripts/start-worker.sh" w-worker-a "$tmp
 mapfile -d '' -t argv < "$tmp/argv"
 [[ ${argv[*]:0:${#argv[@]}-1} == "run --bg --json --no-notify --name w-worker-a --cwd $tmp/wt-a --outlive-parent --label orch-context=$scripts/worker-context.sh env PATH=$PATH AGENT_BROWSER_NAMESPACE=w-worker-a BEADS_ACTOR=w-worker-a ORCH_BEAD=$launch_task BEADS_DIR=$BEADS_DIR BEADS_DOLT_SHARED_SERVER= pi" ]]
 # shellcheck disable=SC2016 # literal Pi triggers
-[[ ${argv[-1]} == *"bd show $launch_task"* && ${argv[-1]} == *"agent=w-worker-a in bd comments $launch_task"* && ${argv[-1]} == *'work that bead'* && ${argv[-1]} == *' $skill:orchestrated-worker $skill:x $skill:y ulw' && ${argv[*]} != *'Private body'* ]]
+[[ ${argv[-1]} == *"bd show $launch_task"* && ${argv[-1]} == *"agent=w-worker-a in bd comments $launch_task"* && ${argv[-1]} == *'work that bead'* && ${argv[-1]} == *' $skill:orchestrate-worker $skill:x $skill:y ulw' && ${argv[*]} != *'Private body'* ]]
 [[ -x $scripts/worker-context.sh && ! -s $tmp/labels ]]
 # Exercise nonempty server passthrough without contacting any server: bd itself
 # still uses the embedded fixture, while hc captures the worker's environment.
@@ -257,7 +257,7 @@ check 0 'turn 1' env HC_TERMINAL_ID=orch MODE=settled "$scripts/start-worker.sh"
 for kind in pi claude codex agy copilot; do
 	check 0 'turn 1' env MODE=settled "$scripts/start-worker.sh" w-worker-a "$tmp/wt-a" "$launch_task" --kind "$kind"
 	mapfile -d '' -t argv < "$tmp/argv"
-	[[ ${argv[-1]} == *"bd prime"* && ${argv[-1]} == *"bd show $launch_task"* && ${argv[-1]} == *orchestrated-worker* ]]
+	[[ ${argv[-1]} == *"bd prime"* && ${argv[-1]} == *"bd show $launch_task"* && ${argv[-1]} == *orchestrate-worker* ]]
 	if [[ $kind == pi ]]; then [[ ${argv[-1]} == *' ulw' ]]; fi
 	[[ $kind != codex || ${argv[*]} == *'codex --no-daemon '* ]]
 	# agy and Copilot take the prompt only as the value of -i.
@@ -345,13 +345,20 @@ printf '{"terminals":[]}\n' > "$tmp/terminals.json"
 check 0 'turn 1' env MODE=settled "$scripts/start-worker.sh" r-task "$tmp/wt-a" "$review_one"
 mapfile -d '' -t argv < "$tmp/argv"
 # shellcheck disable=SC2016 # literal Pi tokens
-[[ ${argv[*]} == *"BEADS_ACTOR=r-task ORCH_BEAD=$review_one"* && ${argv[-1]} == *"bd show $review_one"* && ${argv[-1]} == *' $skill:orchestrated-worker $skill:axis-review ulw' ]]
+[[ ${argv[*]} == *"BEADS_ACTOR=r-task ORCH_BEAD=$review_one"* && ${argv[-1]} == *"bd show $review_one"* && ${argv[-1]} == *' $skill:orchestrate-worker $skill:axis-review ulw' ]]
 [[ ${argv[-1]} != *'Load the axis-review skill and use it'* ]]
 for kind in claude codex agy copilot; do
 	check 0 'turn 1' env MODE=settled "$scripts/start-worker.sh" r-task "$tmp/wt-a" "$review_one" --kind "$kind"
 	mapfile -d '' -t argv < "$tmp/argv"
 	[[ ${argv[-1]} == *' Load the axis-review skill and use it for this review.' ]]
 done
+# A plan review bead names no code-review skill, so no kind is told to load one.
+bd update "$review_one" --design 'Review the plan file at HEAD' >/dev/null
+check 0 'turn 1' env MODE=settled "$scripts/start-worker.sh" r-task "$tmp/wt-a" "$review_one" --kind codex
+mapfile -d '' -t argv < "$tmp/argv"
+[[ ${argv[-1]} != *axis-review* ]]
+# shellcheck disable=SC2016 # literal Pi token
+bd update "$review_one" --design 'Review main...HEAD $skill:axis-review' >/dev/null
 check 0 'turn 1' env MODE=settled "$scripts/start-worker.sh" w-worker-a "$tmp/wt-a" "$launch_task"
 mapfile -d '' -t argv < "$tmp/argv"
 # shellcheck disable=SC2016 # literal Pi tokens
@@ -374,7 +381,7 @@ rm -f "$tmp/sends"
 check 0 'sent' env HC_TERMINAL_ID=orch MODE=settled AGENT_KIND=pi AGENT_TURN=0 "$scripts/send-reinstruction.sh" w-worker-a "$tmp/wt-a" "$launch_task" "$instruction" --new-context
 sent=$(cat "$tmp/sent-text")
 # shellcheck disable=SC2016 # literal machine-consumed Pi triggers
-[[ $sent == *' $skill:orchestrated-worker $skill:x $skill:y ulw' && $sent != *'$skill:description-only'* ]]
+[[ $sent == *' $skill:orchestrate-worker $skill:x $skill:y ulw' && $sent != *'$skill:description-only'* ]]
 [[ $sent == *"bd prime"* && $sent == *"bd show $launch_task"* && $sent == *"bd comments $launch_task"* && $sent == *event=report* ]]
 # Claude and Codex keep plain bootstrap prompts, without Pi-only activation.
 for kind in claude codex; do
@@ -383,7 +390,7 @@ for kind in claude codex; do
 	sent=$(cat "$tmp/sent-text")
 	# shellcheck disable=SC2016 # Pi trigger must not route to other harnesses
 	[[ $sent != *'$skill:'* && $sent != *' ulw' ]]
-	[[ $sent == *orchestrated-worker* && $sent == *"bd prime"* && $sent == *"bd show $launch_task"* && $sent == *"bd comments $launch_task"* && $sent == *event=report* ]]
+	[[ $sent == *orchestrate-worker* && $sent == *"bd prime"* && $sent == *"bd show $launch_task"* && $sent == *"bd comments $launch_task"* && $sent == *event=report* ]]
 done
 : > "$tmp/calls"
 rows=$(bd comments "$launch_task" --json | jq length)
@@ -453,7 +460,7 @@ bd comments add "$launch_task" $'event=re-instructed agent=w-worker-a\n\nLatest 
 bd comments add "$launch_task" 'event=note detail=not-an-instruction' >/dev/null
 bd comments add "$launch_task" $'event=re-instructed agent=w-previous\n\nPrevious assignee instruction' >/dev/null
 out=$(BEADS_ACTOR=w-worker-a ORCH_BEAD="$launch_task" "$scripts/worker-context.sh")
-skill_text=$(cat "$scripts/../../orchestrated-worker/SKILL.md")
+skill_text=$(cat "$scripts/../../orchestrate-worker/SKILL.md")
 # bd show includes comment history; the final block is the selected instruction.
 [[ $out == "$skill_text"* && $out == *'context fixture notes'* && $out == *$'\n\nevent=re-instructed agent=w-worker-a\n\nLatest context instruction' ]]
 # A failed assignee query still falls back to ORCH_BEAD.
@@ -468,12 +475,12 @@ out=$(BEADS_ACTOR=w-worker-a ORCH_BEAD="$launch_task" "$scripts/worker-context.s
 rm "$tmp/bin/bd"
 # Installed layout: the skill folder is a symlink into a store without siblings.
 mkdir -p "$tmp/store/pkg" "$tmp/harness"
-cp -r "$scripts/.." "$tmp/store/pkg/orchestrate-using-herdr"
-ln -s "$tmp/store/pkg/orchestrate-using-herdr" "$tmp/harness/orchestrate-using-herdr"
+cp -r "$scripts/.." "$tmp/store/pkg/orchestrate-host"
+ln -s "$tmp/store/pkg/orchestrate-host" "$tmp/harness/orchestrate-host"
 printf 'Installed standing contract\n' > "$tmp/installed-skill"
-mkdir -p "$tmp/harness/orchestrated-worker"
-ln -s "$tmp/installed-skill" "$tmp/harness/orchestrated-worker/SKILL.md"
-out=$(BEADS_ACTOR=w-worker-a ORCH_BEAD="$launch_task" "$tmp/harness/orchestrate-using-herdr/scripts/worker-context.sh")
+mkdir -p "$tmp/harness/orchestrate-worker"
+ln -s "$tmp/installed-skill" "$tmp/harness/orchestrate-worker/SKILL.md"
+out=$(BEADS_ACTOR=w-worker-a ORCH_BEAD="$launch_task" "$tmp/harness/orchestrate-host/scripts/worker-context.sh")
 [[ $out == 'Installed standing contract'* && $out == *'context fixture notes'* ]]
 current=$(bd create 'Current assigned work' --assignee w-context --silent)
 bd update "$current" --status in_progress --notes 'Current notepad' >/dev/null
@@ -530,7 +537,11 @@ esac
 MOCK
 chmod +x "$tmp/bin/herdr-app"
 # orchestrate-init.sh: requires hc and bd, creates/reuses this terminal's epic.
-check 1 'not inside' env -u HC_TERMINAL_ID "$scripts/orchestrate-init.sh" api
+check 1 'no supported orchestration host' env -u HC_TERMINAL_ID "$scripts/orchestrate-init.sh" api
+check 0 herdr env HC_TERMINAL_ID=t3 "$scripts/detect-host.sh"
+check 1 'no supported orchestration host' env -u HC_TERMINAL_ID "$scripts/detect-host.sh"
+check 1 'T3 Code detected' env HC_TERMINAL_ID=t3 T3_MCP_URL=http://t3 "$scripts/detect-host.sh"
+check 1 'T3 Code detected' env HC_TERMINAL_ID=t3 T3_MCP_URL=http://t3 "$scripts/orchestrate-init.sh" api
 check 1 'usage' env HC_TERMINAL_ID=t3 "$scripts/orchestrate-init.sh"
 cat > "$tmp/bin/bd" <<'MOCK'
 #!/usr/bin/env bash
@@ -687,7 +698,7 @@ out=$(BEADS_ACTOR=r-task ORCH_BEAD="$review_one" "$scripts/worker-context.sh")
 check 0 'sent' env HC_TERMINAL_ID=orch MODE=settled "$scripts/send-reinstruction.sh" r-task "$tmp/work" "$review_task" "$instruction" --last-reviewed "$main" --new-context
 sent=$(cat "$tmp/sent-text")
 # shellcheck disable=SC2016 # literal Pi tokens
-[[ $sent == *"bd prime"* && $sent == *"agent=r-task in bd comments $review_task"* && $sent == *' $skill:orchestrated-worker $skill:axis-review ulw' ]]
+[[ $sent == *"bd prime"* && $sent == *"agent=r-task in bd comments $review_task"* && $sent == *' $skill:orchestrate-worker $skill:axis-review ulw' ]]
 # Same reviewer name and session survive finished-terminal revival.
 rm -f "$tmp/removed" "$tmp/ran"
 check 0 'working' env HC_TERMINAL_ID=orch MODE=hibernated AGENT_STATUS=working RESUME='pi --session review-9' "$scripts/send-reinstruction.sh" r-task "$tmp/work" "$review_task" "$instruction" --last-reviewed "$head"
@@ -697,7 +708,7 @@ mapfile -d '' -t argv < "$tmp/argv"
 bd comments "$review_task" --json | jq -e --arg bead "$review_task" --arg base "$head" --arg body "$review_body" --arg wt "$tmp/work" '
 	any(.[]; .text | startswith("event=re-instructed agent=r-task bead=" + $bead + " last-reviewed=" + $base + " session=review-9 kind=pi worktree=" + $wt + "\n\n") and contains($base + "..HEAD") and endswith("\n\n" + $body))' >/dev/null
 
-# Mirrors the one-write follow-up form in orchestrated-worker/SKILL.md (Bead permissions and notepad).
+# Mirrors the one-write follow-up form in orchestrate-worker/SKILL.md (Bead permissions and notepad).
 for source_bead in "$launch_task" "$review_task"; do
 	gap=$(bd create --title 'Later gap' --deps "discovered-from:$source_bead" --labels follow-up --description 'Gap: missing example; small; docs' --status deferred --silent)
 	bd show "$gap" --json | jq -e --arg source "$source_bead" '.[0] | .status == "deferred" and (.assignee // "") == "" and .labels == ["follow-up"] and ((.metadata // {}) | length == 0) and (.dependencies | length == 1 and .[0].id == $source and .[0].dependency_type == "discovered-from")' >/dev/null
@@ -1141,15 +1152,17 @@ no_mode=$(bd create 'No mode yet' --type epic --silent)
 [[ -z $(env -u ORCH_EPIC -u HC_TERMINAL_ID "$scripts/compact-context.sh") ]]
 out=$(MODE=status-live "$scripts/compact-context.sh" "$status_epic")
 [[ $out == *'flags=--auto'* && $out == *'| alpha |'* && $out == *'| Since | Live |'* ]]
-skill_root=$(cd "$scripts/.." && pwd -P)
-[[ $out == *"Read these files in full before any other action, then act from this table, not from the compaction summary: $skill_root/SKILL.md, "* && $out == *". Epic: $status_epic"* ]]
-for f in import delegation-contract preflight worker-context agent-quirks supervise reap auto-merge; do [[ $out == *"$skill_root/references/$f.md"* ]]; done
+host_root=$(realpath -s -m "$scripts/..")
+mode_root=$(realpath -s -m "$host_root/../orchestrate-mode")
+[[ $out == *"Read these files in full before any other action, then act from this table, not from the compaction summary: $mode_root/SKILL.md, "* && $out == *". Epic: $status_epic"* ]]
+for f in import delegation-contract preflight worker-context supervise reap auto-merge; do [[ $out == *"$mode_root/references/$f.md"* ]]; done
+[[ $out == *"$host_root/SKILL.md"* && $out == *"$host_root/references/agent-quirks.md"* ]]
 [[ $(MODE=status-live ORCH_EPIC="$status_epic" "$scripts/compact-context.sh") == "$out" ]]
 [[ $(MODE=status-live HC_TERMINAL_ID=status-orch "$scripts/compact-context.sh") == "$out" ]]
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" mode 'flags=--watch --max 2' max=2
 out=$(MODE=status-live "$scripts/compact-context.sh" "$status_epic")
 [[ $out == *'flags=--watch --max 2'* && $out != *'flags=--auto'* ]]
-[[ $out == *"$skill_root/references/supervise.md"* && $out == *"$skill_root/references/reap.md"* && $out != *auto-merge.md* && $out == *"$skill_root/references/agent-quirks.md"* ]]
+[[ $out == *"$mode_root/references/supervise.md"* && $out == *"$mode_root/references/reap.md"* && $out != *auto-merge.md* && $out == *"$host_root/references/agent-quirks.md"* ]]
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" mode flags=--off max=none
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" note detail=after-off
 [[ -z $("$scripts/compact-context.sh" "$status_epic") ]]

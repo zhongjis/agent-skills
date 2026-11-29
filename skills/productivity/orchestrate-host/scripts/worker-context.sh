@@ -5,7 +5,7 @@ set -euo pipefail
 exec 2>/dev/null
 # Lexical: installed skill folders are symlinks into /nix/store, where a
 # physical `..` would leave the harness's skills directory.
-skill=$(realpath -s -m -- "$(dirname -- "${BASH_SOURCE[0]}")/../../orchestrated-worker/SKILL.md")
+skill=$(realpath -s -m -- "$(dirname -- "${BASH_SOURCE[0]}")/../../orchestrate-worker/SKILL.md")
 [ -r "$skill" ] || exit 0
 bead=
 if [ -n "${BEADS_ACTOR:-}" ]; then

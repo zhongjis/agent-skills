@@ -42,7 +42,7 @@ The peer's first prompt carries no task content; the bead does:
 
 ## Launch
 
-The peer runs your own agent kind unless the user names another. Read your kind from the `agent` field of `hc get $HC_TERMINAL_ID` (`claude-code` maps to the `claude` section), and take the peer's argv and first-prompt shape from that kind's **Peer orchestrator** line in [agent-quirks.md](agent-quirks.md).
+The peer runs your own agent kind unless the user names another. Read your kind from the `agent` field of `hc get $HC_TERMINAL_ID` (`claude-code` maps to the `claude` section), and take the peer's argv and first-prompt shape from that kind's **Peer orchestrator** line in [agent-quirks.md](../../orchestrate-host/references/agent-quirks.md).
 
 Start the peer top-level in a visible tab, never as your child: `herdr-app do tab.new '{"name":…,"space":…,"folder":<source>,"argv":<kind argv>,"task":<first prompt>}'`, with the space ID from `herdr-app ls`. **Done when** `hc get` shows the peer `working` with no parent; on failure, report the exact error and keep the tasks.
 
