@@ -883,9 +883,26 @@ git -C "$tmp/full-wt" reset -q --hard "$full_sha"
 check 1 'refusing: origin/topic-full is not at the local tip' env MODE=full HC_TERMINAL_ID=orch "$scripts/reap-worker.sh" --bead "$full_bead" "$tmp/full-wt" w-a1-topic --full topic-full
 git -C "$tmp/full-src" push -q --no-verify --force origin "$full_sha:refs/heads/topic-full"
 [[ -e $tmp/full-wt && ! -s $tmp/removed-names ]]
-check 0 'full cleanup w-a1-topic' env MODE=full HC_TERMINAL_ID=orch "$scripts/reap-worker.sh" --bead "$full_bead" "$tmp/full-wt" w-a1-topic --full topic-full
+# A task split into several PRs: a sibling branch this worktree checked out, whose tip is the
+# ready head of a merged PR, goes too, local and remote; an unmerged sibling is kept and named.
+git -C "$tmp/full-wt" switch -q -c sib-merged
+git -C "$tmp/full-wt" -c user.email=f@example.invalid -c user.name=F commit -qm sib --allow-empty
+sib_sha=$(git -C "$tmp/full-wt" rev-parse HEAD)
+git -C "$tmp/full-src" push -q --no-verify origin sib-merged
+git -C "$tmp/full-wt" switch -q -c sib-kept
+git -C "$tmp/full-wt" -c user.email=f@example.invalid -c user.name=F commit -qm kept --allow-empty
+git -C "$tmp/full-wt" switch -q topic-full
+check 0 '' env HC_TERMINAL_ID=orch "$scripts/event.sh" "$full_bead" ready "head=$sib_sha"
+check 0 '' env HC_TERMINAL_ID=orch "$scripts/event.sh" "$full_bead" merged "merged_sha=$(git -C "$tmp/full-src" rev-parse main)" pr=https://example.invalid/pr/0
+# The final PR of the stack merges last, so its merge is the bead's merged_sha.
+check 0 '' env HC_TERMINAL_ID=orch "$scripts/event.sh" "$full_bead" ready "head=$full_sha"
+check 0 '' env HC_TERMINAL_ID=orch "$scripts/event.sh" "$full_bead" merged "merged_sha=$full_sha" pr=https://example.invalid/pr/1
+check 0 'kept branch sib-kept: tip' env MODE=full HC_TERMINAL_ID=orch "$scripts/reap-worker.sh" --bead "$full_bead" "$tmp/full-wt" w-a1-topic --full topic-full
 # The script records what it removed, so no session writes reaped by hand.
-bd comments "$full_bead" --json | jq -e '.[-1] | .author == "o-orch" and (.text | test("^event=reaped stopped=([a-z-]+,)*worker,reviewer,worktree,branch,remote-branch$"))' >/dev/null
+bd comments "$full_bead" --json | jq -e '.[-1] | .author == "o-orch" and (.text | test("^event=reaped stopped=([a-z-]+,)*worker,reviewer,worktree,branch,remote-branch,sibling-branches$"))' >/dev/null
+check 1 '' git -C "$tmp/full-src" rev-parse --verify -q refs/heads/sib-merged
+check 1 '' git --git-dir="$tmp/full-remote" rev-parse --verify -q refs/heads/sib-merged
+check 0 '' git -C "$tmp/full-src" rev-parse --verify -q refs/heads/sib-kept
 [[ $(sort "$tmp/removed-names") == $'r-a1-topic\nw-a1-topic' ]]
 [[ ! -e $tmp/full-wt ]]
 check 1 '' git -C "$tmp/full-src" rev-parse --verify -q refs/heads/topic-full

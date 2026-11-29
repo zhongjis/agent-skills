@@ -61,7 +61,7 @@ require() {
 	printf '%s needs %s\n' "$event" "$2" >&2
 	exit 1
 }
-item='(browser|compose|processes|worker|reviewer|worktree|branch|remote-branch|none)'
+item='(browser|compose|processes|worker|reviewer|worktree|branch|remote-branch|sibling-branches|none)'
 case "$event" in
 	merged)
 		require 'merged_sha=[0-9a-f]{40}' 'merged_sha=<40-hex sha>'
@@ -74,7 +74,7 @@ case "$event" in
 				head=*) [[ $field =~ ^head=[0-9a-f]{7,40}$ ]] || { printf 'ready head= needs 7-40 hex characters\n' >&2; exit 1; } ;;
 			esac
 		done ;;
-	reaped) require "stopped=$item(,$item)*" 'stopped=<comma list of browser,compose,processes,worker,reviewer,worktree,branch,remote-branch, or none>' ;;
+	reaped) require "stopped=$item(,$item)*" 'stopped=<comma list of browser,compose,processes,worker,reviewer,worktree,branch,remote-branch,sibling-branches, or none>' ;;
 esac
 [ -n "${HC_TERMINAL_ID:-}" ] || { printf 'event.sh needs HC_TERMINAL_ID\n' >&2; exit 1; }
 # Only a question the orchestrator wrote (an `o-` author) is a question: a worker cannot pose

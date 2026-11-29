@@ -6,7 +6,7 @@
 # agent, its LSP and MCP children, and the worktree for follow-ups, then
 # labels the settled worker hibernate=ok after cleanup, except a Codex worker, which
 # cannot be revived once hibernated.
-# --full <branch> is full cleanup after a merged, released task: it also removes the
+# --full <branch> is full cleanup after a merged, settled task: it also removes the
 # w-/r- terminals for the agent's stem, the git worktree, and the local and remote
 # <branch>, then confirms each is gone. --keep-remote, for non-merge work, keeps the
 # remote branch as evidence and refuses a dirty worktree or a head missing from origin.
@@ -211,13 +211,31 @@ if [ -n "$branch" ] && [ -z "$keep_remote" ]; then
 		[ "$rc" -eq 0 ] || refuse "cannot read origin to compare $branch"
 		remote_tip=${remote_tip%%[[:space:]]*}
 		[ -z "$remote_tip" ] || [ "$abandoned" = true ] || [ "$remote_tip" = "$tip" ] || refuse "origin/$branch is not at the local tip of $branch"
-		# Delete only the verified remote tip, before anything local is removed: a remote that
-		# moved since the check fails the lease and nothing is touched. --no-verify because the
+		# Read every sibling's remote before any delete, so a failed read removes nothing. A sibling
+		# whose remote moved past its merged head is kept, local and remote.
+		deletable=() sibling_remotes=()
+		for b in "${siblings[@]}"; do
+			rc=0
+			rtip=$(git -C "$root" ls-remote --heads origin "refs/heads/$b") || rc=$?
+			[ "$rc" -eq 0 ] || refuse "cannot read origin to compare $b"
+			rtip=${rtip%%[[:space:]]*}
+			if [ -z "$rtip" ] || [ "$rtip" = "$(git -C "$root" rev-parse "refs/heads/$b")" ]; then
+				deletable+=("$b") sibling_remotes+=("$rtip")
+			else
+				printf 'kept branch %s: origin/%s is not at its merged head\n' "$b" "$b"
+			fi
+		done
+		siblings=("${deletable[@]}")
+		# Delete only the verified remote tips, before anything local is removed: a remote that
+		# moved since the check fails the lease and nothing local is touched. --no-verify because the
 		# source checkout's pre-push hook tests unrelated local state.
 		if [ -n "$remote_tip" ]; then
 			git -C "$root" push -q --no-verify "--force-with-lease=refs/heads/$branch:$remote_tip" origin ":refs/heads/$branch"
 			remote_deleted=1
 		fi
+		for i in "${!siblings[@]}"; do
+			[ -z "${sibling_remotes[$i]}" ] || git -C "$root" push -q --no-verify "--force-with-lease=refs/heads/${siblings[$i]}:${sibling_remotes[$i]}" origin ":refs/heads/${siblings[$i]}"
+		done
 	fi
 fi
 
