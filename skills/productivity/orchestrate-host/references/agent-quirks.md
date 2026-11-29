@@ -46,6 +46,7 @@ Worker and reviewer prompts tell Claude to load `orchestrate-worker`, run `bd pr
 Worker and reviewer prompts tell Codex to load `orchestrate-worker`, run `bd prime` and `bd show <bead>`, and work that bead. Codex has no compaction recovery hook; existing follow-up `wf-494` tracks it.
 
 - `start-worker.sh --kind codex` adds `--no-daemon`; without it, Codex runs its commands outside `hc`.
+- **Folder trust.** In a folder Codex has not trusted (a new worktree), startup blocks on a trust dialog and `start-worker.sh` exits 2 with `blocked`. Read it with `hc read <name>`, choose the option that trusts the assigned worktree with `hc keys`, and confirm the agent is `working` on the bead. Codex records the trust in `~/.codex/config.toml`; remove that entry when you remove a temporary review worktree.
 
 ## agy
 
