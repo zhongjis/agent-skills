@@ -1155,14 +1155,14 @@ out=$(MODE=status-live "$scripts/compact-context.sh" "$status_epic")
 host_root=$(realpath -s -m "$scripts/..")
 mode_root=$(realpath -s -m "$host_root/../orchestrate-mode")
 [[ $out == *"Read these files in full before any other action, then act from this table, not from the compaction summary: $mode_root/SKILL.md, "* && $out == *". Epic: $status_epic"* ]]
-for f in import delegation-contract preflight worker-context supervise reap auto-merge; do [[ $out == *"$mode_root/references/$f.md"* ]]; done
+for f in import delegation-contract preflight worker-context supervise reap events auto-merge; do [[ $out == *"$mode_root/references/$f.md"* ]]; done
 [[ $out == *"$host_root/SKILL.md"* && $out == *"$host_root/references/agent-quirks.md"* ]]
 [[ $(MODE=status-live ORCH_EPIC="$status_epic" "$scripts/compact-context.sh") == "$out" ]]
 [[ $(MODE=status-live HC_TERMINAL_ID=status-orch "$scripts/compact-context.sh") == "$out" ]]
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" mode 'flags=--watch --max 2' max=2
 out=$(MODE=status-live "$scripts/compact-context.sh" "$status_epic")
 [[ $out == *'flags=--watch --max 2'* && $out != *'flags=--auto'* ]]
-[[ $out == *"$mode_root/references/supervise.md"* && $out == *"$mode_root/references/reap.md"* && $out != *auto-merge.md* && $out == *"$host_root/references/agent-quirks.md"* ]]
+[[ $out == *"$mode_root/references/supervise.md"* && $out == *"$mode_root/references/reap.md"* && $out == *"$mode_root/references/events.md"* && $out != *auto-merge.md* && $out == *"$host_root/references/agent-quirks.md"* ]]
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" mode flags=--off max=none
 check 0 '' env HC_TERMINAL_ID=status-orch "$scripts/event.sh" "$status_epic" note detail=after-off
 [[ -z $("$scripts/compact-context.sh" "$status_epic") ]]

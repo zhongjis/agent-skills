@@ -19,7 +19,7 @@ On herdr, read `hc --skill` and `herdr-app --skill` once: `hc` owns command synt
 
 ## Operations
 
-Run the scripts directly by absolute path, never through a command string stored in a zsh variable.
+Run the scripts directly by absolute path, never through a command string stored in a zsh variable. zsh does not word-split unquoted variables, so iterate over lists as arrays: `for a in "${list[@]}"`. Stop a watcher by its process ID; `pkill -f <pattern>` can match its own shell.
 
 | Operation | herdr |
 | --- | --- |

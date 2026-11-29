@@ -10,6 +10,7 @@ Send every re-instruction with `scripts/send-reinstruction.sh <name> <worktree> 
 
 ## Every kind
 
+- **Non-Pi bootstrap.** Worker and reviewer prompts tell Claude, Codex, agy and Copilot to load `orchestrate-worker`, run `bd prime` and `bd show <bead>`, and work that bead; Pi's form is in its section.
 - **Slash commands go as keys.** `hc send` from an `hc` terminal wraps the text in `<hc from="…">…</hc>`, so the agent reads a slash command as chat and does not run it. Type every slash command with `scripts/type-command.sh <name> /new`, which presses one key per character (`space` between words, `shift+<letter>` for capitals) and then `enter`. It exits 1 without typing when the text holds a character `hc keys` has no key for (for example `_`, `!`, `$`); never run `hc keys <name> "/new" enter` as one string or hide its errors. Confirm the result on screen (Pi: `New session started`, or the status line's `ctx` drops). Work instructions go through `send-reinstruction.sh`.
 
 ## pi
@@ -30,7 +31,7 @@ Send every re-instruction with `scripts/send-reinstruction.sh <name> <worktree> 
 
 ## claude
 
-Worker and reviewer prompts tell Claude to load `orchestrate-worker`, run `bd prime` and `bd show <bead>`, and work that bead. For reviews use the plain prompt, never the bundled `/code-review`: it takes a target, not spec and scope instructions. The `orch-context` label restores the standing contract, current bead and latest re-instruction for `$BEADS_ACTOR` after compaction.
+For reviews use the plain prompt, never the bundled `/code-review`: it takes a target, not spec and scope instructions. The `orch-context` label restores the standing contract, current bead and latest re-instruction for `$BEADS_ACTOR` after compaction.
 
 - **Folder trust.** In a folder Claude has not trusted (every new worktree), startup blocks on a "trust this folder" dialog and `start-worker.sh` exits 2 with `blocked`. Read it with `hc read <name>`, answer it yourself with `hc keys` (select "Yes, I trust this folder" for the assigned worktree), then confirm the agent is `working` on the bead; if it is `idle` at turn 0, send the bead bootstrap pointer.
 - **New session:** type `/new` with `scripts/type-command.sh <name> /new` (Claude shows it as `/clear`), then use `send-reinstruction.sh` with the bead and `--new-context` to repeat the standing-contract/prime/show bootstrap. The terminal name survives.
@@ -43,21 +44,21 @@ Worker and reviewer prompts tell Claude to load `orchestrate-worker`, run `bd pr
 
 ## codex
 
-Worker and reviewer prompts tell Codex to load `orchestrate-worker`, run `bd prime` and `bd show <bead>`, and work that bead. Codex has no compaction recovery hook; existing follow-up `wf-494` tracks it.
+Codex has no compaction recovery hook; existing follow-up `wf-494` tracks it.
 
 - `start-worker.sh --kind codex` adds `--no-daemon`; without it, Codex runs its commands outside `hc`.
 - **Folder trust.** In a folder Codex has not trusted (a new worktree), startup blocks on a trust dialog and `start-worker.sh` exits 2 with `blocked`. Read it with `hc read <name>`, choose the option that trusts the assigned worktree with `hc keys`, and confirm the agent is `working` on the bead. Codex records the trust in `~/.codex/config.toml`; remove that entry when you remove a temporary review worktree.
 
 ## agy
 
-Worker and reviewer prompts tell agy to load `orchestrate-worker`, run `bd prime` and `bd show <bead>`, and work that bead. agy always runs a Gemini model. It has no compaction recovery hook.
+agy always runs a Gemini model. It has no compaction recovery hook.
 
 - **Launch:** `start-worker.sh --kind agy` passes the prompt through `-i`, so agy stays interactive; resume is `--conversation=<id>`. The herdr-app resume hook labels `resume=agy --conversation=<id>`.
 - **Folder trust.** In a folder agy has not trusted, startup blocks on "Antigravity CLI requires permission to read, edit, and execute files here" and `start-worker.sh` exits 2 with `blocked`. Select "Yes, I trust this folder" for the assigned worktree with `hc keys <name> enter`, then confirm the agent is `working` on the bead; if it is `idle` at turn 0, send the bead bootstrap pointer.
 
 ## copilot
 
-Worker and reviewer prompts tell Copilot to load `orchestrate-worker`, run `bd prime` and `bd show <bead>`, and work that bead. Copilot can run either family. It has no compaction recovery hook.
+Copilot can run either family. It has no compaction recovery hook.
 
 - **Launch:** `start-worker.sh --kind copilot` passes the prompt through `-i`; resume is `--resume=<id>`. The herdr-app resume hook labels `resume=copilot --resume=<id>`.
 - **Reviewer on another model** ([supervise.md](../../orchestrate-mode/references/supervise.md) step 2): read the model on the status line with `hc read r-<stem>`. When it is the worker's family, `hc interrupt r-<stem>`, type `/model` with `scripts/type-command.sh r-<stem> /model`, pick a model of the other family, confirm the status line shows it, and send the bead bootstrap pointer.

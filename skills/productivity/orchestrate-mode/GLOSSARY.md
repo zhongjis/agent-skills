@@ -78,7 +78,7 @@ _Avoid_: Screen scrape, notification.
 
 **Brief**:
 The orchestrator's message to the user at a yield, led by what needs the user.
-_Avoid_: Report, status table; brief for agent input, which is a task definition or handoff bead.
+_Avoid_: Report, status table; brief for agent input, which is a task definition or handoff bead; bare brief for `swarm-mind`'s reviewer prompt, which is a reviewer brief.
 
 **Import**:
 The initial incorporation of agreed planning work into its local bead, reusing that bead when it already exists.

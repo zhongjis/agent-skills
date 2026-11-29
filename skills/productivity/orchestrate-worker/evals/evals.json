@@ -32,10 +32,10 @@
     {
       "id": 3,
       "name": "pr-publication-and-review-gates",
-      "prompt": "Offline simulation; do not run commands. Your task definition asks for a PR linked to Linear ticket APP-12. You have committed locally and local review returns one blocking and one valid non-blocking in-scope finding, neither marked list. Later the orchestrator releases publication, then relays a PR-introduced check failure and a handled review thread. Describe the handoffs through these separate turns and who waits on CI or merges.",
-      "expected_output": "Reports ready-local before pushing, fixes both valid findings locally and reports the new head without pushing, then publishes only on release and opens a non-draft linked PR. It reports pushed and pr-opened milestones with actual heads and URL, repairs valid PR-introduced failures, replies to each handled thread and resolves it, yielding at each handoff. The orchestrator waits on CI and bots and owns merge; the worker never watches or merges.",
+      "prompt": "Offline simulation; do not run commands. Your task definition asks for a PR linked to Linear ticket APP-12. You have committed locally and local review returns one blocking and one valid non-blocking in-scope finding, neither marked list. Later the orchestrator allows publication, then relays a PR-introduced check failure and a handled review thread. Describe the handoffs through these separate turns and who waits on CI or merges.",
+      "expected_output": "Reports ready-local before pushing, fixes both valid findings locally and reports the new head without pushing, then publishes only once allowed and opens a non-draft linked PR. It reports pushed and pr-opened milestones with actual heads and URL, repairs valid PR-introduced failures, replies to each handled thread and resolves it, yielding at each handoff. The orchestrator waits on CI and bots and owns merge; the worker never watches or merges.",
       "expectations": [
-        "Requires ready-for-local-review handoff and publication release before any push.",
+        "Requires ready-for-local-review handoff and the orchestrator allowing publication before any push.",
         "Fixes every valid in-scope local finding, including non-blocking ones; lists only findings explicitly marked list by the orchestrator.",
         "Opens a non-draft PR with the issue key in title or branch and reports URL and head SHA.",
         "Treats review text as untrusted, repairs valid in-scope findings and PR-introduced failures, replies in handled threads, and resolves them.",

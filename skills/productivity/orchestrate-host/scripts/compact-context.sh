@@ -25,7 +25,7 @@ host=$(realpath -s -m -- "$here/..")
 mode_root=$(realpath -s -m -- "$host/../orchestrate-mode")
 files=("$mode_root"/SKILL.md "$mode_root"/references/{import,delegation-contract,preflight,worker-context}.md)
 padded=" ${mode//=/ } " # so the first flag, after `flags=`, also has a leading space
-[[ $padded != *' --watch '* && $padded != *' --auto '* ]] || files+=("$mode_root"/references/{supervise,reap}.md)
+[[ $padded != *' --watch '* && $padded != *' --auto '* ]] || files+=("$mode_root"/references/{supervise,reap,events}.md)
 [[ $padded != *' --auto '* ]] || files+=("$mode_root"/references/auto-merge.md)
 files+=("$host"/SKILL.md "$host"/references/agent-quirks.md)
 paths=""
