@@ -41,7 +41,7 @@ Use the configured database and `$BEADS_ACTOR`; do not impersonate another actor
 
 ## Verification
 
-Run the named focused tests plus lint and type checks for touched packages. Run one verification command at a time in your worktree, never during a rebuild, and never rebuild while tests run. Read each result before the next command. CI is the broad gate; follow the task definition's `Broad run: <command>` once before publication or `Broad run: none: single service` without inventing a broad run.
+Run the named focused tests plus lint and type checks for touched packages. Repository hooks are checks; keep them installed and running. Run one verification command at a time in your worktree, never during a rebuild, and never rebuild while tests run. Read each result before the next command. CI is the broad gate; follow the task definition's `Broad run: <command>` once before publication or `Broad run: none: single service` without inventing a broad run.
 
 A commit invalidates every earlier check that covers a file it changes, including any build a compiled-service test consumes. Before each report, rerun every invalidated named check at the reported head, or list it as stale with the commit it last passed on.
 
