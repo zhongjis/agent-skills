@@ -66,6 +66,9 @@ if [ "$kind" = pi ]; then
 	prompt+=" \$skill:orchestrate-worker"
 	for skill in ${skills[@]+"${skills[@]}"}; do prompt+=" $skill"; done
 	prompt+=' ulw'
+elif [[ $kind == claude && $name == r-* ]]; then
+	# Claude blocks the Skill tool for user-only skills (axis-review); a leading /<skill> runs them as if typed.
+	for skill in ${skills[@]+"${skills[@]}"}; do prompt="/${skill#\$skill:} $prompt"; done
 elif [[ $name == r-* ]]; then
 	# Other kinds need the review method named: the skills the review bead's design names.
 	for skill in ${skills[@]+"${skills[@]}"}; do prompt+=" Load the ${skill#\$skill:} skill and use it for this review."; done

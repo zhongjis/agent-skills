@@ -347,7 +347,11 @@ mapfile -d '' -t argv < "$tmp/argv"
 # shellcheck disable=SC2016 # literal Pi tokens
 [[ ${argv[*]} == *"BEADS_ACTOR=r-task ORCH_BEAD=$review_one"* && ${argv[-1]} == *"bd show $review_one"* && ${argv[-1]} == *' $skill:orchestrate-worker $skill:axis-review ulw' ]]
 [[ ${argv[-1]} != *'Load the axis-review skill and use it'* ]]
-for kind in claude codex agy copilot; do
+# Claude runs the user-only axis-review only from a leading /axis-review.
+check 0 'turn 1' env MODE=settled "$scripts/start-worker.sh" r-task "$tmp/wt-a" "$review_one" --kind claude
+mapfile -d '' -t argv < "$tmp/argv"
+[[ ${argv[-1]} == '/axis-review Load the orchestrate-worker skill, '* && ${argv[-1]} != *'Load the axis-review skill'* ]]
+for kind in codex agy copilot; do
 	check 0 'turn 1' env MODE=settled "$scripts/start-worker.sh" r-task "$tmp/wt-a" "$review_one" --kind "$kind"
 	mapfile -d '' -t argv < "$tmp/argv"
 	[[ ${argv[-1]} == *' Load the axis-review skill and use it for this review.' ]]
