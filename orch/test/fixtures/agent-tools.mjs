@@ -1,0 +1,62 @@
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { basename, join } from 'node:path';
+const dir=process.cwd(), file=join(dir,'terminals.json');
+const program=basename(process.argv[1]);
+const args=process.argv.slice(2), [cmd,target,...rest]=args;
+const val=(arg)=>args[args.indexOf(arg)+1];
+const log=(value)=>appendFileSync(join(dir,'agent.log'),JSON.stringify(value)+'\n');
+log([program,...args]);
+if(program==='agent-browser') { log(['namespace',process.env.AGENT_BROWSER_NAMESPACE]); process.exit(0); }
+if(program==='docker') {
+ const root=process.env.AGENT_COMPOSE;
+ if(root && cmd==='ps' && target==='-a') console.log(`mine\t${root}/app\nforeign\t${root}-other`);
+ else if(root && args.includes('--filter')) console.log(`${cmd}-${args.at(-1).split('=').at(-1)}`);
+ process.exit(0);
+}
+if(program==='ss'||program==='lsof') {
+ const listeners=process.env.AGENT_LISTENER??'';
+ if(program==='ss') console.log(listeners);
+ else if(args.includes('-iTCP')) console.log([...listeners.matchAll(/pid=(\d+)/g)].map(x=>x[1]).join('\n'));
+ else if(process.env.AGENT_LSOF_CWD && args.includes('-d') && listeners.includes(`pid=${val('-p')}`)) {
+  try { process.kill(Number(val('-p')),0);console.log('n'+(val('-p')===process.env.AGENT_OUTSIDE_PID?process.env.AGENT_OUTSIDE_CWD:process.env.AGENT_LSOF_CWD)); } catch { process.exit(1); }
+ }
+ process.exit(0);
+}
+if(program!=='hc') process.exit(0);
+const state=JSON.parse(readFileSync(file,'utf8'));
+const save=()=>{writeFileSync(file+'.tmp',JSON.stringify(state));renameSync(file+'.tmp',file);};
+const term=state.find(t=>t.address===target)??state.find(t=>t.name===target && t.state==='live')??state.find(t=>t.name===target);
+const fail=(msg,code=1)=>{console.error(msg);process.exit(code);};
+const print=(v)=>console.log(JSON.stringify(v));
+const fault=process.env.AGENT_FAULT;
+if(cmd==='ls') {
+ const pair=args.includes('--label')?val('--label'):undefined;
+ print({terminals:state.filter(t=>!pair||Object.entries(t.labels).some(([k,v])=>`${k}=${v}`===pair)).map(t=>({...t,status:t.status.state}))});
+} else if(cmd==='get') {
+ if(!term) fail('no such terminal',3);
+ if(fault==='vanish' && term.delivered) fail('vanished',3);
+ if(fault==='start-turn' && term.address.startsWith('new-') && !term.turn) { term.gets=(term.gets??0)+1; if(term.gets>=2) term.turn=1; save(); }
+ print(term);
+} else if(cmd==='run') {
+ if(fault==='before-launch') fail('launch failed before effect');
+ if(state.some(t=>t.state==='live' && t.name===val('--name'))) fail('name_taken');
+ const labels=Object.fromEntries(args.flatMap((v,i)=>v==='--label'?[args[i+1].split(/=(.*)/s).slice(0,2)]:[]));
+ const address=`new-${randomUUID()}`;
+ const t={address,name:val('--name'),cwd:val('--cwd'),parent:args.includes('--parent')?val('--parent'):null,labels,state:fault==='finished-launch'?'finished':'live',
+ argv:args.slice(args.indexOf('--')+1),turn:['start-turn','idle','trust','other-trust','hook','blocked'].includes(fault)?0:1,status:{state:['trust','other-trust','hook','blocked'].includes(fault)?'blocked':['idle','start-turn'].includes(fault)?'idle':'working'},screen:''};
+ state.push(t);save(); if(fault==='after-launch') fail('lost launch response');print({address});
+} else if(cmd==='send') {
+ if(!term||fault==='send-gone') fail('gone',3);
+ term.delivered=true;if(fault!=='stuck'){term.turn++;term.status.state='working';}save();if(fault==='after-send') fail('lost send response');
+} else if(cmd==='keys') {
+ if(!term || fault==='keys-fail') fail('invalid_params');
+ term.status.state='working';term.turn++;save();
+} else if(cmd==='read') {
+ console.log([fault==='hook'?'Trust startup hooks?':'Do you trust this folder?',fault==='other-trust'?term.cwd+'-foreign':term.cwd,'❯ 1. Yes, I trust this folder'].join('\n'));
+} else if(cmd==='label') {
+ if(!term) fail('gone',3); const [key,value]=rest[0].split(/=(.*)/s); term.labels[key]=value;save();
+} else if(cmd==='rm') {
+ if(!term) fail('gone',3);if(fault==='rm-fail') fail('rm failed');state.splice(state.indexOf(term),1);save();
+} else if(cmd==='kill') { if(!term) fail('gone',3);term.state='finished';save(); }
+else fail(`unexpected hc ${args}`);

@@ -1,8 +1,14 @@
 import { CommandError } from './adapters/exec.ts';
+import { modelFamily, reap, report, revive, send, slot, start, type } from './commands/agent.ts';
+import { decide, event } from './commands/decide.ts';
+import { handoff, importTicket, task } from './commands/intake.ts';
 import { context, detect, doctor, init, off, status } from './commands/session.ts';
 
-const commands = { detect, doctor, init, off, status, context } as const;
-const planned = ['next', 'decide', 'event', 'import', 'task', 'handoff', 'start', 'send', 'type', 'reap', 'revive', 'report', 'slot', 'model-family', 'watch', 'wait-until'] as const;
+const commands = {
+  detect, doctor, init, off, status, context, decide, event, import: importTicket, task, handoff,
+  start, send, type, reap, revive, report, slot, 'model-family': modelFamily,
+} as const;
+const planned = ['next', 'watch', 'wait-until'] as const;
 const usage = `usage: orch <${Object.keys(commands).join('|')}> [args]`;
 
 function implemented(command: string): command is keyof typeof commands {

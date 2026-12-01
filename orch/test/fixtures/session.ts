@@ -33,6 +33,7 @@ type FixtureState = {
   readonly failClose?: string;
   readonly failLabel?: boolean;
   readonly terminalLabels?: Readonly<Record<string, string>>;
+  readonly terminalStates?: Readonly<Record<string, string>>;
 };
 
 export function fixture(t: TestContext, seed: Partial<FixtureState> = {}) {

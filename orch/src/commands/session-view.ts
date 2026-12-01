@@ -41,7 +41,7 @@ function byCommentId(a: BeadComment['id'], b: BeadComment['id']): number {
   return 0;
 }
 
-function byCommentCreation(a: BeadComment, b: BeadComment): number {
+export function byCommentCreation(a: BeadComment, b: BeadComment): number {
   return compareText(commentStamp(a.created_at), commentStamp(b.created_at)) || byCommentId(a.id, b.id);
 }
 

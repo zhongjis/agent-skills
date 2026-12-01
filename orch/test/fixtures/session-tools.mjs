@@ -88,7 +88,7 @@ if (tool === 'bd') {
   } else if (command === 'get') {
     if (sub === 't-gone') fail('unknown terminal', 3);
     if (sub === 't-error') fail('hc offline', 4);
-    print({ status: { state: 'working' }, labels: state.terminalLabels ?? {} });
+    print({ state: state.terminalStates?.[sub] ?? 'live', ...(state.terminalStates?.[sub] === 'finished' ? {} : { status: { state: 'working' } }), labels: state.terminalLabels ?? {} });
   } else if (command === 'connect') {
     const request = JSON.parse(readFileSync(0, 'utf8'));
     if (request.method !== 'doc.get') fail('unexpected hc request');

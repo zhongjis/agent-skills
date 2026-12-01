@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { agentFixture } from '../fixtures/agent.ts';
+
+test('reap binds to the latest closed review round on a reused terminal', (t) => {
+  const f = agentFixture(t);
+  const reviewer = 'r-reused';
+  const first = f.create(reviewer);
+  const start = f.run(['start', reviewer, f.wt, first]);
+  const launch: unknown = JSON.parse(start.stdout);
+  assert.ok(launch && typeof launch === 'object' && 'address' in launch && typeof launch.address === 'string');
+  const { address } = launch;
+  f.bd(['close', first, '--actor', reviewer]);
+  const second = f.create(reviewer);
+  f.run(['send', reviewer, second, '--text-file', f.input('Review the second round'), '--last-reviewed', 'HEAD']);
+  f.bd(['close', second, '--actor', reviewer]);
+  const reap = (bead: string) => ['reap', '--reviewer', reviewer, '--bead', bead];
+  f.run(reap(first), {}, 1);
+  assert.equal(f.calls('rm').length, 0);
+  f.run(reap(second));
+  assert.equal(f.calls('rm').at(-1)?.[2], address);
+  f.run(reap(first), {}, 1);
+  assert.equal(f.calls('close', 'agent-browser').length, 1);
+});
+
+test('reap binds to a revived reviewer’s last closed round after its terminal is removed', (t) => {
+  const f = agentFixture(t);
+  const reviewer = 'r-revived';
+  const first = f.create(reviewer);
+  f.run(['start', reviewer, f.wt, first]);
+  const old = f.state().find(({ name }) => name === reviewer);
+  assert.ok(old);
+  f.save({ ...old, state: 'finished', labels: { ...old.labels, resume: 'pi --session s1' } });
+  f.bd(['close', first, '--actor', reviewer]);
+  const second = f.create(reviewer);
+  f.run(['send', reviewer, second, '--text-file', f.input('Review the second round'), '--last-reviewed', 'HEAD']);
+  const replacement = f.state().find(({ name }) => name === reviewer);
+  assert.ok(replacement && replacement.address !== old.address);
+  assert.match(f.history(second).at(-1)?.text ?? '', new RegExp(`^event=re-instruction-completed .* terminal=${replacement.address}$`));
+  f.bd(['close', second, '--actor', reviewer]);
+  f.save();
+  const failed = f.create(reviewer);
+  f.run(['start', reviewer, f.wt, failed], { AGENT_FAULT: 'blocked' }, 2);
+  assert.match(f.history(failed).at(-1)?.text ?? '', /result=blocked/);
+  f.save();
+  const reap = (bead: string) => ['reap', '--reviewer', reviewer, '--bead', bead];
+  f.run(reap(first), {}, 1);
+  f.run(reap(failed), {}, 1);
+  f.run(reap(second));
+  assert.equal(f.calls('close', 'agent-browser').length, 1);
+});

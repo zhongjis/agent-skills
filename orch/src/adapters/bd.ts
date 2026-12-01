@@ -21,6 +21,9 @@ export type Bead = {
   readonly assignee?: string;
   readonly key?: string;
   readonly session?: TerminalId;
+  readonly blockedReason?: string;
+  readonly blockedQuestion?: string;
+  readonly generation?: number;
   readonly evidence: readonly string[];
   readonly blockers: readonly BeadId[];
 };
@@ -64,7 +67,9 @@ export async function beads(args: readonly string[]): Promise<readonly Bead[]> {
       throw new CommandError('bd returned an invalid bead');
     }
     if (parent != null && !isBeadId(parent)) throw new CommandError(`invalid parent ID on ${id}`);
-    const { key, session } = record(metadata) ? metadata : {};
+    const { key, session, blocked_reason: blockedReason, blocked_question: question, gen } = record(metadata) ? metadata : {};
+    const blockedQuestion = typeof question === 'number' ? String(question) : question;
+    const generation = typeof gen === 'string' && /^[1-9]\d*$/.test(gen) ? Number(gen) : gen;
     if (key != null && key !== false && typeof key !== 'string') throw new CommandError(`invalid task key on ${id}`);
     const evidence = record(metadata) ? evidenceKeys.flatMap((name) => {
       const value = metadata[name];
@@ -88,6 +93,9 @@ export async function beads(args: readonly string[]): Promise<readonly Bead[]> {
       ...(typeof assignee === 'string' ? { assignee } : {}),
       ...(typeof key === 'string' ? { key } : {}),
       ...(isTerminalId(session) ? { session } : {}),
+      ...(typeof blockedReason === 'string' ? { blockedReason } : {}),
+      ...(typeof blockedQuestion === 'string' && blockedQuestion ? { blockedQuestion } : {}),
+      ...(typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0 ? { generation } : {}),
     };
   });
 }

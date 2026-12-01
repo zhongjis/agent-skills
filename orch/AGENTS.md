@@ -16,8 +16,13 @@
 - Use `bd` (at least 1.3.4) and `hc` from the caller's `PATH`. Keep event comments and context labels readable by herdr-app during rollout.
 - Worker- and reviewer-labelled terminals cannot run `init` or `off`. Local recovery state keeps active mode visible to `context orchestrator` during a beads outage without showing a stale task table. A pending `off` takes precedence; a healthy context read discards cached mode once the session is off.
 - `status --all-sessions` shows sessions with an active mode event. Inspect an off session by epic ID. `status --ready` lists nonclosed children whose blocking prerequisites are all closed.
+- Agent lifecycle commands persist terminal-effect receipts and hold ambiguous retries. Reuse `--op <id>` to retry the same `start`, `send`, or `type` effect; choose a new ID for a new effect. `report` uses the newest active assignment before `ORCH_BEAD`. Reviewer reap touches only the latest confirmed round's terminal and browser namespace, including after a revived reviewer exits. Full reap pins identities and lease tips, uses the named Git remote, and revalidates eligibility and scans resources while the checkout exists. Reap reports verified removals and flags potential orphaned Compose resources without deleting them by project name alone.
+- Intake pulls only the selected tracker issue and claims only through the first-dispatch helper. `task add` caps acceptance at 32 KiB because beads only accepts it as an argument. Handoff launches a top-level peer and confirms it is working before superseding source tasks.
+- `event` and `decide` serialize holds and answers under the owning session's lock. An in-terminal writer must match the bead's owning session when identified. User answers must name the current `question=` or `request=` explicitly. Only a user answer bound to the open question releases a needs-user hold. Every decision includes `by`, `q`, and `a`. Chat decisions require the owning terminal and a current request recorded as `request=<bead>:<kind>:<gen>:<n>` on an orchestrator `note` or `blocked` event. Panel decisions require no `HC_TERMINAL_ID`, resolve the session through the bead ancestry, and answer only the open needs-user question.
 
 ## Work Guidance
+
+- Verify the first-dispatch helper directly until `orch next` wires it. This covers the legacy pre-dispatch contract without exposing a second public dispatch command.
 
 - Use isolated fixtures for CLI tests; never write to the live beads database in verification.
 
