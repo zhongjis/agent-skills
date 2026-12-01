@@ -229,3 +229,100 @@ test('chat decision is fenced by session, generation and pending request identit
   assert.match(call(request).stderr, /stale answer/);
   assert.match(f.history(target).at(-1)?.text ?? '', /request=\S+ source=chat gen=2 by=user q=Accept this finding\? a=Fix it$/);
 });
+
+const judgmentAnswers = [
+  {
+    kind: 'cap-decision', panel: true,
+    facts: { cap: 'local', head: sha, nRounds: 2, mode: 'watch' },
+    answerSchema: { type: 'object', properties: { action: { type: 'string', enum: ['extend', 'proceed', 'hold'] } }, required: ['action'] },
+    invalid: 'restart', valid: 'hold',
+  },
+  {
+    kind: 'judge-review', panel: false,
+    facts: { head: sha, round: 1, findings: [{ id: 'finding-1' }], widen: 'ask' },
+    answerSchema: { type: 'object' },
+    invalid: JSON.stringify({ outcome: 'fix', findings: [{ id: 'finding-2', action: 'fix' }] }),
+    valid: JSON.stringify({ outcome: 'fix', findings: [{ id: 'finding-1', action: 'fix' }] }),
+  },
+  {
+    kind: 'abandon', panel: false,
+    facts: { prs: [], dependents: ['decision-dependent'] },
+    answerSchema: { type: 'object' },
+    invalid: JSON.stringify({ dependents: [] }),
+    valid: JSON.stringify({ dependents: [{ bead: 'decision-dependent', action: 'keep' }] }),
+  },
+] as const;
+
+for (const { kind, panel, facts, answerSchema, invalid, valid } of judgmentAnswers) {
+  test(`${kind} rejects an answer outside the issued options without consuming the request`, (t) => {
+    const f = decisionDb(t);
+    const target = f.create(`Typed ${kind}`, ['--metadata', JSON.stringify({ session: caller })]);
+    const request = `${target}:${kind}:1:0`;
+    const issue = f.run(['event', target, ...(panel ? ['blocked', 'reason=needs-user'] : ['note']),
+      `request=${request}`, `q=${kind}`, 'format=orch-judgment', '--body-file', '-'], {},
+    JSON.stringify({ id: request, bead: target, kind, gen: 1, n: 0, scope: JSON.stringify(facts), facts, answerSchema }));
+    assert.equal(issue.status, 0, issue.stderr);
+    const question = String(f.history(target).at(-1)?.id);
+    const call = (answer: string) => panel
+      ? f.run(['decide', '--bead', target, '--question', question, '--answer', answer, '--by', 'user', '--source', 'panel'], { HC_TERMINAL_ID: undefined })
+      : f.run(['decide', request, '--answer-file', '-'], {}, answer);
+    const refused = call(invalid);
+    assert.equal(refused.status, 1, refused.stderr);
+    assert.match(refused.stderr, /invalid answer.*answerSchema/);
+    assert.equal(f.history(target).length, 1);
+    if (panel) assert.equal(f.metadata(target)['blocked_question'], question);
+    const accepted = call(valid);
+    assert.equal(accepted.status, 0, accepted.stderr);
+    assert.match(f.history(target).at(-1)?.text ?? '', /^event=decided /);
+  });
+}
+
+const actorAnswers = [
+  {
+    kind: 'judge-review', facts: { head: sha, round: 1, widen: 'ask', findings: [{ id: 'finding-1' }] },
+    answerSchema: { type: 'object' }, answer: JSON.stringify({ outcome: 'widen', findings: [{ id: 'finding-1', action: 'fix' }] }),
+    event: 'note', expected: 1,
+  },
+  {
+    kind: 'abandon', facts: { prs: [], dependents: ['decision-dependent'] },
+    answerSchema: { type: 'object' }, answer: JSON.stringify({ dependents: [{ bead: 'decision-dependent', action: 'keep' }] }),
+    event: 'note', expected: 1,
+  },
+  {
+    kind: 'cap-decision', facts: { cap: 'bot', head: sha, nRounds: 2, mode: 'watch' },
+    answerSchema: { type: 'object', properties: { action: { type: 'string', enum: ['hold', 'proceed'] } } }, answer: 'hold',
+    event: 'note', expected: 1,
+  },
+  {
+    kind: 'cap-decision', facts: { cap: 'bot', head: sha, nRounds: 2, mode: 'watch' },
+    answerSchema: { type: 'object', properties: { action: { type: 'string', enum: ['hold', 'proceed'] } } }, answer: 'hold',
+    event: 'blocked', expected: 1,
+  },
+  {
+    kind: 'cap-decision', facts: { cap: 'bot', head: sha, nRounds: 2, mode: 'auto' },
+    answerSchema: { type: 'object', properties: { action: { type: 'string', enum: ['hold'] } } }, answer: 'hold',
+    event: 'note', expected: 0,
+  },
+] as const;
+
+for (const { kind, facts, answerSchema, answer, event, expected } of actorAnswers) {
+  test(`${'mode' in facts ? `${facts.mode} ` : ''}${kind} ${event} ${expected === 0 ? 'accepts' : 'rejects'} an orchestrator decision`, (t) => {
+    const f = decisionDb(t);
+    const target = f.create(`Typed ${kind}`, ['--metadata', JSON.stringify({ session: caller })]);
+    const request = `${target}:${kind}:1:0`;
+    const issue = f.run(['event', target, event, ...(event === 'blocked' ? ['reason=needs-user'] : []),
+      `request=${request}`, `q=${kind}`, 'format=orch-judgment', '--body-file', '-'], {},
+    JSON.stringify({ id: request, bead: target, kind, gen: 1, n: 0, scope: JSON.stringify(facts), facts, answerSchema }));
+    assert.equal(issue.status, 0, issue.stderr);
+    const result = f.run(['event', target, 'decided', `request=${request}`, 'by=orchestrator', `q=${kind}`, `a=${answer}`]);
+    assert.equal(result.status, expected, result.stderr);
+    if (expected === 1) assert.match(result.stderr, event === 'blocked' ? /stale answer/ : /requires by=user/);
+    assert.equal(f.history(target).length, expected === 0 ? 2 : 1);
+    if (event === 'blocked') assert.equal(f.metadata(target)['blocked_reason'], 'needs-user');
+    if (kind === 'judge-review') {
+      const user = f.run(['decide', request, '--answer-file', '-'], {}, answer);
+      assert.equal(user.status, 0, user.stderr);
+      assert.match(f.history(target).at(-1)?.text ?? '', /by=user/);
+    }
+  });
+}

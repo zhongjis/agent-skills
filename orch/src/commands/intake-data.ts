@@ -54,6 +54,9 @@ export type IntakeBead = {
   readonly id: BeadId;
   readonly title: string;
   readonly description: string;
+  readonly acceptance: string;
+  readonly design: string;
+  readonly created: string;
   readonly status: string;
   readonly assignee: string;
   readonly issueType: string;
@@ -93,8 +96,9 @@ export async function readBeads(args: readonly string[]): Promise<readonly Intak
     if (!object(metadata)) throw new CommandError('invalid bead metadata');
     return {
       id: row['id'], title: row['title'], status: row['status'], deps, parents: [...parents], labels, metadata,
-      description: field(row, 'description'), assignee: field(row, 'assignee'), issueType: field(row, 'issue_type'),
-      ref: field(row, 'external_ref'), updated: field(row, 'updated_at'),
+      description: field(row, 'description'), acceptance: field(row, 'acceptance_criteria'), design: field(row, 'design'),
+      assignee: field(row, 'assignee'), issueType: field(row, 'issue_type'),
+      ref: field(row, 'external_ref'), created: field(row, 'created_at'), updated: field(row, 'updated_at'),
     };
   });
 }

@@ -10,7 +10,8 @@ const usage = 'usage: orch import <linear|jira|github> <url> [--key <key>] [--bl
 type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
-type ImportContext = ImportOptions & { readonly epic: BeadId; readonly actor: string };
+type Claim = { readonly worker: string; readonly mode?: string };
+type ImportContext = ImportOptions & { readonly epic: BeadId; readonly actor: string; readonly dispatch?: { readonly bead: BeadId; readonly mode: string } };
 
 async function ticket(tracker: string, ref: string): Promise<Ticket> {
   switch (tracker) {
@@ -103,7 +104,7 @@ async function attachToSession(bead: IntakeBead, epic: IntakeBead, context: Impo
   if (old.some((parent) => parent === context.adopt)) await addComment(bead.id, context.actor, `event=adopted from=${context.adopt}`);
 }
 
-async function claim(bead: IntakeBead, worker: string, key: string): Promise<BeadId> {
+async function claim(bead: IntakeBead, key: string, { worker, mode }: Claim): Promise<BeadId> {
   requireUnclaimed(bead);
   if (bead.status === 'closed') throw new CommandError(`not ready: ${bead.id} is closed; no claim`);
   if (bead.metadata['batch'] === true) throw new CommandError('batch parents are never claimed');
@@ -121,12 +122,13 @@ async function claim(bead: IntakeBead, worker: string, key: string): Promise<Bea
     }
   }
   try {
-    await bd(['update', bead.id, '--claim', '--actor', worker]);
+    await bd(['update', bead.id, '--claim', '--actor', worker,
+      ...(bead.metadata['key'] === key ? [] : ['--set-metadata', `key=${key}`]),
+      ...(mode === undefined || bead.metadata['mode'] === mode ? [] : ['--set-metadata', `mode=${mode}`])]);
   } catch (error) {
     if (!(error instanceof CommandError)) throw error;
     throw new CommandError(`race: claim failed for ${bead.id}: ${error.message}`, error.code);
   }
-  if (bead.metadata['key'] !== key) await bd(['update', bead.id, '--set-metadata', `key=${key}`, '--actor', worker]);
   return bead.id;
 }
 
@@ -143,7 +145,9 @@ async function restoreFollowUp(before: IntakeBead, actor: string): Promise<void>
 }
 
 async function importLocked(input: Ticket, epic: IntakeBead, context: ImportContext): Promise<BeadId> {
+  const expected = context.dispatch?.bead;
   const exact = await byRef(input.ref);
+  if (expected !== undefined && exact?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13);
   const drafts = context.blocker ? [] : (await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
     '--metadata-field', `key=${context.key}`])).filter((row) => !row.ref);
   if (drafts.length > 1) throw new CommandError(`ambiguous local key: ${context.key}`);
@@ -165,6 +169,7 @@ async function importLocked(input: Ticket, epic: IntakeBead, context: ImportCont
   } finally {
     if (followUp) await restoreFollowUp(followUp, context.actor);
   }
+  if (expected !== undefined && after.id !== expected) throw new CommandError(`pull changed bead identity for ${expected}`, 13);
   if (before && (before.title !== after.title || before.description !== after.description)) {
     const body = (item: IntakeBead) => JSON.stringify({ title: item.title, description: item.description });
     await addComment(after.id, context.actor, `event=note detail=remote body changed before dispatch\nBefore: ${body(before)}\nAfter: ${body(after)}`);
@@ -179,7 +184,10 @@ async function importLocked(input: Ticket, epic: IntakeBead, context: ImportCont
     await addComment(current.id, context.actor, 'event=blocked reason=remote-closed');
     throw new CommandError(`remote closed: ${current.id} blocked; ask user before dispatch`);
   }
-  return claim(current, context.worker, context.key);
+  const previousMode = before?.metadata['mode'];
+  // A native pull can remove local metadata. Restore the pre-pull mode as part of the claim.
+  const mode = context.dispatch && (typeof previousMode === 'string' ? previousMode : context.dispatch.mode);
+  return claim(current, context.key, { worker: context.worker, ...(mode === undefined ? {} : { mode }) });
 }
 
 async function runImport(tracker: string, ref: string, options: ImportOptions): Promise<BeadId> {
@@ -217,23 +225,33 @@ export function repullAndClaim(input: { readonly tracker: Tracker; readonly url:
   return runImport(input.tracker, input.url, { key: input.key, worker: input.worker, adopt: '', blocker: false });
 }
 
+// Caller holds the epic and database locks and has verified the epic owner.
+export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string; readonly bead: BeadId; readonly mode: string }, epic: IntakeBead, actor: string): Promise<BeadId> {
+  checkWorker(input.worker, input.key);
+  return importLocked(await ticket(input.tracker, input.url), epic,
+    { key: input.key, worker: input.worker, epic: epic.id, actor, adopt: '', blocker: false, dispatch: input });
+}
+
+export async function claimLocalTaskLocked(bead: IntakeBead, epic: BeadId, assignment: Claim): Promise<BeadId> {
+  const parent = bead.parents[0];
+  if (parent !== epic && !(parent && (await show(parent)).parents.includes(epic))) {
+    throw new CommandError(`${bead.id} is not in ${epic}`);
+  }
+  const key = field(bead.metadata, 'key');
+  if (!slug(key)) throw new CommandError(`missing task key on ${bead.id}`);
+  checkWorker(assignment.worker, key);
+  if (bead.ref && /^https:\/\/(linear\.app\/|github\.com\/)|\/browse\/[A-Z0-9]+-\d+$/.test(bead.ref)) {
+    throw new CommandError('tracker work must be re-pulled before claim');
+  }
+  return claim(bead, key, typeof bead.metadata['mode'] === 'string' ? { worker: assignment.worker } : assignment);
+}
+
 export async function claimLocalTask(input: { readonly bead: BeadId; readonly worker: string }): Promise<BeadId> {
-  const { actor, terminal } = await caller();
+  const { terminal } = await caller();
   const epic = sessionId();
   return withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
     const bead = await show(input.bead);
     await openEpic(epic, terminal);
-    const parent = bead.parents[0];
-    if (parent !== epic && !(parent && (await show(parent)).parents.includes(epic))) {
-      throw new CommandError(`${bead.id} is not in ${epic}`);
-    }
-    const key = field(bead.metadata, 'key');
-    if (!slug(key)) throw new CommandError(`missing task key on ${bead.id}`);
-    checkWorker(input.worker, key);
-    if (bead.ref && /^https:\/\/(linear\.app\/|github\.com\/)|\/browse\/[A-Z0-9]+-\d+$/.test(bead.ref)) {
-      throw new CommandError('tracker work must be re-pulled before claim');
-    }
-    if (actor === input.worker) throw new CommandError('claim actor must be the worker');
-    return claim(bead, input.worker, key);
+    return claimLocalTaskLocked(bead, epic, input);
   });
 }

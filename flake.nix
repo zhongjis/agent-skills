@@ -31,6 +31,7 @@
           git
           gh
           jq
+          yq-go
           python3
           bash
           coreutils

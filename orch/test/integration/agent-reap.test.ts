@@ -91,6 +91,81 @@ test('merged full reap validates authoritative ready/merge ordering, cleanliness
  assert.ok(f.local('kept')&&f.upstream('kept'));assert.equal(f.state().length,1);assert.match(f.history(f.b).at(-1)?.text??'',/sibling-branches/);
  f.run(f.args); // closed task whose worktree and branch are already gone
 });
+test('full reap uses ordered legacy ready for a scoped merge without borrowing another PR head', (t) => {
+  const f = setup(t), base = f.git(f.repo, 'rev-parse', 'HEAD');
+  writeFileSync(join(f.wt, 'feature.txt'), 'feature');
+  f.git(f.wt, 'add', 'feature.txt');
+  f.git(f.wt, 'commit', '-qm', 'feature');
+  const tip = f.git(f.wt, 'rev-parse', 'HEAD');
+  f.git(f.repo, 'merge', '-q', '--squash', 'feature');
+  f.git(f.repo, 'commit', '-qm', 'squash feature');
+  const sha = f.git(f.repo, 'rev-parse', 'HEAD');
+  f.git(f.repo, 'push', '-q', 'origin', 'main', 'feature');
+  f.close(); f.set('merged_sha', sha);
+
+  const merge = `event=merged pr=https://example.invalid/project/pull/1 merged_sha=${sha}`;
+  const ready = `event=ready head=${tip}`;
+  f.comment(`event=ready pr=https://example.invalid/project/pull/2 head=${tip}`);
+  f.comment(merge);
+  assert.match(f.run(f.args, {}, 1).stderr, /no usable orchestrator merged head/);
+  f.comment(ready);
+  assert.match(f.run(f.args, {}, 1).stderr, /no usable orchestrator merged head/);
+  f.comment(`event=ready pr=https://example.invalid/project/pull/3 head=${base}`);
+  f.comment(`event=merged pr=https://example.invalid/project/pull/3 merged_sha=${sha}`);
+  assert.match(f.run(f.args, {}, 1).stderr, /branch has commits after the merged head/);
+  f.comment(merge);
+  assert.match(f.run(f.args, {}, 1).stderr, /no usable orchestrator merged head/);
+
+  f.comment(ready);
+  f.comment(merge);
+  f.run(f.args);
+  assert.ok(!existsSync(f.wt) && !f.local('feature') && !f.upstream('feature'));
+});
+test('full reap uses the primary squash proof without ready when a sibling merged last', (t) => {
+  const f = setup(t);
+  f.git(f.repo, 'switch', '-qc', 'release');
+  const commit = (file: string) => {
+    writeFileSync(join(f.wt, file), file);
+    f.git(f.wt, 'add', file);
+    f.git(f.wt, 'commit', '-qm', file);
+    return f.git(f.wt, 'rev-parse', 'HEAD');
+  };
+  const squash = (branch: string) => {
+    f.git(f.repo, 'merge', '-q', '--squash', branch);
+    f.git(f.repo, 'commit', '-qm', `squash ${branch}`);
+    return f.git(f.repo, 'rev-parse', 'HEAD');
+  };
+  f.git(f.wt, 'switch', '-qc', 'sibling');
+  const sibling = commit('sibling.txt');
+  f.git(f.wt, 'switch', '-qc', 'kept', 'main');
+  const kept = commit('kept.txt');
+  f.git(f.wt, 'switch', '-q', 'feature');
+  const tip = commit('feature.txt');
+  const primaryMerge = squash('feature'), siblingMerge = squash('sibling');
+  assert.notEqual(tip, primaryMerge);
+  f.git(f.repo, 'push', '-q', 'origin', 'feature', 'sibling', 'kept', 'release');
+  f.close(); f.set('merged_sha', primaryMerge);
+  const primary = 'pr=https://example.invalid/project/pull/1';
+  const merged = `event=merged ${primary} target=release merged_sha=${primaryMerge}`;
+  f.comment(`${merged} head=${tip}`, 'w-worker');
+  f.run(f.args, {}, 1);
+  f.comment(`${merged} head=${tip.slice(0, 12)}`);
+  f.run(f.args, {}, 1);
+  f.comment(`${merged} head=${f.git(f.repo, 'rev-parse', 'main')}`);
+  assert.match(f.run(f.args, {}, 1).stderr, /branch has commits after the merged head/);
+  f.comment(`${merged.replace('target=release', 'target=main')} head=${tip}`);
+  assert.match(f.run(f.args, {}, 1).stderr, /no verified merge on main/);
+  f.comment(`${merged} head=${tip}`);
+  f.comment(`event=ready pr=https://example.invalid/project/pull/2 head=${kept}`);
+  f.comment(`event=merged pr=https://example.invalid/project/pull/3 merged_sha=${siblingMerge} target=release`);
+  f.comment(`event=merged pr=https://example.invalid/project/pull/4 head=${sibling} merged_sha=${siblingMerge} target=release`);
+  f.set('merged_sha', siblingMerge);
+  const out = f.run(f.args);
+  assert.match(out.stdout, /kept branch kept/);
+  assert.ok(!existsSync(f.wt) && !f.local('feature') && !f.upstream('feature'));
+  assert.ok(!f.local('sibling') && !f.upstream('sibling'));
+  assert.ok(f.local('kept') && f.upstream('kept'));
+});
 for (const late of [false, true]) test(`reap keeps a proven sibling checked out ${late ? 'at branch deletion' : 'after planning'}`, (t) => {
   const f = setup(t), tip = f.git(f.wt, 'rev-parse', 'HEAD');
   f.git(f.wt, 'switch', '-qc', 'sibling');

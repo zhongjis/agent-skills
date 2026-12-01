@@ -6,9 +6,9 @@ import type { TestContext } from 'node:test';
 import { actor, caller, decisionDb } from './decision-db.ts';
 
 export { actor, caller };
-export type Snapshot = {address:string;name:string;cwd:string;state:string;status:{state:string;app?:string};labels:Record<string,string>;argv:string[];turn:number;parent?:string};
-export function agentFixture(t: TestContext) {
-  const db=decisionDb(t), {dir,bin}=db;
+export type Snapshot = {address:string;name:string;cwd:string;state:string;status:{state:string;app?:string};labels:Record<string,string>;argv:string[];turn:number;parent?:string;screen?:string};
+export function agentFixture(t: TestContext, options?: { readonly commandTimeout?: number }) {
+  const db=decisionDb(t, options), {dir,bin}=db;
   const mock=readFileSync(new URL('./agent-tools.mjs',import.meta.url),'utf8');
   for(const name of ['hc','pi','claude','agy','copilot','codex','agent-browser','ss','docker','lsof']) writeFileSync(join(bin,name),`#!${process.execPath}\n${mock}`,{mode:0o755});
   const repo=join(dir,'repo'), wt=join(dir,'checkout with spaces');

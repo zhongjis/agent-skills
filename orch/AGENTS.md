@@ -12,7 +12,7 @@
 
 - Run TypeScript directly with Node 24 type stripping; do not add runtime npm dependencies.
 - Execute external tools with argv arrays, never through a shell. Pass long input by stdin or file.
-- Keep state under `$HOME/.local/state/orch` (`ORCH_STATE_DIR` for tests). Acquire locks in target, epic or bead, then repo order.
+- Keep state under `$HOME/.local/state/orch` (`ORCH_STATE_DIR` for tests). Acquire locks in target, terminal session, epic or bead, then repo order.
 - Use `bd` (at least 1.3.4) and `hc` from the caller's `PATH`. Keep event comments and context labels readable by herdr-app during rollout.
 - Worker- and reviewer-labelled terminals cannot run `init` or `off`. Local recovery state keeps active mode visible to `context orchestrator` during a beads outage without showing a stale task table. A pending `off` takes precedence; a healthy context read discards cached mode once the session is off.
 - `status --all-sessions` shows sessions with an active mode event. Inspect an off session by epic ID. `status --ready` lists nonclosed children whose blocking prerequisites are all closed.
@@ -22,7 +22,11 @@
 
 ## Work Guidance
 
-- Verify the first-dispatch helper directly until `orch next` wires it. This covers the legacy pre-dispatch contract without exposing a second public dispatch command.
+- Keep `src/state/` free of I/O. `orch next` reconciles against live evidence; `--dry-run` does not write decisions, receipts, reservations, or the cursor. `orch watch` only reads the cursor.
+- Track or publish PRs only for an explicit merge delivery. Bind each PR to the recorded source checkout’s GitHub origin and the task’s target branch, then recheck under the target lock before PR mutations. Exact-head merge requires all eleven gates, including readiness for the observed bot convergence hash. Track review evidence per PR head so sibling changes cannot invalidate or substitute it.
+- Retry disagreeing GitHub snapshots once; persistent disagreement is pending for that PR, not merge evidence. Watch target-gate clearance in both watch and auto modes.
+- Run off-HEAD PR reviews from a pinned detached checkout; keep the worker checkout unchanged. Record an agreed published PR-body edit as applied only after checking the exact requested block in GitHub.
+- Retain the cross-session target reservation until verified release or an explicit decision for that PR and merge SHA. Pause bound running dependents while the release is held. Run task-defined deploy checks as argv, never shell text.
 
 - Use isolated fixtures for CLI tests; never write to the live beads database in verification.
 

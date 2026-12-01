@@ -8,10 +8,12 @@ import { delimiter, join, resolve } from 'node:path';
 
 export class CommandError extends Error {
   readonly code: number;
+  readonly stdout: string;
 
-  constructor(message: string, code = 1) {
+  constructor(message: string, code = 1, stdout = '') {
     super(message);
     this.code = code;
+    this.stdout = stdout;
   }
 }
 
@@ -19,17 +21,18 @@ export type RunOptions = {
   readonly input?: string;
   readonly cwd?: string;
   readonly env?: NodeJS.ProcessEnv;
+  readonly signal?: AbortSignal | undefined;
 };
 
 const lockScope = new AsyncLocalStorage<{ readonly signal: AbortSignal; readonly children: Set<ChildProcess> }>();
 
 export function run(command: string, args: readonly string[], options: RunOptions = {}): Promise<string> {
   const scope = lockScope.getStore();
-  const signal = scope?.signal;
+  const signal = scope && options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope?.signal ?? options.signal;
   signal?.throwIfAborted();
   return new Promise((done, fail) => {
-    const child = spawn(command, args, { cwd: options.cwd, env: options.env, detached: !!scope });
-    // A locked command leads its own process group, including foreground script children.
+    // A cancellable command leads its own process group, including foreground script children.
+    const child = spawn(command, args, { cwd: options.cwd, env: options.env, detached: signal !== undefined });
     const terminate = () => {
       if (child.pid === undefined || child.pid <= 1) return;
       try {
@@ -45,7 +48,7 @@ export function run(command: string, args: readonly string[], options: RunOption
     let failure: Error | undefined;
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => { output += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
-    child.once('error', (error) => { failure = new CommandError(`${command}: ${error.message}`); });
+    child.once('error', (error) => { failure = new CommandError(`${command}: ${error.message}`, 125); });
     child.stdin.on('error', (error) => {
       if (!('code' in error && error.code === 'EPIPE')) failure ??= error;
     });
@@ -55,7 +58,7 @@ export function run(command: string, args: readonly string[], options: RunOption
       if (signal?.aborted) fail(signal.reason);
       else if (failure) fail(failure);
       else if (code === 0) done(output);
-      else fail(new CommandError(stderr.trim() || output.trim() || `${command} exited with ${termination ?? code}`, code ?? 1));
+      else fail(new CommandError(stderr.trim() || output.trim() || `${command} exited with ${termination ?? code}`, code ?? 125, output));
     });
     child.stdin.end(options.input);
   });
@@ -102,15 +105,17 @@ watcher.join()
 `;
 
 type LockScopes = {
+  readonly session?: string;
   readonly target?: { readonly repo: string; readonly branch: string };
   readonly group?: { readonly kind: 'epic' | 'bead'; readonly id: string };
   readonly repo?: string;
 };
 
 export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const { target, group, repo } = scopes;
+  const { target, session, group, repo } = scopes;
   const names = [
     ...(target ? [`target-${sha256(JSON.stringify([target.repo, target.branch]))}`] : []),
+    ...(session ? [`epic-${sha256(`session:${session}`)}`] : []),
     ...(group ? [`${group.kind}-${sha256(group.id)}`] : []),
     ...(repo ? [`repo-${sha256(repo)}`] : []),
   ];

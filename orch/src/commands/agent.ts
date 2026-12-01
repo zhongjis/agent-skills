@@ -10,6 +10,7 @@ import { git } from '../adapters/git.ts';
 import { hc, isTerminalId, type TerminalId } from '../adapters/hc.ts';
 import { agent, argvParts, available, caller, clearIntent, complete, encode, id, intent, key, kindOf, line, maybeTerminal, object, pending, refuse, replacement, scope, sent, str, task, type Terminal } from './agent-data.ts';
 import { bootstrap, confirm, launchGuards, launchWorker, resume, skills, stamp } from './agent-launch.ts';
+import { show } from './intake-data.ts';
 import { eventField } from './session-fence.ts';
 export { start, revive } from './agent-launch.ts';
 export { slot } from './agent-data.ts';
@@ -81,16 +82,20 @@ function oldAddress(value:unknown) {
   const raw:unknown=typeof value==='string'?JSON.parse(value):value;
   return object(raw) && isTerminalId(raw['address']) ? raw['address'] : undefined;
 }
-export async function send(args: readonly string[]) {
+export type PausedTurn = { readonly terminal: TerminalId; readonly turn: number };
+export async function send(args: readonly string[], paused?: PausedTurn) {
   const {positionals,values:v}=parseArgs({args:[...args],allowPositionals:true,options:{'text-file':{type:'string'},worktree:{type:'string'},'new-context':{type:'boolean'},'last-reviewed':{type:'string'},op:{type:'string'}}});
   if(positionals.length!==2 || !v['text-file'] || (v.op!==undefined && !v.op.trim())) refuse('usage: orch send <name> <bead> --text-file <file|-> [--op id]');
   const name=agent(positionals[0]), bead=id(positionals[1]), owner=await caller();
-  const initial=await missing(name); validateTarget(initial,owner,name);
+  const initial=paused ? undefined : await missing(name);
+  if (initial) validateTarget(initial,owner,name);
+  const worktree=initial?.cwd ?? str((await task(bead)).meta['worktree']);
+  if (!worktree) refuse(`no recorded worktree for paused task ${bead}`,2);
   const text=await body(v['text-file']);
   if(!text.trim()) refuse('empty instruction');
   if(/^\s*\//.test(text)) refuse('slash command: use orch type',2);
-  const cwd=await realpath(v.worktree ?? initial.cwd);
-  if (cwd!==await realpath(initial.cwd)) refuse('worktree does not match the terminal');
+  const cwd=await realpath(v.worktree ?? worktree);
+  if (cwd!==await realpath(worktree)) refuse('worktree does not match the terminal');
   await withLocks(await scope(owner,cwd),async(signal)=>{
     const inputs = [text, v['last-reviewed'] ?? '', !!v['new-context'], cwd];
     const t=await task(bead), receipt=key(t,'send',name,v.op===undefined ? inputs : [v.op]);
@@ -103,6 +108,7 @@ export async function send(args: readonly string[]) {
       refuse('send --op was already used with different send inputs',2);
     }
     const leftover=pending(t,receipt);
+    if (paused && t.meta['worktree']!==worktree) refuse(`worktree changed for paused task ${bead}`,2);
     if(completed) { if(leftover) await clearIntent(t); return; }
     const finish = async (target: TerminalId, restarting: boolean) => {
       if (restarting && name.startsWith('r-')) {
@@ -111,7 +117,7 @@ export async function send(args: readonly string[]) {
       }
       await complete(t,receipt);
       await stamp(target,'re-instructed');
-      console.log(`agent ${name}: ${restarting?'working':'sent'}`);
+      if (!paused) console.log(`agent ${name}: ${restarting?'working':'sent'}`);
     };
     const recovered=await replacement(receipt);
     if(recovered) {
@@ -124,14 +130,20 @@ export async function send(args: readonly string[]) {
     }
     if(leftover) refuse(`unknown-state: no send completion proof for ${receipt}`,2);
     const term=await missing(name); validateTarget(term,owner,name);
+    if (paused && (t.status !== 'in_progress' || t.assignee !== name || term.address !== paused.terminal || term.turn !== paused.turn ||
+      term.state !== 'live' || (term.status !== 'idle' && term.status !== 'done') || await realpath(term.cwd) !== cwd)) {
+      refuse(`paused worker turn no longer matches ${bead}`, 2);
+    }
     await available(owner,name);
     let base='';
     if(name.startsWith('r-')) {
       if(!v['last-reviewed']) refuse('reviewer requires --last-reviewed <commit>',3);
       try { base=(await git(['rev-parse','--verify','--end-of-options',`${v['last-reviewed']}^{commit}`],{cwd})).trim(); }
       catch(error) { if(error instanceof CommandError) refuse('last-reviewed is not a commit',3); throw error; }
-      try { await git(['merge-base','--is-ancestor',base,'HEAD'],{cwd}); }
-      catch(error) { if(error instanceof CommandError && error.code===1) refuse('last-reviewed is not an ancestor of HEAD',3); throw error; }
+      const review = t.meta['orch_review'];
+      const pinned = object(review) && (review['reviewPr'] || review['fallbackPr']) && /^[0-9a-f]{40}$/.test(str(review['head'])) ? str(review['head']) : 'HEAD';
+      try { await git(['--no-replace-objects','merge-base','--is-ancestor',base,pinned],{cwd}); }
+      catch(error) { if(error instanceof CommandError && error.code===1) refuse(`last-reviewed is not an ancestor of ${pinned}`,3); throw error; }
     } else if(v['last-reviewed']) refuse('only reviewers accept --last-reviewed');
     if(t.assignee!==name || (name.startsWith('r-') && t.status!=='in_progress')) refuse(`bead ${bead} not assigned in progress to ${name}`,3);
     if(term.state==='live' && (term.status==='blocked' || term.status==='error')) refuse(`agent ${name}: blocked`,2);
@@ -144,6 +156,13 @@ export async function send(args: readonly string[]) {
     const context=v['new-context'] || restarting;
     const pointer=`${context ? `Load the orchestrate-worker skill, run bd prime and bd show ${bead}. ` : ''}${base?`Use review bead ${bead} for all reads, notes and reports; ignore older ORCH_BEAD. Read its design with bd show ${bead}. `:''}Read the event=re-instructed comment with receipt=${receipt} and agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
     const reload=context && !restarting && l.kind==='claude' && base ? skills(t).map(s=>typed(`/${s.slice(7)}`)) : [];
+    if (paused) {
+      const current=await show(bead);
+      const prerequisites=await Promise.all(current.deps.filter(({ type }) => type==='blocks').map(({ id }) => show(id)));
+      const hold=[current,...prerequisites].find(({ metadata }) => metadata['orch_shared_release']!==undefined ||
+        metadata['blocked_reason']==='shared' || metadata['blocked_reason']==='needs-user');
+      if (hold) refuse(`cannot resume paused task ${bead}: ${hold.id} is held`,2);
+    }
     await intent(t,{receipt,owner},term);
     if(!recorded) await addComment(bead,`o-${owner}`,`${prefix}agent=${name}${base?` bead=${bead} last-reviewed=${base}`:''}${restarting?` session=${encode(l.session)} kind=${l.kind} worktree=${encode(cwd)}`:` terminal=${term.address}`}\n\n${signature ? `${signature}\n\n` : ''}${base?`Review scope for this round (supersedes any scope in the following instructions): ${base}..HEAD\n\n`:''}${text}`);
     let target=term.address;

@@ -39,29 +39,60 @@ async function port(root:string,dest:string,tip:string) {
     await git(['apply','-R','--check'],{cwd:checkout,input:patch});
   } finally { await rm(dir,{recursive:true,force:true}); }
 }
+const matchesHead = (tip: string, head: string) => head.length === 40 ? tip === head : tip.startsWith(head);
 async function mergedProof(repo:string,tip:string,{ t, events }: { readonly t: Task; readonly events: History }) {
-  const merged=str(t.meta['merged_sha']), base=str(t.meta['base']).split('@')[0]?.replace(/^origin\//,'');
-  if(!base || base.startsWith('-') || !/^[0-9a-f]{40}$/.test(merged)) refuse('no verified merge on base');
-  await gitAt(repo,'check-ref-format',`refs/heads/${base}`);
-  await gitAt(repo,'fetch','-q','origin',`refs/heads/${base}`);
-  const baseSha=await gitAt(repo,'rev-parse','FETCH_HEAD');
-  if(!await succeeds(gitAt(repo,'merge-base','--is-ancestor',merged,baseSha))) refuse(`no verified merge on ${base}`);
-  let latest:string|undefined, primary:string|undefined;
-  const heads=new Set<string>();
-  for(const e of events) {
-    if(!e.trusted) continue;
-    if(e.name==='ready') {
-      const head = e.field('head');
-      if (head && /^[a-f0-9]{7,40}$/.test(head)) latest = head;
-      continue;
-    }
-    const sha=e.field('merged_sha');
-    if(e.name!=='merged' || !sha || !/^[a-f0-9]{40}$/.test(sha)) continue;
-    if(sha===merged) primary=latest;
-    if(latest && /^[a-f0-9]{7,40}$/.test(latest) && await succeeds(gitAt(repo,'merge-base','--is-ancestor',sha,baseSha))) heads.add(latest);
+  const merged = str(t.meta['merged_sha']);
+  const base = str(t.meta['base']).split('@')[0]?.replace(/^origin\//, '') ?? '';
+  const fullSha = /^[a-f0-9]{40}$/;
+  if (!fullSha.test(merged)) refuse('no verified merge on base');
+  const ready = new Map<string | undefined, string>();
+  const proofs: { readonly sha: string; readonly head: string | undefined; readonly target: string }[] = [];
+  let primary: (typeof proofs)[number] | undefined;
+  for (const e of events) {
+    if (!e.trusted) continue;
+    const pr = e.field('pr');
+    const head = e.field('head');
+    if (e.name === 'ready' && head && /^[a-f0-9]{7,40}$/.test(head)) ready.set(pr, head);
+    const sha = e.field('merged_sha');
+    if (e.name !== 'merged' || !sha || !fullSha.test(sha)) continue;
+    // A squash receipt names the actual merged head, even if dispatch never recorded ready.
+    const exactHead = pr && /^https?:\/\/\S+$/.test(pr) && head && fullSha.test(head) ? head : undefined;
+    const proof = { sha, head: exactHead ?? ready.get(pr) ?? ready.get(undefined), target: e.field('target') ?? base };
+    // An unscoped ready applies only to the next merge, never to a later PR.
+    ready.delete(undefined);
+    proofs.push(proof);
+    // Task-wide merge metadata can point to a sibling that landed later.
+    if (exactHead === tip) primary = proof;
   }
-  if(primary && /^[a-f0-9]{7,40}$/.test(primary)) { if(!tip.startsWith(primary)) refuse(`branch has commits after the merged head ${primary}`); }
-  else if(!await succeeds(gitAt(repo,'merge-base','--is-ancestor',tip,baseSha))) refuse(`no usable orchestrator ready head before merged_sha=${merged}; tip is not on ${base}`);
+  const targets = new Map<string, string>();
+  async function targetTip(target: string) {
+    const cached = targets.get(target);
+    if (cached) return cached;
+    if (target.startsWith('-')) refuse('no verified merge on base');
+    const ref = `refs/heads/${target}`;
+    await gitAt(repo, 'check-ref-format', ref);
+    await gitAt(repo, 'fetch', '-q', 'origin', ref);
+    const fetched = await gitAt(repo, 'rev-parse', 'FETCH_HEAD');
+    targets.set(target, fetched);
+    return fetched;
+  }
+  primary ??= proofs.findLast(({ sha }) => sha === merged);
+  const primarySha = primary?.sha ?? merged;
+  const target = primary?.target ?? base;
+  if (!target) refuse('no verified merge on base');
+  const targetSha = await targetTip(target);
+  if (!await succeeds(gitAt(repo, 'merge-base', '--is-ancestor', primarySha, targetSha))) refuse(`no verified merge on ${target}`);
+  if (primary?.head) {
+    if (!matchesHead(tip, primary.head)) refuse(`branch has commits after the merged head ${primary.head}`);
+  } else if (!await succeeds(gitAt(repo, 'merge-base', '--is-ancestor', tip, targetSha))) {
+    refuse(`no usable orchestrator merged head for merged_sha=${merged}; tip is not on ${target}`);
+  }
+  const heads = new Set<string>();
+  for (const proof of proofs) {
+    if (!proof.head || !proof.target) continue;
+    if ((proof.sha === primarySha && proof.target === target)
+      || await succeeds(gitAt(repo, 'merge-base', '--is-ancestor', proof.sha, await targetTip(proof.target)))) heads.add(proof.head);
+  }
   return heads;
 }
 type Branch = { readonly name: string; readonly tip: string };
@@ -78,7 +109,7 @@ async function branches(root:string,primary:Branch,heads:ReadonlySet<string>) {
     if(name===primary.name || !await succeeds(gitAt(root,'show-ref','--verify','--quiet',`refs/heads/${name}`))) continue;
     const checked=checkedOut.split('\0').includes(`branch refs/heads/${name}`);
     const tip=await gitAt(root,'rev-parse',`refs/heads/${name}`);
-    if(checked || ![...heads].some(h=>tip.startsWith(h))) console.log(`kept branch ${name}: ${checked?'checked out elsewhere':`tip ${tip} is no merged ready head`}`);
+    if(checked || ![...heads].some(h=>matchesHead(tip,h))) console.log(`kept branch ${name}: ${checked?'checked out elsewhere':`tip ${tip} is no merged ready head`}`);
     else remove.push({name, tip});
   }
   return remove;
@@ -359,7 +390,7 @@ export async function reap(args: readonly string[]) {
         console.log(`kept branch ${b.name}: checked out elsewhere`);
         continue;
       }
-      if (b.name !== branch && present && ![...heads].some(head => b.tip.startsWith(head))) refuse(`no verified merge for sibling ${ref}`);
+      if (b.name !== branch && present && ![...heads].some(head => matchesHead(b.tip, head))) refuse(`no verified merge for sibling ${ref}`);
       await localTipMatches(repo, b);
       eligible.push(b);
       if (b.remote === null) continue;

@@ -10,7 +10,7 @@ const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 export const caller = 't-decisions';
 export const actor = `o-${caller}`;
 
-export function decisionDb(t: TestContext) {
+export function decisionDb(t: TestContext, options?: { readonly commandTimeout?: number }) {
   const dir = mkdtempSync(join(tmpdir(), 'orch-decisions-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, 'bin');
@@ -24,7 +24,7 @@ export function decisionDb(t: TestContext) {
   };
   writeFileSync(join(bin, 'hc'), `#!${process.execPath}\nconst [cmd, id] = process.argv.slice(2);\nif (cmd !== 'get') process.exit(4);\nconsole.log(JSON.stringify({labels: id === 't-worker' ? {orch: '${caller}'} : {}, status: {state: 'working'}}));\n`, { mode: 0o755 });
   const sync = (cmd: string, args: readonly string[], extra: NodeJS.ProcessEnv = {}, input?: string) => {
-    const out = spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: 15_000 });
+    const out = spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: cmd === process.execPath ? options?.commandTimeout ?? 15_000 : 15_000 });
     assert.ifError(out.error);
     return out;
   };

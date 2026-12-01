@@ -51,12 +51,25 @@ if(cmd==='ls') {
  term.delivered=true;if(fault!=='stuck'){term.turn++;term.status.state='working';}save();if(fault==='after-send') fail('lost send response');
 } else if(cmd==='keys') {
  if(!term || fault==='keys-fail') fail('invalid_params');
- term.status.state='working';term.turn++;save();
+ const context=process.env.AGENT_CONTEXT;
+ const typed=rest.slice(0,-1).map(key=>key==='space'?' ':key.startsWith('shift+')?key.slice(6).toUpperCase():key).join('');
+ if(context && typed==='/compact') term.screen='Compacting context...';
+ else if(context && typed==='/new') {
+  if(context==='pi-exit') term.state='finished';
+  else if(context==='claude') term.screen='Conversation cleared';
+ } else if(context && typed.startsWith('/handoff ')) {
+  if(context==='claude') term.screen='Handoff document written to `/tmp/fixture-handoff.md`';
+  else term.screen=`Handoff ready. Press Enter to start.\n${typed.slice('/handoff '.length)}`;
+ } else { term.status.state='working';term.turn++; }
+ save();
+ if(context==='lost-enter' && rest.length===1) fail('lost context submit response');
 } else if(cmd==='read') {
- console.log([fault==='hook'?'Trust startup hooks?':'Do you trust this folder?',fault==='other-trust'?term.cwd+'-foreign':term.cwd,'❯ 1. Yes, I trust this folder'].join('\n'));
+ if(process.env.AGENT_CONTEXT) console.log(term?.screen??'');
+ else console.log([fault==='hook'?'Trust startup hooks?':'Do you trust this folder?',fault==='other-trust'?term.cwd+'-foreign':term.cwd,'❯ 1. Yes, I trust this folder'].join('\n'));
 } else if(cmd==='label') {
  if(!term) fail('gone',3); const [key,value]=rest[0].split(/=(.*)/s); term.labels[key]=value;save();
 } else if(cmd==='rm') {
  if(!term) fail('gone',3);if(fault==='rm-fail') fail('rm failed');state.splice(state.indexOf(term),1);save();
-} else if(cmd==='kill') { if(!term) fail('gone',3);term.state='finished';save(); }
+} else if(cmd==='interrupt') { if(!term) fail('gone',3);term.status.state='idle';save(); }
+else if(cmd==='kill') { if(!term) fail('gone',3);term.state='finished';save(); }
 else fail(`unexpected hc ${args}`);

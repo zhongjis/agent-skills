@@ -5,8 +5,9 @@ import { CommandError, executable, withLocks } from '../adapters/exec.ts';
 import { isTerminalId, isWorkerTerminal } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
 import { databaseLock } from './intake-data.ts';
+import { validateIssuedAnswer } from './next-answer.ts';
 
-const eventNames = ['mode', 'ticketed', 'dispatched', 'handed-off', 'queued', 're-instructed', 'ready', 'merged', 'settled', 'reaped', 'blocked', 'decided', 'note', 'adopted'] as const;
+const eventNames = ['mode', 'ticketed', 'dispatched', 'handed-off', 'queued', 're-instructed', 'ready', 'merged', 'released', 'settled', 'reaped', 'blocked', 'decided', 'note', 'adopted'] as const;
 const stoppedItems = ['browser', 'compose', 'processes', 'worker', 'reviewer', 'worktree', 'branch', 'remote-branch', 'sibling-branches', 'none'];
 const results = ['succeeded', 'abandoned', 'failed', 'blocked', 'uncertain'];
 const eventUsage = 'usage: orch event <bead> <event> [k=v...] [--body-file <path|->]';
@@ -21,7 +22,7 @@ type Recorded = { readonly name: string; readonly fields: Fields; readonly body:
 type Destination = { readonly id: BeadId; readonly actor: string };
 type RecordEvent = { readonly name: EventName; readonly fields: Fields; readonly body: string };
 
-function parseEvent({ text }: BeadComment): Recorded | undefined {
+export function parseEvent({ text }: BeadComment): Recorded | undefined {
   const newline = text.indexOf('\n');
   const line = newline < 0 ? text : text.slice(0, newline);
   const name = /^event=([a-z-]+)(?: |$)/.exec(line)?.[1];
@@ -169,14 +170,27 @@ async function record(destination: Destination, event: RecordEvent, task: Bead):
   }
   if (requested !== undefined && (!userAnswer || requested !== open?.id)) throw stale(id, requested);
   let question = requested;
-  if (request !== undefined) {
-    if (open && parseEvent(open)?.fields.get('request') === request) {
-      const match = requestPattern.exec(request);
-      if (!userAnswer || match?.[1] !== id || Number(match[3]) !== (task.generation ?? 1)) throw stale(id, open.id);
-      question = open.id;
-    } else assertCurrentRequest(task, history, request);
-  }
+  const openPrompt = open && parseEvent(open);
+  const openRequest = openPrompt?.fields.get('request');
   const effective = new Map(fields);
+  let prompt = requested !== undefined ? openPrompt : undefined;
+  if (request !== undefined && request !== openRequest) {
+    prompt = parseEvent(assertCurrentRequest(task, history, request));
+  } else if (open && request !== undefined) {
+    const match = requestPattern.exec(request);
+    if (!userAnswer || match?.[1] !== id || Number(match[3]) !== (task.generation ?? 1)) throw stale(id, open.id);
+    question = open.id;
+    prompt = openPrompt;
+  }
+  if (prompt?.fields.get('format') === 'orch-judgment') {
+    const issued = prompt.fields.get('request');
+    const match = issued && requestPattern.exec(issued);
+    if (!issued || !match || match[1] !== id || Number(match[3]) !== (task.generation ?? 1)) {
+      throw new CommandError(`invalid judgment request on ${id}`);
+    }
+    validateIssuedAnswer({ id: issued, body: prompt.body }, fields.get('a') ?? '', userAnswer ? 'user' : 'orchestrator');
+    effective.set('request', issued);
+  }
   if (question && !requested) effective.set('question', question);
   const previous = deciding ? previousAnswer(history, effective) : undefined;
   if (previous) {
