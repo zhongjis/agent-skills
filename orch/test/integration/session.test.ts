@@ -1,0 +1,313 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { test } from 'node:test';
+import { bead, comment, fixture, project, terminal } from '../fixtures/session.ts';
+
+const a = bead('epic-a', { issue_type: 'epic', metadata: { session: terminal } });
+const b = bead('epic-b', { issue_type: 'epic', metadata: { session: 't-other' } });
+const activeMode = comment('m', 'event=mode flags=--watch max=none');
+
+test('detect prints Herdr inside its terminal', (t) => {
+  assert.deepEqual(fixture(t).run(['detect']), { status: 0, stdout: 'herdr\n', stderr: '' });
+});
+
+test('detect refuses T3 even inside a Herdr terminal', (t) => {
+  const out = fixture(t).run(['detect'], { T3_MCP_URL: 'http://t3.invalid' });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /T3 Code detected/);
+});
+
+test('detect requires a terminal', (t) => {
+  assert.equal(fixture(t).run(['detect'], { HC_TERMINAL_ID: undefined }).status, 1);
+});
+
+test('doctor works outside a terminal', (t) => {
+  const out = fixture(t).run(['doctor'], { HC_TERMINAL_ID: undefined });
+  assert.equal(out.status, 0);
+  assert.match(out.stdout, /bd version 1\.3\.4/);
+});
+
+test('doctor names an unreadable helper path', (t) => {
+  const f = fixture(t);
+  const out = f.run(['doctor'], { ORCH_QUIRKS: join(f.dir, 'missing') });
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /ORCH_QUIRKS/);
+});
+
+test('doctor rejects a bd version below the minimum', (t) => {
+  const out = fixture(t, { version: '1.3.3' }).run(['doctor']);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /bd >= 1\.3\.4 required/);
+});
+
+test('doctor requires bd on caller PATH', (t) => {
+  const f = fixture(t);
+  rmSync(join(f.bin, 'bd'));
+  assert.deepEqual(f.run(['doctor'], { PATH: f.bin }), { status: 1, stdout: '', stderr: 'bd not found on PATH\n' });
+});
+
+test('init creates the terminal epic, links handoff, records mode and marks the pane', (t) => {
+  const handoff = bead('handoff', { assignee: 'h-peer', status: 'in_progress', dependencies: [{ type: 'discovered-from', depends_on_id: b.id }] });
+  const f = fixture(t, { beads: [b, handoff] });
+  const out = f.run(['init', 'one-two_three-four-five', '--mode', '--watch --max 2', '--from', 'handoff'], { ORCH_EPIC: b.id, ORCH_SOURCE: 'planning' });
+  assert.deepEqual(out, { status: 0, stdout: 'epic=toy-epic\nexport ORCH_EPIC=toy-epic\nexport ORCH_MAX=2\n', stderr: '' });
+  const state = f.read();
+  assert.deepEqual(state.beads.find((entry) => entry.id === 'toy-epic')?.metadata, { repo: project, session: terminal, source: 'planning' });
+  assert.deepEqual(state.links, { 'toy-epic': ['handoff'] });
+  assert.equal(state.label, 'orch-context=orch:orchestrator');
+  assert.equal(state.pane, '[o] one two three four');
+  assert.equal(state.comments['toy-epic']?.[0]?.text, 'event=mode flags=--watch --max 2 max=2');
+});
+
+test('init applies mode updates only to selected tasks in the reused epic', (t) => {
+  const one = bead('batch', { parent: a.id, metadata: { mode: 'none' } });
+  const two = bead('target', { parent: 'batch', metadata: { key: 'target', mode: '--watch' } });
+  const outside = bead('outside', { parent: b.id, metadata: { mode: 'none' } });
+  const f = fixture(t, { beads: [a, b, one, two, outside], pane: '[o] keep' });
+  const run = f.run(['init', 'reuse', '--apply-to', two.id, '--mode', '--auto']);
+  assert.match(run.stdout, /export ORCH_EPIC=epic-a\nunset ORCH_MAX/);
+  const state = f.read();
+  assert.deepEqual(state.beads.map((entry) => entry.metadata), [a.metadata, b.metadata, one.metadata, { key: 'target', mode: '--auto' }, outside.metadata]);
+  assert.equal(state.pane, '[o] keep');
+});
+
+test('init rejects a slot limit without supervision before writing', (t) => {
+  const f = fixture(t);
+  assert.equal(f.run(['init', 'bad-mode', '--mode', '--track --max 2']).status, 1);
+  assert.deepEqual(f.read().beads, []);
+});
+
+test('init rejects a mode target outside its session before writing', (t) => {
+  const outside = bead('outside', { parent: b.id, metadata: { mode: 'none' } });
+  const f = fixture(t, { beads: [a, b, outside] });
+  assert.equal(f.run(['init', 'reuse', '--apply-to', outside.id]).status, 1);
+  assert.deepEqual(f.read().comments, {});
+});
+
+test('init refuses an ordinary task as the handoff source without creating an epic', (t) => {
+  const f = fixture(t, { beads: [bead('source', { assignee: 'w-worker', status: 'in_progress' })] });
+  const out = f.run(['init', 'peer', '--from', 'source']);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /not an active handoff task/);
+  assert.equal(f.read().beads.length, 1);
+});
+
+test('init refuses a malformed handoff parent before writing', (t) => {
+  const source = bead('source', { assignee: 'h-peer', status: 'in_progress', parent: '?invalid' });
+  const f = fixture(t, { beads: [source] });
+  const before = f.read();
+  const out = f.run(['init', 'peer', '--from', source.id]);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /invalid parent ID on source/);
+  assert.deepEqual(f.read(), before);
+});
+
+test('off clears local mode and leaves a fence during a beads outage', (t) => {
+  const f = fixture(t, { beads: [a, bead('pending', { parent: a.id })], comments: { [a.id]: [activeMode] }, outage: true, pane: '[o] work' });
+  const failure = f.run(['off']);
+  assert.equal(failure.status, 1);
+  assert.match(failure.stderr, /bd ping failed/);
+  const state = f.read();
+  assert.equal(state.label, 'orch-context=');
+  assert.equal(state.pane, '');
+  f.save({ ...state, outage: false });
+  const fenced = f.run(['context', 'orchestrator'], { ORCH_EPIC: a.id });
+  assert.deepEqual(fenced, { status: 0, stdout: '', stderr: '' });
+  assert.equal(f.run(['status', '--all-sessions']).stdout, 'No active sessions.\n');
+});
+
+test('off records the mode and preserves an epic with unresolved children', (t) => {
+  const f = fixture(t, { beads: [a, bead('pending', { parent: a.id })], comments: { [a.id]: [activeMode] } });
+  assert.deepEqual(f.run(['off']), { status: 0, stdout: 'unset ORCH_EPIC\nunset ORCH_MAX\n', stderr: '' });
+  const state = f.read();
+  assert.equal(state.comments[a.id]?.at(-1)?.text, 'event=mode flags=--off max=none');
+  assert.equal(state.beads[0]?.status, 'open');
+});
+
+test('successful init removes an earlier off fence', (t) => {
+  const f = fixture(t, { beads: [a, bead('pending', { parent: a.id })], comments: { [a.id]: [activeMode] } });
+  assert.equal(f.run(['off']).status, 0);
+  assert.equal(f.run(['init', 'resume', '--mode', '--watch']).status, 0);
+  assert.match(f.run(['context', 'orchestrator']).stdout, /\bEpic: epic-a$/m);
+});
+
+for (const args of [['init', 'worker'], ['off']] as const) {
+  test(`${args[0]} refuses a worker-labelled terminal without changing the session`, (t) => {
+    const f = fixture(t, { beads: [a], comments: { [a.id]: [activeMode] }, terminalLabels: { orch: 't-parent' } });
+    const before = f.read();
+    const out = f.run(args);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /worker or reviewer terminal/);
+    assert.deepEqual(f.read(), before);
+  });
+}
+
+test('init warns on a failed context label but still activates the session', (t) => {
+  const f = fixture(t, { failLabel: true });
+  const out = f.run(['init', 'start', '--mode', '--watch']);
+  assert.equal(out.status, 0);
+  assert.match(out.stderr, /warning:.*orch-context.*label write failed/);
+  assert.match(out.stdout, /export ORCH_EPIC=toy-epic/);
+});
+
+test('a completed off does not hide a subsequent legacy session start', (t) => {
+  const f = fixture(t, { beads: [a], comments: { [a.id]: [activeMode] } });
+  assert.equal(f.run(['init', 'start', '--mode', '--watch']).status, 0);
+  assert.equal(f.run(['off']).status, 0);
+  const next = bead('epic-legacy', { issue_type: 'epic', metadata: { session: terminal } });
+  const state = f.read();
+  f.save({ ...state, beads: [...state.beads, next], comments: { ...state.comments, [next.id]: [activeMode] } });
+  const status = f.run(['status', '--all-sessions']);
+  assert.equal(status.status, 0, status.stderr);
+  assert.match(status.stdout, /Epic: epic-legacy/);
+  assert.match(f.run(['context', 'orchestrator']).stdout, /\bEpic: epic-legacy$/m);
+});
+
+test('off retries closing a handoff under its own claimant after closing the epic', (t) => {
+  const handoff = bead('handoff', { assignee: 'h-peer', status: 'in_progress' });
+  const source = bead('planning-source');
+  const f = fixture(t, { beads: [a, handoff, source], links: { [a.id]: [source.id, handoff.id] }, failClose: handoff.id });
+  assert.equal(f.run(['off']).status, 1);
+  assert.deepEqual(f.read().closes, [{ id: a.id, actor: 'o-t-orch' }]);
+  f.save({ ...f.read(), failClose: '' });
+  assert.equal(f.run(['off']).status, 0);
+  assert.deepEqual(f.read().closes, [{ id: a.id, actor: 'o-t-orch' }, { id: handoff.id, actor: 'h-peer' }]);
+});
+
+test('status --live renders the worker rather than its reviewer and distinguishes gone terminals', (t) => {
+  const task = bead('task-a', { parent: a.id, metadata: { key: 'a|task', head_sha: 'abc' } });
+  const history = [comment('1', 'event=dispatched agent=w-worker terminal=t-gone'), comment('2', 'event=dispatched agent=r-review terminal=t-error'), comment('3', `event=note detail=latest\n\n${'x'.repeat(140_000)}`)];
+  const f = fixture(t, { beads: [a, task], comments: { [a.id]: [activeMode], [task.id]: history } });
+  const result = f.run(['status', '--live']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /\| a&#124;task \| w-worker \(t-gone\) \| note \| open \| detail=latest head_sha=abc \| .* \| gone \|/);
+  assert.doesNotMatch(result.stdout, /r-review|xxxxx/);
+});
+
+test('status --summary counts batch targets and distinct merges and ignores review or worker events', (t) => {
+  const batch = bead('batch', { parent: a.id });
+  const target = bead('target', { parent: batch.id, metadata: { key: 'target' } });
+  const reviewer = bead('review', { parent: batch.id });
+  const f = fixture(t, { beads: [a, batch, target, reviewer], comments: {
+    [a.id]: [comment('m', 'event=mode flags=--auto --max 2 max=2'), comment('agreed', 'event=note prs_agreed=1')],
+    [target.id]: [comment('1', 'event=merged pr=https://example.invalid/pr/1'), comment('2', 'event=merged pr=https://example.invalid/pr/1'), comment('3', 'event=settled result=succeeded'), { ...comment('4', 'event=settled result=failed', '2026-01-01T00:07:02Z'), author: 'w-worker' }],
+    [reviewer.id]: [comment('5', 'event=merged pr=https://example.invalid/pr/2')],
+  } });
+  assert.deepEqual(f.run(['status', '--summary']), {
+    status: 0, stdout: '1 tasks, 0h00m, 1 succeeded, 0 failed, 0 blocked, PRs merged 1 of 1 agreed, max 2 working\n', stderr: '',
+  });
+});
+
+test('status --all-sessions exposes another terminal without using the caller epic', (t) => {
+  const f = fixture(t, { beads: [a, b, bead('task-here', { parent: a.id }), bead('task-there', { parent: b.id })], comments: { [a.id]: [activeMode], [b.id]: [activeMode] } });
+  const out = f.run(['status', '--all-sessions'], { HC_TERMINAL_ID: undefined, ORCH_EPIC: a.id });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /task-here/);
+  assert.match(out.stdout, /task-there/);
+});
+
+test('status --all-sessions hides an open epic whose latest mode is off', (t) => {
+  const off = comment('off', 'event=mode flags=--off max=none');
+  const f = fixture(t, { beads: [a, b, bead('unresolved', { parent: a.id })], comments: { [a.id]: [activeMode, off], [b.id]: [activeMode] } });
+  const out = f.run(['status', '--all-sessions']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /Epic: epic-b/);
+  assert.doesNotMatch(out.stdout, /epic-a|unresolved/);
+});
+
+test('orchestrator context falls back to the non-live table and includes mode-specific references', (t) => {
+  const task = bead('task', { parent: a.id });
+  const f = fixture(t, { beads: [a, task], comments: {
+    [a.id]: [comment('1', 'event=mode flags=--auto max=none')],
+    [task.id]: [comment('2', 'event=dispatched agent=w-a terminal=t-error')],
+  } });
+  const out = f.run(['context', 'orchestrator'], { HC_TERMINAL_ID: undefined, ORCH_EPIC: a.id });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /event=mode flags=--auto max=none$/m);
+  assert.match(out.stdout, /references\/auto-merge\.md/);
+  assert.match(out.stdout, /\| Task \| Worker \| Event \|/);
+  assert.doesNotMatch(out.stdout, /\| Live \|/);
+});
+
+test('worker context picks the newest active assignment and latest addressed re-instruction', (t) => {
+  const old = bead('assigned-old', { assignee: 'w-a', status: 'in_progress' });
+  const fresh = bead('assigned-new', { assignee: 'w-a', status: 'in_progress', updated_at: '2026-01-01T00:02:00Z', notes: 'keep the notepad' });
+  const newer = '2026-01-01T00:04:00Z';
+  const f = fixture(t, { beads: [old, fresh], comments: { [fresh.id]: [
+    comment('1', 'event=re-instructed agent=w-a\n\nold instruction'),
+    comment('2', 'event=re-instructed agent=w-a\n\nnew instruction', newer),
+    comment('3', 'event=re-instructed agent=w-other\n\nignore', newer),
+  ] } });
+  const out = f.run(['context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: old.id, HC_TERMINAL_ID: undefined });
+  assert.equal(out.status, 0, out.stderr);
+  for (const expected of ['ORCH_WORKER_SKILL fixture', 'assigned-new:', 'keep the notepad', 'new instruction']) assert.match(out.stdout, new RegExp(expected));
+  assert.doesNotMatch(out.stdout, /old instruction|ignore|assigned-old/);
+});
+
+test('kernel locks exclude other processes and release after the owner is killed', { timeout: 10_000 }, async (t) => {
+  const f = fixture(t);
+  const url = new URL('../../src/adapters/exec.ts', import.meta.url).href;
+  const scopes = { target: { repo: 'repo', branch: 'main' }, group: { kind: 'epic', id: 'e' }, repo: 'repo' };
+  const source = `import { withLocks } from ${JSON.stringify(url)}; await withLocks(${JSON.stringify(scopes)}, async () => { console.log('entered'); await new Promise((done) => process.stdin.once('end', done).resume()); });`;
+  const launch = () => spawn(process.execPath, ['--input-type=module', '-e', source], { env: f.env });
+  const owner = launch();
+  const ownerExit = once(owner, 'exit');
+  t.after(() => { owner.kill('SIGKILL'); });
+  assert.deepEqual(await once(createInterface({ input: owner.stdout }), 'line'), ['entered']);
+  const locks = join(f.env['ORCH_STATE_DIR'] ?? '', 'locks');
+  const names = readdirSync(locks);
+  assert.deepEqual(names.map((name) => /^(epic|repo|target)-[a-f0-9]{64}$/.exec(name)?.[1]).sort(), ['epic', 'repo', 'target']);
+  const probe = spawnSync('python3', ['-c', `import fcntl, sys
+for path in sys.argv[1:]:
+    with open(path) as lock:
+        try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: continue
+        sys.exit(1)
+`, ...names.map((name) => join(locks, name))], { env: f.env });
+  assert.equal(probe.status, 0, probe.stderr.toString());
+  const waiter = launch();
+  const waiterExit = once(waiter, 'exit');
+  const waiterEntry = once(createInterface({ input: waiter.stdout }), 'line');
+  t.after(() => { waiter.kill('SIGKILL'); });
+  owner.kill('SIGKILL');
+  assert.deepEqual(await ownerExit, [null, 'SIGKILL']);
+  assert.deepEqual(await waiterEntry, ['entered']);
+  waiter.stdin.end();
+  assert.deepEqual(await waiterExit, [0, null]);
+});
+
+test('losing the lock helper aborts a subprocess before its effect completes', (t) => {
+  const f = fixture(t);
+  const pid = join(f.dir, 'helper-pid');
+  const child = join(f.dir, 'child-pid');
+  const late = join(f.dir, 'late');
+  const cleanup = join(f.dir, 'cleanup');
+  writeFileSync(join(f.bin, 'python3'), `#!${process.execPath}\nimport {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(pid)}, String(process.pid)); console.log('ready'); process.stdin.resume();`, { mode: 0o755 });
+  const effect = `import {readFileSync, writeFileSync} from 'node:fs'; process.on('SIGTERM', () => {}); writeFileSync(${JSON.stringify(child)}, String(process.pid)); process.kill(Number(readFileSync(${JSON.stringify(pid)})), 'SIGKILL'); setTimeout(() => writeFileSync(${JSON.stringify(late)}, 'child'), 3_000);`;
+  const url = new URL('../../src/adapters/exec.ts', import.meta.url).href;
+  const after = `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(late)}, 'next command');`;
+  const source = `import {writeFile} from 'node:fs/promises'; import {run, withLocks} from ${JSON.stringify(url)};
+await withLocks({repo: 'repo'}, async () => {
+  try { await run(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(effect)}]); }
+  finally { await writeFile(${JSON.stringify(cleanup)}, 'settled'); await run(process.execPath, ['--input-type=module', '-e', ${JSON.stringify(after)}]); }
+});`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], { env: f.env, encoding: 'utf8', timeout: 5_000 });
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /lock helper exited \(SIGKILL\)/);
+  assert.throws(() => process.kill(Number(readFileSync(child, 'utf8')), 0), { code: 'ESRCH' });
+  assert.equal(readFileSync(cleanup, 'utf8'), 'settled');
+  assert.throws(() => readFileSync(late), { code: 'ENOENT' });
+});
+
+test('off fence uses the default home state root and ignores XDG', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `import { offFence } from ${JSON.stringify(new URL('../../src/commands/session-fence.ts', import.meta.url).href)}; console.log(offFence('t-orch'));`], {
+    env: { HOME: '/contract-home', XDG_STATE_HOME: '/ignored' }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^\/contract-home\/\.local\/state\/orch\/sessions\/off-[0-9a-f]{64}\n$/);
+});
