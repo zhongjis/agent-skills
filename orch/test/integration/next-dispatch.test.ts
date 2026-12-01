@@ -69,6 +69,131 @@ test('tracked work refreshes the selected bead before claiming and does not pull
   assert.ok(f.history(f.bead).some(({ text }) => text.startsWith('event=note ') && text.includes('refreshed body')));
 });
 
+function trackedBatch(t: TestContext, suffix = '') {
+  const f = agentFixture(t, { commandTimeout: 45_000 });
+  f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
+  f.bd(['comments', 'add', f.epic, 'event=mode flags=--watch max=none', '--actor', actor]);
+  const parent = f.bd(['create', 'Tracked batch', '--silent', '--parent', f.epic,
+    '--external-ref', `https://linear.app/fixture/issue/DEMO-42${suffix}`, '--metadata', JSON.stringify({ batch: true, key: 'demo-42' })]);
+  const target = (key: string) => f.bd(['create', key, '--silent', '--parent', parent, '--metadata', JSON.stringify({ key })]);
+  const pulls = join(f.dir, 'batch-pulls');
+  const planningRef = 'https://linear.app/fixture/issue/DEMO-99';
+  const planning = f.bd(['create', 'Planning parent', '--silent', '--type', 'epic', '--external-ref', planningRef]);
+  f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull') {
+    require('node:fs').appendFileSync(${JSON.stringify(pulls)}, args[2] + '\\n');
+    if (process.env.BATCH_HOLD) { console.error('parent refresh failed'); process.exit(1); }
+    bd('update', ${JSON.stringify(parent)}, '--description', 'refreshed batch', '--unset-metadata', 'batch', '--unset-metadata', 'key');
+    if (process.env.BATCH_CLOSED) bd('close', ${JSON.stringify(parent)}, '--force');
+    if (process.env.BATCH_RELATION) {
+      bd('dep', 'add', ${JSON.stringify(parent)}, ${JSON.stringify(planning)}, '--type', 'parent-child');
+    }
+    console.log(JSON.stringify({ stats: { skipped: 0 } }));
+  } else if (process.env.BATCH_PENDING && args[0] === 'update' && args.some(arg => arg.includes('=pulled '))) {
+    console.error('lost pulled-marker write'); process.exit(1);
+  } else if (process.env.BATCH_ADOPT && args[0] === 'where') {
+    bd('dep', 'remove', ${JSON.stringify(parent)}, ${JSON.stringify(f.epic)});
+    bd('dep', 'add', ${JSON.stringify(parent)}, ${JSON.stringify(planning)}, '--type', 'parent-child');
+    process.stdout.write(bd(...args));
+  } else if (process.env.BATCH_INTERRUPT && args[0] === 'update' && args[1] === ${JSON.stringify(parent)} && args.includes('batch=true')) {
+    console.error('lost receipt write before commit'); process.exit(1);
+  } else process.stdout.write(bd(...args));`);
+  const show = (id: string) => JSON.parse(f.bd(['show', id, '--json']))[0];
+  return { ...f, parent, target, pulls, show, planningRef };
+}
+
+test('a failed tracked batch refresh prevents the first target claim', t => {
+  const f = trackedBatch(t);
+  const child = f.target('demo-42-a');
+  const result = f.run(['next', '--json'], { ORCH_EPIC: f.epic, BATCH_HOLD: '1' }, 1);
+  assert.match(result.stderr, /parent refresh failed/);
+  assert.equal(f.show(child).status, 'open');
+  assert.equal(f.show(f.parent).status, 'open');
+});
+
+test('two batch targets share one unclaimed tracked parent refresh', t => {
+  const f = trackedBatch(t);
+  const first = f.target('demo-42-a');
+  const next = () => JSON.parse(f.run(['next', '--json'], { ORCH_EPIC: f.epic }).stdout);
+  assert.equal(next().bead, first);
+  assert.equal(f.show(first).assignee, 'w-demo-42-a');
+  const second = f.target('demo-42-b');
+  f.bd(['close', first, '--actor', 'w-demo-42-a']);
+  assert.equal(next().bead, second);
+  assert.equal(f.show(second).assignee, 'w-demo-42-b');
+  assert.equal(f.show(f.parent).status, 'open');
+  assert.equal(f.show(f.parent).metadata.batch, true);
+  assert.equal(readFileSync(f.pulls, 'utf8'), 'DEMO-42\n');
+  assert.ok(f.history(f.parent).some(({ text }) => text.includes('Before:') && text.includes('After:') && text.includes('refreshed batch')));
+});
+
+test('batch target survives interrupted restoration and reconciles its planning relation without another pull', t => {
+  const f = trackedBatch(t);
+  const child = f.target('demo-42-a');
+  const env = { ORCH_EPIC: f.epic };
+  const interrupted = f.run(['next', '--json'], { ...env, BATCH_RELATION: '1', BATCH_INTERRUPT: '1' }, 1);
+  assert.match(interrupted.stderr, /lost receipt write/);
+  assert.equal(f.show(child).status, 'open');
+  assert.equal(f.show(f.parent).metadata?.batch, undefined);
+
+  assert.equal(JSON.parse(f.run(['next', '--json'], env).stdout).bead, child);
+  assert.equal(f.show(child).assignee, 'w-demo-42-a');
+  assert.equal(f.show(f.parent).metadata.batch, true);
+  assert.equal(f.metadata(f.epic)['source'], f.planningRef);
+  assert.equal(readFileSync(f.pulls, 'utf8'), 'DEMO-42\n');
+});
+
+test('interrupted batch completion holds without pulling again', t => {
+  const f = trackedBatch(t);
+  const child = f.target('demo-42-a');
+  const env = { ORCH_EPIC: f.epic };
+  const interrupted = f.run(['next', '--json'], { ...env, BATCH_PENDING: '1' }, 1);
+  assert.match(interrupted.stderr, /lost pulled-marker write/);
+
+  const hold = JSON.parse(f.run(['next', '--json'], env).stdout);
+  assert.equal(hold.kind, 'unknown-state');
+  assert.equal(hold.bead, child);
+  assert.match(hold.facts.detail, /batch refresh.*uncertain/);
+  assert.equal(f.show(child).status, 'open');
+  assert.equal(readFileSync(f.pulls, 'utf8'), 'DEMO-42\n');
+});
+
+test('a stale recovery receipt cannot close a batch adopted by another epic', t => {
+  const f = trackedBatch(t);
+  const child = f.target('demo-42-a');
+  f.bd(['close', child]);
+  const marker = `orch_batch_refresh_${Buffer.from(f.parent).toString('hex')}`;
+  f.bd(['update', f.epic, '--set-metadata', `${marker}=pulled demo-42 https://linear.app/fixture/issue/DEMO-42`]);
+  const args = ['next', '--json'];
+  const env = { ORCH_EPIC: f.epic };
+
+  f.run(args, { ...env, BATCH_ADOPT: '1' });
+  assert.equal(f.show(f.parent).status, 'open', 'placement changed after scan');
+  f.run(args, env);
+  assert.equal(f.show(f.parent).status, 'open', 'detached recovery is not close authority');
+});
+
+test('a batch parent closed by a successful pull blocks its target', t => {
+  const f = trackedBatch(t);
+  const child = f.target('demo-42-a');
+  const result = f.run(['next', '--json'], { ORCH_EPIC: f.epic, BATCH_CLOSED: '1' }, 1);
+  assert.match(result.stderr, /closed or held after refresh/);
+  assert.equal(f.show(child).status, 'open');
+  assert.equal(f.show(f.parent).metadata.blocked_reason, 'remote-closed');
+});
+
+test('a batch parent URL alias cannot pull a canonical bead in another epic', t => {
+  const f = trackedBatch(t, '/pasted-title');
+  const epic = f.bd(['create', 'Other session', '--silent', '--type', 'epic']);
+  const other = f.bd(['create', 'Other ticket', '--silent', '--parent', epic,
+    '--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
+  const child = f.target('demo-42-a');
+  const result = f.run(['next', '--json'], { ORCH_EPIC: f.epic }, 1);
+  assert.match(result.stderr, /must own its canonical tracker reference/);
+  assert.equal(f.show(child).status, 'open');
+  assert.equal(f.show(other).title, 'Other ticket');
+  assert.equal(existsSync(f.pulls), false);
+});
+
 for (const source of ['local', 'tracker'] as const) {
   test(`next retains ${source} task mode when the claim response is lost`, t => {
     const f = agentFixture(t, { commandTimeout: 45_000 });

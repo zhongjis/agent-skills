@@ -35,7 +35,7 @@ function setup(t: TestContext) {
   git('commit', '--allow-empty', '-qm', 'squash');
   const sha = git('rev-parse', 'HEAD');
 
-  const pr = { state: 'OPEN', head, sha, at: new Date().toISOString(), draft: false, threads: 0, review: 'APPROVED', botHash: 'bot', botPending: false, botTimedOut: false, target: 'main' };
+  const pr = { state: 'OPEN', head, sha, at: new Date().toISOString(), draft: false, threads: 0, review: 'APPROVED', botHash: 'bot', botPending: false, botTimedOut: false, botReviewed: true, target: 'main' };
   const meta = { key: 'merge', mode: '--auto', gen: 1, worktree: cwd, branch: 'worker', base: `main@${base}`,
     merged_sha: '', prs: [{ url, head }],
     orch_definition: { objective: 'Ship the fix', acceptance: ['Pass CI'], design: 'Keep the CLI contract',
@@ -77,8 +77,33 @@ function setup(t: TestContext) {
     decide(audit.id, 'clear');
   };
   save();
-  return { db, meta, pr, events, head, sha, cwd, dir: f.dir, git, save, read, clearAudit, decide, next };
+  return { db, meta, pr, events, head, sha, cwd, dir: f.dir, env: f.env, git, save, read, clearAudit, decide, next };
 }
+
+function probeBotActivity(t: TestContext, activity: boolean) {
+  const rig = setup(t);
+  rig.meta.mode = '--watch';
+  rig.events.splice(2, 2, comment('3', `event=note pr=${url} head=${rig.head} bot=pending gen=1`));
+  rig.pr.botReviewed = false;
+  const helper = join(rig.dir, 'bot-active');
+  const calls = join(rig.dir, 'bot-active-argv.json');
+  writeFileSync(helper, `#!${process.execPath}\nrequire('node:fs').writeFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)));\nprocess.exitCode = ${activity ? 0 : 1};\n`, { mode: 0o755 });
+  rig.env['ORCH_BOT_ACTIVE'] = helper;
+  rig.save();
+
+  const result = rig.next('--dry-run');
+  assert.deepEqual(JSON.parse(readFileSync(calls, 'utf8')), ['7', '--repo', 'fixture/target', '--since', '1970-01-01T00:00:01.000Z']);
+  return { effects: result.effects, head: rig.head };
+}
+
+test('next starts fallback after three minutes without bot activity', t => {
+  const { effects, head } = probeBotActivity(t, false);
+  assert.deepEqual(effects, [{ kind: 'review', bead: task, gen: 1, head, round: 1, fallbackPr: url }]);
+});
+
+test('next keeps waiting on a bot active after three minutes', t => {
+  assert.deepEqual(probeBotActivity(t, true).effects, []);
+});
 
 test('next sends one exact-head squash after audit, holds a lost response, then records verified release', t => {
   const rig = setup(t);

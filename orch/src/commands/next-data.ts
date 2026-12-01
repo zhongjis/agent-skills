@@ -5,7 +5,7 @@ import { CommandError } from '../adapters/exec.ts';
 import type { TerminalId } from '../adapters/hc.ts';
 import { fleet, object, str } from './agent-data.ts';
 import { parseEvent } from './decide.ts';
-import { readBeads, show } from './intake-data.ts';
+import { batchRefresh, batchRefreshKey, batchRefreshPrefix, readBeads, show } from './intake-data.ts';
 import type { IntakeBead } from './intake-data.ts';
 import { isActiveMode, offFence } from './session-fence.ts';
 import { byCommentCreation } from './session-view.ts';
@@ -73,9 +73,16 @@ async function childBeads(parent: BeadId) {
 
 export async function scanTasks(session: NextSession) {
   const primary = await childBeads(session.epic.id);
-  const batches = primary.filter(({ metadata }) => metadata['batch'] === true);
+  const receipts = Object.keys(session.epic.metadata).filter((key) => key.startsWith(batchRefreshPrefix));
+  const pending = receipts.map((key) => {
+    const id = Buffer.from(key.slice(batchRefreshPrefix.length), 'hex').toString();
+    if (!isBeadId(id) || batchRefreshKey(id) !== key) throw new CommandError(`invalid batch refresh receipt key: ${key}`);
+    return id;
+  });
+  const detached = await Promise.all(pending.filter((id) => !primary.some((bead) => bead.id === id)).map(show));
+  const batches = [...primary, ...detached].filter((parent) => parent.metadata['batch'] === true || batchRefresh(session.epic, parent));
   const groups = await Promise.all(batches.map(async (parent) => ({ parent, children: await childBeads(parent.id) })));
-  const leaves = [...primary.filter(({ metadata }) => metadata['batch'] !== true), ...groups.flatMap((group) => group.children)];
+  const leaves = [...primary.filter((bead) => !batches.includes(bead)), ...groups.flatMap((group) => group.children)];
   const tasks = await Promise.all(leaves.filter(({ issueType, assignee, metadata }) =>
     issueType === 'task' && !/^[rh]-/.test(assignee) && typeof metadata['key'] === 'string').map(async ({ id }) => {
     const bead = await show(id);
@@ -83,7 +90,8 @@ export async function scanTasks(session: NextSession) {
     const queued = events.find((event) => event.name === 'queued' && orchestrator(event));
     return { bead, events, fifo: queued?.comment.created_at || bead.created };
   }));
-  return { batches: groups, tasks: tasks.toSorted((a, b) => a.fifo.localeCompare(b.fifo) || a.bead.id.localeCompare(b.bead.id)) };
+  const closeCandidates = groups.filter(({ parent }) => primary.includes(parent) && parent.metadata['batch'] === true);
+  return { closeCandidates, tasks: tasks.toSorted((a, b) => a.fifo.localeCompare(b.fifo) || a.bead.id.localeCompare(b.bead.id)) };
 }
 export type NextTask = Awaited<ReturnType<typeof scanTasks>>['tasks'][number];
 

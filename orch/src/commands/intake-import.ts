@@ -2,7 +2,7 @@ import { addComment, bd, isBeadId } from '../adapters/bd.ts';
 import type { BeadId } from '../adapters/bd.ts';
 import { CommandError, run, withLocks } from '../adapters/exec.ts';
 import {
-  byRef, caller, databaseLock, field, inspectParents, json, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug,
+  batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, json, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug,
 } from './intake-data.ts';
 import type { IntakeBead } from './intake-data.ts';
 
@@ -50,7 +50,7 @@ function timestamp(value: string): string | undefined {
   return seconds && Number.isFinite(Date.parse(`${seconds}Z`)) ? `${seconds}.${fraction.padEnd(9, '0')}Z` : undefined;
 }
 
-async function pull(input: Ticket, actor: string): Promise<IntakeBead> {
+async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<IntakeBead> {
   const env = input.tracker === 'github' ? {
     ...process.env, GITHUB_TOKEN: (await run('gh', ['auth', 'token'])).trim(), GITHUB_OWNER: input.owner, GITHUB_REPO: input.repo,
   } : undefined;
@@ -58,6 +58,7 @@ async function pull(input: Ticket, actor: string): Promise<IntakeBead> {
   let watermark: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const current = await byRef(input.ref);
+    if (expected && current?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13);
     if (current) requireUnclaimed(current);
     const result = json(await bd(args, env ? { env } : undefined), 'pull');
     const stats = object(result) ? result['stats'] : undefined;
@@ -170,10 +171,7 @@ async function importLocked(input: Ticket, epic: IntakeBead, context: ImportCont
     if (followUp) await restoreFollowUp(followUp, context.actor);
   }
   if (expected !== undefined && after.id !== expected) throw new CommandError(`pull changed bead identity for ${expected}`, 13);
-  if (before && (before.title !== after.title || before.description !== after.description)) {
-    const body = (item: IntakeBead) => JSON.stringify({ title: item.title, description: item.description });
-    await addComment(after.id, context.actor, `event=note detail=remote body changed before dispatch\nBefore: ${body(before)}\nAfter: ${body(after)}`);
-  }
+  if (before) await auditBodyChange(before, after, context.actor);
   if (context.blocker) return after.id;
   await attachToSession(after, epic, context);
   if (!context.worker) return after.id;
@@ -230,6 +228,47 @@ export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker;
   checkWorker(input.worker, input.key);
   return importLocked(await ticket(input.tracker, input.url), epic,
     { key: input.key, worker: input.worker, epic: epic.id, actor, adopt: '', blocker: false, dispatch: input });
+}
+
+async function auditBodyChange(before: IntakeBead, after: IntakeBead, actor: string): Promise<void> {
+  if (before.title === after.title && before.description === after.description) return;
+  const body = (item: IntakeBead) => JSON.stringify({ title: item.title, description: item.description });
+  await addComment(after.id, actor, `event=note detail=remote body changed before dispatch\nBefore: ${body(before)}\nAfter: ${body(after)}`);
+}
+
+export async function refreshBatchParentLocked(parent: IntakeBead, epic: IntakeBead, source: { readonly tracker: Tracker; readonly actor: string }): Promise<void> {
+  const { tracker, actor } = source;
+  requireUnclaimed(parent);
+  const receipt = batchRefresh(epic, parent);
+  if (receipt?.phase === 'pending') throw new CommandError(`batch refresh completion is uncertain for ${parent.id}; inspect tracker state before resolving the receipt`, 2);
+  const marker = batchRefreshKey(parent.id);
+  const key = receipt?.key ?? field(parent.metadata, 'key');
+  if (!slug(key)) throw new CommandError(`missing batch key on ${parent.id}`);
+  if (!receipt && (parent.status === 'closed' || parent.metadata['blocked_reason'])) throw new CommandError(`batch parent ${parent.id} is closed or held`);
+  if (!receipt && parent.metadata['orch_batch_refreshed'] === parent.ref) return;
+  const input = await ticket(tracker, parent.ref);
+  if (input.ref !== parent.ref || (await byRef(input.ref))?.id !== parent.id) {
+    throw new CommandError(`batch parent ${parent.id} must own its canonical tracker reference ${input.ref}`);
+  }
+  const context = { epic: epic.id, actor, key, worker: '', blocker: false, adopt: '' };
+  await inspectParents(parent, context);
+  let refreshed = parent;
+  if (!receipt) {
+    await bd(['update', epic.id, '--set-metadata', `${marker}=pending ${key} ${input.ref}`, '--actor', actor]);
+    refreshed = await pull(input, actor, parent.id);
+    if (refreshed.id !== parent.id) throw new CommandError(`pull changed bead identity for ${parent.id}`);
+    await auditBodyChange(parent, refreshed, actor);
+    await bd(['update', epic.id, '--set-metadata', `${marker}=pulled ${key} ${input.ref}`, '--actor', actor]);
+  }
+  await attachToSession(refreshed, epic, context);
+  const status = refreshed.status;
+  const held = status === 'closed' || Boolean(refreshed.metadata['blocked_reason']);
+  await bd(['update', parent.id, '--actor', actor, '--if-status', status, '--if-assignee', refreshed.assignee,
+    '--set-metadata', 'batch=true', '--set-metadata', `key=${key}`,
+    ...(status === 'closed' && !refreshed.metadata['blocked_reason'] ? ['--set-metadata', 'blocked_reason=remote-closed'] : []),
+    ...(held ? [] : ['--set-metadata', `orch_batch_refreshed=${input.ref}`])]);
+  await bd(['update', epic.id, '--unset-metadata', marker, '--actor', actor]);
+  if (held) throw new CommandError(`batch parent ${parent.id} is closed or held after refresh`);
 }
 
 export async function claimLocalTaskLocked(bead: IntakeBead, epic: BeadId, assignment: Claim): Promise<BeadId> {

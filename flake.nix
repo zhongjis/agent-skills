@@ -109,6 +109,7 @@
                     mkdir -p orch/node_modules/@types/node orch/node_modules/undici-types
                     cp -r ${./orch/src} orch/src
                     cp -r ${./orch/test} orch/test
+                    cp ${./orch/RULES.md} orch/RULES.md
                     cp ${./orch/package.json} orch/package.json
                 cp ${./orch/tsconfig.json} orch/tsconfig.json
                     tar -xf ${nodeTypes} --strip-components=1 -C orch/node_modules/@types/node

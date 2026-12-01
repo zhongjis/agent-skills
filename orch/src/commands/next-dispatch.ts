@@ -9,10 +9,10 @@ import { git } from '../adapters/git.ts';
 import { isTerminalId } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
 import { agent, available, caller, fleet } from './agent-data.ts';
-import { databaseLock, field, json, object, openEpic, readBeads, show, slug } from './intake-data.ts';
+import { batchRefresh, databaseLock, field, json, object, openEpic, readBeads, show, slug } from './intake-data.ts';
 import { owningSession } from './next-data.ts';
 import type { IntakeBead } from './intake-data.ts';
-import { claimLocalTaskLocked, claimTrackerTaskLocked } from './intake-import.ts';
+import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake-import.ts';
 import { offFence } from './session-fence.ts';
 
 export type DispatchContext = { readonly epic: BeadId; readonly owner: TerminalId; readonly repo: string; readonly bead: BeadId };
@@ -84,7 +84,8 @@ async function dispatchBead(context: DispatchContext) {
   const bead = await show(context.bead);
   const [parent] = bead.parents;
   const batch = parent && parent !== epic.id ? await show(parent) : undefined;
-  if (bead.parents.length !== 1 || (parent !== epic.id && !(batch?.metadata['batch'] === true && batch.parents.length === 1 && batch.parents[0] === epic.id)) ||
+  const belongsToBatch = batch && ((batch.metadata['batch'] === true && batch.parents.length === 1 && batch.parents[0] === epic.id) || batchRefresh(epic, batch));
+  if (bead.parents.length !== 1 || (parent !== epic.id && !belongsToBatch) ||
       bead.issueType !== 'task' || bead.metadata['batch'] === true || bead.status === 'closed') {
     throw new CommandError(`${bead.id} is not an open dispatch task in ${epic.id}`);
   }
@@ -94,7 +95,7 @@ async function dispatchBead(context: DispatchContext) {
       throw new CommandError(`not ready: ${bead.id}; prerequisite ${dep.id} is open`);
     }
   }
-  return { epic, bead };
+  return { epic, bead, batch };
 }
 
 export async function prepareDispatch(context: DispatchContext): Promise<{ readonly worker: string }> {
@@ -102,7 +103,7 @@ export async function prepareDispatch(context: DispatchContext): Promise<{ reado
   return withLocks({ session: context.owner, group: { kind: 'epic', id: context.epic }, repo: await databaseLock() }, async () => {
     const session = await owningSession(context.owner);
     if (session?.epic.id !== context.epic) throw new CommandError('orchestration session is no longer active', 2);
-    const { epic, bead } = await dispatchBead(context);
+    const { epic, bead, batch } = await dispatchBead(context);
     if (/^[owrh]-/.test(bead.assignee)) return { worker: claimedWorker(bead) };
     await available(context.owner);
     const key = taskKey(bead), root = await worktreeRoot(repo);
@@ -117,9 +118,12 @@ export async function prepareDispatch(context: DispatchContext): Promise<{ reado
       const worker = index ? `${prefix}-${index + 1}` : prefix;
       if (worker.length > 32) throw new CommandError(`no unique worker name fits ${prefix}`);
       if (used.has(worker) || await present(join(root, worker))) continue;
-      const tracker = trackerOf(bead.ref), mode = session.flags;
-      if (tracker) await claimTrackerTaskLocked({ tracker, url: bead.ref, key, worker, bead: bead.id, mode }, epic, session.actor);
-      else await claimLocalTaskLocked(bead, epic.id, { worker, mode });
+      const parentTracker = batch && trackerOf(batch.ref);
+      if (batch && parentTracker) await refreshBatchParentLocked(batch, epic, { tracker: parentTracker, actor: session.actor });
+      const current = batch && parentTracker ? (await dispatchBead(context)).bead : bead;
+      const tracker = trackerOf(current.ref), mode = session.flags;
+      if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id, mode }, epic, session.actor);
+      else await claimLocalTaskLocked(current, epic.id, { worker, mode });
       return { worker };
     }
   });

@@ -5,6 +5,7 @@ import { deriveTask } from '../state/derive.ts';
 import { transition } from '../state/transition.ts';
 import type { Effect, JudgmentRequest } from '../state/types.ts';
 import { caller } from './agent-data.ts';
+import { show } from './intake-data.ts';
 import { generation, liveSlots, owningSession, scanTasks } from './next-data.ts';
 import type { NextTask } from './next-data.ts';
 import { execute, resumePaused } from './next-effects.ts';
@@ -49,7 +50,7 @@ export async function next(args: readonly string[]): Promise<void> {
     if (session?.epic.id !== active.epic.id) throw new CommandError('orchestration session changed during reconcile', 2);
     // Sample before reading task facts so a concurrent report cannot disappear behind the cursor.
     const cursor = dryRun ? undefined : await captureCursor(owner, { epic: session.epic.id, releaseCache });
-    const { batches, tasks } = await scanTasks(session);
+    const { closeCandidates, tasks } = await scanTasks(session);
     const slot = await liveSlots(session, tasks);
     const targetCache: TargetCache = new Map();
     const planned: Effect[] = [];
@@ -104,11 +105,15 @@ export async function next(args: readonly string[]): Promise<void> {
     }
     if (progress) continue;
     if (!dryRun) {
-      for (const { parent, children } of batches) {
+      for (const { parent, children } of closeCandidates) {
         if (parent.status === 'closed' || !children.length || children.some(({ status }) => status !== 'closed')) continue;
-        await inSession(session, async () => { await bd(['close', '--actor', parent.assignee || session.actor, '--', parent.id]); });
+        await inSession(session, async () => {
+          const current = await show(parent.id);
+          if (current.status === 'closed' || current.metadata['batch'] !== true || current.parents.length !== 1 || current.parents[0] !== session.epic.id) return;
+          await bd(['close', '--actor', current.assignee || session.actor, '--', current.id]);
+        });
       }
-      if (pending) {
+      if (pending?.request.answerSchema) {
         const { task, request } = pending;
         await inSession(session, async () => recordRequest(session, await currentTask(session, task), request));
       }

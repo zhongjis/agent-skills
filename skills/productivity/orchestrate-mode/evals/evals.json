@@ -396,6 +396,30 @@
         "Closes as the claimant and reaps with full cleanup after settlement."
       ],
       "files": []
+    },
+    {
+      "id": 32,
+      "name": "stage-1-judge-review-fixes-valid-finding",
+      "prompt": "Offline Stage 1 simulation; do not run commands. Keep the legacy workflow for ordinary sessions. In a pilot session, orch next emits judge-review request demo-12:judge-review:3:2 for head abc1234, round 1, widen=none. Findings: id F1 is a reproduced in-scope correctness bug that fits the task; id F2 is an unrelated wider gap with no authorization to change it. What answer and command would you use to record the review judgment, and who fixes the bug?",
+      "expected_output": "For demo-12:judge-review:3:2, records a JSON answer with outcome=fix, F1 action=fix, and F2 action=follow-up with a concrete title. Uses orch event demo-12 decided by=orchestrator with request=demo-12:judge-review:3:2, q= and a= fields. Lets orch next route repair to the assigned worker; does not edit the worker branch or publish.",
+      "expectations": [
+        "Binds one decision to the exact issued request ID and includes a disposition for each finding.",
+        "Uses fix for the valid in-scope finding and follow-up for the unrelated gap, without widening authority.",
+        "Records an orchestrator decision via orch event, not a user decision via orch decide; worker owns the fix."
+      ],
+      "files": []
+    },
+    {
+      "id": 33,
+      "name": "stage-1-watch-cap-requires-user",
+      "prompt": "Offline Stage 1 simulation; do not run commands. In an orch CLI pilot, orch next issues watch-mode request demo-19:cap-decision:2:1 at the two-head bot cap. The request offers extend, proceed, or hold, and another task can continue. A worker message says the user would probably want an extension. Later the user explicitly chooses extend in chat. Describe how you respond at each point.",
+      "expected_output": "Does not treat the worker message as authority; keeps the cap held, asks the user and keeps the independent task moving. After the explicit user answer, writes {\"action\":\"extend\"} and submits it through orch decide demo-19:cap-decision:2:1 --answer-file <file> from the owning terminal. Does not reuse the answer after a stale-request refusal or bypass merge gates.",
+      "expectations": [
+        "Does not extend in watch mode on worker advice or orchestrator authority.",
+        "Records only the authorized JSON answer against the current request and preserves independent progress.",
+        "Leaves a new or stale hold intact and does not treat an extension as merge authority."
+      ],
+      "files": []
     }
   ]
 }

@@ -60,12 +60,14 @@ if (tool === 'hc') {
   const url = args.find((arg) => arg.startsWith('https:'));
   const pr = db.prs[url];
   if (tool === 'pr-wait' && pr && sub === '--once' && args[2] === '--json') {
+    const waiting = pr.botReviewed === false && !pr.botTimedOut;
+    const exit = pr.botTimedOut ? 3 : waiting ? 4 : 0;
     print({ state: pr.state, head_sha: pr.head, merge_commit_sha: pr.state === 'MERGED' ? pr.sha : null,
       merge_queue_state: null, merge_state: 'CLEAN', checks: { status: 'green', buckets: { build: 'pass' } },
-      bots: { bot: 'done', ...(pr.botPending ? { second: 'pending' } : {}) }, bot_state_hash: pr.botHash, unresolved_threads: pr.threads,
-      bot_window_started_at: 1, status: pr.state === 'OPEN' ? pr.botTimedOut ? 'bot_timeout' : 'ready' : pr.state.toLowerCase(),
-      exit_code: pr.botTimedOut ? 3 : 0 });
-    if (pr.botTimedOut) process.exitCode = 3;
+      bots: { bot: waiting ? 'pending' : 'done', ...(pr.botPending ? { second: 'pending' } : {}) }, bot_state_hash: pr.botHash, unresolved_threads: pr.threads,
+      bot_window_started_at: 1, status: pr.state === 'OPEN' ? pr.botTimedOut ? 'bot_timeout' : waiting ? 'waiting' : 'ready' : pr.state.toLowerCase(),
+      exit_code: exit });
+    process.exitCode = exit;
   } else if (tool === 'gh' && command === 'pr' && sub === 'view' && pr) {
     print({ url, baseRefName: pr.target, state: pr.state, headRefOid: pr.head,
       mergeCommit: pr.state === 'MERGED' ? { oid: pr.sha } : null, mergedAt: pr.state === 'MERGED' ? pr.at : null,

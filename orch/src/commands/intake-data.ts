@@ -109,6 +109,22 @@ export async function show(id: BeadId): Promise<IntakeBead> {
   return bead;
 }
 
+export const batchRefreshPrefix = 'orch_batch_refresh_';
+
+export function batchRefreshKey(id: BeadId): string {
+  return `${batchRefreshPrefix}${Buffer.from(id).toString('hex')}`;
+}
+
+export function batchRefresh(epic: IntakeBead, parent: IntakeBead) {
+  const receipt = field(epic.metadata, batchRefreshKey(parent.id));
+  if (!receipt) return;
+  const [phase, key, ref] = receipt.split(' ');
+  if ((phase !== 'pending' && phase !== 'pulled') || !key || !slug(key) || !ref || ref !== parent.ref) {
+    throw new CommandError(`batch refresh receipt disagrees with ${parent.id}`);
+  }
+  return { phase, key };
+}
+
 export async function byRef(ref: string): Promise<IntakeBead | undefined> {
   const rows = await readBeads(['list', '--all', '--limit', '0', '--external-ref', ref]);
   if (rows.length > 1) throw new CommandError(`duplicate external_ref: ${ref}`, 5);
