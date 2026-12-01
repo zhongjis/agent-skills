@@ -2,6 +2,7 @@
 """pr-wait: watch one GitHub pull request and print one line per real event.
 
   pr-wait <pr> [--repo owner/name] [--until green|ready|any-change] [--interval 20]
+  pr-wait <pr> [--repo owner/name] --once --json
 
 <pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
 from the current checkout. Stdout carries only events, one line each, so a
@@ -32,6 +33,22 @@ Exit codes
      review bot stayed silent for 15 minutes
   2  bad arguments, unknown PR, or another pr-wait already watches this PR
 
+Single shot (--once --json)
+  Evaluates once without the watcher lock, event cache, or two-poll debounce.
+  Stdout is one JSON object. Fields: state, head_sha, merge_commit_sha,
+  merge_queue_state (null when not queued), merge_state, checks (overall
+  status and check-name-to-bucket map, including missing required checks),
+  bots (observed bot names to pending/done/skipped), bot_state_hash (SHA-256
+  of observed review-bot state and activity), unresolved_threads (count or
+  null if truncated), bot_window_started_at (Unix seconds or null), status and
+  exit_code.
+  Exit 0 ready/merged; 1 blocked/closed; 2 error; 3 bot_timeout; 4 waiting.
+  Checks are read by head SHA. A truncated review-thread list is an error for
+  OPEN PRs but does not prevent terminal snapshots. Evaluation errors return
+  status, exit_code and error instead of a snapshot.
+  The 15-minute window starts when CI gates first go green for a PR head.
+  Single-shot state uses PR_WAIT_STATE_DIR if set, otherwise the state dir below.
+
 Events
   - a required check failed (name and link)
   - all checks finished on the head (one summary line)
@@ -57,6 +74,7 @@ reports only what comes after.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import hashlib
 import html
@@ -67,10 +85,13 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from enum import Enum
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, Literal, NamedTuple, NoReturn, TypedDict
+from urllib.parse import quote
 
 GATING_BOTS = ("codex", "coderabbit")
+BOT_APPS = {"chatgpt-codex-connector": "codex", "coderabbitai": "coderabbit"}
 ADVISORY_BOTS: tuple[str, ...] = ()
 # CI and deploy bots report through checks. Their PR comments are status reports.
 STATUS_BOTS = ("github-actions", "vercel", "netlify", "railway", "cloudflare")
@@ -114,7 +135,75 @@ query($owner: String!, $name: String!, $number: Int!) {
 }
 """
 
+ONCE_QUERY = QUERY.replace(
+    "      author { login }",
+    "      mergeCommit { oid }\n      mergeQueueEntry { state }\n      author { login }",
+    1,
+).replace("reviewThreads(last: 100) {", "reviewThreads(last: 100) {\n        pageInfo { hasPreviousPage }")
+
+CHECK_QUERY = """
+query($owner: String!, $name: String!, $head: GitObjectID!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $head) {
+      ... on Commit {
+        oid
+        statusCheckRollup {
+          contexts(first: 100, after: $endCursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              __typename
+              ... on CheckRun {
+                name status conclusion startedAt
+                checkSuite { app { slug } workflowRun { event workflow { name } } }
+              }
+              ... on StatusContext { context state createdAt }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
 Json = dict[str, Any]
+CheckRows = dict[str, Json]
+BotStatus = Literal["pending", "done", "skipped"]
+CheckStatus = Literal["green", "pending", "failed"]
+OnceStatus = Literal["ready", "merged", "blocked", "closed", "bot_timeout", "waiting"]
+
+
+class CheckSummary(TypedDict):
+    status: CheckStatus
+    buckets: dict[str, str]
+
+
+class Snapshot(TypedDict):
+    state: str
+    head_sha: str
+    merge_commit_sha: str | None
+    merge_queue_state: str | None
+    merge_state: str
+    checks: CheckSummary
+    bots: dict[str, BotStatus]
+    bot_state_hash: str
+    unresolved_threads: int | None
+    bot_window_started_at: float | None
+    status: OnceStatus
+    exit_code: int
+
+
+class HeadChecks(NamedTuple):
+    all: CheckRows
+    by_bot: dict[str, CheckRows]
+    ci_names: set[str]
+
+
+class BotReview(NamedTuple):
+    status: BotStatus | None
+    checks: CheckRows
+    summaries: list[Json]
+    reviews: list[Json]
 
 
 # Seconds a silent review bot may hold `ready` after the head went green.
@@ -191,11 +280,14 @@ def codex_reviewed(summaries: Sequence[Json], head: str) -> bool:
     """Whether a Codex summary marks its code review completed on head."""
     for summary in summaries:
         match = CODEX_STATE.search(summary.get("body") or "")
-        try:
-            review = json.loads(match.group(1))["code_review"] if match else {}
-        except (ValueError, KeyError, TypeError):
+        if match is None:
             continue
-        if review.get("commit_sha") == head and review.get("status") == "completed":
+        try:
+            marker = json.loads(match.group(1))
+        except json.JSONDecodeError:
+            continue
+        review = marker.get("code_review") if isinstance(marker, dict) else None
+        if isinstance(review, dict) and review.get("commit_sha") == head and review.get("status") == "completed":
             return True
     return False
 
@@ -204,9 +296,17 @@ def digest(body: str) -> str:
     return hashlib.sha1(re.sub(r"\s+", " ", plain(body)).encode()).hexdigest()[:12]
 
 
-def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
+class TargetError(Exception):
+    """The requested PR target could not be resolved."""
+
+
+class PayloadError(Exception):
+    """A GitHub response did not match the expected shape."""
+
+
+def parse_target(raw: str | None, repo: str | None, *, verify: bool = True) -> tuple[str, int]:
     if raw is None or not raw.strip():
-        fail("missing PR number. Did a variable expand to nothing? Usage: pr-wait <pr> [--repo owner/name]")
+        raise TargetError("missing PR number. Did a variable expand to nothing? Usage: pr-wait <pr> [--repo owner/name]")
     url = re.fullmatch(r"https?://github\.com/([^/\s]+/[^/\s]+)/pull/(\d+)(?:[/?#]\S*)?", raw.strip())
     number = re.fullmatch(r"#?(\d+)", raw.strip())
     if url:
@@ -215,21 +315,22 @@ def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
     elif number:
         pr = int(number.group(1))
     else:
-        fail(f"'{raw}' is not a PR number or PR URL")
+        raise TargetError(f"'{raw}' is not a PR number or PR URL")
     if pr <= 0:
-        fail(f"'{raw}' is not a valid PR number")
+        raise TargetError(f"'{raw}' is not a valid PR number")
     if not repo:
         try:
             repo = gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).stdout.strip()
         except GhError as error:
-            fail(f"no --repo given and the current directory has no GitHub repo ({error})")
+            raise TargetError(f"no --repo given and the current directory has no GitHub repo ({error})") from error
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
-        fail(f"'{repo}' is not owner/name")
-    try:
-        gh(["pr", "view", str(pr), "-R", repo, "--json", "number"])
-    except GhError as error:
-        if not error.transient:  # a transient failure is retried by the poll loop
-            fail(f"cannot read {repo}#{pr}: {error}")
+        raise TargetError(f"'{repo}' is not owner/name")
+    if verify:
+        try:
+            gh(["pr", "view", str(pr), "-R", repo, "--json", "number"])
+        except GhError as error:
+            if not error.transient:  # a transient failure is retried by the poll loop
+                raise TargetError(f"cannot read {repo}#{pr}: {error}") from error
     return repo, pr
 
 
@@ -254,16 +355,17 @@ def lock(repo: str, pr: int) -> Any:
     return handle
 
 
-def required_checks(repo: str, base: str) -> set[str]:
+def required_checks(repo: str, base: str, *, strict: bool = False) -> set[str]:
     """Required check names for the base branch, from rulesets and classic branch
     protection. Knowing them up front means a required check that has not started
     yet counts as pending, instead of green by omission."""
+    branch = quote(base, safe="")
     sources = (
         (
-            f"repos/{repo}/rules/branches/{base}",
+            f"repos/{repo}/rules/branches/{branch}",
             '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context',
         ),
-        (f"repos/{repo}/branches/{base}/protection/required_status_checks", ".contexts[]?, .checks[]?.context"),
+        (f"repos/{repo}/branches/{branch}/protection/required_status_checks", ".contexts[]?, .checks[]?.context"),
     )
     names: set[str] = set()
     for path, jq in sources:
@@ -271,8 +373,253 @@ def required_checks(repo: str, base: str) -> set[str]:
             names.update(gh_lines(["api", path, "--jq", jq]))
         except GhError as error:
             if "HTTP 404" not in str(error):  # 404 means no protection, which is normal
-                log(f"could not read required checks from {path}: {error}")
+                message = f"could not read required checks from {path}: {error}"
+                if strict:
+                    raise GhError(message, error.transient) from error
+                log(message)
     return names
+
+
+def read_pr(repo: str, number: int, query: str) -> Json:
+    owner, name = repo.split("/")
+    proc = gh([
+        "api", "graphql", "-f", f"query={query}",
+        "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}",
+    ])
+    try:
+        data = json.loads(proc.stdout)["data"]
+        pr = data["repository"]["pullRequest"]
+        if not isinstance(pr, dict):
+            raise GhError(f"cannot read pull request {repo}#{number}", False)
+        if query == ONCE_QUERY:
+            validate_once_pr(pr)
+        return {**pr, "viewer": data["viewer"]["login"]}
+    except (json.JSONDecodeError, KeyError, TypeError, PayloadError) as error:
+        raise GhError(f"invalid pull request response for {repo}#{number}: {error}", False) from error
+
+
+def assert_never(value: NoReturn) -> NoReturn:
+    """Check exhaustive matching without requiring Python 3.11."""
+    raise AssertionError(value)
+
+
+def require_text(value: str | None, field: str) -> str:
+    if not isinstance(value, str):
+        raise PayloadError(f"expected text for {field}")
+    return value
+
+
+def nullable_object(value: Json | None, field: str) -> Json:
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise PayloadError(f"expected an object for {field}")
+    return value
+
+
+def require_flag(value: bool, field: str) -> bool:
+    if not isinstance(value, bool):
+        raise PayloadError(f"expected a boolean for {field}")
+    return value
+
+
+def object_nodes(connection: Json) -> list[Json]:
+    nodes = connection["nodes"]
+    if not isinstance(nodes, list) or not all(isinstance(node, dict) for node in nodes):
+        raise PayloadError("expected a connection with object nodes")
+    return nodes
+
+
+def validate_once_pr(pr: Json) -> None:
+    """Validate the GraphQL fields used by the machine-readable snapshot."""
+    for field in ("state", "headRefOid", "baseRefName", "mergeStateStatus"):
+        _ = require_text(pr[field], field)
+    for node, field in (("mergeCommit", "oid"), ("mergeQueueEntry", "state")):
+        if pr[node] is not None:
+            _ = require_text(pr[node][field], f"{node}.{field}")
+    threads = pr["reviewThreads"]
+    _ = require_flag(threads["pageInfo"]["hasPreviousPage"], "reviewThreads.pageInfo.hasPreviousPage")
+    comments = list(object_nodes(pr["comments"]))
+    reviews = object_nodes(pr["reviews"])
+    for thread in object_nodes(threads):
+        _ = require_flag(thread["isResolved"], "reviewThreads.isResolved")
+        comments.extend(object_nodes(thread["comments"]))
+    for row in (*comments, *reviews):
+        _ = require_text(row["id"], "review activity id")
+        _ = require_text(row["body"], "review activity body")
+        if row["author"] is not None:
+            _ = require_text(row["author"]["login"], "review author login")
+            _ = require_text(row["author"]["__typename"], "review author type")
+    for row in reviews:
+        _ = require_text(row["state"], "review state")
+        if row["commit"] is not None:
+            _ = require_text(row["commit"]["oid"], "review commit oid")
+
+
+def read_checks(repo: str, number: int) -> CheckRows:
+    # gh pr checks exits 8 while checks are pending and 1 when one failed.
+    # Those are states, not errors: read the JSON and ignore the exit code.
+    proc = gh(["pr", "checks", str(number), "-R", repo, "--json", "name,bucket,link,description"], allow=(0, 1, 8))
+    if not proc.stdout.strip():
+        if "no checks reported" in proc.stderr:
+            return {}
+        raise GhError(proc.stderr.strip() or f"gh pr checks exited {proc.returncode}", False)
+    checks: CheckRows = {}
+    for row in json.loads(proc.stdout):
+        name = row["name"]
+        checks[name] = worst_check(checks.get(name), row)
+    return checks
+
+
+def worst_check(current: Json | None, row: Json) -> Json:
+    """Collapse duplicate names to the worst bucket."""
+    if current is None or RANK.get(row["bucket"], 2) > RANK.get(current["bucket"], 2):
+        return row
+    return current
+
+
+def check_bucket(state: str | None) -> str:
+    """Normalize GitHub rollup states to the same buckets as gh pr checks."""
+    return {
+        "SUCCESS": "pass", "SKIPPED": "skipping", "NEUTRAL": "skipping", "CANCELLED": "cancel",
+        "ERROR": "fail", "FAILURE": "fail", "TIMED_OUT": "fail", "ACTION_REQUIRED": "fail",
+    }.get(state or "", "pending")
+
+
+class CheckObservation(NamedTuple):
+    name: str
+    bucket: str
+    bot: str | None
+    workflow: str | None
+    event: str | None
+    source: str
+    timestamp: str
+
+
+class CheckVariant(str, Enum):
+    RUN = "CheckRun"
+    CONTEXT = "StatusContext"
+
+
+def check_observation(row: Json) -> CheckObservation:
+    """Preserve producer and workflow identity when selecting the latest run."""
+    try:
+        variant = CheckVariant(row["__typename"])
+    except ValueError as error:
+        raise PayloadError("unexpected check context from GitHub") from error
+    match variant:
+        case CheckVariant.RUN:
+            suite = nullable_object(row["checkSuite"], "checkSuite")
+            app = nullable_object(suite.get("app"), "checkSuite.app")
+            slug = require_text(app["slug"], "app slug") if app else ""
+            run = nullable_object(suite.get("workflowRun"), "checkSuite.workflowRun")
+            workflow = nullable_object(run.get("workflow"), "workflowRun.workflow")
+            status = require_text(row["status"], "check run status")
+            state = row["conclusion"] if status == "COMPLETED" else status
+            started = row["startedAt"]
+            return CheckObservation(
+                require_text(row["name"], "check run name"),
+                check_bucket(None if state is None else require_text(state, "check state")),
+                BOT_APPS.get(slug), require_text(workflow["name"], "workflow name") if workflow else None,
+                require_text(run["event"], "workflow event") if run else None,
+                f"run:{slug}", "" if started is None else require_text(started, "check start time"),
+            )
+        case CheckVariant.CONTEXT:
+            return CheckObservation(
+                require_text(row["context"], "status context name"),
+                check_bucket(require_text(row["state"], "status context state")),
+                None, None, None, "context", require_text(row["createdAt"], "status context creation time"),
+            )
+        case unreachable:
+            assert_never(unreachable)
+
+
+def attempt_rank(check: CheckObservation) -> tuple[bool, str, int]:
+    """Keep an unstarted pending attempt visible until its order is known."""
+    return (not check.timestamp and check.bucket == "pending", check.timestamp, RANK[check.bucket])
+
+
+def read_head_checks(repo: str, head: str) -> HeadChecks:
+    """Read every check for the captured SHA, with app provenance for bot checks."""
+    owner, name = repo.split("/")
+    proc = gh([
+        "api", "graphql", "--paginate", "--slurp", "-f", f"query={CHECK_QUERY}",
+        "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"head={head}",
+    ])
+    latest: dict[tuple[str, str, str | None, str | None], CheckObservation] = {}
+    try:
+        pages = json.loads(proc.stdout)
+        if not isinstance(pages, list) or not pages:
+            raise PayloadError("expected check rollup response pages")
+        more = False
+        for page in pages:
+            commit = page["data"]["repository"]["object"]
+            if commit["oid"] != head:
+                raise GhError(f"check data did not match head {head}", False)
+            rollup = commit["statusCheckRollup"]
+            if rollup is None:
+                if more:
+                    raise GhError(f"incomplete check rollup for head {head}", False)
+                continue
+            contexts = rollup["contexts"]
+            more = require_flag(contexts["pageInfo"]["hasNextPage"], "check contexts pageInfo.hasNextPage")
+            for row in object_nodes(contexts):
+                check = check_observation(row)
+                key = (check.source, check.name, check.workflow, check.event)
+                current = latest.get(key)
+                if current is None or attempt_rank(check) > attempt_rank(current):
+                    latest[key] = check
+        if more:
+            raise GhError(f"incomplete check rollup for head {head}", False)
+    except (json.JSONDecodeError, KeyError, TypeError, PayloadError) as error:
+        raise GhError(f"invalid check response for head {head}: {error}", False) from error
+
+    rows = HeadChecks({}, {}, set())
+    for check in latest.values():
+        row = {"name": check.name, "bucket": check.bucket}
+        rows.all[check.name] = worst_check(rows.all.get(check.name), row)
+        if check.bot:
+            owned = rows.by_bot.setdefault(check.bot, {})
+            owned[check.name] = worst_check(owned.get(check.name), row)
+        else:
+            rows.ci_names.add(check.name)
+    return rows
+
+
+def verified_bot(node: Json) -> str | None:
+    login, is_bot = who(node)
+    return BOT_APPS.get(login.lower().removesuffix("[bot]")) if is_bot else None
+
+
+def classify_bot(bot: str, pr: Json, checks: CheckRows | HeadChecks) -> BotReview:
+    match checks:
+        case HeadChecks():
+            own_checks = checks.by_bot.get(bot, {})
+            summaries = [c for c in pr["comments"]["nodes"] if verified_bot(c) == bot]
+            reviews = [r for r in pr["reviews"]["nodes"] if verified_bot(r) == bot]
+        case dict():
+            own_checks = {name: c for name, c in checks.items() if bot_name(name) == bot}
+            summaries = [c for c in pr["comments"]["nodes"] if bot_name(who(c)[0]) == bot]
+            reviews = [r for r in pr["reviews"]["nodes"] if bot_name(who(r)[0]) == bot]
+        case unreachable:
+            assert_never(unreachable)
+    head = pr["headRefOid"]
+    on_head = any((r.get("commit") or {}).get("oid") == head for r in reviews)
+    status: BotStatus | None = None
+    # A bot whose own checks all skipped (CodeRabbit's review limit) did not
+    # review: never count it as done, and never wait for it.
+    if own_checks:
+        if all(c["bucket"] == "skipping" for c in own_checks.values()):
+            status = "skipped"
+        else:
+            status = "pending" if any(c["bucket"] == "pending" for c in own_checks.values()) else "done"
+    elif summaries or reviews:
+        # A Codex summary names the commit even while its review still runs.
+        done = on_head or (
+            codex_reviewed(summaries, head) if bot == "codex" else any(head[:7] in s["body"] for s in summaries)
+        )
+        status = "done" if done else "pending"
+    return BotReview(status, own_checks, summaries, reviews)
 
 
 class Watcher:
@@ -280,7 +627,6 @@ class Watcher:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
         self.bot_window = bot_window
         self.green_since: tuple[str, float] | None = None
-        self.owner, self.name = repo.split("/")
         self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
         state = self.load()
         # First run for this PR: record what exists and report nothing.
@@ -328,29 +674,10 @@ class Watcher:
         sys.exit(code)
 
     def fetch_pr(self) -> Json:
-        proc = gh([
-            "api", "graphql", "-f", f"query={QUERY}",
-            "-f", f"owner={self.owner}", "-f", f"name={self.name}", "-F", f"number={self.pr}",
-        ])
-        data = json.loads(proc.stdout)["data"]
-        pr = data["repository"]["pullRequest"]
-        pr["viewer"] = data["viewer"]["login"]
-        return pr
+        return read_pr(self.repo, self.pr, QUERY)
 
-    def fetch_checks(self) -> dict[str, Json]:
-        # gh pr checks exits 8 while checks are pending and 1 when one failed.
-        # Those are states, not errors: read the JSON and ignore the exit code.
-        proc = gh(["pr", "checks", str(self.pr), "-R", self.repo, "--json", "name,bucket,link,description"], allow=(0, 1, 8))
-        if not proc.stdout.strip():
-            if "no checks reported" in proc.stderr:
-                return {}
-            raise GhError(proc.stderr.strip() or f"gh pr checks exited {proc.returncode}", False)
-        checks: dict[str, Json] = {}
-        for row in json.loads(proc.stdout):
-            current = checks.get(row["name"])
-            if current is None or RANK.get(row["bucket"], 2) > RANK.get(current["bucket"], 2):
-                checks[row["name"]] = row
-        return checks
+    def fetch_checks(self) -> CheckRows:
+        return read_checks(self.repo, self.pr)
 
     def base_overlap(self, head: str, old: str, new: str) -> list[str]:
         """Files this PR touches that the new base commits also touch."""
@@ -451,31 +778,18 @@ class Watcher:
         reviewed: list[str] = []
         waiting: list[str] = []
         for bot in GATING_BOTS + ADVISORY_BOTS:
-            own_checks = {name: c for name, c in checks.items() if bot_name(name) == bot}
-            summaries = [c for c in comments if bot_name(who(c)[0]) == bot]
-            own_reviews = [r for r in reviews if bot_name(who(r)[0]) == bot]
-            on_head = any((r.get("commit") or {}).get("oid") == head for r in own_reviews)
-            # A bot whose own checks all skipped (CodeRabbit's review limit) did not
-            # review: never count it as done, and never wait for it.
-            skipped = bool(own_checks) and all(c["bucket"] == "skipping" for c in own_checks.values())
-            if own_checks:
-                done = not skipped and all(c["bucket"] != "pending" for c in own_checks.values())
-            elif bot == "codex":
-                # Its summary names a commit while that review still runs.
-                done = on_head or codex_reviewed(summaries, head)
-            else:
-                done = on_head or any(short in s["body"] for s in summaries)
-            seen = bool(own_checks or summaries or own_reviews)
-            if bot in GATING_BOTS and seen and not done and not skipped:
+            status, own_checks, summaries, _ = classify_bot(bot, pr, checks)
+            done = status == "done"
+            if bot in GATING_BOTS and status == "pending":
                 waiting.append(bot)
-            if skipped:
+            if status == "skipped":
                 bot_status[bot] = f"{bot} skipped"
                 self.emit(f"skip:{bot}:{head}", f"{bot} skipped {short} without reviewing it")
             elif bot in ADVISORY_BOTS and own_checks:
                 desc = next(iter(own_checks.values()))
                 bot_status[bot] = f"{bot} {desc['description'] or desc['bucket']} (advisory)"
-            elif seen:
-                bot_status[bot] = f"{bot} {'done' if done else 'pending'}{' (advisory)' if bot in ADVISORY_BOTS else ''}"
+            elif status is not None:
+                bot_status[bot] = f"{bot} {status}{' (advisory)' if bot in ADVISORY_BOTS else ''}"
             key = f"bot:{bot}:{head}"
             was_done = key in self.reported
             if done:
@@ -590,16 +904,137 @@ class Watcher:
             time.sleep(self.interval)
 
 
+def bot_window_path(repo: str, number: int, head: str) -> Path:
+    root = Path(os.environ.get("PR_WAIT_STATE_DIR") or STATE_DIR) / "bot-windows"
+    key = hashlib.sha256(head.encode()).hexdigest()
+    return root / f"{repo.lower().replace('/', '#')}#{number}#{key}"
+
+
+def bot_window_start(path: Path, green: bool) -> float | None:
+    """The file's creation mtime is the first green observation, even for concurrent polls."""
+    if green:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.suppress(FileExistsError):
+            path.touch(exist_ok=False)
+    try:
+        return path.stat().st_mtime
+    except FileNotFoundError:
+        return None
+
+
+def bot_snapshot(pr: Json, checks: HeadChecks) -> tuple[dict[str, BotStatus], str]:
+    """Hash bot events independent of API node order or human/CI-only activity."""
+    statuses: dict[str, BotStatus] = {}
+    activity: list[tuple[str, ...]] = []
+    for bot in GATING_BOTS + ADVISORY_BOTS:
+        status, own_checks, summaries, reviews = classify_bot(bot, pr, checks)
+        if status is not None:
+            statuses[bot] = status
+        activity.extend(("check", bot, name, row["bucket"]) for name, row in own_checks.items())
+        activity.extend(("summary", bot, row["id"], row["body"]) for row in summaries)
+        activity.extend(
+            ("review", bot, row["id"], row["state"], (row.get("commit") or {}).get("oid", ""), row["body"])
+            for row in reviews
+        )
+    for thread in pr["reviewThreads"]["nodes"]:
+        for row in thread["comments"]["nodes"]:
+            if bot := verified_bot(row):
+                activity.append(("thread", bot, row["id"], row["body"], str(thread["isResolved"])))
+    payload = json.dumps([sorted(statuses.items()), sorted(activity)], separators=(",", ":"))
+    return statuses, hashlib.sha256(payload.encode()).hexdigest()
+
+
+def evaluate_once(repo: str, number: int) -> Snapshot:
+    pr = read_pr(repo, number, ONCE_QUERY)
+    state: str = pr["state"]
+    head: str = pr["headRefOid"]
+    merge_state: str = pr["mergeStateStatus"]
+    threads = pr["reviewThreads"]
+    truncated: bool = threads["pageInfo"]["hasPreviousPage"]
+    if state == "OPEN" and truncated:
+        raise GhError(f"review threads for {repo}#{number} exceed the single-shot limit", False)
+    checks = read_head_checks(repo, head)
+    required = required_checks(repo, pr["baseRefName"], strict=True) if state == "OPEN" else set()
+    buckets: dict[str, str] = {name: row["bucket"] for name, row in checks.all.items()}
+    for name in required - buckets.keys():
+        buckets[name] = "pending"
+    passed = ("pass", "skipping")
+    check_status: CheckStatus = "pending"
+    if any(bucket in FAILED for bucket in buckets.values()):
+        check_status = "failed"
+    elif buckets and all(bucket in passed for bucket in buckets.values()):
+        check_status = "green"
+
+    bots, bot_hash = bot_snapshot(pr, checks)
+    gating = {bots[bot] for bot in GATING_BOTS if bot in bots}
+    unresolved = None if truncated else sum(not thread["isResolved"] for thread in threads["nodes"])
+    gate = required or checks.ci_names
+    green = bool(gate) and all(buckets[name] in passed for name in gate)
+    started = bot_window_start(bot_window_path(repo, number, head), green and state == "OPEN")
+
+    status: OnceStatus = "waiting"
+    match state:
+        case "MERGED":
+            status = "merged"
+        case "CLOSED":
+            status = "closed"
+        case "OPEN":
+            if check_status == "failed" or merge_state in ("DIRTY", "BEHIND") or unresolved:
+                status = "blocked"
+            elif green and started is not None and "pending" in gating and time.time() - started >= BOT_WINDOW:
+                status = "bot_timeout"
+            elif green and check_status == "green" and "done" in gating and "pending" not in gating:
+                status = "ready"
+        case _:
+            raise GhError(f"unexpected PR state: {state}", False)
+
+    exit_code = {"ready": 0, "merged": 0, "blocked": 1, "closed": 1, "bot_timeout": 3, "waiting": 4}[status]
+    return Snapshot(
+        state=state,
+        head_sha=head,
+        merge_commit_sha=(pr["mergeCommit"] or {}).get("oid") if state == "MERGED" else None,
+        merge_queue_state=(pr["mergeQueueEntry"] or {}).get("state"),
+        merge_state=merge_state,
+        checks=CheckSummary(status=check_status, buckets=buckets),
+        bots=bots,
+        bot_state_hash=bot_hash,
+        unresolved_threads=unresolved,
+        bot_window_started_at=started,
+        status=status,
+        exit_code=exit_code,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="pr-wait", description="Watch a GitHub PR and print one line per real event.")
     parser.add_argument("pr", nargs="?", help="PR number or URL")
     parser.add_argument("--repo", help="owner/name (default: from the URL or the current checkout)")
-    parser.add_argument("--until", choices=("green", "ready", "any-change"), default="ready")
-    parser.add_argument("--interval", type=int, default=20, help="seconds between polls (default 20, min 5)")
+    parser.add_argument("--until", choices=("green", "ready", "any-change"), help="watcher only (default ready)")
+    parser.add_argument("--interval", type=int, help="watcher poll interval in seconds (default 20, min 5)")
+    parser.add_argument("--once", action="store_true", help="evaluate once; requires --json")
+    parser.add_argument("--json", action="store_true", help="emit one JSON object; requires --once")
     args = parser.parse_args()
-    repo, pr = parse_target(args.pr, args.repo)
+    if args.once != args.json:
+        parser.error("--once and --json must be used together")
+    if args.once:
+        if args.until is not None or args.interval is not None:
+            parser.error("--until and --interval apply only to watch mode")
+        try:
+            snapshot = evaluate_once(*parse_target(args.pr, args.repo, verify=False))
+        except (TargetError, GhError, OSError, json.JSONDecodeError) as error:
+            log(str(error))
+            print(json.dumps({"status": "error", "exit_code": 2, "error": str(error)}, sort_keys=True))
+            sys.exit(2)
+        print(json.dumps(snapshot, sort_keys=True))
+        sys.exit(snapshot["exit_code"])
+
+    try:
+        repo, pr = parse_target(args.pr, args.repo)
+    except TargetError as error:
+        fail(str(error))
     _lock = lock(repo, pr)
-    Watcher(repo, pr, args.until, max(args.interval, 5)).run()
+    interval = 20 if args.interval is None else max(args.interval, 5)
+    Watcher(repo, pr, args.until or "ready", interval).run()
 
 
 if __name__ == "__main__":
