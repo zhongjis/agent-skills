@@ -16,6 +16,14 @@ test('task import selectively pulls one canonical ticket and refuses a claimed b
   const refused = f.run(args); assert.equal(refused.status, 1); assert.equal(f.read('pulls'), '');
 });
 
+test('task import rejects an oversized explicit key without pulling', (t) => {
+  const f = intakeFixture(t);
+  const out = f.run(['task', 'import', url, '--key', 'a'.repeat(31)]);
+  assert.equal(out.status, 2, out.stderr);
+  assert.match(out.stderr, /--key.*30/);
+  assert.equal(f.read('pulls'), '');
+});
+
 test('task import holds a second skipped pull after local changes', (t) => {
   const f = intakeFixture(t);
   const id = f.ok(f.run(args)).slice('bead='.length);

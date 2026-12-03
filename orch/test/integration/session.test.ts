@@ -5,7 +5,7 @@ import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
-import { bead, comment, fixture, project, terminal } from '../fixtures/session.ts';
+import { bead, comment, fixture, terminal } from '../fixtures/session.ts';
 
 const a = bead('epic-a', { issue_type: 'epic', metadata: { session: terminal } });
 const b = bead('epic-b', { issue_type: 'epic', metadata: { session: 't-other' } });
@@ -54,7 +54,7 @@ test('init creates the terminal epic, links handoff, records mode and marks the 
   const out = f.run(['session', 'init', 'one-two_three-four-five', '--mode', '--watch --max 2', '--from', 'handoff'], { ORCH_EPIC: b.id, ORCH_SOURCE: 'planning' });
   assert.deepEqual(out, { status: 0, stdout: 'epic=toy-epic\nexport ORCH_EPIC=toy-epic\nexport ORCH_MAX=2\n', stderr: '' });
   const state = f.read();
-  assert.deepEqual(state.beads.find((entry) => entry.id === 'toy-epic')?.metadata, { repo: project, session: terminal, source: 'planning' });
+  assert.deepEqual(state.beads.find((entry) => entry.id === 'toy-epic')?.metadata, { repo: f.repo, session: terminal, source: 'planning' });
   assert.deepEqual(state.links, { 'toy-epic': ['handoff'] });
   assert.equal(state.label, 'orch-context=orch:orchestrator');
   assert.equal(state.pane, '[o] one two three four');
@@ -62,6 +62,33 @@ test('init creates the terminal epic, links handoff, records mode and marks the 
 });
 
 
+
+test('init refuses supervision without exactly one supported GitHub origin before writing', (t) => {
+  const f = fixture(t);
+  const before = f.read();
+  f.git('remote', 'remove', 'origin');
+  const missing = f.run(['session', 'init', 'missing', '--mode', '--watch']);
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /no_pr_host: .* origin none is not a supported PR host/);
+  f.git('remote', 'add', 'origin', 'https://github.enterprise.invalid/team/repo.git');
+  const enterprise = f.run(['session', 'init', 'enterprise', '--mode', '--auto']);
+  assert.equal(enterprise.status, 1);
+  assert.match(enterprise.stderr, /origin https:\/\/github\.enterprise\.invalid\/team\/repo\.git is not a supported PR host/);
+  f.git('config', '--local', '--replace-all', 'remote.origin.url', 'https://github.com/team/repo.git');
+  f.git('config', '--local', '--add', 'remote.origin.url', 'ssh://git@github.com/other/repo.git');
+  const multiple = f.run(['session', 'init', 'multiple', '--mode', '--watch']);
+  assert.equal(multiple.status, 1);
+  assert.match(multiple.stderr, /^no_pr_host:/);
+  assert.deepEqual(f.read(), before);
+});
+
+test('dispatch-only init does not require a GitHub origin', (t) => {
+  const f = fixture(t);
+  f.git('remote', 'remove', 'origin');
+  const out = f.run(['session', 'init', 'dispatch', '--mode', 'none']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^epic=/);
+});
 
 test('init rejects a slot limit without supervision before writing', (t) => {
   const f = fixture(t);

@@ -1,9 +1,10 @@
-import { bd, isBeadId } from '../adapters/bd.ts';
+import { bd, comments, isBeadId } from '../adapters/bd.ts';
 import type { BeadId } from '../adapters/bd.ts';
 import { CommandError, sha256 } from '../adapters/exec.ts';
 import { hc, isTerminalId } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
 import { rows, str } from './agent-data.ts';
+import { parseEvent } from './event-parser.ts';
 import { json, object } from './intake-data.ts';
 
 export type BeadFact = { readonly id: BeadId; readonly updated_at: string; readonly status: string; readonly comments: number };
@@ -90,9 +91,12 @@ export async function observeBeads(ids: readonly BeadId[], options: { readonly s
       parents = take(children.flat());
     }
   }
-  return [...found].map(([id, row]) => {
-    const count = row['comment_count'];
-    const fact = { id, updated_at: str(row['updated_at']), status: str(row['status']), comments: typeof count === 'number' ? count : 0 };
-    return { fact, meta: object(row['metadata']) ? row['metadata'] : {}, assignee: str(row['assignee']) };
-  });
+  return Promise.all([...found].map(async ([id, row]) => {
+    const meta = object(row['metadata']) ? row['metadata'] : {};
+    const review = row['parent'] == null && typeof meta['review_head'] === 'string';
+    // Notes and unrelated comments advance updated_at too. Only report comments and status count for a review.
+    const count = review ? (await comments(id, runOptions)).filter(comment => parseEvent(comment)?.name === 'report').length : row['comment_count'];
+    const fact = { id, updated_at: review ? '' : str(row['updated_at']), status: str(row['status']), comments: typeof count === 'number' ? count : 0 };
+    return { fact, meta, assignee: str(row['assignee']) };
+  }));
 }

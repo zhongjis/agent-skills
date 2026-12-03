@@ -5,7 +5,7 @@ import type { TerminalId } from '../adapters/hc.ts';
 
 // Shared by every noun: exit codes, the host check, role guards and the long-input convention.
 
-export const exit = { refused: 1, usage: 2, uncertain: 3, noSlot: 4 } as const;
+export const exit = { refused: 1, usage: 2, uncertain: 3, noSlot: 4, pending: 6, notInstalled: 7 } as const;
 
 export function usage(message: string): never {
   throw new CommandError(message, exit.usage);

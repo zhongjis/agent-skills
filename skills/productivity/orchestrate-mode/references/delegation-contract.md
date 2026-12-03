@@ -4,7 +4,7 @@ Draft a structured task file with your file tool, then run `orch task add --file
 
 ## Task beads
 
-For ad-hoc work use `orch task add --file <task.md>` with `# Title`, `## Description`, `## Acceptance`, `## Design` (and `## Targets` for batches). Acceptance must not be empty. Imported work uses `orch task import`; launch assigns key/worktree/branch/base metadata after re-pull and claim. Agent names remain `w-<key>-<slug>`; reviewers have `r-` names allocated by the CLI.
+For ad-hoc work use `orch task add --file <task.md> [--key <slug>]` with `# Title`, `## Description`, `## Acceptance`, `## Design` (and `## Targets` for batches). Acceptance must not be empty. Imported work uses `orch task import`; launch assigns key/worktree/branch/base metadata after re-pull and claim. The key names the worker, branch and worktree: pass a short `--key` (at most 30 characters; without it orch shortens the title). Agent names remain `w-<key>-<slug>`; reviewers have `r-` names allocated by the CLI.
 
 ## Fields
 

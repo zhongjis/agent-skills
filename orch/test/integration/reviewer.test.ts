@@ -49,6 +49,16 @@ test('reviewer start pins a detached checkout, picks another family and launches
   assert.ok(child?.argv.includes(`ORCH_BEAD=${out.review}`) && child.argv.includes('--no-daemon'));
 });
 
+test('reviewer launch exit 127 removes the dead terminal and releases the failed review claim', t => {
+  const f = setup(t);
+  const out = f.run(['reviewer', 'start', '--task', f.task], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
+  assert.equal(out.stderr.trim(), 'not_installed: codex (r-codex-topic-1)');
+  assert.deepEqual(f.state().map(({ address }) => address), [caller, f.worker.address]);
+  const [failed] = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-codex-topic-1', '--json']));
+  assert.equal(failed?.status, 'closed');
+  assert.ok(!failed.assignee);
+});
+
 test('reviewer start refuses the author model family', t => {
   const f = setup(t);
   assert.match(f.start(['--kind', 'claude'], 1).stderr, /same_family/);
@@ -109,12 +119,21 @@ test('reviewer findings require the assigned actor\'s done report at the round h
   const f = setup(t);
   const out = JSON.parse(f.start().stdout);
   f.bd(['update', out.review, '--notes', '## Findings\n- the cache key ignores locale']);
-  assert.match(f.run(['reviewer', 'findings', out.review], {}, 1).stderr, /no_done_report/);
+  assert.equal(f.run(['reviewer', 'findings', out.review], {}, 6).stderr.trim(), `pending: ${out.name} has not reported at ${out.head} on ${out.review}`);
   f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head}`, '--actor', 'w-topic']);
   f.bd(['comments', 'add', out.review, 'event=report kind=done head=abcdef1', '--actor', out.name]);
-  assert.match(f.run(['reviewer', 'findings', out.review], {}, 1).stderr, /no_done_report/);
+  assert.match(f.run(['reviewer', 'findings', out.review], {}, 6).stderr, /^pending:/);
   f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head.slice(0, 12)}`, '--actor', out.name]);
   assert.equal(f.run(['reviewer', 'findings', out.review]).stdout.trim(), '- the cache key ignores locale');
+});
+
+test('reviewer findings refuse a finished reviewer with no done report', t => {
+  const f = setup(t);
+  const out = JSON.parse(f.start().stdout);
+  const launched = f.state().find(({ address }) => address === out.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, state: 'finished' });
+  assert.match(f.run(['reviewer', 'findings', out.review], {}, 1).stderr, /^review_incomplete:/);
 });
 
 test('reviewer close removes only its terminal and detached checkout, never the worker checkout or branch', t => {

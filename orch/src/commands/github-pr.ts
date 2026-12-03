@@ -25,17 +25,31 @@ function identify(url: string) {
   return { repo, canonical: `https://github.com/${repo}/pull/${match[2]}` };
 }
 
+export async function sourceOrigins(source: string): Promise<readonly string[]> {
+  // Use the source checkout's recorded identity. Transport rewrites (insteadOf) do not authorize another GitHub repository.
+  try {
+    const raw = await git(['config', '--local', '--null', '--get-all', 'remote.origin.url'], { cwd: source });
+    return raw.endsWith('\0') ? raw.slice(0, -1).split('\0') : [];
+  } catch (error) {
+    if (error instanceof CommandError && (error.code === 1 || error.code === 128)) return [];
+    throw error;
+  }
+}
+
+export function githubRepoOf(origins: readonly string[]): string | undefined {
+  const [origin] = origins;
+  if (origins.length !== 1 || !origin) return;
+  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-z0-9-]+)\/([a-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(origin);
+  if (match?.[1] && match[2] && !['.', '..'].includes(match[2])) return `${match[1]}/${match[2]}`.toLowerCase();
+}
+
 export async function authorizedTarget(source: string, branch: string): Promise<AuthorizedTarget> {
   if (!isAbsolute(source) || !branch) refuse('PR requires a recorded source checkout and explicit target branch');
-  // Use the source checkout's recorded identity. Transport rewrites (insteadOf) do not authorize another GitHub repository.
-  const raw = await git(['config', '--local', '--null', '--get-all', 'remote.origin.url'], { cwd: source });
-  const origins = raw.split('\0');
-  const origin = origins[0];
-  if (!origin || origins.length !== 2 || origins[1] !== '') refuse('source checkout requires one origin URL');
-  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-z0-9-]+)\/([a-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(origin);
-  if (!match?.[1] || !match[2] || ['.', '..'].includes(match[2])) refuse('source origin does not identify a GitHub repository');
+  const origins = await sourceOrigins(source);
+  const repo = githubRepoOf(origins);
+  if (!repo) refuse(origins.length !== 1 || !origins[0] ? 'source checkout requires one origin URL' : 'source origin does not identify a GitHub repository');
   await git(['check-ref-format', `refs/heads/${branch}`], { cwd: source });
-  return { source, repo: `${match[1]}/${match[2]}`.toLowerCase(), branch };
+  return { source, repo, branch };
 }
 
 async function samplePr(url: string, options: PrRead) {

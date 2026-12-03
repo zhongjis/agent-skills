@@ -4,7 +4,7 @@ The routine recording rule is in [Records](../SKILL.md#records); user holds are 
 
 ## Events
 
-Use `orch task note <task> <event> [k=v…] [--file <body.md>]` for note, queued, blocked (not needs-user), ready, claims and decided. Each entire `k=v` is one shell argument; values are single-line and at most 200 characters. Long prose belongs in the file. The command validates and encodes the comment as `o-<terminal>`; consume structured state rather than splitting event text on whitespace. Use `orch task ask` and `orch task answer` for question holds.
+Use `orch task note <task> <event> [k=v…] [--file <body.md>]` for note, queued, blocked (not needs-user), ready, claims and decided. `decided` needs the question and answer: `orch task note <task> decided by=orchestrator "q=<question>" "a=<answer>"`. Each entire `k=v` is one shell argument; values are single-line and at most 200 characters. Long prose belongs in the file. The command validates and encodes the comment as `o-<terminal>`; consume structured state rather than splitting event text on whitespace. Use `orch task ask` and `orch task answer` for question holds.
 
 Record `orch task note <task> ready head=<sha>` only after that head's bot round with every check passed or skipped; add `fallback=local` for local fallback. Record the claims audit with `orch task note <task> claims head=<sha> result=clear` only with evidence.
 

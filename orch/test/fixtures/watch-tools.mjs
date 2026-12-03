@@ -57,6 +57,16 @@ if (tool === 'hc') {
   if (command === 'where') {
     print({ path: dirname(file) });
   } else if (command === 'list') {
+    if (args.includes('--no-parent') && state.beadUpdates?.length) {
+      const update = state.beadUpdates.shift();
+      if (update) {
+        const { id, comment, updated_at } = update;
+        state.beads.find(row => row.id === id).updated_at = updated_at;
+        (state.comments[id] ??= []).push(comment);
+      }
+      writeFileSync(`${file}.pending`, JSON.stringify(state));
+      renameSync(`${file}.pending`, file);
+    }
     const ids = option('--id')?.split(',');
     const [key, value] = option('--metadata-field')?.split('=') ?? [];
     const statuses = option('--status')?.split(',');

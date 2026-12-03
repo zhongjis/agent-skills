@@ -8,7 +8,7 @@ import { isWorkerTerminal } from '../adapters/hc.ts';
 import { task as addTask } from '../commands/intake-task.ts';
 import { importTicket } from '../commands/intake-import.ts';
 import { handoff } from '../commands/intake-handoff.ts';
-import { createBead, databaseLock, field, readBeads, sessionId, show } from '../commands/intake-data.ts';
+import { createBead, databaseLock, dispatchKeyLimit, field, isDispatchKey, readBeads, sessionId, show } from '../commands/intake-data.ts';
 import { parseEvent } from '../commands/event-parser.ts';
 import { status } from '../commands/session-view.ts';
 import { hostTerminal, readInput, requireOrchestrator, sections, textOption, uncertain, usage } from './common.ts';
@@ -44,14 +44,15 @@ export async function task(args: readonly string[]): Promise<void> {
       else normalized.push(arg);
     }
     const { values } = parseArgs({ args: normalized, options: {
+      ...(verb === 'add' ? { key: { type: 'string' } } as const : {}),
       file: { type: 'string' }, task: { type: 'string', multiple: true }, kind: { type: 'string' },
       flags: { type: 'string' }, 'flags-file': { type: 'string' },
     } });
-    if (!values.file) usage(`orch task ${verb} --file <path|->`);
+    if (!values.file) usage(`orch task ${verb} --file <path|->${verb === 'add' ? ' [--key <slug>]' : ''}`);
     const body = await readInput(values.file);
     const doc = sections(body);
     const key = slug(doc.title);
-    if (!key) usage('file needs # Title');
+    if (!doc.title || (verb !== 'add' && !key)) usage('file needs # Title');
     if (verb === 'follow-up') {
       const terminal = hostTerminal();
       if (!await isWorkerTerminal(terminal)) throw new CommandError('role_denied: follow-up requires a worker terminal');
@@ -66,12 +67,17 @@ export async function task(args: readonly string[]): Promise<void> {
     }
     await requireOrchestrator();
     if (verb === 'add') {
+      const explicitKey = typeof values['key'] === 'string' ? values['key'] : undefined;
+      if (explicitKey !== undefined && !isDispatchKey(explicitKey)) usage(`--key must be a slug of at most ${dispatchKeyLimit} characters`);
+      if (explicitKey === undefined && !key) usage('file needs # Title');
+      const boundary = key.lastIndexOf('-', dispatchKeyLimit);
+      const dispatchKey = explicitKey ?? (key.length <= dispatchKeyLimit ? key : key.slice(0, boundary > 0 ? boundary : dispatchKeyLimit));
       const targets = (doc.sections.get('targets') ?? '').split('\n').filter((line) => line.trim()).map((line) => {
         const name = /^-\s+(.+)$/.exec(line)?.[1];
         if (!name || !slug(name)) usage('## Targets needs one - <target> per line');
         return { key: slug(name), title: `${doc.title}: ${name}` };
       });
-      return addTask(['add', '--json', JSON.stringify({ title: doc.title, key, description: doc.sections.get('description') ?? '',
+      return addTask(['add', '--json', JSON.stringify({ title: doc.title, key: dispatchKey, description: doc.sections.get('description') ?? '',
         acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets })]);
     }
     const flags = await textOption(values, 'flags');

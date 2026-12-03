@@ -40,7 +40,8 @@ if(cmd==='ls') {
  if(state.some(t=>t.state==='live' && t.name===val('--name'))) fail('name_taken');
  const labels=Object.fromEntries(args.flatMap((v,i)=>v==='--label'?[args[i+1].split(/=(.*)/s).slice(0,2)]:[]));
  const address=`new-${randomUUID()}`;
- const t={address,name:val('--name'),cwd:val('--cwd'),parent:args.includes('--parent')?val('--parent'):null,labels,state:fault==='finished-launch'?'finished':'live',
+ const t={address,name:val('--name'),cwd:val('--cwd'),parent:args.includes('--parent')?val('--parent'):null,labels,state:['finished-launch','missing-program'].includes(fault)?'finished':'live',
+ ...(fault==='missing-program'?{exit_code:127}:fault==='finished-launch'?{exit_code:1}:{}),
  argv:args.slice(args.indexOf('--')+1),turn:['start-turn','idle','trust','other-trust','hook','blocked'].includes(fault)?0:1,status:{state:['trust','other-trust','hook','blocked'].includes(fault)?'blocked':['idle','start-turn'].includes(fault)?'idle':'working'},screen:''};
  state.push(t);save(); if(fault==='after-launch') fail('lost launch response');print({address});
 } else if(cmd==='send') {

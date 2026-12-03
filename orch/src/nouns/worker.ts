@@ -7,7 +7,7 @@ import { git } from '../adapters/git.ts';
 import { isTerminalId, isWorkerTerminal, type TerminalId } from '../adapters/hc.ts';
 import { argvParts, fleet, object } from '../commands/agent-data.ts';
 import { reap as reapWorktree } from '../commands/agent-reap.ts';
-import { databaseLock, field, json, openEpic, readBeads, show, slug, type IntakeBead } from '../commands/intake-data.ts';
+import { databaseLock, field, isDispatchKey, json, openEpic, readBeads, show, type IntakeBead } from '../commands/intake-data.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from '../commands/intake-import.ts';
 import { parseEvent } from '../commands/event-parser.ts';
 import { eventField } from '../commands/session-fence.ts';
@@ -65,7 +65,7 @@ function taskKey(bead: IntakeBead): string {
   const tracker = trackerOf(bead.ref);
   const match = bead.ref.match(tracker === 'github' ? /\/issues\/(\d+)$/ : /\/(?:issue|browse)\/([a-z0-9]+-\d+)(?:\/[^/?#]+)?$/i)?.[1];
   const key = stored || (match && tracker ? `${tracker === 'github' ? 'gh-' : ''}${match.toLowerCase()}` : '');
-  if (!slug(key) || key.length > 30) refused(`no valid dispatch key on ${bead.id}`);
+  if (!isDispatchKey(key)) refused(`no valid dispatch key on ${bead.id}`);
   return key;
 }
 

@@ -9,7 +9,7 @@ import { show } from '../commands/intake-data.ts';
 import { readInput, requireOrchestrator, uncertain, usage } from './common.ts';
 import {
   agentName, beadId, bootstrap, confirm, currentBead, designSkills, encode, envOf, familyOf, familyOfModel, launch, launchGuards,
-  owned, parse, pointer, record, refused, relaunch, resumeOf, slot, stamp, switchModel, typeCommand, type Launch, type Terminal,
+  owned, parse, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, switchModel, typeCommand, type Launch, type Terminal,
 } from './agents.ts';
 
 // orch agent <name> info|read|steer|compact|new|handoff|interrupt|stop|revive|model (docs/specs/orch-cli.md).
@@ -252,7 +252,11 @@ async function revive(target: string, args: readonly string[]): Promise<void> {
     await launchGuards({ name, cwd, kind: resumed.kind, bead, session: resumed.session, program: resumed.program, ...(savedPath === undefined ? {} : { savedPath }) }, owner);
     const resumeArgv = argvParts(str(old.labels['resume']).trim().split(/\s+/)).cmd;
     const next = await relaunch(old, { cwd, labels: savedLabels(old), argv: [...saved, ...resumeArgv] });
-    if ((await snapshot(next)).state !== 'live') uncertain(`replacement ${next} is not live; old terminal kept`);
+    const replacement = await snapshot(next);
+    if (replacement.state !== 'live') {
+      await refuseMissingProgram(replacement, resumed.kind);
+      uncertain(`replacement ${next} is not live; old terminal kept`);
+    }
     await hc(['rm', old.address]);
     console.log(JSON.stringify({ address: next }));
   });

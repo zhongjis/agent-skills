@@ -32,6 +32,54 @@ test('task add files create idempotent batch children with inherited long fields
   assert.equal(f.run(['task', 'ready', '--epic', f.epic]).status, 0);
 });
 
+const addArgs = (dir: string | undefined) => ['task', 'add', '--file', `${dir}/task.md`];
+
+for (const [title, key, override] of [
+  ['Slugkit: strip diacritics in slugify', 'slugkit-strip-diacritics-in', []],
+  ['abcdefghijklmnopqrstuvwxyzabcdefgh end', 'abcdefghijklmnopqrstuvwxyzabcd', []],
+  ['Unrelated title', '012345678901234567890123456789', ['--key', '012345678901234567890123456789']],
+] as const) {
+  test(`task add stores dispatchable key ${key}`, (t) => {
+    const f = intakeFixture(t);
+    f.write('task.md', `# ${title}\n## Acceptance\nWorks`);
+    const value: unknown = JSON.parse(f.ok(f.run([...addArgs(f.env['INTAKE_FIXTURE']), ...override])));
+    assert.ok(object(value) && typeof value['bead'] === 'string');
+    assert.deepEqual(f.show(value['bead'])['metadata'], { key });
+  });
+}
+
+test('task add rejects an invalid or oversized explicit key before creating a bead', (t) => {
+  const f = intakeFixture(t);
+  f.write('task.md', '# Audit\n## Acceptance\nWorks');
+  for (const key of ['Bad key', 'a'.repeat(31)]) {
+    const out = f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', key]);
+    assert.equal(out.status, 2, out.stderr);
+    assert.match(out.stderr, /--key.*30/);
+  }
+  assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
+});
+
+test('task add refuses a derived key collision without redefining the existing bead', (t) => {
+  const f = intakeFixture(t);
+  const title = 'Slugkit: strip diacritics in slugify';
+  const conflicting = 'Slugkit: strip diacritics in normalization';
+  const id = f.create(title, '--parent', f.epic, '--metadata', '{"key":"slugkit-strip-diacritics-in"}');
+  f.write('task.md', `# ${conflicting}\n## Acceptance\nWorks`);
+  const out = f.run(addArgs(f.env['INTAKE_FIXTURE']));
+  assert.equal(out.status, 1, out.stderr);
+  for (const value of [id, title, conflicting]) assert.ok(out.stderr.includes(value), out.stderr);
+  assert.equal(f.show(id)['title'], title);
+});
+
+test('task add rejects an oversized combined batch key before creating any beads', (t) => {
+  const f = intakeFixture(t);
+  f.write('task.md', '# Audit\n## Acceptance\nWorks\n## Targets\n- production');
+  const out = f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'abcdefghijklmnopqrst']);
+  assert.equal(out.status, 2, out.stderr);
+  assert.match(out.stderr, /target "production".*30/);
+  assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
+});
+
 test('task follow-up requires a worker and assigned actor then creates one deferred parentless bead', (t) => {
   const f = intakeFixture(t); f.write('follow.md', '# Discovered issue\n## Description\nInvestigate');
   const args = ['task', 'follow-up', '--file', `${f.env['INTAKE_FIXTURE']}/follow.md`];

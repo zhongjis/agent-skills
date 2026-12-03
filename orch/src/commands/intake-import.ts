@@ -2,7 +2,7 @@ import { addComment, bd, isBeadId } from '../adapters/bd.ts';
 import type { BeadId } from '../adapters/bd.ts';
 import { CommandError, run, withLocks } from '../adapters/exec.ts';
 import {
-  batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, json, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug,
+  batchRefresh, batchRefreshKey, byRef, caller, databaseLock, dispatchKeyLimit, field, inspectParents, isDispatchKey, json, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug,
 } from './intake-data.ts';
 import type { IntakeBead } from './intake-data.ts';
 
@@ -182,7 +182,7 @@ async function importLocked(input: Ticket, epic: IntakeBead, context: ImportCont
 async function runImport(tracker: string, ref: string, options: ImportOptions): Promise<BeadId> {
   const input = await ticket(tracker, ref);
   const key = options.key || input.identifier.toLowerCase();
-  if (!slug(key)) throw new CommandError('invalid key');
+  if (!isDispatchKey(key)) throw new CommandError(`--key must be a slug of at most ${dispatchKeyLimit} characters`, 2);
   if (options.worker) checkWorker(options.worker, key);
   if (options.blocker && options.worker) throw new CommandError('--blocker cannot dispatch');
   const { actor, terminal } = await caller();

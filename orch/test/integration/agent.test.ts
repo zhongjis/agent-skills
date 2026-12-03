@@ -106,6 +106,14 @@ test('steer revives a finished resumable agent first and removes the old termina
   assert.match(f.history(f.bead)[0]?.text ?? '', /^event=re-instructed agent=w-agent session=s1 kind=pi /);
 });
 
+test('steer preserves a failed replacement terminal when the launch exit was not 127', t => {
+  const f = setup(t);
+  f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
+  const out = f.run(['agent', f.name, 'steer', '--file', f.input('resume the fix')], { AGENT_FAULT: 'finished-launch' }, 3);
+  assert.match(out.stderr, /^uncertain: .*terminal finished/);
+  assert.deepEqual(f.state().filter(({ name }) => name === f.name).map(({ state }) => state), ['finished', 'finished']);
+});
+
 test('context changes refuse a working agent until it is interrupted', t => {
   const f = setup(t);
   f.save({ ...f.term, status: { state: 'working', app: 'pi' }, screen: 'Previous response\nctx: 63%' });
@@ -174,6 +182,14 @@ test('revive rebuilds the promptless resume argv for herdr-app and refuses a dup
   f.save({ ...old }, { ...f.term, address: 'addr-live' });
   assert.match(f.run(['agent', old.address, 'revive'], noTerminal, 1).stderr, /name_taken/);
   assert.equal(f.calls('run').length, 1);
+});
+
+test('revive removes a replacement missing its program and keeps the original terminal', t => {
+  const f = setup(t);
+  f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
+  const out = f.run(['agent', f.term.address, 'revive'], { ...noTerminal, AGENT_FAULT: 'missing-program' }, 7);
+  assert.equal(out.stderr.trim(), `not_installed: pi (${f.name})`);
+  assert.deepEqual(f.state().map(({ address }) => address), [caller, f.term.address]);
 });
 
 test('revive never revives Codex', t => {

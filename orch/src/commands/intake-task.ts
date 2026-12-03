@@ -5,12 +5,12 @@ import { addComment, bd, isBeadId } from '../adapters/bd.ts';
 import type { BeadId } from '../adapters/bd.ts';
 import { CommandError, withLocks } from '../adapters/exec.ts';
 import {
-  byRef, caller, createBead, databaseLock, idList, inspectParents, jsonArg, object, openEpic, readBeads, requireUnclaimed,
+  byRef, caller, createBead, databaseLock, dispatchKeyLimit, idList, isDispatchKey, inspectParents, jsonArg, object, openEpic, readBeads, requireUnclaimed,
   sessionId, show, slug, textField,
 } from './intake-data.ts';
 import type { IntakeBead, JsonObject } from './intake-data.ts';
 
-const usage = 'usage: orch task add --file <task.md>';
+const usage = 'usage: orch task add --file <path|-> [--key <slug>]';
 type Definition = {
   readonly title: string;
   readonly key: string;
@@ -21,22 +21,32 @@ type Definition = {
 };
 
 function definition(row: JsonObject, base?: Definition): Definition {
-  const key = textField(row, 'key');
+  const localKey = textField(row, 'key');
+  const key = base ? `${base.key}-${localKey}` : localKey;
   const title = textField(row, 'title', base?.title);
   const description = textField(row, 'description', base?.description ?? '');
   const acceptance = textField(row, 'acceptance', base?.acceptance ?? '').trim();
   const design = textField(row, 'design', base?.design ?? '');
-  if (!slug(key) || !title.trim()) throw new CommandError('task needs a valid key and nonempty title');
+  if (!isDispatchKey(key)) {
+    const subject = base ? `combined key for target "${localKey}"` : 'task key';
+    throw new CommandError(`${subject} must be a slug of at most ${dispatchKeyLimit} characters`, 2);
+  }
+  if (base && !slug(localKey)) throw new CommandError(`invalid target key: ${localKey}`, 2);
+  if (!title.trim()) throw new CommandError('task needs a nonempty title');
   if (!acceptance) throw new CommandError('task acceptance criteria must not be empty');
   if (Buffer.byteLength(acceptance) > 32_768) throw new CommandError('task acceptance criteria exceed 32 KiB');
   const blockers = idList(row['blockers'] ?? [], 'blockers');
   return { key, title, description, acceptance, design, blockers };
 }
 
-async function byKey(parent: BeadId, key: string): Promise<IntakeBead | undefined> {
+async function byKey(parent: BeadId, { key, title }: Definition): Promise<IntakeBead | undefined> {
   const matches = await readBeads(['list', '--all', '--limit', '0', '--brief', '--parent', parent, '--metadata-field', `key=${key}`]);
   if (matches.length > 1) throw new CommandError(`ambiguous local key: ${key}`);
-  return matches[0];
+  const existing = matches[0];
+  if (existing && existing.title !== title) {
+    throw new CommandError(`key "${key}" already belongs to ${existing.id}: "${existing.title}" conflicts with "${title}"`);
+  }
+  return existing;
 }
 
 type Placement = {
@@ -98,7 +108,7 @@ export async function task(args: readonly string[]): Promise<void> {
   const targets = rawTargets.map((entry: unknown) => {
     if (!object(entry)) throw new CommandError('expected a target object');
     const target = definition(entry, base);
-    return { ...target, key: `${base.key}-${target.key}`, blockers: [...new Set([...base.blockers, ...target.blockers])] };
+    return { ...target, blockers: [...new Set([...base.blockers, ...target.blockers])] };
   });
   if (new Set(targets.map((target) => target.key)).size !== targets.length) throw new CommandError('duplicate target key');
   const epic = sessionId();
@@ -106,7 +116,7 @@ export async function task(args: readonly string[]): Promise<void> {
   const result = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
     await openEpic(epic, terminal);
     for (const id of new Set([...base.blockers, ...targets.flatMap((target) => target.blockers)])) await show(id);
-    const keyed = await byKey(epic, base.key);
+    const keyed = await byKey(epic, base);
     const referenced = ref ? await byRef(ref) : undefined;
     if (keyed && ((keyed.ref && keyed.ref !== ref) || (referenced && keyed.id !== referenced.id))) {
       throw new CommandError(`reconciliation conflict for key ${base.key}`);
@@ -114,12 +124,18 @@ export async function task(args: readonly string[]): Promise<void> {
     const match = referenced ?? keyed;
     const existing = match && await show(match.id);
     const previous = existing ? await inspectParents(existing, { epic, adopt }) : [];
+    const children = new Map<string, IntakeBead>();
+    if (existing) {
+      for (const target of targets) {
+        const keyedChild = await byKey(existing.id, target);
+        if (keyedChild) children.set(target.key, await show(keyedChild.id));
+      }
+    }
     const bead = await putTask(base, { parent: epic, actor, ref, batch: targets.length > 0, ...(existing ? { existing } : {}) });
     if (previous.some((id) => id === adopt)) await addComment(bead, actor, `event=adopted from=${adopt}`);
     const ids: BeadId[] = [];
     for (const target of targets) {
-      const keyedChild = await byKey(bead, target.key);
-      const child = keyedChild && await show(keyedChild.id);
+      const child = children.get(target.key);
       ids.push(await putTask(target, { parent: bead, actor, ...(child ? { existing: child } : {}) }));
     }
     return { bead, targets: ids };

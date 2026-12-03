@@ -5,15 +5,15 @@ import { join } from 'node:path';
 import { bd, comments, type BeadId } from '../adapters/bd.ts';
 import { CommandError, executable, run } from '../adapters/exec.ts';
 import { git } from '../adapters/git.ts';
-import { hc, type TerminalId } from '../adapters/hc.ts';
+import { hc, isTerminalId, type TerminalId } from '../adapters/hc.ts';
 import { fleet, kindOf, maybeTerminal, object, snapshot, str } from '../commands/agent-data.ts';
 import { closeBrowser, inside, removeTerm } from '../commands/agent-resources.ts';
 import { createBead, field, json, readBeads, show, type IntakeBead } from '../commands/intake-data.ts';
 import { eventField } from '../commands/session-fence.ts';
-import { readInput, requireOrchestrator, uncertain, usage } from './common.ts';
+import { exit, readInput, requireOrchestrator, uncertain, usage } from './common.ts';
 import {
   beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, parse, record, refused, resumeOf, slot, stamp,
-  switchModel, type Family, type Launch, type Terminal,
+  switchModel, AgentNotInstalled, type Family, type Launch, type Terminal,
 } from './agents.ts';
 import { sourceCheckout, worktreeRoot } from './worker.ts';
 
@@ -115,12 +115,22 @@ async function retarget(address: TerminalId, l: Launch, input: { readonly model:
   if (await confirm(address, l, before.turn) !== 'working') uncertain(`${l.name} switched to ${input.model} but did not restart its review`);
 }
 
+async function confirmReviewLaunch(address: TerminalId, l: Launch) {
+  try { return await confirm(address, l); }
+  catch (error) {
+    if (error instanceof AgentNotInstalled) {
+      await bd(['update', l.bead, '--status', 'closed', '--assignee', '', '--if-status', 'in_progress', '--if-assignee', l.name, '--actor', l.name]);
+    }
+    throw error;
+  }
+}
+
 async function launchReviewer(r: { readonly name: string; readonly worktree: string; readonly kind: string; readonly bead: BeadId; readonly design: string; readonly model?: string }, owner: TerminalId): Promise<{ readonly address: TerminalId; readonly prompt: string }> {
   const l: Launch = { name: r.name, cwd: r.worktree, kind: r.kind, bead: r.bead };
   await launchGuards(l, owner);
   const prompt = bootstrap(`Load the orchestrate-worker skill, run bd prime, run bd show ${r.bead}, and review per its design. Read its latest event=re-instructed comment with agent=${r.name} in bd comments ${r.bead} for any later instructions.`, r.design, l);
   const address = await launch(l, owner, prompt);
-  const result = await confirm(address, l);
+  const result = await confirmReviewLaunch(address, l);
   await record(r.bead, owner, `event=dispatched agent=${r.name} terminal=${address} worktree=${r.worktree} kind=${r.kind} result=${result}`);
   if (result !== 'working') uncertain(`reviewer ${r.name} launched as ${address} but its first turn is ${result}; read it with orch agent ${r.name} read`);
   if (r.model) await retarget(address, l, { model: r.model, prompt });
@@ -242,7 +252,7 @@ async function round(args: readonly string[]): Promise<void> {
       await launchGuards(l, owner);
       await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
       address = await launch(l, owner, bootstrap(roundPointer(bead, prev.name), design, l));
-      const result = await confirm(address, l);
+      const result = await confirmReviewLaunch(address, l);
       await record(bead, owner, `event=dispatched agent=${prev.name} terminal=${address} worktree=${prev.worktree} kind=${resumed.kind} result=${result}`);
       if (result !== 'working') uncertain(`resumed reviewer ${prev.name} did not start round ${n}: ${result}`);
     } else {
@@ -264,12 +274,21 @@ function findingsOf(notes: string): string {
 async function findings(args: readonly string[]): Promise<void> {
   const { positionals } = parse(args, {}, 1);
   const r = await review(beadId(positionals[0] ?? usage('usage: orch reviewer findings <review>')));
-  const done = (await comments(r.bead.id)).findLast((c) => {
+  const reports = (await comments(r.bead.id)).flatMap((c) => {
     const header = c.text.split('\n')[0] ?? '';
     const head = eventField(header, 'head') ?? '';
-    return c.author === r.name && header.startsWith('event=report ') && eventField(header, 'kind') === 'done' && head.length >= 7 && r.head.startsWith(head);
+    return c.author === r.name && header.startsWith('event=report ') && head.length >= 7 && r.head.startsWith(head)
+      ? [eventField(header, 'kind')] : [];
   });
-  if (!done) refused(`no_done_report: ${r.name} has no done report at ${r.head} on ${r.bead.id}`);
+  if (!reports.includes('done')) {
+    const term = await maybeTerminal(r.name);
+    const session = r.bead.metadata['session'];
+    if (reports.at(-1) !== 'blocked' && r.bead.status === 'in_progress' && r.bead.assignee === r.name && term?.state === 'live'
+      && ['', 'working'].includes(term.status) && isTerminalId(session) && term.labels['orch'] === session && inside(r.worktree, term.cwd)) {
+      throw new CommandError(`pending: ${r.name} has not reported at ${r.head} on ${r.bead.id}`, exit.pending);
+    }
+    refused(`review_incomplete: ${r.name} cannot report at ${r.head} on ${r.bead.id}`);
+  }
   const rows: unknown = JSON.parse(await bd(['show', '--json', '--', r.bead.id]));
   const row: unknown = Array.isArray(rows) ? rows[0] : undefined;
   console.log(findingsOf(object(row) ? str(row['notes']) : '') || 'No findings.');

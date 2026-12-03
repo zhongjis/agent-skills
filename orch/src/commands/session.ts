@@ -8,6 +8,8 @@ import { git } from '../adapters/git.ts';
 import { hc, isTerminalId, isWorkerTerminal } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
 import { encode } from './agent-data.ts';
+import { githubRepoOf, sourceOrigins } from './github-pr.ts';
+import { field, show } from './intake-data.ts';
 import { clearActiveSession, offFence, saveActiveSession, sessionGroup } from './session-fence.ts';
 
 const executableHelpers = ['ORCH_REVIEW_DIFF', 'ORCH_REVIEWERS', 'ORCH_PR_WAIT'] as const;
@@ -166,8 +168,17 @@ export async function init(args: readonly string[]): Promise<void> {
       }
     }
     const [existing] = await activeEpics(terminal);
+    const modeFlags = options.mode.split(/\s+/);
+    const repo = await repoRoot();
+    if (modeFlags.includes('--watch') || modeFlags.includes('--auto')) {
+      const source = (existing && field((await show(existing.id)).metadata, 'repo')) || repo;
+      const origins = await sourceOrigins(source);
+      if (!githubRepoOf(origins)) {
+        throw new CommandError(`no_pr_host: ${source} origin ${origins.join(', ') || 'none'} is not a supported PR host; --watch/--auto need GitHub PRs`);
+      }
+    }
     const epic = existing?.id ?? (await bd(['create', '--type', 'epic', '--metadata', JSON.stringify({
-      repo: await repoRoot(), session: terminal, source: process.env['ORCH_SOURCE'] ?? '',
+      repo, session: terminal, source: process.env['ORCH_SOURCE'] ?? '',
     }), '--actor', actor, '--silent', '--', options.slug])).trim();
     if (!isBeadId(epic)) throw new CommandError('bd create did not return an epic ID');
     if (options.from) await bd(['dep', 'add', '--type', 'discovered-from', '--actor', actor, '--', epic, options.from]);

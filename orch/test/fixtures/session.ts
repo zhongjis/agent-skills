@@ -1,14 +1,13 @@
 import { commandTimeout } from './timeout.ts';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
-export const project = dirname(dirname(dirname(cli)));
 const mktool = readFileSync(new URL('./session-tools.mjs', import.meta.url), 'utf8');
 export const terminal = 't-orch';
 const birth = '2026-01-01T00:00:00Z';
@@ -56,16 +55,20 @@ export function fixture(t: TestContext, seed: Partial<FixtureState> = {}) {
     PATH: `${bin}:${process.env['PATH'] ?? ''}`, HOME: home, TMPDIR: dir, ORCH_STATE_DIR: join(dir, 'state'),
     ORCH_FIXTURE: path, HC_TERMINAL_ID: terminal, ORCH_MODE_SKILL_DIR: mode, GIT_CONFIG_NOSYSTEM: '1',
   };
+  const repo = realpathSync(dir);
+  const git = (...args: readonly string[]) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' });
+  git('init', '-q');
+  git('remote', 'add', 'origin', 'git@github.com:fixture/repo.git');
   for (const key of helperKeys) {
     const path = join(dir, key);
     writeFileSync(path, `${key} fixture\n`, { mode: 0o755 });
     env[key] = path;
   }
   return {
-    dir, env, bin, save,
+    dir, env, bin, save, repo, git,
     read: (): FixtureState => JSON.parse(readFileSync(path, 'utf8')),
     run: (args: readonly string[], extra: NodeJS.ProcessEnv = {}) => {
-      const result = spawnSync(process.execPath, [cli, ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8', timeout: commandTimeout });
+      const result = spawnSync(process.execPath, [cli, ...args], { cwd: repo, env: { ...env, ...extra }, encoding: 'utf8', timeout: commandTimeout });
       assert.ifError(result.error);
       return { status: result.status, stdout: result.stdout, stderr: result.stderr };
     },

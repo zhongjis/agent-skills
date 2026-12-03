@@ -54,6 +54,7 @@ function terminal(raw: unknown) {
   return { address: raw['address'], name: str(raw['name']), cwd: str(raw['cwd']), state: str(raw['state']),
     status: object(status) ? str(status['state']) : str(status), app: object(status) ? str(status['app']) : '',
     turn: typeof raw['turn'] === 'number' ? raw['turn'] : 0, screen: str(raw['screen']), argv,
+    exitCode: typeof raw['exit_code'] === 'number' ? raw['exit_code'] : undefined,
     parent: str(raw['parent']), diesWithParent: raw['die_with_parent'] === true, labels };
 }
 export type Terminal = ReturnType<typeof terminal>;

@@ -36,6 +36,12 @@ export function slug(value: string): boolean {
   return /^[a-z0-9][a-z0-9_-]*$/.test(value);
 }
 
+export const dispatchKeyLimit = 30;
+
+export function isDispatchKey(value: string): boolean {
+  return value.length <= dispatchKeyLimit && slug(value);
+}
+
 export function idList(value: unknown, name: string): readonly BeadId[] {
   if (!Array.isArray(value) || !value.every(isBeadId)) throw new CommandError(`expected bead IDs in ${name}`);
   return [...new Set(value)];

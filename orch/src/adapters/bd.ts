@@ -100,8 +100,8 @@ export async function beads(args: readonly string[]): Promise<readonly Bead[]> {
   });
 }
 
-export async function comments(id: BeadId): Promise<readonly BeadComment[]> {
-  return rows(await bd(['comments', '--json', '--', id])).map((row) => {
+export async function comments(id: BeadId, options?: RunOptions): Promise<readonly BeadComment[]> {
+  return rows(await bd(['comments', '--json', '--', id], options)).map((row) => {
     if (!record(row)) throw new CommandError('bd returned an invalid comment');
     const { id: raw, author, text, created_at } = row;
     const id = typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : '';

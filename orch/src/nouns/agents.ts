@@ -228,12 +228,26 @@ function folderTrust(screen: string, l: Launch): boolean {
 
 export type Confirmation = 'working' | 'blocked' | 'unconfirmed';
 
+export class AgentNotInstalled extends CommandError {
+  constructor(kind: string, name: string) { super(`not_installed: ${kind} (${name})`, exit.notInstalled); }
+}
+
+export async function refuseMissingProgram(term: Terminal, kind: string): Promise<void> {
+  if (term.state === 'finished' && term.exitCode === 127) {
+    await hc(['rm', term.address]);
+    throw new AgentNotInstalled(kind, term.name);
+  }
+}
+
 /** Polls up to 60 s for a started turn. Answers folder trust once, only for the assigned worktree on first launch. */
 export async function confirm(address: TerminalId, l: Launch, previous?: number): Promise<Confirmation> {
   let answered = false;
   for (let n = 0; n < 30; n++) {
     const t = await maybeTerminal(address) ?? uncertain(`agent ${l.name}: terminal ${address} vanished`);
-    if (t.state !== 'live') uncertain(`agent ${l.name}: terminal ${t.state}`);
+    if (t.state !== 'live') {
+      if (previous === undefined) await refuseMissingProgram(t, l.kind);
+      uncertain(`agent ${l.name}: terminal ${t.state}`);
+    }
     if (t.status === 'blocked' || t.status === 'error') {
       if (previous === undefined && t.status === 'blocked' && !answered && resolve(t.cwd) === l.cwd && folderTrust(await hc(['read', address, '--lines', '0']), l)) {
         await hc(['keys', address, 'enter']);

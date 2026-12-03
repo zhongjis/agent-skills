@@ -13,7 +13,8 @@
 - Surface: `orch <noun> <verb>` with nouns `session`, `task`, `worker`, `reviewer`, `agent <name>`, `pr <task>`. `src/cli.ts` dispatches to `src/nouns/<noun>.ts`; `src/nouns/` also holds noun-level shared code (`common.ts` for exit codes, host and role guards and long input; `agents.ts`, `settle.ts`). `src/commands/` holds the bd, Git and GitHub logic the nouns call; it never imports from `src/nouns/`.
 - No step scheduler, judgment requests or intent receipts. Each command rebuilds what it needs from `bd`, `hc`, `git` and `gh`.
 - `orch` writes only beads, worktrees and agent terminals. It never merges, comments or pushes; `pr ready|released` are read only.
-- Exit codes: 1 refused, 2 usage (also a disagreeing GitHub snapshot), 3 uncertain (never retried automatically), 4 no free slot. Intake keeps two codes: 5 for a duplicate `external_ref`, 13 when a bead changed identity or was claimed under it (race).
+- Exit codes: 1 refused, 2 usage (also a disagreeing GitHub snapshot), 3 uncertain (never retried automatically), 4 no free slot, 6 review findings pending, 7 launched program not installed. Intake keeps two codes: 5 for a duplicate `external_ref`, 13 when a bead changed identity or was claimed under it (race).
+- Supervised session init (`--watch` or `--auto`) requires one supported `github.com` origin. Parentless review-bead wakes come from status changes or report events, not notes or ordinary comments.
 - Long text arrives by `--file`, `--<flag>-file <path|->`, or stdin. A plain flag value with a newline or over 200 characters is refused.
 - Worker- and reviewer-labelled terminals (`orch=<owner>`) may run only `worker report`, `task follow-up`, and read-only commands.
 - Run TypeScript directly with Node 24 type stripping; no runtime npm dependencies. Execute external tools with argv arrays, never through a shell.

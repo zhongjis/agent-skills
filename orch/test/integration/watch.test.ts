@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { TerminalWatch } from '../../src/commands/watch.ts';
 import { isTerminalId } from '../../src/adapters/hc.ts';
-import { fixture } from '../fixtures/session.ts';
+import { bead, comment, fixture, terminal } from '../fixtures/session.ts';
 
 const address = 't-worker';
 if (!isTerminalId(address)) throw new Error('invalid fixture address');
@@ -59,6 +59,28 @@ for (const stream of ['event', 'eof']) test(`watch standalone hc ${stream} wakes
   const out = f.run(['session', 'watch', '--terminal', address, '--timeout', '10s']);
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake finished t-worker/);
   assert.equal(existsSync(join(f.dir, 'state', 't-orch', 'cursor.json')), false);
+});
+
+test('watch ignores a review note and wakes on the next report comment', t => {
+  const f = fixture(t);
+  const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
+  for (const program of ['hc', 'bd']) writeFileSync(join(f.bin, program), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
+  const clock = join(f.dir, 'watch-clock.mjs');
+  writeFileSync(clock, `import timers from 'node:timers/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const sleep = timers.setTimeout;
+timers.setTimeout = (ms, ...args) => sleep(ms === 10000 ? 1 : ms, ...args);
+syncBuiltinESMExports();`);
+  const epic = bead('epic', { issue_type: 'epic', metadata: { session: terminal } });
+  const review = bead('review', { assignee: 'r-review', status: 'in_progress', metadata: { session: terminal, review_head: 'a'.repeat(40) } });
+  const state = f.env['ORCH_FIXTURE'] ?? '';
+  writeFileSync(state, JSON.stringify({ terminals: [], beads: [epic, review], comments: { epic: [comment('mode', 'event=mode flags=--watch max=none')] },
+    beadUpdates: [null, { id: review.id, updated_at: '2026-01-01T00:01:00Z', comment: comment('note', 'event=note text=working') },
+      { id: review.id, updated_at: '2026-01-01T00:02:00Z', comment: { ...comment('report', 'event=report kind=done'), author: 'r-review' } }],
+  }));
+  const out = f.run(['session', 'watch', '--timeout', '15s'], { NODE_OPTIONS: `--import=${clock}` });
+  assert.deepEqual(out, { status: 0, stdout: 'wake bead review\n', stderr: '' });
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).comments.review.at(-1).id, 'report');
 });
 
 test('watch resubscription backs off exponentially after short failed streams', t => {
