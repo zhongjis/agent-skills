@@ -6,7 +6,7 @@ import {
 } from './intake-data.ts';
 import type { IntakeBead } from './intake-data.ts';
 
-const usage = 'usage: orch import <linear|jira|github> <url> [--key <key>] [--blocker] [--adopt <epic>]';
+const usage = 'usage: orch task import <tracker-url> --key <key> [--blocker] [--adopt <epic>]';
 type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
@@ -45,17 +45,11 @@ function checkWorker(worker: string, key: string): void {
   }
 }
 
-function timestamp(value: string): string | undefined {
-  const [, seconds, fraction = ''] = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/.exec(value) ?? [];
-  return seconds && Number.isFinite(Date.parse(`${seconds}Z`)) ? `${seconds}.${fraction.padEnd(9, '0')}Z` : undefined;
-}
-
 async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<IntakeBead> {
   const env = input.tracker === 'github' ? {
     ...process.env, GITHUB_TOKEN: (await run('gh', ['auth', 'token'])).trim(), GITHUB_OWNER: input.owner, GITHUB_REPO: input.repo,
   } : undefined;
   const args = [input.tracker, 'pull', input.identifier, '--json', ...(input.tracker === 'linear' ? ['--relations'] : [])];
-  let watermark: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const current = await byRef(input.ref);
     if (expected && current?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13);
@@ -67,14 +61,11 @@ async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<In
     }
     if (stats['skipped'] === 0) break;
     if (attempt === 0) {
-      watermark = timestamp(field(result, 'last_sync'));
       continue;
     }
     const skipped = await byRef(input.ref);
     if (skipped) {
       requireUnclaimed(skipped);
-      const updated = timestamp(skipped.updated);
-      if (updated && watermark && updated <= watermark) return skipped;
       await addComment(skipped.id, actor, 'event=blocked reason=pull-skipped');
       await bd(['update', skipped.id, '--set-metadata', 'blocked_reason=pull-skipped', '--actor', actor]);
     }
@@ -218,11 +209,6 @@ export async function importTicket(args: readonly string[]): Promise<void> {
   console.log(`bead=${await runImport(tracker, ref, { key, worker: '', adopt, blocker })}`);
 }
 
-// Call only on first dispatch, with a slot already available and before writing task fields.
-export function repullAndClaim(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string }): Promise<BeadId> {
-  return runImport(input.tracker, input.url, { key: input.key, worker: input.worker, adopt: '', blocker: false });
-}
-
 // Caller holds the epic and database locks and has verified the epic owner.
 export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string; readonly bead: BeadId; readonly mode: string }, epic: IntakeBead, actor: string): Promise<BeadId> {
   checkWorker(input.worker, input.key);
@@ -283,14 +269,4 @@ export async function claimLocalTaskLocked(bead: IntakeBead, epic: BeadId, assig
     throw new CommandError('tracker work must be re-pulled before claim');
   }
   return claim(bead, key, typeof bead.metadata['mode'] === 'string' ? { worker: assignment.worker } : assignment);
-}
-
-export async function claimLocalTask(input: { readonly bead: BeadId; readonly worker: string }): Promise<BeadId> {
-  const { terminal } = await caller();
-  const epic = sessionId();
-  return withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
-    const bead = await show(input.bead);
-    await openEpic(epic, terminal);
-    return claimLocalTaskLocked(bead, epic, input);
-  });
 }

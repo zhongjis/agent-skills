@@ -9,7 +9,7 @@ import type { IntakeBead, JsonObject } from './intake-data.ts';
 import { eventField } from './session-fence.ts';
 import { byCommentCreation } from './session-view.ts';
 
-const usage = 'usage: orch handoff --json <handoff> (slug, title, description; optional tasks, flags, kind, request)';
+const usage = 'usage: orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags <flags>]';
 const kinds = { pi: 'pi', claude: 'claude', 'claude-code': 'claude', codex: 'codex', antigravity: 'agy', agy: 'agy', copilot: 'copilot' } as const;
 type Kind = (typeof kinds)[keyof typeof kinds];
 type Peer = { readonly tab: string; readonly terminal: TerminalId };
@@ -42,7 +42,7 @@ function prompt(bead: BeadId, claimant: string, options: { readonly kind: Kind; 
   const pointer = `Run bd prime, then bd show ${bead}.`;
   const plain = `${pointer} Do that work yourself on your own branch; when finished run bd close ${bead} --actor ${claimant}.`;
   const skill = kind === 'pi' ? '$skill:orchestrate-mode' : kind === 'claude' ? '/orchestrate-mode' : 'Load the orchestrate-mode skill with flags';
-  const orchestrated = `${skill} ${flags}\n${pointer} Pass --from ${bead} when running orch init.`;
+  const orchestrated = `${skill} ${flags}\n${pointer} Pass --from ${bead} when running orch session init.`;
   return `${flags ? orchestrated : plain}${kind === 'pi' ? ' ulw' : ''}`;
 }
 
@@ -140,7 +140,6 @@ async function recordCut(id: BeadId, peer: Peer, pointers: Pointers): Promise<vo
 }
 
 export async function handoff(args: readonly string[]): Promise<void> {
-  if (args.length === 1 && args[0] === '--help') { console.log(usage); return; }
   const input = jsonArg(args, usage);
   const name = textField(input, 'slug');
   const title = textField(input, 'title');

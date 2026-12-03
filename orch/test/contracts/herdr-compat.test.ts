@@ -15,7 +15,7 @@ test("offline orchestrator context renders the golden compatibility table", (t) 
     [epic.id]: [comment("mode", "event=mode flags=--watch --max 2 max=2")],
     [task.id]: [legacyDispatch, reinstruction],
   } });
-  const out = f.run(["context", "orchestrator"]);
+  const out = f.run(["session", "context", "orchestrator"]);
   assert.equal(out.status, 0, out.stderr);
   const rows = (text: string) => text.split("\n").filter((line) => line.startsWith("|"));
   assert.deepEqual(rows(out.stdout), rows(orchestratorContext));
@@ -27,7 +27,7 @@ test("offline worker context carries the golden bead and instruction", (t) => {
   const skillPath = f.env["ORCH_WORKER_SKILL"];
   assert.ok(skillPath);
   writeFileSync(skillPath, "---\nname: orchestrate-worker\n---\n");
-  const out = f.run(["context", "worker"], { BEADS_ACTOR: "w-golden", HC_TERMINAL_ID: undefined });
+  const out = f.run(["session", "context", "worker"], { BEADS_ACTOR: "w-golden", HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^name: orchestrate-worker$/m);
   assert.match(out.stdout, /^golden-2: /m);

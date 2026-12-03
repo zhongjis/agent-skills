@@ -1,17 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { actor, agentFixture } from '../fixtures/agent.ts';
+import { bead, comment, fixture, terminal } from '../fixtures/session.ts';
 
-test('next retries a persisted decision request without emitting another request event', (t) => {
-  const f = agentFixture(t);
-  f.bd(['comments', 'add', f.epic, 'event=mode flags=--watch max=none', '--actor', actor]);
-  const bead = f.create('w-definition');
-  f.bd(['update', bead, '--set-metadata', 'key=definition']);
-  const env = { ORCH_EPIC: f.epic };
-  const first = JSON.parse(f.run(['next', '--json'], env).stdout);
-  assert.equal(first.kind, 'define-task');
-  f.run(['decide', first.id, '--answer-file', f.input('not a valid definition')], env, 1);
-  const retry = JSON.parse(f.run(['next', '--json'], env).stdout);
-  assert.equal(retry.id, first.id);
-  assert.equal(f.history(bead).filter(({ text }) => text.includes(`request=${first.id}`)).length, 1);
+test('session off recovery finishes bead writes after a beads outage without restoring mode', (t) => {
+  const epic = bead('recover', { issue_type: 'epic', metadata: { session: terminal } });
+  const f = fixture(t, { beads: [epic], comments: { recover: [comment('mode', 'event=mode flags=--watch max=none')] }, outage: true });
+  assert.equal(f.run(['session', 'off']).status, 1);
+  assert.equal(f.run(['session', 'context', 'orchestrator']).stdout, '');
+  f.save({ ...f.read(), outage: false });
+  assert.equal(f.run(['session', 'off']).status, 0);
+  assert.equal(f.read().beads[0]?.status, 'closed');
+  assert.equal(f.run(['session', 'context', 'orchestrator']).stdout, '');
 });

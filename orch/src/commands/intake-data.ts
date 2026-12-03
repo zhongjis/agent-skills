@@ -109,7 +109,7 @@ export async function show(id: BeadId): Promise<IntakeBead> {
   return bead;
 }
 
-export const batchRefreshPrefix = 'orch_batch_refresh_';
+const batchRefreshPrefix = 'orch_batch_refresh_';
 
 export function batchRefreshKey(id: BeadId): string {
   return `${batchRefreshPrefix}${Buffer.from(id).toString('hex')}`;

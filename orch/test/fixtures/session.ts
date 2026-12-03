@@ -1,3 +1,4 @@
+import { commandTimeout } from './timeout.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -11,7 +12,7 @@ export const project = dirname(dirname(dirname(cli)));
 const mktool = readFileSync(new URL('./session-tools.mjs', import.meta.url), 'utf8');
 export const terminal = 't-orch';
 const birth = '2026-01-01T00:00:00Z';
-const helperKeys = ['ORCH_REVIEW_DIFF', 'ORCH_REVIEWERS', 'ORCH_PR_WAIT', 'ORCH_BOT_ACTIVE', 'ORCH_PUSH_PINNED', 'ORCH_WORKER_SKILL', 'ORCH_QUIRKS'] as const;
+const helperKeys = ['ORCH_REVIEW_DIFF', 'ORCH_REVIEWERS', 'ORCH_PR_WAIT', 'ORCH_WORKER_SKILL', 'ORCH_QUIRKS'] as const;
 
 export function bead(id: string, fields: object = {}) {
   return { id, title: id, status: 'open', issue_type: 'task', created_at: birth, updated_at: birth, metadata: {}, ...fields };
@@ -64,7 +65,7 @@ export function fixture(t: TestContext, seed: Partial<FixtureState> = {}) {
     dir, env, bin, save,
     read: (): FixtureState => JSON.parse(readFileSync(path, 'utf8')),
     run: (args: readonly string[], extra: NodeJS.ProcessEnv = {}) => {
-      const result = spawnSync(process.execPath, [cli, ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8', timeout: 10_000 });
+      const result = spawnSync(process.execPath, [cli, ...args], { cwd: project, env: { ...env, ...extra }, encoding: 'utf8', timeout: commandTimeout });
       assert.ifError(result.error);
       return { status: result.status, stdout: result.stdout, stderr: result.stderr };
     },

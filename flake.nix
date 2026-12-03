@@ -62,8 +62,6 @@
               export ORCH_REVIEW_DIFF=${./skills/engineering/axis-review/scripts/review-diff.sh}
               export ORCH_REVIEWERS=${./skills/productivity/swarm-mind/scripts/reviewers.sh}
               export ORCH_PR_WAIT=${./skills/productivity/babysit-pr/scripts/pr-wait}
-              export ORCH_BOT_ACTIVE=${./skills/productivity/babysit-pr/scripts/bot-active.sh}
-              export ORCH_PUSH_PINNED=${./skills/tools/git-master/scripts/push-pinned.sh}
               export ORCH_MODE_SKILL_DIR=${./skills/productivity/orchestrate-mode}
               export ORCH_WORKER_SKILL=${./skills/productivity/orchestrate-worker/SKILL.md}
               export ORCH_QUIRKS=${./skills/productivity/orchestrate-host}/references/agent-quirks.md
@@ -115,7 +113,7 @@
                     tar -xf ${nodeTypes} --strip-components=1 -C orch/node_modules/@types/node
                     tar -xf ${undiciTypes} --strip-components=1 -C orch/node_modules/undici-types
                     tsc --noEmit -p orch
-                    node --test 'orch/test/**/*.test.ts'
+                    node --test --test-concurrency=1 'orch/test/**/*.test.ts'
                     touch "$out"
               '';
         }

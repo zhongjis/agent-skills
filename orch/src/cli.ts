@@ -1,28 +1,24 @@
 import { CommandError } from './adapters/exec.ts';
-import { modelFamily, reap, report, revive, send, slot, start, type } from './commands/agent.ts';
-import { decide, event } from './commands/decide.ts';
-import { handoff, importTicket, task } from './commands/intake.ts';
-import { next } from './commands/next.ts';
-import { context, detect, doctor, init, off, status } from './commands/session.ts';
-import { waitUntil, watch } from './commands/watch.ts';
+import { agent } from './nouns/agent.ts';
+import { pr } from './nouns/pr.ts';
+import { reviewer } from './nouns/reviewer.ts';
+import { session } from './nouns/session.ts';
+import { task } from './nouns/task.ts';
+import { worker } from './nouns/worker.ts';
 
-const commands = {
-  detect, doctor, init, off, status, context, decide, event, import: importTicket, task, handoff,
-  start, send, type, reap, revive, report, slot, 'model-family': modelFamily,
-  next, watch, 'wait-until': waitUntil,
-} as const;
-const usage = `usage: orch <${Object.keys(commands).join('|')}> [args]`;
+const nouns = { session, task, worker, reviewer, agent, pr } as const;
+const usage = `usage: orch <${Object.keys(nouns).join('|')}> <verb> [args]   (docs/specs/orch-cli.md)`;
 
-function implemented(command: string): command is keyof typeof commands {
-  return Object.hasOwn(commands, command);
+function known(noun: string): noun is keyof typeof nouns {
+  return Object.hasOwn(nouns, noun);
 }
 
 try {
-  const [command, ...args] = process.argv.slice(2);
-  if (command === '-h' || command === '--help') console.log(usage);
-  else if (!command) throw new CommandError(usage);
-  else if (implemented(command)) await commands[command](args);
-  else throw new CommandError(`unknown command: ${command}\n${usage}`);
+  const [noun, ...args] = process.argv.slice(2);
+  if (noun === '-h' || noun === '--help') console.log(usage);
+  else if (!noun) throw new CommandError(usage, 2);
+  else if (known(noun)) await nouns[noun](args);
+  else throw new CommandError(`unknown noun: ${noun}\n${usage}`, 2);
 } catch (error) {
   if (!(error instanceof Error)) throw error;
   console.error(error.message);

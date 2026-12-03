@@ -1,5 +1,6 @@
+import { commandTimeout } from './timeout.ts';
 import assert from 'node:assert/strict';
-import { execFile, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
@@ -10,7 +11,6 @@ import { object } from '../../src/commands/intake-data.ts';
 
 const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const double = fileURLToPath(new URL('./intake-tool.mjs', import.meta.url));
-const intake = new URL('../../src/commands/intake.ts', import.meta.url).href;
 export type Output = { readonly status: number; readonly stdout: string; readonly stderr: string };
 
 export function records(text: string) {
@@ -42,7 +42,7 @@ export function intakeFixture(t: TestContext) {
     HC_TERMINAL_ID: 't-orch', ORCH_STATE_DIR: join(dir, 'state'), INTAKE_FIXTURE: dir, INTAKE_REAL_BD: real,
   });
   const invoke = (program: string, args: readonly string[], overrides?: NodeJS.ProcessEnv): Output => {
-    const result = spawnSync(program, args, { cwd, env: { ...env, ...overrides }, encoding: 'utf8', timeout: 60_000 });
+    const result = spawnSync(program, args, { cwd, env: { ...env, ...overrides }, encoding: 'utf8', timeout: commandTimeout });
     if (result.error) throw result.error;
     assert.notEqual(result.status, null, `signal=${result.signal}`);
     return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
@@ -74,19 +74,6 @@ if ((command === 'pull' && ['linear', 'jira', 'github'].includes(verb)) || (proc
   const epic = create('Intake session', '--type', 'epic', '--metadata', '{"session":"t-orch"}');
   env['ORCH_EPIC'] = epic;
   const run = (args: readonly string[], overrides?: NodeJS.ProcessEnv) => invoke(process.execPath, [cli, ...args], overrides);
-  const dispatchArgs = (args: readonly string[]) => ['--input-type=module', '--eval',
-    `import { repullAndClaim } from ${JSON.stringify(intake)};
-     const [tracker, url, worker] = process.argv.slice(1);
-     try { console.log('bead=' + await repullAndClaim({tracker, url, worker, key: ''})); }
-     catch (error) { console.error(error.message); process.exitCode = error.code ?? 1; }`,
-    ...args.slice(1, 3), args.at(-1) ?? ''];
-  const dispatch = (args: readonly string[], overrides?: NodeJS.ProcessEnv) => invoke(process.execPath, dispatchArgs(args), overrides);
-  const concurrently = (args: readonly string[]) => new Promise<Output>((done, fail) => {
-    execFile(process.execPath, dispatchArgs(args), { cwd, env, encoding: 'utf8', timeout: 60_000 }, (error, stdout, stderr) => {
-      if (error && typeof error.code !== 'number') return fail(error);
-      done({ status: typeof error?.code === 'number' ? error.code : 0, stdout, stderr });
-    });
-  });
   const file = (name: string) => join(dir, name);
   const read = (name: string) => existsSync(file(name)) ? readFileSync(file(name), 'utf8').trim() : '';
   const write = (name: string, data: string) => writeFileSync(file(name), data);
@@ -96,5 +83,5 @@ if ((command === 'pull' && ['linear', 'jira', 'github'].includes(verb)) || (proc
     return row;
   };
   const lookup = (ref: string) => records(beads('list', '--all', '--limit', '0', '--external-ref', ref, '--json'));
-  return { cwd, epic, env, beads, native, create, run, dispatch, concurrently, ok, show, lookup, read, write };
+  return { cwd, epic, env, beads, native, create, run, ok, show, lookup, read, write };
 }

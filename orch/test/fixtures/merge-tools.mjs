@@ -12,7 +12,8 @@ const save = () => writeFileSync(file, JSON.stringify(db));
 const unexpected = () => { throw new Error(`unexpected ${tool} ${args.join(' ')}`); };
 
 if (tool === 'hc') {
-  if (command === 'get' && sub === process.env.HC_TERMINAL_ID) print({ address: sub, state: 'live', labels: {} });
+  if (command === 'get' && sub === process.env.HC_TERMINAL_ID) print({ address: sub, state: 'live', labels: process.env.HC_TERMINAL_ID === 't-worker' ? { orch: 't-orch' } : {} });
+  else if (command === 'get' && sub === 't-worker') print({ address: sub, state: 'live', labels: { orch: process.env.HC_TERMINAL_ID === sub ? 't-orch' : '' } });
   else if (command === 'get') process.exitCode = 3;
   else if (command === 'ls') print({ terminals: [] });
   else unexpected();
@@ -41,13 +42,14 @@ if (tool === 'hc') {
   } else if (command === 'comments' && row) print(db.comments[id] ?? []);
   else if (command === 'update' && row) {
     for (const [i, arg] of args.entries()) {
+      if (arg === '--unset-metadata') delete row.metadata[args[i + 1]];
       if (arg !== '--set-metadata') continue;
       const field = args[i + 1];
       const equals = field.indexOf('=');
       row.metadata[field.slice(0, equals)] = field.slice(equals + 1);
     }
     save();
-  } else if (command === 'close' && row && option('--actor') === row.assignee) {
+  } else if (command === 'close' && row && (option('--actor') === row.assignee || option('--actor')?.startsWith('o-'))) {
     row.status = 'closed';
     save();
   } else if (command === 'dep' && sub === 'list') print([]);
@@ -63,25 +65,26 @@ if (tool === 'hc') {
     const waiting = pr.botReviewed === false && !pr.botTimedOut;
     const exit = pr.botTimedOut ? 3 : waiting ? 4 : 0;
     print({ state: pr.state, head_sha: pr.head, merge_commit_sha: pr.state === 'MERGED' ? pr.sha : null,
-      merge_queue_state: null, merge_state: 'CLEAN', checks: { status: 'green', buckets: { build: 'pass' } },
-      bots: { bot: waiting ? 'pending' : 'done', ...(pr.botPending ? { second: 'pending' } : {}) }, bot_state_hash: pr.botHash, unresolved_threads: pr.threads,
+      merge_queue_state: null, merge_state: 'CLEAN', checks: pr.checks ?? { status: 'green', buckets: { build: 'pass' } },
+      bots: pr.bots ?? { bot: waiting ? 'pending' : 'done', ...(pr.botPending ? { second: 'pending' } : {}) }, bot_state_hash: pr.botHash, unresolved_threads: pr.threads,
       bot_window_started_at: 1, status: pr.state === 'OPEN' ? pr.botTimedOut ? 'bot_timeout' : waiting ? 'waiting' : 'ready' : pr.state.toLowerCase(),
       exit_code: exit });
     process.exitCode = exit;
   } else if (tool === 'gh' && command === 'pr' && sub === 'view' && pr) {
     print({ url, baseRefName: pr.target, state: pr.state, headRefOid: pr.head,
       mergeCommit: pr.state === 'MERGED' ? { oid: pr.sha } : null, mergedAt: pr.state === 'MERGED' ? pr.at : null,
-      isDraft: pr.draft, mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN', autoMergeRequest: null, reviewDecision: pr.review });
-  } else if (tool === 'gh' && command === 'pr' && sub === 'merge' && pr) {
+      isDraft: pr.draft, mergeable: pr.mergeable ?? 'MERGEABLE', mergeStateStatus: 'CLEAN', autoMergeRequest: null, reviewDecision: pr.review });
+  } else if (tool === 'gh' && ((command === 'pr' && ['merge', 'comment'].includes(sub)) || args.some(arg => /enqueue/i.test(arg)))) {
     db.merges.push(args);
     save();
     // GitHub accepted the request, but neither the caller nor immediate reads have proof yet.
     process.exitCode = 1;
   } else if (tool === 'gh' && command === 'api') {
     const endpoint = args.at(-1);
-    if (sub === 'graphql') print({ data: { repository: { squashMergeAllowed: true, mergeQueue: null } } });
+    if (sub === 'graphql') print({ data: { repository: { squashMergeAllowed: true, mergeQueue: db.queue ? { configuration: { mergeMethod: 'SQUASH' } } : null } } });
     else if (sub === 'rate_limit') console.log('5000');
     else if (endpoint.includes('/git/ref/heads/')) print({ object: { sha: db.tip } });
+    else if (endpoint.includes('/contents/')) console.log(db.workflow ?? 'on: push\njobs:\n  deploy:\n    environment: production\n    runs-on: ubuntu-latest\n    steps: []');
     else if (endpoint.includes('/actions/runs?')) {
       print([{ total_count: 0, workflow_runs: [] }]);
     } else unexpected();

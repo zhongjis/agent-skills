@@ -5,42 +5,36 @@ description: Run other agents on the current orchestration host (herdr today) - 
 
 # Orchestrate host
 
-This skill owns how agents run on the host. What to decide stays with the calling skill: `orchestrate-mode` for orchestration, `swarm-mind` for reviews. Every agent you start loads the `orchestrate-worker` standing contract.
+This skill owns host mechanics through `orch`. Decisions stay with the caller: `orchestrate-mode` for orchestration, `swarm-mind` for reviews. Every dispatched agent loads `orchestrate-worker`.
 
 ## Detect
 
-Run `scripts/detect-host.sh` first. It prints `herdr`, or exits 1 with the reason:
+Run `orch session doctor`. Session initialization, worker/reviewer launch and task handoff refuse non-herdr hosts: `T3_MCP_URL` is refused first; otherwise `HC_TERMINAL_ID` and `hc` on PATH are required. T3 Code support is deferred. Doctor and context recovery need only `hc` on PATH for host access.
 
-- T3 Code (`T3_MCP_URL` set) is refused as not supported yet. It is checked first, because a T3 Code server started from a herdr pane can pass `HC_TERMINAL_ID` to its agents.
-- herdr: `HC_TERMINAL_ID` is set and `hc` is on PATH.
-- Anything else is refused.
-
-On herdr, read `hc --skill` and `herdr-app --skill` once: `hc` owns command syntax, terminal and agent primitives and lifecycle states; `herdr-app` owns only what the user sees. Then read the Every kind section and your agent kind's section of [agent-quirks.md](references/agent-quirks.md).
+Read `hc --skill` and `herdr-app --skill` once for terminal primitives and the visible UI, then [agent-quirks.md](references/agent-quirks.md) for Every kind and the selected kind.
 
 ## Operations
 
-Run the scripts directly by absolute path, never through a command string stored in a zsh variable. zsh does not word-split unquoted variables, so iterate over lists as arrays: `for a in "${list[@]}"`. Stop a watcher by its process ID; `pkill -f <pattern>` can match its own shell.
-
-| Operation | herdr |
+| Operation | Command |
 | --- | --- |
-| Start or end an orchestrator session | `scripts/orchestrate-init.sh` |
-| Record a bead event | `scripts/event.sh` |
-| Import a ticket, re-pull, claim | `scripts/import-ticket.sh` |
-| Task table; final-brief line; compaction context | `scripts/status.sh`, `scripts/status.sh --summary`, `scripts/compact-context.sh` |
-| List dispatchable task beads | `scripts/ready.sh` |
-| Launch an agent on a claimed bead | `scripts/start-worker.sh <name> <worktree> <bead> [--kind <kind>]` |
-| Read an agent's model family | `scripts/model-family.sh <terminal>` |
-| Send a later instruction; revive a finished agent | `scripts/send-reinstruction.sh` |
-| Type a slash command | `scripts/type-command.sh` |
-| Wait for an agent to settle | `scripts/watch-agent.sh` |
-| Check for a free slot under `--max` | `scripts/slot-free.sh` |
-| Clean up a settled worker | `scripts/reap-worker.sh` |
-| Wait for a check with a deadline | `scripts/wait-until.sh` |
-| Read a screen, answer a dialog, interrupt, stop a reviewer | `hc read`, `hc keys`, `hc interrupt`, `hc kill` then `hc rm` |
-
-Each script's header states its arguments and exit codes. `start-worker.sh` names the role by prefix: `w-` worker, `r-` reviewer. A reviewer needs an in-progress review bead assigned to its name, and it refuses a worktree where a non-reviewer is working. Non-Pi reviewers are told to load the skills the review bead's design names as `$skill:<name>` tokens; Pi takes the tokens directly.
+| Start/end a session | `orch session init <slug> --mode "<flags>" [--from <handoff>]` / `orch session off` |
+| Inspect tasks; final summary | `orch session status --live` / `orch session status --summary` |
+| Recover context | `orch session context orchestrator` / `orch session context worker` |
+| Import / define / inspect / list ready tasks | `orch task import <url> --key <key>`, `orch task add --file <task.md>`, `orch task show <task>`, `orch task ready` |
+| Record / ask / answer / settle | `orch task note <task> <event> [k=v…] --file <body.md>`, `orch task ask <task> --file <q.md>`, `orch task answer <task> --question <id> --file <a.md>`, `orch task settle <task> --result <result> --file <evidence.md>` |
+| Launch a worker | `orch worker start <task> [--kind <kind>] [--base <ref>] [--name <name>]` |
+| Launch/repeat/collect/close review | `orch reviewer start --task <task>`, `orch reviewer round <review> --target <commit>`, `orch reviewer findings <review>`, `orch reviewer close <review>` |
+| Inspect family / screen | `orch agent <name> info` / `orch agent <name> read` |
+| Re-instruct / change context | `orch agent <name> steer --file <instr.md> [--new-context]`, `compact [--file <keep.md>]`, `new`, `handoff --file <h.md>` |
+| Interrupt / stop / revive / switch family | `orch agent <name> interrupt`, `stop`, `revive`, `model <model-id>` |
+| Wait for agents, tasks, PRs or release | `orch session watch [--terminal <name>] [--bead <id>] [--timeout <dur>]` |
+| Reap a worker | `orch worker reap <task> --keep-agent` or `orch worker reap <task> --full <branch> [--keep-remote \| --ported <checkout>]` |
+| Transfer to a peer | `orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>"]` |
+| Check merge/release gates | `orch pr <task> ready` / `orch pr <task> released` |
 
 ## Contracts
 
-- `start-worker.sh` labels each agent `orch-context=<path>/worker-context.sh`, and `orchestrate-init.sh` labels the orchestrator `orch-context=<path>/compact-context.sh`. herdr-app runs them after compaction, and its revive derives `start-worker.sh` from the `worker-context.sh` path, so the two scripts stay in one folder.
-- `worker-context.sh` and `compact-context.sh` find the sibling `orchestrate-worker` and `orchestrate-mode` skills lexically, because each installed skill is its own store path.
+- Exit 1: refused; inspect the named guard. Exit 2: usage. Exit 3: uncertain effect; inspect, never retry blindly. Exit 4: no free slot; queue until capacity frees. Launch commands enforce slots themselves.
+- Workers and reviewers have `orch=<owner>` and `orch-context=orch:worker`; the orchestrator has `orch-context=orch:orchestrator`. herdr-app injects `orch session context <role>` after compaction and revives workers through `orch agent <address> revive`.
+- Worker/reviewer terminals may run only `orch worker report`, `orch task follow-up` and read-only commands. Other mutations are refused.
+- `orch` never pushes, comments remotely or merges. The caller retains publication and merge authority.

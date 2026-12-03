@@ -7,12 +7,12 @@ import { CommandError, executable, run, withLocks } from '../adapters/exec.ts';
 import { git } from '../adapters/git.ts';
 import { hc, isTerminalId, isWorkerTerminal } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
+import { encode } from './agent-data.ts';
 import { clearActiveSession, offFence, saveActiveSession, sessionGroup } from './session-fence.ts';
-export { context, status } from './session-view.ts';
 
-const executableHelpers = ['ORCH_REVIEW_DIFF', 'ORCH_REVIEWERS', 'ORCH_PR_WAIT', 'ORCH_BOT_ACTIVE', 'ORCH_PUSH_PINNED'] as const;
+const executableHelpers = ['ORCH_REVIEW_DIFF', 'ORCH_REVIEWERS', 'ORCH_PR_WAIT'] as const;
 const readableHelpers = ['ORCH_WORKER_SKILL', 'ORCH_QUIRKS'] as const;
-const initUsage = 'usage: orch init <slug> --mode <flags> [--from <handoff>] [--apply-to <bead…|all>]';
+const initUsage = 'usage: orch session init <slug> --mode <flags> [--from <handoff>]';
 
 function terminalHost(): TerminalId {
   if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: not supported yet (supported hosts: herdr)');
@@ -23,14 +23,8 @@ function terminalHost(): TerminalId {
   return terminal;
 }
 
-export function detect(args: readonly string[]): void {
-  if (args.length) throw new CommandError('usage: orch detect');
-  terminalHost();
-  console.log('herdr');
-}
-
 export async function doctor(args: readonly string[]): Promise<void> {
-  if (args.length) throw new CommandError('usage: orch doctor');
+  if (args.length) throw new CommandError('usage: orch session doctor');
   for (const tool of ['bd', 'hc']) {
     if (!executable(tool)) throw new CommandError(`${tool} not found on PATH`);
   }
@@ -52,7 +46,7 @@ export async function doctor(args: readonly string[]): Promise<void> {
       throw error;
     }
   }
-  console.log(`orch doctor: ${version}; hc and helper paths available`);
+  console.log(`orch session doctor: ${version}; hc and helper paths available`);
 }
 
 type InitOptions = {
@@ -60,7 +54,6 @@ type InitOptions = {
   readonly mode: string;
   readonly max: string;
   readonly from: BeadId | undefined;
-  readonly applyTo: readonly (BeadId | 'all')[];
 };
 
 function parseInit(args: readonly string[]): InitOptions {
@@ -68,7 +61,6 @@ function parseInit(args: readonly string[]): InitOptions {
   if (!slug || slug.startsWith('-')) throw new CommandError(initUsage);
   let mode = 'none';
   let from: BeadId | undefined;
-  const applyTo: (BeadId | 'all')[] = [];
   for (let i = 0; i < flags.length; i += 1) {
     switch (flags[i]) {
       case '--mode': {
@@ -83,22 +75,11 @@ function parseInit(args: readonly string[]): InitOptions {
         from = value;
         break;
       }
-      case '--apply-to': {
-        const start = applyTo.length;
-        for (let id = flags[i + 1]; id && !id.startsWith('-'); id = flags[i + 1]) {
-          if (id !== 'all' && !isBeadId(id)) throw new CommandError(initUsage);
-          applyTo.push(id);
-          i += 1;
-        }
-        if (applyTo.length === start) throw new CommandError(initUsage);
-        break;
-      }
       default: throw new CommandError(initUsage);
     }
   }
-  if (applyTo.includes('all') && applyTo.length !== 1) throw new CommandError(initUsage);
   const words = mode.split(/\s+/);
-  if (words.includes('--off')) throw new CommandError('Use orch off to end orchestration');
+  if (words.includes('--off')) throw new CommandError('Use orch session off to end orchestration');
   let max = 'none';
   for (const [i, word] of words.entries()) {
     if (word !== '--max') continue;
@@ -109,7 +90,7 @@ function parseInit(args: readonly string[]): InitOptions {
     }
     max = value;
   }
-  return { slug, mode, max, from, applyTo };
+  return { slug, mode, max, from };
 }
 
 async function pingBeads(): Promise<void> {
@@ -163,28 +144,6 @@ async function repoRoot(): Promise<string> {
   }
 }
 
-async function modeTargets(epic: Bead | undefined, applyTo: InitOptions['applyTo']): Promise<readonly BeadId[]> {
-  if (applyTo.length === 0) return [];
-  const tasks = epic ? await children(epic.id) : [];
-  const targets = new Set(tasks.map((task) => task.id));
-  for (const task of tasks) {
-    for (const child of await children(task.id)) {
-      if (child.key !== undefined) targets.add(child.id);
-    }
-  }
-  if (applyTo[0] === 'all') return [...targets];
-  const selected = new Set<BeadId>();
-  for (const id of applyTo) {
-    if (id === 'all' || !targets.has(id)) throw new CommandError(`--apply-to: ${id} is not a task in this session`);
-    selected.add(id);
-  }
-  return [...selected];
-}
-
-function encodedMode(mode: string): string {
-  return /[\n\r\t]|^"| [a-z][a-z0-9_-]*=/.test(mode) ? JSON.stringify(mode) : mode;
-}
-
 function shellWord(value: string): string {
   return /^[a-zA-Z0-9_.-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -207,14 +166,12 @@ export async function init(args: readonly string[]): Promise<void> {
       }
     }
     const [existing] = await activeEpics(terminal);
-    const targets = await modeTargets(existing, options.applyTo);
     const epic = existing?.id ?? (await bd(['create', '--type', 'epic', '--metadata', JSON.stringify({
       repo: await repoRoot(), session: terminal, source: process.env['ORCH_SOURCE'] ?? '',
     }), '--actor', actor, '--silent', '--', options.slug])).trim();
     if (!isBeadId(epic)) throw new CommandError('bd create did not return an epic ID');
     if (options.from) await bd(['dep', 'add', '--type', 'discovered-from', '--actor', actor, '--', epic, options.from]);
-    for (const id of targets) await bd(['update', '--set-metadata', `mode=${options.mode}`, '--actor', actor, '--', id]);
-    const mode = `event=mode flags=${encodedMode(options.mode)} max=${options.max}`;
+    const mode = `event=mode flags=${encode(options.mode)} max=${options.max}`;
     await addComment(epic, actor, mode);
     signal.throwIfAborted();
     await saveActiveSession(terminal, { epic, mode }, signal);
@@ -239,7 +196,7 @@ async function closeHandoffs(epics: readonly BeadId[]): Promise<void> {
 }
 
 export async function off(args: readonly string[]): Promise<void> {
-  if (args.length) throw new CommandError('usage: orch off');
+  if (args.length) throw new CommandError('usage: orch session off');
   const terminal = terminalHost();
   const actor = `o-${terminal}`;
   await withLocks(sessionGroup(terminal), async (signal) => {

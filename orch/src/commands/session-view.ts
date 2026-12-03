@@ -8,7 +8,7 @@ import { hc, isTerminalId } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
 import { clearActiveSession, eventField, isActiveMode, offFence, readActiveSession, sessionGroup } from './session-fence.ts';
 
-const statusUsage = 'usage: orch status [<epic>] [--live | --summary | --ready] | orch status --all-sessions';
+const statusUsage = 'usage: orch session status [<epic>] [--live | --summary | --ready] | orch session status --all-sessions';
 const eventPattern = /^event=[a-z-]+( |$)/;
 const skillsDir = resolve(import.meta.dirname, '../../../skills/productivity');
 
@@ -240,7 +240,7 @@ function renderContext(epic: BeadId, line: string, view?: string): string {
   const instruction = view === undefined ? '' : ', then act from this table, not from the compaction summary';
   return `Orchestrator mode ON (orchestrate-mode). Latest mode event: ${line}\n`
     + `Read these files in full before any other action${instruction}: ${files.join(', ')}. Epic: ${epic}\n\n`
-    + (view ?? 'Warning: bd is unavailable; showing locally saved mode only. Restore bd and run orch status --live before acting.\n');
+    + (view ?? 'Warning: bd is unavailable; showing locally saved mode only. Restore bd and run orch session status --live before acting.\n');
 }
 
 async function invalidateInactiveSession(terminal: TerminalId, epic?: BeadId): Promise<void> {
@@ -322,7 +322,7 @@ async function workerContext(): Promise<string> {
 export async function context(args: readonly string[]): Promise<void> {
   const role = args[0];
   if (args.length !== 1 || (role !== 'orchestrator' && role !== 'worker')) {
-    throw new CommandError('usage: orch context orchestrator|worker');
+    throw new CommandError('usage: orch session context orchestrator|worker');
   }
   if (!executable('hc')) throw new CommandError('hc is not on PATH');
   try {

@@ -13,6 +13,8 @@ Read the task definition: `description` names what to build; `acceptance` holds 
 
 Use the resolved current bead ID for every read, notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the bead, assignment or required inputs cannot be resolved, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database.
 
+Draft long text with your file tool in `$TMPDIR/orch/`, then pass the path (`--file`, `--body-file`, `--brief-file`); never use heredocs.
+
 ## Scope and authority
 
 - **Worktree:** work only in the assigned worktree and branch. Before work, confirm it is clean, belongs to the intended repository, and sits on its dedicated branch from the agreed base. Report unexpected dirty work; preserve changes you did not make. A reviewer's workspace may instead be a detached checkout at the pinned target its review bead names.
@@ -35,7 +37,7 @@ Use the configured database and `$BEADS_ACTOR`; do not impersonate another actor
 - Read with `bd prime`, `bd show`, `bd comments`, `bd list`, and `bd ready --parent <session-epic> --json`. Never use unscoped readiness or `--claim`.
 - On your own bead only, add comments with `bd comments add <bead> "<text>"` or `bd comments add <bead> -f <file>`; replace notes with `bd update <bead> --notes "<whole notepad>"`.
 - Keep one living notepad in the bead's `notes` field, about one page, with **Plan**, **Now**, and **Findings** sections. You are its single writer. Replace it whole at milestones and after re-instructions; do not append a diary or keep a separate private notepad. Include evidence and file:line references in findings. Comments are the milestone event log, not the notepad.
-- The only creation exception is a discovered out-of-scope **follow-up bead**: `bd create --title "<gap>" --deps "discovered-from:<own-bead>" --labels follow-up --description "<gap, size and area>" --status deferred`. Give it no parent, claim, metadata or blocking edge. Leave coordination and any remote publication to the orchestrator. Repairs of the same outcome stay on the task bead, even if they need a replacement PR.
+- The only creation exception is a discovered out-of-scope **follow-up bead**: `orch task follow-up --file <f.md>` (draft the gap, size and area in the file; the command attaches discovered-from your assigned bead and leaves it deferred). Give it no parent, claim, metadata or blocking edge. Leave coordination and any remote publication to the orchestrator. Repairs of the same outcome stay on the task bead, even if they need a replacement PR.
 - Never claim, unclaim, change status or any other field or metadata, close, edit dependencies, delete, run `bd edit`, `bd dolt push`, or tracker sync, pull or push. The constrained follow-up creation above is the only exception to creating beads; it grants no permission to modify them afterwards.
 - Store durable lessons in ICM, never `bd remember` or other bd memories.
 
@@ -49,7 +51,13 @@ For review findings, fix the bug class: find every sibling call with the same de
 
 ## Report and yield
 
-At every handoff point, add a comment on your own bead with this first line:
+At every handoff point, draft the result/blocker, checks and evidence in a report file, then run:
+
+```text
+orch worker report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> [--pr <url>] [--replaces <old-url>] --file <r.md>
+```
+
+The command resolves your current assignment and writes a comment with this first line:
 
 ```text
 event=report kind=<ready-local|pushed|pr-opened|blocked|done> head=<sha> [pr=<url>]

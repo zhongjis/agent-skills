@@ -2,13 +2,14 @@ import { spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { isBeadId } from '../adapters/bd.ts';
+import { owningSession } from './events.ts';
+import { taskFacts, observeTaskPr, releaseStatus } from './pr-facts.ts';
 import { CommandError } from '../adapters/exec.ts';
 import { isTerminalId } from '../adapters/hc.ts';
-import { observeBeads, observePrs, observeTerminals, prTargets, readCursor, screenLines } from './watch-cursor.ts';
-import type { TerminalFact, TerminalObservation, WatchCursor } from './watch-cursor.ts';
+import { observeBeads, observeTerminals, screenLines } from './watch-observations.ts';
+import type { TerminalFact, TerminalObservation, WatchBaseline } from './watch-observations.ts';
 
-const watchUsage = 'usage: orch watch [--terminal <name>…] [--bead <id>…] [--since <token>] [--quiet <minutes>] [--foreground] [--timeout <dur>]';
-const waitUsage = 'usage: orch wait-until [--deadline <dur>] -- <check> [args…]';
+const watchUsage = 'usage: orch session watch [--terminal <name>…] [--bead <id>…] [--timeout <dur>]';
 const beadInterval = 10_000;
 const prInterval = 60_000;
 const quietInterval = 120_000;
@@ -16,7 +17,7 @@ const settleInterval = 5_000;
 const hour = 3_600_000;
 const timerLimit = 2_147_483_647;
 
-type Wake = { readonly reason: string; readonly target: string; readonly detail?: string; readonly screen?: readonly string[]; readonly token?: string };
+type Wake = { readonly reason: string; readonly target: string; readonly detail?: string; readonly screen?: readonly string[] };
 
 function duration(input: string): number {
   const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)?$/.exec(input);
@@ -52,11 +53,10 @@ async function bounded<T>(timeout: number | undefined, timeoutText: string, run:
 
 async function follow(args: readonly string[], notify: () => void, signal: AbortSignal): Promise<never> {
   let backoff = 250;
-  let failures = 0;
   for (;;) {
     signal.throwIfAborted();
     const started = performance.now();
-    const exit = await new Promise<{ readonly code: number | null; readonly termination: NodeJS.Signals | null; readonly stderr: string }>((resolve, reject) => {
+    await new Promise<{ readonly code: number | null; readonly termination: NodeJS.Signals | null; readonly stderr: string }>((resolve, reject) => {
       const child = spawn('hc', ['events', ...args, '--json'], { stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
       let stderr = '';
       child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
@@ -66,11 +66,6 @@ async function follow(args: readonly string[], notify: () => void, signal: Abort
       child.once('close', (code, termination) => resolve({ code, termination, stderr }));
     });
     signal.throwIfAborted();
-    failures = exit.code === 0 ? 0 : failures + 1;
-    if (failures === 3) {
-      const diagnostic = exit.stderr.trim();
-      throw new CommandError(`hc events failed after ${failures} subscriptions (exit ${exit.termination ?? exit.code})${diagnostic ? `: ${diagnostic}` : ''}`, exit.code ?? 1);
-    }
     if (performance.now() - started > 10_000) backoff = 250;
     await sleep(backoff, undefined, { signal });
     notify();
@@ -90,18 +85,14 @@ function changed<T>(before: readonly T[], after: readonly T[], key: (item: T) =>
 
 type Episode = { readonly kind: 'settle' | 'quiet'; readonly key: string; readonly start: number };
 
-class TerminalWatch {
+export class TerminalWatch {
   readonly #episodes = new Map<string, Episode>();
   readonly #baseline: ReadonlyMap<TerminalFact['address'], TerminalFact>;
   readonly #standalone: boolean;
-  readonly #since: string | undefined;
-  readonly #quiet: number;
 
-  constructor(baseline: WatchCursor | undefined, options: { readonly since: string | undefined; readonly quiet: number }) {
+  constructor(baseline: WatchBaseline | undefined) {
     this.#baseline = new Map(baseline?.terminals.map((fact) => [fact.address, fact]));
     this.#standalone = baseline === undefined;
-    this.#since = options.since;
-    this.#quiet = options.quiet;
   }
 
   check(observed: readonly TerminalObservation[], now: number): Wake | number {
@@ -121,8 +112,7 @@ class TerminalWatch {
   #checkTerminal({ target, fact, screen }: TerminalObservation, now: number): Wake | number {
     const old = this.#baseline.get(target);
     const diff = JSON.stringify(fact) !== JSON.stringify(old);
-    const token = this.#standalone ? fact?.fingerprint ?? this.#since : undefined;
-    const anchor = { target, ...(token === undefined ? {} : { token }) };
+    const anchor = { target };
     if (!fact) return this.#standalone || old ? { reason: 'gone', ...anchor } : quietInterval;
     if (fact.state !== 'live') {
       return this.#standalone || diff ? { reason: fact.state, ...anchor } : quietInterval;
@@ -137,21 +127,17 @@ class TerminalWatch {
     }
     const bg = /◉ \d+ bg tasks?/.test(tail);
     if ((idle && !bg) || blocked) {
-      if (!this.#standalone && !diff) {
-        this.#episodes.delete(target);
-        return quietInterval;
-      }
       const elapsed = this.#elapsed(target, { kind: 'settle', key: `${fact.address}/${fact.created_ms}/${fact.turn}/${idle}`, start: now });
       const remaining = (idle ? 30_000 : settleInterval) - elapsed;
       if (remaining > 0) return Math.min(remaining, settleInterval);
-      const status = /exiting due to|uncaughtException/.test(lines.slice(-40).join('\n')) ? 'exited' : fact.status;
+      const status = /exiting due to|uncaughtException/.test(lines.slice(-40).filter(line => !line.includes('hibernated')).join('\n')) ? 'exited' : fact.status;
       const excerpt = lines.filter((line) => line.trim()).slice(status === 'idle' || status === 'done' ? -8 : -20).map((line) => line.slice(0, 200));
       return { reason: 'settled', ...anchor, detail: `status=${status} turn=${fact.turn}`, screen: excerpt };
     }
     if (!['working', ''].includes(fact.status) && !bg) throw new CommandError(`Unexpected terminal status ${fact.status} on ${target}`);
-    if (!this.#standalone && diff && !bg) return { reason: 'terminal', ...anchor };
+    if (!this.#standalone && diff && !bg) return { reason: 'terminal', ...anchor, screen: lines.slice(-20).map(line => line.slice(0, 200)) };
     const elapsed = this.#elapsed(target, { kind: 'quiet', key: `${fact.address}/${fact.created_ms}/${fact.fingerprint}`, start: now });
-    const remaining = this.#quiet * (fact.fingerprint === this.#since ? 2 : 1) - elapsed;
+    const remaining = 15 * 60_000 - elapsed;
     if (remaining > 0) return Math.min(remaining, quietInterval);
     const hint = lines.slice(-15).find((line) => /Goal blocked|❯ *\d+\./.test(line))?.trim();
     return { reason: 'quiet', ...anchor, detail: `${Math.floor(elapsed / 60_000)}m${hint ? `: ${hint}` : ''}` };
@@ -167,26 +153,22 @@ class TerminalWatch {
 
 async function watchFacts(options: {
   readonly caller: ReturnType<typeof terminalArg> | undefined;
-  readonly baseline: WatchCursor | undefined;
+  readonly baseline: WatchBaseline | undefined;
   readonly terminals: readonly ReturnType<typeof terminalArg>[];
   readonly beads: readonly ReturnType<typeof beadArg>[];
-  readonly since: string | undefined;
-  readonly quiet: number;
 }, deadline: AbortSignal): Promise<Wake> {
-  const { baseline, caller, terminals, beads, since, quiet } = options;
+  const { baseline, caller, terminals, beads } = options;
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, deadline]);
-  const checker = new TerminalWatch(baseline, { since, quiet });
+  const checker = new TerminalWatch(baseline);
   let event = new AbortController();
   const notify = () => {
     event.abort();
     event = new AbortController();
   };
   const single = terminals.length === 1 ? terminals[0] : undefined;
-  const streams = baseline && caller ? ['--label', `orch=${caller}`] : single ? ['--terminal', single] : [];
+  const streams = caller ? ['--label', `orch=${caller}`] : single ? ['--terminal', single] : [];
   const lanes: Promise<Wake>[] = [];
-  const checkAt = baseline?.nextBotCheck;
-  if (checkAt) lanes.push(sleep(Math.max(0, checkAt.at - Date.now()), { reason: 'pr', target: checkAt.bead }, { signal }));
   if (baseline || terminals.length) {
     lanes.push(follow(streams, notify, signal));
     lanes.push((async () => {
@@ -213,19 +195,31 @@ async function watchFacts(options: {
       let current = initial;
       for (;;) {
         const id = changed(prior, current.map(({ fact }) => fact), (fact) => fact.id);
-        if (id) return { reason: 'bead', target: id, ...(since === undefined ? {} : { token: since }) };
+        if (id) return { reason: 'bead', target: id };
         await sleep(beadInterval, undefined, { signal });
         current = await read();
       }
     })());
-    if (baseline) lanes.push((async () => {
-      const targets = await prTargets(baseline.epic, await first, signal);
+    lanes.push((async () => {
+      const initial = await first;
+      const readPrs = async () => {
+        const facts: { readonly id: string; readonly observation: unknown }[] = [];
+        for (const { fact } of initial) {
+          const task = await taskFacts(fact.id);
+          for (const url of task.urls) {
+            const observation = await observeTaskPr(task.task, url);
+            if (observation.pr.state === 'CLOSED') continue;
+            const release = observation.pr.state === 'MERGED' ? await releaseStatus(task.task, observation) : undefined;
+            facts.push({ id: `${fact.id} ${url}`, observation: { pr: observation.pr, release } });
+          }
+        }
+        return facts;
+      };
+      const prior = await readPrs();
       for (;;) {
-        const facts = await observePrs(targets, { signal });
-        const id = facts && changed(baseline.prs, facts, (fact) => `${fact.bead} ${fact.url}`);
-        const bead = id?.split(' ', 1)[0];
-        if (bead) return { reason: 'pr', target: bead };
         await sleep(prInterval, undefined, { signal });
+        const id = changed(prior, await readPrs(), fact => fact.id);
+        if (id) return { reason: 'pr', target: id.split(' ')[0] ?? id };
       }
     })());
   }
@@ -250,66 +244,26 @@ function beadArg(value: string) {
 export async function watch(args: readonly string[]): Promise<void> {
   const { values } = parseArgs({ args: [...args], options: {
     help: { type: 'boolean', short: 'h' }, terminal: { type: 'string', multiple: true }, bead: { type: 'string', multiple: true },
-    since: { type: 'string' }, quiet: { type: 'string' }, foreground: { type: 'boolean' }, timeout: { type: 'string' },
+    timeout: { type: 'string' },
   } });
   if (values.help) { console.log(watchUsage); return; }
   const terminals = [...new Set(values.terminal?.map(terminalArg))];
   const beads = [...new Set(values.bead?.map(beadArg))];
   const standalone = terminals.length > 0 || beads.length > 0;
-  const since = values.since;
-  if (since !== undefined && (!standalone || !/^\S+$/.test(since))) throw new CommandError(watchUsage);
-  const quiet = values.quiet === undefined ? 15 * 60_000 : Number(values.quiet) * 60_000;
-  if (!Number.isSafeInteger(quiet) || quiet < 0 || !/^(?:\d+)(?:\.\d+)?$/.test(values.quiet ?? '15')) throw new CommandError(watchUsage);
   const timeout = values.timeout === undefined ? undefined : duration(values.timeout);
   const raw = process.env['HC_TERMINAL_ID'];
   const caller = isTerminalId(raw) ? raw : undefined;
-  if (!standalone && !caller) throw new CommandError('orch watch needs HC_TERMINAL_ID or --terminal/--bead');
+  if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --terminal/--bead');
   const wake = await bounded(timeout, `watch timeout after ${values.timeout}`, async (signal) => {
-    const baseline = !standalone && caller ? await readCursor(caller, signal) : undefined;
-    if (!standalone && caller && !baseline) return { reason: 'cursor', target: caller };
-    return watchFacts({ caller, baseline, terminals, beads, since, quiet }, signal);
+    const session = !standalone && caller ? await owningSession(caller) : undefined;
+    if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead');
+    const baseline: WatchBaseline | undefined = session ? {
+      epic: session.epic.id,
+      beads: (await observeBeads([session.epic.id], { session: caller, signal })).map(entry => entry.fact),
+      terminals: (await observeTerminals(caller, [], signal)).flatMap(entry => entry.fact ? [entry.fact] : []),
+    } : undefined;
+    return watchFacts({ caller, baseline, terminals, beads }, signal);
   });
-  console.log(`wake ${wake.reason} ${wake.target}${wake.detail ? ` ${wake.detail}` : ''}${wake.token ? ` since=${wake.token}` : ''}`);
+  console.log(`wake ${wake.reason} ${wake.target}${wake.detail ? ` ${wake.detail}` : ''}`);
   for (const line of wake.screen ?? []) console.log(line);
-}
-
-function runCheck(command: string, args: readonly string[], signal: AbortSignal): Promise<boolean> {
-  signal.throwIfAborted();
-  return new Promise((done, fail) => {
-    const child = spawn(command, args, { detached: true, stdio: 'ignore' });
-    const stop = () => {
-      if (child.pid === undefined) return;
-      try { process.kill(-child.pid, 'SIGKILL'); }
-      catch (error) {
-        if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error;
-      }
-    };
-    signal.addEventListener('abort', stop, { once: true });
-    child.once('error', (error) => fail(new CommandError(`${command}: ${error.message}`)));
-    child.once('close', (code) => {
-      signal.removeEventListener('abort', stop);
-      if (signal.aborted) fail(signal.reason);
-      else done(code === 0);
-    });
-  });
-}
-
-export async function waitUntil(args: readonly string[]): Promise<void> {
-  if (args.length === 1 && (args[0] === '--help' || args[0] === '-h')) { console.log(waitUsage); return; }
-  const separator = args.indexOf('--');
-  if (separator < 0) throw new CommandError(waitUsage);
-  const { values } = parseArgs({ args: args.slice(0, separator), options: { deadline: { type: 'string' } } });
-  const [command, ...check] = args.slice(separator + 1);
-  if (!command) throw new CommandError(waitUsage);
-  const timeout = values.deadline === undefined ? hour : duration(values.deadline);
-  if (timeout > hour) throw new CommandError('wait-until deadline cannot exceed 1h');
-  try {
-    await bounded(timeout, `timeout after ${values.deadline ?? '60m'}: ${[command, ...check].join(' ')}`, async (signal) => {
-      while (!(await runCheck(command, check, signal))) await sleep(30_000, undefined, { signal });
-    });
-  } catch (error) {
-    if (!(error instanceof CommandError) || error.code !== 3) throw error;
-    console.log(error.message);
-    process.exitCode = error.code;
-  }
 }

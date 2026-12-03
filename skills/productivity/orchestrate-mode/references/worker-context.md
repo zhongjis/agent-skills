@@ -1,18 +1,18 @@
 # Worker context
 
-Applies in every mode, including re-instructions after a plain dispatch.
+Applies in every mode, including later instructions after plain dispatch.
 
-The standing contract is `orchestrate-worker`; the task definition and living notepad are the bead's fields. `worker-context.sh` resolves the newest updated `in_progress` bead assigned to `$BEADS_ACTOR`, falling back to `$ORCH_BEAD`. It prints the skill, `bd show` including notes, and the latest `event=re-instructed` comment with `agent=$BEADS_ACTOR`; unavailable context exits 0 silently. The terminal's `orch-context=<absolute script path>` label lets the existing Pi and Claude integrations invoke it with no arguments after compaction, using the worker environment. Codex has no hook; automatic recovery is tracked separately by `wf-494`.
+`orch session context worker` restores the standing contract, newest in_progress bead assigned to BEADS_ACTOR (else ORCH_BEAD), notes and latest agent-specific re-instruction. The terminal label is `orch-context=orch:worker`; Pi and Claude integrations inject recovery after compaction. Codex lacks a hook (wf-494).
 
-Work related to a dispatched task goes to that task's worker. Before each work instruction, including steering, retries, and re-instructions, choose the session context from its relevance, remaining capacity, and the next task's phase and constraints. Choose without asking unless the user specifies otherwise:
+Send task work to its worker. Before each instruction choose without asking unless specified:
 
-- **Keep** when the re-instruction builds directly on the prior work (re-review the same PR).
-- **Compact** when the session is long but its context still matters.
-- **Handoff** when the task enters a new phase and most of the old context is noise (implementation done, now `address-comments`).
-- **New** when the old context would mislead; correct the bead's task definition and send its bootstrap pointer.
+- **Keep** when it builds directly on prior work.
+- **Compact** for a long but relevant session: `orch agent <name> compact [--file <keep.md>]`.
+- **Handoff** for a new phase with mostly irrelevant history: `orch agent <name> handoff --file <h.md>`.
+- **New** when history misleads: correct the task definition, then `orch agent <name> new`.
 
-Keep active work in its session until a safe transition boundary. When changing context, use [agent-quirks.md](../../orchestrate-host/references/agent-quirks.md) for the worker's kind. Complete the transition before dispatch: for New or Handoff, verify the replacement session is active. Idle alone does not establish that the session changed.
+Keep active work until a safe transition boundary; context changes refuse a working agent unless interrupted first. Read [agent-quirks.md](../../orchestrate-host/references/agent-quirks.md). Complete and confirm the transition before instruction; idle alone proves no context change.
 
-Send every work instruction through `scripts/send-reinstruction.sh`, with `--new-context` after `/new`; its delivery, revival and reviewer rules are in [agent-quirks.md](../../orchestrate-host/references/agent-quirks.md#hibernated-or-finished-workers). Slot limits still apply.
+Send every later work instruction with `orch agent <name> steer --file <instr.md>`, adding `--new-context` after new. It records the full instruction and delivers a pointer, reviving a resumable finished agent first. Review rounds instead use `orch reviewer round <review> --target <commit>`.
 
-Dispatch is complete when the intended session has received the instruction and started work or reported a blocker. Inspect uncertain delivery before retrying.
+Done when the intended session received the instruction and started or reported a blocker. Exit 3 requires inspection, never blind retry.

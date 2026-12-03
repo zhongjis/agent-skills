@@ -1,3 +1,4 @@
+import { commandTimeout } from './timeout.ts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ export function decisionDb(t: TestContext, options?: { readonly commandTimeout?:
   };
   writeFileSync(join(bin, 'hc'), `#!${process.execPath}\nconst [cmd, id] = process.argv.slice(2);\nif (cmd !== 'get') process.exit(4);\nconsole.log(JSON.stringify({labels: id === 't-worker' ? {orch: '${caller}'} : {}, status: {state: 'working'}}));\n`, { mode: 0o755 });
   const sync = (cmd: string, args: readonly string[], extra: NodeJS.ProcessEnv = {}, input?: string) => {
-    const out = spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: cmd === process.execPath ? options?.commandTimeout ?? 15_000 : 15_000 });
+    const out = spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: cmd === process.execPath ? options?.commandTimeout ?? commandTimeout : commandTimeout });
     assert.ifError(out.error);
     return out;
   };

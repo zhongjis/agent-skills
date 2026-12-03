@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { basename, join } from 'node:path';
-const dir=process.cwd(), file=join(dir,'terminals.json');
+const dir=process.env.AGENT_FIXTURE_DIR??process.cwd(), file=join(dir,'terminals.json');
 const program=basename(process.argv[1]);
 const args=process.argv.slice(2), [cmd,target,...rest]=args;
 const val=(arg)=>args[args.indexOf(arg)+1];
@@ -18,9 +18,6 @@ if(program==='ss'||program==='lsof') {
  const listeners=process.env.AGENT_LISTENER??'';
  if(program==='ss') console.log(listeners);
  else if(args.includes('-iTCP')) console.log([...listeners.matchAll(/pid=(\d+)/g)].map(x=>x[1]).join('\n'));
- else if(process.env.AGENT_LSOF_CWD && args.includes('-d') && listeners.includes(`pid=${val('-p')}`)) {
-  try { process.kill(Number(val('-p')),0);console.log('n'+(val('-p')===process.env.AGENT_OUTSIDE_PID?process.env.AGENT_OUTSIDE_CWD:process.env.AGENT_LSOF_CWD)); } catch { process.exit(1); }
- }
  process.exit(0);
 }
 if(program!=='hc') process.exit(0);
@@ -53,10 +50,13 @@ if(cmd==='ls') {
  if(!term || fault==='keys-fail') fail('invalid_params');
  const context=process.env.AGENT_CONTEXT;
  const typed=rest.slice(0,-1).map(key=>key==='space'?' ':key.startsWith('shift+')?key.slice(6).toUpperCase():key).join('');
- if(context && typed==='/compact') term.screen='Compacting context...';
+ if(context && typed.startsWith('/compact')) term.screen=context==='compact-stuck'?'Compacting context...':'Compacted 8 messages\nctx: 30%';
  else if(context && typed==='/new') {
   if(context==='pi-exit') term.state='finished';
   else if(context==='claude') term.screen='Conversation cleared';
+  else term.screen='New session started\nctx: 2%';
+ } else if(typed.startsWith('/mode-model ')||typed.startsWith('/model ')) {
+  if(fault!=='model-ignored') term.labels.model=typed.split(' ')[1];
  } else if(context && typed.startsWith('/handoff ')) {
   if(context==='claude') term.screen='Handoff document written to `/tmp/fixture-handoff.md`';
   else term.screen=`Handoff ready. Press Enter to start.\n${typed.slice('/handoff '.length)}`;
@@ -71,5 +71,5 @@ if(cmd==='ls') {
 } else if(cmd==='rm') {
  if(!term) fail('gone',3);if(fault==='rm-fail') fail('rm failed');state.splice(state.indexOf(term),1);save();
 } else if(cmd==='interrupt') { if(!term) fail('gone',3);term.status.state='idle';save(); }
-else if(cmd==='kill') { if(!term) fail('gone',3);term.state='finished';save(); }
+else if(cmd==='kill') { if(!term) fail('gone',3);if(fault!=='kill-ignored') term.state='finished';save(); }
 else fail(`unexpected hc ${args}`);

@@ -1,322 +1,179 @@
-# Spec: `orch` orchestration CLI
+# Spec: `orch` orchestration CLI (v2)
 
-Status: draft (simplified from revision 6)
-
-Source: 2026-11-30 investigation of the orchestration skills (`orchestrate-mode`, `orchestrate-host`, `orchestrate-worker`, `swarm-mind`), `herdr-mcp`, and `t3code`. Today `orchestrate-mode` holds ~420 lines of prose rules and `orchestrate-host/scripts/` holds 16 bash scripts; 55 of the 103 orchestration commits since 2026-10-16 were bug fixes.
+Status: approved design, replacing the scheduler-based revision. Design page reviewed by Copilot (`gpt-5.3-codex`) in three plan-review rounds; round 3 approved. The file-input convention was added after that review.
 
 ## Problem Statement
 
-Today the orchestrator agent *is* the state machine. Individual scripts (`start-worker.sh`, `event.sh`, `reap-worker.sh`, etc.) work, but LLM-driven sequencing between them fails in recurring ways:
+Orchestration today is skill prose plus 17 bash scripts in `skills/productivity/orchestrate-host/scripts/`. The scripts mostly work; recurring failures came from missing guards and lost state:
 
-- Merged work was settled only under `--auto`, leaving dependents of hand-merged PRs stuck (`c418628`).
-- The orchestrator dropped out of orchestrator mode after a brief (`754d1a6`).
+- Merges ran while a gate was still open, because the checklist lacked rules (failed optional checks, running releases) (`47acfec`, `32e6df5`).
+- Merged work was not settled outside `--auto`, leaving dependents stuck (`c418628`).
 - Sibling branches of split tasks and non-merge work were not reaped (`bacabf1`, `6809fb9`).
-- Per-agent background watchers were killed by memory guards, leaving stuck workers unnoticed (`aff153b`, `dcddc84`).
+- Per-agent background watchers were killed by memory guards (`aff153b`, `dcddc84`).
 - Event fields broke on shell splitting or argument-length limits (`ada6ef9`, `682088c`).
-- Merges ran while a gate was still open (`47acfec`, `32e6df5`).
-- State was lost or misread after compaction (`87588cf`, `bc67434`).
+- The orchestrator dropped out of mode or misread state after compaction (`754d1a6`, `87588cf`, `bc67434`).
+
+The previous `orch` revision made the whole workflow deterministic with a step scheduler (`orch next`), judgment requests and intent receipts. It was judged over-engineered: one call could run up to about a dozen effects across `bd`, `git`, `hc` and `gh`, including a merge.
 
 ## Goals and Constraints
 
-User decisions:
-
-- Make orchestration and beads interactions deterministic instead of relying on an LLM to follow prose checklists.
-- A full rewrite is fine as long as test and eval coverage is thorough.
-- Ship a standalone CLI exported from this flake and installed via `nix-config`.
-- We own the `herdr-app` mods (`nix-config/modules/home-manager/services/herdr-app/mods/`) and can update them.
-- Do not silently drop any current capability; track parity in `orch/RULES.md`.
-
-Constraints:
-
-- **Platforms:** Linux and macOS (all four flake systems). No `flock(1)`. State and locks live under `$HOME/.local/state/orch/` (`ORCH_STATE_DIR` override for tests), so CLI shells and `herdr-app` mods always share one directory regardless of `XDG_*`.
-- **Tools:** `bd` (≥ 1.3.4) and `hc` come from the user's `PATH`; `nodejs_24`, `git`, `gh`, `jq`, `python3`, `bash`, and `coreutils` are bundled in the wrapper.
-- **Concurrency:** Multiple orchestrators may run at once on different epics in the same repository on one machine. (Remote `hc` machines are out of scope.)
-- **Safety:** Never invoke subprocesses through a shell (always argv arrays). Pass long text (tickets, comments, prompts) via files or stdin.
-- **Compatibility:** `herdr-app` panels keep parsing both old and new event comments during rollout.
+- Follow Orca's split (stablyai/orca): code makes each **building block** safe; the **workflow order** stays in `orchestrate-mode` prose, and the agent decides it. No step scheduler.
+- Code refuses only mistakes that are costly or cannot be undone, or that caused a past failure. Cheap ordering mistakes become visible in `orch session status`.
+- **Advisory for anything other people see.** `orch` writes only to its own records: beads, worktrees and agent terminals. It never merges, comments or pushes. `orch pr ready` advises; the agent runs `gh`/`git`.
+- **Long input goes through files.** No command needs a long or multiline shell argument.
+- Platforms: Linux and macOS. `bd` (≥ 1.3.4) and `hc` come from `PATH`; the flake wrapper bundles `nodejs_24`, `git`, `gh`, `jq`, `python3`, `bash`, `coreutils`.
+- Never invoke subprocesses through a shell (argv arrays only).
+- `herdr-app` mods keep parsing existing event comments and labels.
 
 ## Solution
 
-A standalone CLI, `orch`, in `orch/` at the repository root, exported as `packages.<system>.orch` with `checks.<system>.orch`:
-
-- **Stateless derivation:** Every call rebuilds task state from beads (epic, children, metadata, event comments), `hc ls --all --json`, `git`, and gated `gh` queries. Compaction cannot desync state.
-- **Mechanical steps in code, judgment in the agent:** `orch next` reconciles, executes all due deterministic steps, and returns at most one typed judgment request; the agent answers with `orch decide`.
-- **Safe retries:** Idempotent operations check live state directly; non-idempotent actions (`start`, `revive`, `send`, `type`, `handoff`) record intent/receipts and hold as `unknown-state` rather than retrying blindly when an outcome is ambiguous.
-- **One watcher per orchestrator:** One background `orch watch` exits with a wake line whenever beads, terminals, or PRs change, keeping the agent idle and reachable between wakes.
-- **Direct `herdr-app` integration:** Compaction re-inject, worker revive, and fleet panel answers call `orch` directly instead of hardcoded skill script paths.
-
-## User Stories
-
-1. Merged work settles in every mode (after release when the repo deploys) so dependents unblock only on verified success.
-2. Orchestrator mode stays active until `orch off`, even across beads outages or compactions.
-3. `--auto` merges only when all 11 gates pass for the exact reviewed head, reporting which gate holds otherwise.
-4. Fleet panel answers write straight to the bead without round-tripping through the orchestrator's terminal.
-5. The user can talk to the orchestrator while it supervises work.
-6. `--handoff`, `--track`, `--max`, batch tickets, split/repair PRs, and standalone `swarm-mind` reviews keep working with full parity.
-7. Workers and reviewers report via `orch report`, which targets their current bead and writes valid structured events.
-8. Every current rule and historical behavior fix is mapped to a test or eval.
-
-## Architecture & Implementation Decisions
-
-### Target file structure
+A standalone TypeScript CLI in `orch/`, run by Node 24 type stripping with no build step and no runtime npm dependencies, exported as `packages.<system>.orch` with `checks.<system>.orch`. Five nouns plus a shared `agent` noun, each with verb subcommands:
 
 ```text
-orch/
-├── AGENTS.md                 # local DOX contract for the CLI
-├── RULES.md                  # parity map: legacy rules & fixes -> owner + test
-├── tsconfig.json             # Node 24 type-stripping config (erasableSyntaxOnly, noEmit)
-├── src/
-│   ├── cli.ts                # subcommand dispatch and exit codes
-│   ├── state/                # pure logic, zero I/O
-│   │   ├── types.ts          # task/PR lifecycles, events, judgment request types
-│   │   ├── derive.ts         # rebuild state from beads, hc, git, gh snapshots
-│   │   ├── transition.ts     # pure transition(state, input) -> [effects, request]
-│   │   └── gates.ts          # G1–G11 merge gates & release checks
-│   ├── adapters/             # external tools (argv arrays only, no shell)
-│   │   ├── exec.ts           # subprocess runner + python3 fcntl.flock helper
-│   │   ├── bd.ts             # beads queries, comments, metadata, atomic claims
-│   │   ├── hc.ts             # herdr-core ls/get/run/send/keys/events/rm
-│   │   ├── git.ts            # worktrees, merge-base, branches, direnv guard
-│   │   └── gh.ts             # PR view/merge, merge queue, deploy runs, pr-wait --once
-│   └── commands/             # CLI entry points wiring state + adapters
-│       ├── session.ts        # detect, doctor, init, off, status, context
-│       ├── next.ts           # reconcile, execute mechanical effects, emit request
-│       ├── decide.ts         # decide (chat + panel) & event escape hatch
-│       ├── intake.ts         # import, task add, handoff
-│       ├── agent.ts          # start, send, type, reap, revive, report, slot, model-family
-│       └── watch.ts          # single level-triggered watcher, cursor, wait-until
-└── test/
-    ├── fixtures/             # fake hc/gh + golden event/context fixtures for herdr-app
-    ├── state/                # transition tables, G1–G11, split PRs, invariants
-    ├── contracts/            # herdr-app shared/events.js & tasks.js compatibility
-    └── integration/          # ported check/import/ready tests + locks, watch, revive, crashes
+orch session  init|off|status|watch|context|doctor
+orch task     import|add|show|ready|note|ask|answer|settle|follow-up|handoff
+orch worker   start|report|reap
+orch reviewer start|round|findings|close
+orch agent    <name> info|read|steer|compact|new|handoff|interrupt|stop|revive|model
+orch pr       <task> ready|released
 ```
 
-### Package and install
+Every command rebuilds what it needs from live sources (`bd`, `hc ls/get`, `git`, `gh`), so compaction cannot desync it. There is no persisted state column, cursor or receipt store.
 
-- **Language:** TypeScript under `orch/src/` run directly by Node 24 type stripping — no build step, no runtime npm dependencies (`tsconfig.json`: `erasableSyntaxOnly`, `allowImportingTsExtensions`, `noEmit`). Tests run with `node:test`; typecheck with nixpkgs `typescript` (`tsc --noEmit -p orch`).
-- **Flake package:** `packages.<system>.orch` is a `writeShellApplication` invoking `node ${./orch/src}/cli.ts` with runtime inputs `nodejs_24`, `git`, `gh`, `jq`, `python3`, `bash`, `coreutils`.
-  - Exports paths to helper scripts still owned by their skills: `ORCH_REVIEW_DIFF` (`axis-review`), `ORCH_REVIEWERS` (`swarm-mind`), `ORCH_PR_WAIT` and `ORCH_BOT_ACTIVE` (`babysit-pr`), `ORCH_PUSH_PINNED` (`git-master`).
-  - Exports skill paths for `orch context`: `ORCH_MODE_SKILL_DIR` (`orchestrate-mode/`), `ORCH_WORKER_SKILL` (`orchestrate-worker/SKILL.md`), `ORCH_QUIRKS` (`orchestrate-host/references/agent-quirks.md`).
-- **nixpkgs bump:** Bump this flake's locked `nixpkgs` to a revision providing `beads` ≥ 1.3.4 (matching `nix-config`; current lock has 1.0.3). `orch doctor` refuses `bd` < 1.3.4.
-- **Flake check:** `checks.<system>.orch` runs `tsc --noEmit -p orch` and `node --test 'orch/test/**/*.test.ts'` (glob required on Node 24) with `beads` ≥ 1.3.4 in check inputs so offline tests run cleanly in the Nix sandbox.
-- **Install in `nix-config`:** `home.packages = [ inputs.agent-skills.packages.${pkgs.stdenv.hostPlatform.system}.orch ];`.
-- **`pr-wait` update:** Add `--once --json` to `babysit-pr`'s `pr-wait` for single-shot evaluation, persisting bot-window start per PR head in its existing state dir (`~/.local/state/pr-wait`).
-- **DOX:** Add `orch/AGENTS.md` and register it in the root `AGENTS.md` Child DOX Index.
+## Command Contracts
 
-### Host detection
+Roles: **O** orchestrator terminal, **W** worker or reviewer terminal (labelled `orch=<owner>`), **S** standalone caller (`swarm-mind`) with no session, **UI** `herdr-app`. A W terminal may run only `worker report`, `task follow-up`, and read-only commands; everything else is refused with `role_denied`.
 
-`orch detect` ports `detect-host.sh`: refuses `T3_MCP_URL`, then requires `HC_TERMINAL_ID` and `hc` on `PATH`. `orch init`, `orch start`, and `orch handoff` run the same check. `orch revive`, `orch decide --source panel`, and `orch context` require only `hc` on `PATH` because `herdr-app` invokes them outside a terminal.
+**Host check** (ports `detect-host.sh`): refuse when `T3_MCP_URL` is set; require `HC_TERMINAL_ID` and `hc` on `PATH`. Runs first in `session init`, `worker start`, `reviewer start`, and `task handoff`. `session context`, `agent revive`, and `session doctor` need only `hc` on `PATH`.
 
-### Commands
+Exit codes: `0` success; `1` refused (message names the guard); `2` usage error; `3` uncertain (an effect may or may not have happened; never retried automatically); `4` no free slot under `--max`. Intake keeps `5` (duplicate `external_ref`) and `13` (bead changed identity or was claimed during the pull).
 
-| Command | Run by | Purpose |
+### `orch session`
+
+| Command | Effect | Guards |
 | --- | --- | --- |
-| `orch detect`, `orch doctor` | anyone | Host check; verify `bd` ≥ 1.3.4, `hc`, and helper paths |
-| `orch init <slug> --mode "<flags>" [--from <handoff>] [--apply-to <bead…\|all>]` | orchestrator | Replaces `orchestrate-init.sh`: `ORCH_SOURCE`, epic reuse/create, `--max` validation, `event=mode`, `[o] <title>`, `orch-context=orch:orchestrator`, `--from` link. Re-running updates epic mode; `--apply-to` updates named tasks |
-| `orch off` | orchestrator | Writes local off-fence, clears label and `[o]` prefix, records `event=mode flags=--off`, closes epic only when all children are closed, closes linked handoff beads, prints `unset` lines. On a beads outage, keeps the fence so a retry finishes the beads writes |
-| `orch handoff --json <handoff>` | orchestrator | Ports `handoff.md` (see Handoff) |
-| `orch import <tracker> <url> --key <key> [--blocker] [--adopt <epic>]` | orchestrator | Ports `import-ticket.sh` import/adopt/blocker; first-dispatch re-pull and claim run in `orch next` |
-| `orch task add --json <definition>` | orchestrator | Creates ad-hoc, Lark/`docs/specs`, or batch parent + target beads (`key=<slug>-<target>`). Refuses empty acceptance criteria |
-| `orch next [--dry-run] [--json]` | orchestrator | Reconciles state, runs due mechanical steps, prints one judgment request or `none` (with what it waits on). `--dry-run` plans without mutating |
-| `orch decide <request-id> --answer-file <path\|-> [--by user --source chat]` | orchestrator | Records decision/answer and releases held step |
-| `orch decide --bead <bead> --question <comment-id> --answer <text> --by user --source panel` | fleet panel | Panel form (single argument up to 32 KiB, since `herdr-app`'s `exec` has no stdin); derives request/gen and writes as `o-<session>` |
-| `orch watch [--terminal <name>… [--bead <id>…] [--since <token>]]` | orchestrator; `swarm-mind` | Single level-triggered watcher for agents, beads, PRs, and releases (see Waking) |
-| `orch revive <address>` | `herdr-app` `shared/revive.js` | Revives a finished orchestrated terminal without a prompt and prints `{ "address": … }` |
-| `orch status [--live] [--summary] [--all-sessions]` | orchestrator | Replaces `status.sh`, `status-summary.jq`, `ready.sh` |
-| `orch context orchestrator\|worker` | `herdr-app` integrations | Replaces `compact-context.sh`, `worker-context.sh` |
-| `orch report --kind <ready-local\|pushed\|pr-opened\|blocked\|done> --head <sha> [--pr <url>] [--replaces <url>] --body-file <path\|->` | worker, reviewer | Writes structured `event=report` to the newest `in_progress` bead assigned to `$BEADS_ACTOR` (else `$ORCH_BEAD`). Validates `--replaces` against task PR entries |
-| `orch start <name> <worktree> <bead> [--kind <kind>] [--resume <session>] [--check]` | `orch next`, `swarm-mind` | Ports `start-worker.sh` with all guards and exit codes |
-| `orch send <name> <bead> --text-file <path\|-> [--worktree <path>] [--new-context] [--last-reviewed <sha>]` | `orch next`, `swarm-mind`, escape hatch | Ports `send-reinstruction.sh` including revival; refuses text starting with `/` |
-| `orch type <name> <command>` | `orch next`, escape hatch | Ports `type-command.sh`; slash commands only |
-| `orch reap --bead <bead> <worktree> <name> (--keep-agent \| --full <branch> [--keep-remote \| --ported <checkout>])` | `orch next`, escape hatch | Ports `reap-worker.sh` with all guards |
-| `orch reap --reviewer <name> --bead <review-bead>` | `swarm-mind` | Stops/removes one reviewer terminal and closes its browser namespace without touching any worktree |
-| `orch event <bead> <event> k=v… [--body-file …]` | escape hatch | Ports `event.sh` validation, encoding, and `decided` guards |
-| `orch slot`, `orch model-family <terminal>`, `orch wait-until --deadline <dur> -- <check>` | `orch next`, escape hatch | Ports `slot-free.sh`, `model-family.sh`, `wait-until.sh` |
+| `init <slug> --mode "<flags>" [--from <handoff>]` | Reuses this terminal's open session epic or creates one (metadata `repo`, `session`, `source` from `ORCH_SOURCE`); records `event=mode flags=… max=<N>`; marks the pane `[o] <title>`; sets label `orch-context=orch:orchestrator`; prints `export ORCH_EPIC=…` and `export ORCH_MAX=…`/`unset ORCH_MAX` | Host check; `bd ping`; `--max` needs `--watch` or `--auto`; refused from W |
+| `off` | Records `event=mode flags=--off`; clears label and `[o]`; closes the epic only when every child is closed; closes linked handoff beads; prints `unset` lines. A beads outage keeps a local off-fence so a retry finishes the beads writes | Refused from W |
+| `status [--live] [--summary] [--all-sessions]` | Task table from the epic and children (status, metadata, latest event) plus **needs attention**: merged but unsettled, report waiting, blocked, agent idle with no report, open questions, uncertain effects. `--summary` prints the final-brief line: tasks, duration, results, merged PRs vs `prs_agreed`, the `--max` cap | Read only |
+| `watch [--terminal <name>…] [--bead <id>…] [--timeout <dur>]` | One watcher: an `hc events --label orch=<caller>` stream (resubscribed with backoff), beads polled every 10 s, open PRs (`pr-wait --once`) and releasing PRs polled every 60 s. Exits with `wake <reason> <target>` plus a capped screen tail. Keeps `watch-agent.sh`'s heuristics: blocked/error recheck after 5 s, idle/done settle after 30 s, Pi `Compacting` and `◉ N bg tasks`, crash scan excluding `hibernated`, 15-minute quiet. Standalone with `--terminal` needs no epic | Read only |
+| `context orchestrator\|worker` | Text re-injected after compaction (replaces `compact-context.sh`, `worker-context.sh`). Silent with exit 0 when no context applies | Read only |
+| `doctor` | Checks `bd` ≥ 1.3.4, `hc`, helper paths | Read only |
 
-### Task and PR Lifecycle
+### `orch task`
 
-States are always derived from the sources, never persisted as a separate state column.
-
-```text
-Task lifecycle:
-queued ─(slot, ready)→ preparing (name pick, re-pull, claim) → defining (define-task)
-  → provisioning (worktree) → starting → working
-working ─report ready-local→ reviewing(n) → judging(n) ─fix→ repairing(n) → reviewing(n+1, incremental)
-                                          └─clean or cap→ claims-audit(head) → publishing → delivering
-working ─report done (non-merge)→ accepting
-delivering ─all PRs terminal, all active released→ accepting (--watch) | claims-audit(final) (--auto) | settled(succeeded) (dispatch-only)
-delivering ─all PRs terminal, mixed [released, abandoned]→ accepting (--watch, dispatch-only) | claims-audit(final) (--auto)
-delivering ─all PRs terminal, all active abandoned→ abandoning ─dependents decided→ settled(abandoned) → closed → reaped(full)
-claims-audit(final) ─clear→ settled(succeeded) → closed → reaped(full)
-claims-audit(final) ─open claims→ repairing
-accepting ─accepted→ settled(succeeded) → closed → reaped(full, or --keep-remote|--ported for non-merge)
-accepting ─rejected→ repairing (reopens with gen + 1 if closed)
-settled(failed|blocked|uncertain) → reaped(keep-agent); bead stays open
-any ─needs-user→ held(user) ─decided→ previous;  any ─shared blocker→ held(shared) → previous
-unmodeled screen or ambiguous effect → unknown-state
-
-PR entry lifecycle (one entry per PR in task `prs` metadata):
-open → bot-rounds(head) ─cap→ cap-decision
-open ─head changed→ task back to reviewing (gen + 1)
-open ─gates green (--auto)→ merging ─merged at reviewed head→ merged
-merging ─dequeued (still open)→ open (gen + 1 if head changed)
-merging ─merged at unexpected head→ merged + held(user) (release fence kept)
-open ─gates green (--watch)→ verified ─merged by anyone→ merged
-merged → releasing ─release verified or no deploy→ released
-releasing ─failed or timed out→ held(shared): target merges paused, running dependents paused
-open ─closed unmerged, replaced via --replaces→ superseded
-open ─closed unmerged, no replacement→ abandoned
-```
-
-Key lifecycle rules:
-
-- **Signals vs results:** `hc` `idle`/`done` are only lifecycle signals; results require a `report` event from the assigned actor plus `gh` verification at the reported head.
-- **Mode & sticky mode:** Each task stores its dispatching `mode` metadata (`--apply-to` updates existing tasks); `--max` is read from the epic's newest `event=mode`. Sticky mode lasts until `orch off`.
-- **Generation (`gen`):** Starts at 1, increments on reopen (head change after readiness or rejected acceptance after close), fencing stale decisions and allowing re-close/re-reap.
-- **Split and repair PRs:** `prs` metadata tracks each PR's number, head, and state; each PR gets its own `ready`, `merged`, and `released` events (supporting sibling-branch cleanup). Aggregate task settlement runs once all PR entries are terminal (`released`, `superseded`, `abandoned`), evaluated over active (non-superseded) entries so partial landings never silently settle.
-- **Dispatch-only mode:** Without `--watch`/`--auto`, `orch next` yields a `brief` after `working` and reconciles later results on the next `orch next` (settling externally merged & released PRs).
-
-### Judgment Requests
-
-Each request is JSON with a stable ID (`<bead>:<kind>:<gen>:<n>`), attached facts, and answer schema. Stale or wrong-generation answers are refused.
-
-| Request | When | Answer |
+| Command | Effect | Guards |
 | --- | --- | --- |
-| `define-task` | Imported beads after claim (before worktree); ad-hoc at `task add` | Delegation contract fields, `Broad run:`, base & landing shape (`land-change`), whether an existing branch must reset to `origin/<branch>` |
-| `context` | Before re-instruction or repair | `keep`, `compact`, `handoff`, or `new` + instruction text (`orch` runs `agent-quirks.md` steps) |
-| `judge-review` | Review bead reported `done` at round head | Per finding: `fix`, `list-in-pr-body`, `drop` (reason), or `follow-up` (title). `widen` is automatic under `--auto`, asked under `--watch` |
-| `claims-audit` | Pre-publish, pre-`--auto`-merge, and post-release `claims-audit(final)` under `--auto` | `clear` for that head/released set, or open claims → `repairing` |
-| `visual-check` | Visual target before publish | `match` or differences |
-| `accept` | Non-merge `done`, `--watch` post-release, or mixed `[released, abandoned]` dispatch-only | `accepted` or `rejected` with reasons |
-| `cap-decision` | Local or bot round cap reached | `--watch`: user choice via `needs-user`; `--auto`: restart from last reviewed-good head or hold |
-| `abandon` | All active PRs abandoned or work dropped | Disposition of each `blocks` dependent via `needs-user` |
-| `answer` | `decided by=user` arrived | Acknowledge; `orch` resumes held step |
-| `unknown-state` | Unmodeled dialog/screen, ambiguous leftover intent, or guard refusal | Manual intervention, then `orch next` |
-| `brief` | At each yield | None; agent summarizes from `orch status` |
+| `import <tracker-url> --key <key> [--blocker] [--adopt <epic>]` | Pulls one ticket into its task bead (found by `external_ref`), parents it under the epic. Under `--track` the agent first creates a missing ticket itself, then imports it | One bead per ticket; never pulls a claimed bead; second skipped pull holds the bead; adoption only on explicit `--adopt` for a dead session |
+| `add --file <task.md>` | Creates an ad-hoc task bead (or a batch parent plus `## Targets` children) from `##` sections | Refuses empty `## Acceptance` |
+| `show <task>` / `ready [--epic <id>]` | One task; children whose `blocks` prerequisites are all closed | Read only |
+| `note <task> <event> [k=v…] [--file <path\|->]` | Records a validated event comment as `o-<terminal>`. Allowed: `note`, `queued`, `blocked` (not `needs-user`), `ready` (head after a bot round or local fallback), `claims` (claims audit for a head), `decided` (orchestrator decision) | Event name and field validation; `k=v` values single-line and ≤ 200 chars |
+| `ask <task> --file <q.md>` | Records `blocked reason=needs-user` with a question ID and holds the task | One open question per task |
+| `answer <task> --question <id> --file <a.md> [--by user\|orchestrator]` | Records `decided` for that question and releases the hold | Stale or superseded question refused; worker-authored comments cannot impersonate a question |
+| `settle <task> --result succeeded\|failed\|blocked\|uncertain [--file <evidence.md>]` | Records `settled`; for `succeeded` on merge work also records `merged` and `released` per PR and closes the bead (batch parent closes when all targets close) | Merge work closes only when every active PR's merge SHA is on its target **and** `pr released` passes (or the repo has no deploy); `succeeded` with no recorded PR is refused when the worker reported `pushed` or `pr-opened`; non-merge work closes on `succeeded` |
+| `follow-up --file <f.md>` | Creates a deferred bead `discovered-from` the caller's bead, label `follow-up`, no parent | W only, from its assigned bead |
+| `handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>"]` | Creates the handoff bead claimed for `h-<slug>`, launches the peer in a new tab via `herdr-app`, confirms it is top-level and working, then supersedes each named task with `event=handed-off` | Host check; refused while a `w-`/`r-` agent is live on a named task; an unconfirmed launch exits 3 and supersedes nothing |
 
-Blocking user questions stay the agent's choice via `orch event <bead> blocked reason=needs-user --body-file …`.
+### `orch worker`
 
-### Safe Effects, Receipts, and Concurrency
+| Command | Effect | Guards |
+| --- | --- | --- |
+| `start <task> [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]` | Re-pulls (tracker tasks, once before first dispatch), claims for `w-<key>` (a numeric suffix when taken), creates the worktree `~/.herdr/worktrees/<repo>/<name>` (`direnv allow` only when the source is allowed and byte-identical), writes `worktree`/`branch`/`base` metadata, launches the hidden child terminal with env (`ORCH_BEAD`, `BEADS_ACTOR`, `BEADS_DIR`, `AGENT_BROWSER_NAMESPACE`, shim `PATH`) and labels (`orch=<owner>`, `orch-context=orch:worker`), sends the per-kind first prompt, and confirms the first turn started. Records `dispatched` | Host check; no live agent on the task; slot free under `--max` (exit 4); every `blocks` prerequisite closed; atomic claim (`--if-status open`); folder trust answered only for the assigned worktree; any other dialog or an unconfirmed first turn exits 3 |
+| `report --kind ready-local\|pushed\|pr-opened\|blocked\|done --head <sha> [--pr <url>] [--replaces <url>] --file <r.md>` | Writes `event=report` on the newest `in_progress` bead assigned to `$BEADS_ACTOR` (else `$ORCH_BEAD`) | W only; assigned actor; valid SHA and PR URL |
+| `reap <task> (--keep-agent \| --full <branch> [--keep-remote \| --ported <checkout>])` | Closes the browser namespace, removes Compose projects rooted in the worktree, and stops the worker's leftover processes: own-user processes whose environment holds exactly `ORCH_BEAD=<task>` (inherited by detached daemons), found in one scan (`/proc/<pid>/environ` on Linux, `sysctl(KERN_PROCARGS2)` on macOS); never the caller or its ancestors. `--full` also removes the terminal, worktree and branches, including sibling branches of split PRs | `--full` only after the bead is closed; never deletes unpushed or unmerged commits; `--keep-agent` stops only marked TCP listeners and sets `hibernate=ok` only on confirmed non-Codex agents |
 
-- **Natural idempotency first:** `claim` (`bd update --claim` atomic CAS), `close` (`bd close`), `reap` (checks `hc`/worktree/disk), `release` (`event=released`), `decision` (`event=decided` for question ID), `review bead` (checked by `(task, round)`), and `merge` (`--match-head-commit` + `gh pr view` confirmation) derive completion directly from their authoritative sources.
-- **Receipts for non-idempotent terminal/agent effects (`start`, `revive`, `send`, `type`, `handoff`):**
-  - Each step has a deterministic receipt key (e.g. `<bead>:<gen>:start:<agent>:<op>`, `revive:<finished-address>`, `<bead>:<gen>:send:<agent>:<op>`, `<bead>:<gen>:type:<agent>:<op>:<cmd>`, `<epic>:handoff:<req>`).
-  - `hc run` launches (`start`, `revive`, send-revival) attach `--label orch.receipt=<key>` atomically.
-  - Before executing `start`, `send`, `type`, or `handoff`, `orch` writes `orch_intent=<key>` (plus pre-turn/screen fingerprint for `send`/`type`). For `send`, `event=re-instructed receipt=<key>` is checked/reused before writing so retries never duplicate the instruction, and the pointer message includes `<key>`.
-  - On completion, `orch` writes the completion record (`event=dispatched`/`handed-off` comment, or appends `<key>` to bead `orch_sent` metadata for `send`/`type`) and clears `orch_intent`.
-  - On reconcile: if completion or an atomic `orch.receipt` live terminal exists, finish cleanly; if `orch_intent` is left over without proof, **hold as `unknown-state`** instead of retrying automatically.
-- **Simple kernel locks:** A tiny `python3` helper holds `fcntl.flock(LOCK_EX)` on lock files under `$HOME/.local/state/orch/locks/` (mode `0700`, sha256-named) until its stdin closes; if the helper ever exits early, `orch` aborts immediately. Kernel releases locks automatically on process death (no stale lock files on Linux or macOS).
-  - Three lock scopes, always acquired in order: `target-<sha256(repo, branch)>` → `epic-<id>` (or `bead-<id>`) → `repo-<sha256(repo)>` (short-held during import/re-pull, name allocation, worktree creation/reap, and revive).
-- **Target reservation:** `<state>/orch/targets/<sha256(repo, branch)>.json` (updated under the target lock) holds active PR entries (`bead`, `pr`, `head`, `merge_sha`, `phase`, `deadline`). G9 holds whenever any *other* PR has an entry on that target. Entries clear on their own `released` event (or a `decided` clearing a shared blocker). External merges append as `releasing` without overwriting existing entries.
-- **Slots:** Under `--max`, `start` and re-instruction `send` count toward active slots while `orch_intent` or a live working agent exists; waiting tasks dispatch FIFO by `queued` event. Idle UI `orch revive` starts no turn and only checks a free slot at launch.
+### `orch reviewer`
 
-### Merge Gates and Releasing
+| Command | Effect | Guards |
+| --- | --- | --- |
+| `start (--task <task> \| --target <commit> --brief-file <b.md>) [--kind <kind>] [--model <model-id>] [--not <family>] [--visual]` | Creates a parentless review bead (design holds the brief; `session=<caller>` metadata), claims it for `r-<kind>-<stem>-<n>`, creates a detached worktree pinned at the head, picks the kind via `reviewers.sh --not <author family>`, switches an `any` kind to `--model` (an `any` kind without `--model` is not eligible, per swarm-mind), launches. With `--task`, the head and base come from the task's worktree and `review-diff.sh` sizes the range | Host check; different model family from the author; never shares a worker's checkout; slot rules as `worker start` |
+| `round <review> --target <commit>` | Closes the previous review bead as claimant, creates and claims the next, sends an incremental instruction from the previous head, reusing the reviewer session (fresh reviewer when it cannot resume) | Previous head must be an ancestor of the new target |
+| `findings <review>` | Prints the reviewer's findings from the bead notes | Only with a `done` report from the assigned actor at the round's head |
+| `close <review>` | Closes the review bead, stops and removes the reviewer terminal and browser namespace, removes its detached worktree | Never touches a worker's worktree or branch |
 
-`orch` checks all 11 gates from `auto-merge.md` immediately before merging:
+### `orch agent <name>`
+
+Works for any `w-` or `r-` agent of the caller. Per-kind behavior follows `orchestrate-host/references/agent-quirks.md` (pi, claude, codex, copilot, agy).
+
+| Command | Effect | Guards |
+| --- | --- | --- |
+| `info` | Kind, model family (`gpt`, `gemini`, `claude`), status, turn, bead, worktree (replaces `model-family.sh`) | Read only |
+| `read [--lines <n>]` | Recent screen and history, capped | Read only |
+| `steer --file <instr.md> [--new-context]` | Records `event=re-instructed` with the full text on the bead, sends a pointer to it, confirms delivery; revives a finished agent first | No text starting with `/`; refused while blocked on a dialog; unconfirmed delivery exits 3 |
+| `compact [--file <keep.md>]` · `new` · `handoff --file <h.md>` | Context change typed per kind (`/compact`, `/new`, `/handoff`, Claude's three-step handoff, Pi's `/new` exit and revival) | Refused while working unless `interrupt` first; unconfirmed outcome exits 3 |
+| `interrupt` · `stop` | Stops the turn / the process (`hc interrupt`, `hc kill` then `hc rm`) | `stop` exits 3 (`stop_unknown`) unless the stop is proven |
+| `revive` | Restarts a finished orchestrated agent without a prompt from its `resume` label and prints `{ "address": … }`; removes the old terminal | Runs `worker start`'s launch guards; never revives Codex |
+| `model <model-id>` | Switches an `any`-kind agent (Pi, Copilot) to an explicit model id, confirmed by its `model` label | Refused for fixed kinds; unconfirmed switch exits 3 |
+
+### `orch pr <task>`
+
+Read only. `pr-wait` (`babysit-pr/scripts/pr-wait`) stays the PR engine.
+
+| Command | Output |
+| --- | --- |
+| `ready [--pr <url>]` | Runs `pr-wait --once --json` and evaluates G1–G11. Not ready: `{"ready":false,"hold":["G6 checks: 2 pending", …]}`. Ready: `{"ready":true,"head":"<sha>","merge_authority":"auto\|user","merge":"gh pr merge <n> --squash --match-head-commit <sha>"}` (merge-queue form when the target uses one) |
+| `released [--pr <url>]` | Deploy status on the merge SHA: `released` (deployed or no deploy), `pending`, or `blocked` (failed or past the 1-hour deadline) |
+
+Gates (from `orchestrate-mode/references/auto-merge.md`):
 
 | Gate | Requirement |
 | --- | --- |
-| G1 claims-audit | `claims-audit` decided `clear` for this head & generation |
-| G2 mode | Task `mode` includes `--auto` |
-| G3 head | PR head matches reviewed head (no unexpected commits) |
-| G4 ready | `ready head=<sha>` recorded after this head's bot round or local fallback |
-| G5 mergeable | PR is open, non-draft, and mergeable |
-| G6 checks | Every check on the head passed or was skipped |
-| G7 no hold | No `blocked_reason=needs-user` on the task bead |
-| G8 approvals | Required approvals & threads resolved; no protected `CHANGES_REQUESTED` |
-| G9 release window | No target reservation for another PR, and no deploy/release run queued or in progress on target branch |
-| G10 infra plan | Infra plan current for head and non-destructive, else `needs-user` |
-| G11 prerequisites | Every `blocks` prerequisite has `settled result=succeeded` |
+| G1 claims | A `claims` event for this head with `result=clear` |
+| G2 authority | Reported, never failing: `auto` under `--auto`, else `user` |
+| G3 head | PR head equals the head in the assigned worker's latest `report` (no unreported commits) |
+| G4 ready | `ready head=<sha>` recorded for this head, and every review bot `pr-wait` sees on the PR has reviewed or skipped it; or `ready … fallback=local` |
+| G5 mergeable | Open, non-draft, mergeable |
+| G6 checks | Every check on the head passed or skipped, optional checks included |
+| G7 no hold | No open needs-user question on the task |
+| G8 approvals | Required approvals; every review thread resolved; no protected `CHANGES_REQUESTED` |
+| G9 release window | No deploy run queued or in progress on the target, and no other task in any open session merged on the target but not yet released |
+| G10 infra plan | Infra plan current for the head and non-destructive, or not required |
+| G11 prerequisites | Every `blocks` prerequisite settled `succeeded` |
 
-- **Merge:** Squash merge (via merge queue when configured, else `gh pr merge --squash --match-head-commit`); if squash is disallowed, raise `needs-user`. `orch` never records `merged` from `gh pr merge` exit 0 alone — it reads back `gh pr view` (`MERGED`, `mergeCommit`, head SHA) and verifies the merge SHA on the target branch.
-- **Unexpected-head merge:** If a queued PR merges at a different head, keep the target reservation as `releasing`, record `merged` with the observed SHA, and raise `needs-user` rather than reopening or dropping the fence.
-- **Releasing:** Fixed 1-hour deadline from `merged`, evaluated once per `orch next` (and polled by `orch watch`):
-  - If the task defines `deploy_check`: run it with `ORCH_MERGE_SHA`; exit 0 confirms release, non-zero stays pending until the 1-hour deadline (never auto-skipped).
-  - Otherwise, if a GitHub Actions workflow triggered by `push` to the target branch has a job with `environment:`: wait up to 10 minutes for a matching run on the merge SHA (recording skipped/absent build as not deployed if none triggers after 10 minutes), and once running require every applicable deploy job to pass (or a newer ancestor deploy via `merge-base --is-ancestor`).
-  - If the repo has no deploy workflow on merge, settle immediately as merged (not deployed).
-  - Failure or 1-hour timeout becomes `held(shared)`, keeping the reservation and pausing merges/dependents on that target.
+Release: with a task `deploy_check` command, run it with `ORCH_MERGE_SHA`; otherwise wait for a push-triggered workflow job with `environment:` on the merge SHA (absent after 10 minutes counts as not deployed); no deploy workflow means released without deploy. Failure or a 1-hour timeout is `blocked`.
 
-### Reviews, Import, Workers, Handoff, Decisions, Waking
+## Long Input
 
-- **Reviews & bot rounds (`supervise.md`):**
-  - `review-diff.sh` sizes whole branch (round 1) or `--last-reviewed..HEAD` (incremental).
-  - Parentless review bead per round, linked, `review_round` incremented.
-  - Different model family via `orch model-family` + `reviewers.sh --not <family>` (`--visual` when visual), skipping quota/outage kinds; `any`-kind model switched per `agent-quirks.md`; reuse same reviewer session when resumable.
-  - Caps: whole branch + 1 local incremental round, 2 bot rounds (unless overridden). One bot round per published head regardless of how many bots skip/review; if no bot reviews a head, the local reviewer runs fallback inside that same round (bound to G4, not consuming local cap).
-  - `pr-wait --once` + `bot-active.sh` (3-min cutoff); `@codex review` on repair heads; flaky untouched checks rerun per `babysit-pr`, red check never passes G6; reply & resolve handled threads before `ready`; follow-up beads deduplicated via `bd duplicate`.
-- **Import & preflight (`preflight.md`, `import.md`):**
-  - Order: slot → readiness (`bd list --all --limit 0`) → name pick (`w-<stem>` + discriminator checking `hc`, worktrees, open bead assignees) → re-pull & claim (exact `import-ticket.sh` behavior under `repo` lock: body-diff comment, reparent, guarded status/assignee prep, skipped-pull retry, exit 13 stale guard / exit 1 lost claim, never pull claimed beads) → `define-task` → worktree (`~/.herdr/worktrees/<repo>/<name>`, `direnv allow` only when source allowed & byte-identical) → write `worktree`/`branch`/`base`/`mode` → `orch start`.
-  - Batch parents refresh once and are never claimed; targets claim individually and parent closes when all targets close.
-- **Workers & context (`start-worker.sh`, `agent-quirks.md`, `reap-worker.sh`):**
-  - Preserves hidden child terminal, env vars (`AGENT_BROWSER_NAMESPACE`, `BEADS_ACTOR`, `ORCH_BEAD`, `BEADS_DIR`, `BEADS_DOLT_SHARED_SERVER`, shim `PATH`), `--no-notify`, labels (`orch`, `orch.in`, `orch-context=orch:worker`), per-kind prompts (Pi `$skill:` + `ulw`, Claude `/<skill>`), turn-count confirmation, and reviewer worktree exclusivity (exit 3).
-  - Auto-answers folder trust for the assigned worktree only (Claude, Codex, agy); any other dialog (including Codex hook trust) becomes `unknown-state`.
-  - Context transitions (`/compact`, `/new`, `/handoff`, Claude `/<skill>` auto-typed after `/new` before `--new-context`, Pi `/new` exit/revival) follow `agent-quirks.md`.
-  - Reaping: `--keep-agent` sets `hibernate=ok` only on confirmed non-Codex agents; `--full` runs only after bead close with all `reap-worker.sh` safety guards (including sibling-branch cleanup, `--keep-remote`, `--ported`); `--reviewer` removes only the reviewer terminal & browser namespace. Standalone `swarm-mind` manages its own detached worktree with plain `git worktree add --detach` / `git worktree remove` (plus Codex trust cleanup) as `run-on-host.md` does today.
-- **Handoff (`handoff.md`):** Refuse overlap with live `w-`/`r-` terminals → create parentless handoff bead claimed for `h-<slug>` → launch top-level peer via `herdr-app do tab.new` → confirm peer agent status is `working` with no parent → `bd supersede` + `event=handed-off`.
-- **Decisions & needs-user hold:** Preserves every `event.sh` guard (`by`, `q`, `a`, `question`, `stale answer`, legacy fallback when `blocked_question` absent, duplicate refusal). Walks parent chain to find the session epic (or parentless review bead's `session`). Panel form accepted only without `HC_TERMINAL_ID`; all other `orch decide` calls accepted only when `HC_TERMINAL_ID` matches resolved `session`. Terminals labelled `orch=<…>` are refused everything except `orch report`. Non-`o-` actors ignored for `ready`/`merged`/`settled`/questions.
-- **Waking (`orch watch`):**
-  - One `hc events --label orch=<caller> --json` stream (resubscribed with backoff on EOF) porting `watch-agent.sh` heuristics (5 s blocked/error recheck, 30 s idle/done settle, Pi `Compacting` / `◉ N bg tasks`, crash scan excluding `hibernated`, screen tail, 15 min quiet threshold).
-  - Polls watched beads every 10 s (epic, children, batch targets, review beads, open parentless review beads with `session=<caller>`).
-  - Polls non-terminal PRs (`pr-wait --once`) and `releasing` PRs (release/deadline check) every 60 s (skipping when GraphQL budget low).
-  - Reads `<state>/orch/<caller>/cursor.json` (written only by `orch next`, storing bead `updated_at`/comment count, terminal address/`created_ms`/status/turn/fingerprint, PR state/queue/head/checks/bot hash/release status). Any diff exits with `wake <reason> <bead|terminal>`.
-  - Standalone `orch watch --terminal <name>… [--bead <id>…] [--since <token>]` appends `since=<token>` for `swarm-mind` callers with no epic.
-  - Runs whenever the epic has a supervised task or open `needs-user` hold; `--foreground --timeout <dur>` fallback if background shells are reaped.
+- Structured commands take one `--file` with Markdown `##` sections, the shape `bd` already uses (`# Title`, `## Description`, `## Acceptance`, `## Design`; `## Targets` for batch tasks).
+- Each free-text flag has a `-file` twin taking a path or `-` for stdin; giving both is a usage error.
+- A plain flag value containing a newline or longer than 200 characters is refused with a pointer to the `-file` form.
+- Skills say: draft long text with your file tool in `$TMPDIR/orch/`, pass the path, never use heredocs.
 
-### `herdr-app` Mods (`nix-config`)
+## Records
 
-| Mod | Change |
-| --- | --- |
-| `shared/events.js` | Add `receipt`, `replaces`, and any new field keys to `KNOWN_KEYS`. Write `receipt` first after `event=<name>` so old parsers keep working. |
-| `shared/orch.js` (new) | Resolve `orch` from `PATH`, `$HOME/.nix-profile/bin`, `/etc/profiles/per-user/$USER/bin`; show `"orch not installed"` if missing. Used by `revive.js` and `fleet/main.js`. |
-| `panda-focus/integrations/claude.sh`, `pi.ts` | For `orch-context=orch:<role>`, run `orch context <role>` (resolving `orch` with Nix profile bins on `PATH`). Keep legacy script path until Stage 3. |
-| `shared/revive.js` | For `orch-context=orch:worker`, call `orch revive <address>` and use returned `{ address }`. Keep legacy branch until Stage 3. |
-| `fleet/main.js` `submit` | For `orch-context=orch:orchestrator`, run `orch decide --bead <bead> --question <id> --answer <text> --by user --source panel` via `exec("/usr/bin/env", ["BEADS_DIR=<dir>", orchBin, …])`. Show `"Recorded"` on success or keep draft + show error. Keep legacy typed fallback until Stage 3. |
-| `shared/tasks.js`, `shared/words.js`, `beads/` | Unchanged (event names, report kinds, labels, and field encoding stay compatible). |
+- Events are bead comments whose first line is `event=<name> k=v…`, as today; `herdr-app` parses them unchanged.
+- Task metadata after the claim: `repo`, `worktree`, `branch`, `base`, `mode`, `blocked_reason`, optional `target` and `deploy_check`. A task's PRs are the `pr=` URLs in its assigned worker's `report` events, minus those a later report `replaces` (a `prs` metadata list is also read when present). Without `target`, the PR's base branch is the target.
+- Labels: workers `orch=<owner>`, `orch-context=orch:worker`; orchestrator `orch-context=orch:orchestrator`; reviewers as workers.
+- Locks: `fcntl.flock` via a `python3` helper under `$HOME/.local/state/orch/locks/` (`ORCH_STATE_DIR` override for tests), short-held around import, name allocation, claim, worktree creation and reap.
 
-`orch revive <address>` (runs without `HC_TERMINAL_ID`):
-1. Check `hc ls --all --label orch.receipt=revive:<address> --json` first; if a live replacement already exists, remove `<address>` if still present and print `{ "address": <replacement> }`.
-2. Otherwise read `hc get <address> --json` (requiring `orch-context=orch:worker`, `resume` label, `ORCH_BEAD`). Never revive Codex.
-3. Under `epic-` → `repo-` locks, run launch guards (name, worktree, assignee, reviewer exclusivity, resumable kind, agent binary on `PATH`, free slot).
-4. Port `shared/revive.js`'s resume plan: command/session from `resume` label (never saved argv's bootstrap prompt), `env K=V` assignments from argv, `--parent` only if parent is live, non-runtime labels kept (excluding `orch.receipt`), `--no-notify`, no prompt, `--label orch.receipt=revive:<address>`.
-5. Confirm replacement is `live`, then `hc rm <address>` and print `{ "address": <replacement> }`.
+## `herdr-app` Consumers (`nix-config`)
 
-### Rollout
+- `panda-focus/integrations/claude.sh` and `pi.ts`: a label `orch-context=orch:<role>` runs `orch session context <role>` (resolving `orch` on `PATH`, then `$HOME/.nix-profile/bin`, then `/etc/profiles/per-user/$USER/bin`).
+- `fleet/revive.js` and `panda-subagents/revive.js`: an `orch-context=orch:worker` terminal revives through `orch agent <address> revive`, using the returned address.
+- Fleet panel answers keep reaching the orchestrator by message; the orchestrator records them with `orch task answer`.
 
-Simple three-stage rollout for a single-user workstation:
+## Skills After Cutover
 
-1. **Stage 1 (side by side):** Land `orch/`, flake package/check, `pr-wait --once`, and dual-branch `herdr-app` mods; install `orch` via `nix-config`. Legacy skills and scripts stay completely untouched. Run shadow sessions (`orch next --dry-run`) and live toy-repo smoke.
-2. **Stage 2 (cutover):** Once the testing gate passes, finish/`--off` active sessions and confirm quiet via `orch status --all-sessions`. In one commit, switch the skills to `orch` and delete `orchestrate-host/scripts/` and `tests/`, then update and switch `nix-config`. Rollback = revert that commit and switch `nix-config` (additive bead fields stay readable by legacy scripts).
-3. **Stage 3 (cleanup):** Remove legacy mod branches from `nix-config`.
+- `orchestrate-mode`: keeps flags, authority, roles, briefs and judgment rules; its workflow and references call `orch` commands; the merge step reads `orch pr ready` and runs `gh` itself under `--auto`.
+- `orchestrate-host`: keeps `SKILL.md` (now naming the `orch` commands) and `references/agent-quirks.md`; `scripts/` and `tests/` are deleted.
+- `orchestrate-worker`: reports with `orch worker report`, files follow-ups with `orch task follow-up`.
+- `swarm-mind/references/run-on-host.md`: `orch reviewer start|round|findings|close`, `orch agent <name> info|read|steer`, `orch session watch --terminal`.
 
-### Skills After Cutover
+## Removed From the Previous Revision
 
-- `orchestrate-mode/SKILL.md`: Keeps flags, authority, briefs, blocking-question policy, and judgment rules; workflow becomes `orch next` → `orch decide` with background `orch watch`. Step-sequencing reference files are deleted once mapped in `orch/RULES.md`.
-- `orchestrate-worker/SKILL.md`: Reports via `orch report`.
-- `orchestrate-host/`: Keeps `references/agent-quirks.md`; `detect-host.sh` and `scripts/` are removed.
-- `swarm-mind/references/run-on-host.md`: Uses `orch start`, `orch watch --terminal`, `orch send --worktree`, and `orch reap --reviewer` (with plain `git worktree add --detach` / `git worktree remove` as today).
-- `track.md`: Stays with the agent, feeding `orch import`.
+`orch next`, `orch decide <request>`, judgment requests and generations, intent receipts and `unknown-state` holds, the watch cursor, target-reservation files, merge execution and merge-queue writes, `orch event` (replaced by `orch task note|ask|answer|settle`), `orch wait-until` (`session watch` covers PR and release waits).
 
 ## Testing and Verification
 
-Commands (from repo root):
-- Sandbox (`nix flake check path:.`): runs `tsc --noEmit -p orch` and `node --test 'orch/test/**/*.test.ts'` (Layers 1–4 offline).
-- Host checks: `nix eval --file tests/selector.nix`, `bash tests/packs.sh`, `bash tests/check-updates.sh`, `python3 skills/productivity/babysit-pr/tests/check.py`, package smoke (`nix build .#orch` + clean `PATH` `orch doctor` pass/fail), `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR=~/personal/nix-config/modules/home-manager/services/herdr-app/mods node --test 'orch/test/contracts/*.test.ts'`, and `nix-config`'s `herdr-app` tests (`agents-shared.mjs`, `agents-revive.mjs`, `fleet-model.mjs`).
-
-Test layers:
-
-1. **Rule & fix parity checklist (`orch/RULES.md`):** Maps every normative rule from the current skills/scripts and every behavior `fix` commit from the source window to its new owner (`orch` step, judgment request, or agent policy) and named test or eval. Cutover requires every row covered.
-2. **Pure state-machine & gate unit tests:** Transition tables covering every task and PR lifecycle state × input, all 11 merge gates (G1–G11), split/repair PR aggregation (including `[superseded, abandoned]` and mixed `[released, abandoned]`), bot-round accounting, and core invariants (no merge with an open gate or wrong head, no `--full` reap before close, no stale/duplicate decision, merged work settles in every mode, mode stays sticky until `orch off`, `--max` respected, failed release blocks target merges).
-3. **`herdr-app` contract tests:** Golden fixtures for event comments (with/without `receipt`, `replaces`), labels, and `orch context` output; outside the sandbox (`ORCH_REQUIRE_MODS=1`), imports `shared/events.js` and `shared/tasks.js` directly to verify parsing across old and new `KNOWN_KEYS`.
-4. **Integration & crash-recovery tests (with fakes):** Disposable git remotes, throwaway embedded `bd`, fake `hc`, and fake `gh` (with merge queue):
-   - Ports every test case from `orchestrate-host/tests/check.sh`, `import.sh`, and `ready-summary.sh`.
-   - Covers multi-epic target gating, concurrent claims/locks, split & external merges, dequeue vs unexpected-head merge, explicit `deploy_check` & deploy wait, batch-target panel answers, `orch watch` cursor & standalone `--terminal`/`--since`, `orch revive` (promptless, dead parent, Codex refused), FIFO slots, and crash/retry recovery on `start`, `send`, `revive`, `merge`, and `decide` (confirming no duplicate sends/launches and clean `unknown-state` holds when ambiguous).
-5. **Agent evals & live smoke:** Port/update `orchestrate-mode` and `orchestrate-worker` evals (grading judgment requests and `orch report`). Run at least one real shadow session (`orch next --dry-run`) with every mismatch explained, then a live toy-repo run on `herdr-app` exercising `--watch`, `--auto` with merge + release, `--max 1`, `--handoff`, panel answer, compaction re-inject, and revive.
+- `nix flake check path:.` runs `tsc --noEmit -p orch` and `node --test --test-concurrency=1 'orch/test/**/*.test.ts'`.
+- Tests drive commands through the CLI with a throwaway embedded `bd` (`BEADS_DIR` in a temp folder), a fake `hc`, fake `gh` and a fake `pr-wait`; they assert bead fields, comments, metadata, exit codes and printed output. Subprocess timeouts in fixtures scale with `ORCH_TEST_TIMEOUT_MS` (default 180 s) so a loaded host does not fail them.
+- Pure tests cover G1–G11; CLI tests cover release evaluation.
+- Every guard named in the Command Contracts tables has a refusal test.
+- `orch/RULES.md` maps each normative rule from the skills and each behavior fix to its owner: an `orch` guard (with test) or `orchestrate-mode` prose.
+- `nix-config` `herdr-app` tests (`agents-revive.mjs`, `session-integrations.mjs`) cover the new label branches.
 
 ## Out of Scope
 
-- MCP server (can wrap `next`/`decide`/`status` later if ever wanted).
-- XState (plain pure `transition(state, event) -> [state, effects]` function).
-- T3 Code host (`orch detect` keeps refusing it).
-- Background daemon or separate state database.
-- Changes to `bd`, `hc`, or `gh`.
-- Multi-machine `hc` orchestration.
+- An MCP server, a daemon, or a step scheduler.
+- `orch` merging, commenting or pushing.
+- T3 Code and multi-machine `hc`.
+- Changes to `bd`, `hc`, `gh` or `pr-wait`'s behavior.

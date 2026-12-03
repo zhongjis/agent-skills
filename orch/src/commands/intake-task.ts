@@ -10,7 +10,7 @@ import {
 } from './intake-data.ts';
 import type { IntakeBead, JsonObject } from './intake-data.ts';
 
-const usage = 'usage: orch task add --json <definition> (title, key, description, acceptance; optional design, external_ref, adopt, blockers, targets)';
+const usage = 'usage: orch task add --file <task.md>';
 type Definition = {
   readonly title: string;
   readonly key: string;
@@ -87,9 +87,7 @@ async function saveTask(def: Definition, { parent, actor, ref, batch, existing }
 }
 
 export async function task(args: readonly string[]): Promise<void> {
-  if (args.length === 1 && args[0] === '--help') { console.log(usage); return; }
   if (args[0] !== 'add') throw new CommandError(usage);
-  if (args.length === 2 && args[1] === '--help') { console.log(usage); return; }
   const row = jsonArg(args.slice(1), usage);
   const base = definition(row);
   const ref = textField(row, 'external_ref', '').trim();

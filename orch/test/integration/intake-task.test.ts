@@ -1,60 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { intakeFixture, records } from '../fixtures/intake.ts';
-import { isBeadId } from '../../src/adapters/bd.ts';
 import { object } from '../../src/commands/intake-data.ts';
 
-const entry = { key: 'audit', title: 'Audit deployment', description: 'Find the deployment owner.', acceptance: 'Name an owner.', design: 'No rollout.' };
-const add = (input: Record<string, unknown>) => ['task', 'add', '--json', JSON.stringify(input)];
-function ids(output: string) {
-  const result: unknown = JSON.parse(output);
-  assert.ok(object(result));
-  const { bead, targets } = result;
-  assert.ok(isBeadId(bead));
-  assert.ok(Array.isArray(targets) && targets.every(isBeadId));
-  return { bead, targets };
-}
-
-test('task add refuses empty acceptance before creating a bead and refuses worker-labelled callers', (t) => {
+test('task add refuses empty or oversized acceptance and worker callers', (t) => {
   const f = intakeFixture(t);
-  assert.match(f.ok(f.run(['task', 'add', '--help'])), /usage: orch task add/);
-  const rejected = f.run(add({ ...entry, acceptance: ' \n ' }));
-  assert.equal(rejected.status, 1, rejected.stdout);
-  assert.match(rejected.stderr, /acceptance criteria/);
-  const worker = f.run(add(entry), { INTAKE_MODE: 'worker' });
-  assert.equal(worker.status, 1, worker.stdout);
-  assert.match(worker.stderr, /worker or reviewer/);
+  for (const acceptance of ['', 'a'.repeat(32769)]) {
+    f.write('task.md', `# Audit\n## Acceptance\n${acceptance}`);
+    const out = f.run(['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`]);
+    assert.equal(out.status, 1, out.stderr); assert.match(out.stderr, /acceptance/);
+  }
+  f.write('task.md', '# Audit\n## Acceptance\nWorks');
+  const worker = f.run(['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`], { INTAKE_MODE: 'worker' });
+  assert.equal(worker.status, 1); assert.match(worker.stderr, /role_denied/);
   assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
 });
 
-test('task add reuses an ad-hoc task under its epic and updates its supplied fields', (t) => {
-  const f = intakeFixture(t);
-  const created = ids(f.ok(f.run(add(entry))));
-  assert.equal(created.targets.length, 0);
-  const updated = ids(f.ok(f.run(add({ ...entry, acceptance: 'Name both owners.' }))));
-  assert.equal(updated.bead, created.bead);
-  const bead = f.show(created.bead);
-  assert.deepEqual([bead['parent'], bead['title'], bead['description'], bead['acceptance_criteria'], bead['design']],
-    [f.epic, entry.title, entry.description, 'Name both owners.', entry.design]);
+test('task add files create idempotent batch children with inherited long fields; show and ready read them', (t) => {
+  const f = intakeFixture(t), description = 'Body\n'.repeat(10000);
+  f.write('task.md', `# Audit\n## Description\n${description}\n## Acceptance\nName owner\n## Design\nDo not deploy\n## Targets\n- eu\n- us`);
+  const args = ['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`];
+  const first: unknown = JSON.parse(f.ok(f.run(args))); assert.ok(object(first));
+  assert.deepEqual(JSON.parse(f.ok(f.run(args))), first);
+  const targets = first['targets']; assert.ok(Array.isArray(targets)); assert.equal(targets.length, 2);
+  for (const target of targets) {
+    assert.equal(typeof target, 'string');
+    const row = f.show(target); assert.equal(row['description'], description.trim());
+    assert.equal(row['acceptance_criteria'], 'Name owner');
+    assert.equal(f.run(['task', 'show', target]).status, 0);
+  }
+  assert.equal(f.run(['task', 'ready', '--epic', f.epic]).status, 0);
 });
 
-test('task add deduplicates exact Lark and spec references, creates unclaimed batch children with inherited fields', (t) => {
-  const f = intakeFixture(t);
-  const lark = 'https://workspace.larksuite.com/docx/fixture';
-  const spec = 'https://git.example.invalid/owner/repo/blob/main/docs/specs/intake.md';
-  const blocker = f.create('Pending research');
-  const sourced = { ...entry, key: 'lark', external_ref: lark };
-  const sourcedId = ids(f.ok(f.run(add(sourced)))).bead;
-  assert.equal(ids(f.ok(f.run(add(sourced)))).bead, sourcedId);
-  assert.equal(f.lookup(lark).length, 1);
-  const definition = { ...entry, external_ref: spec, blockers: [blocker], targets: [{ key: 'eu', acceptance: 'Name the EU owner.' }, { key: 'us' }] };
-  const batch = ids(f.ok(f.run(add(definition))));
-  assert.deepEqual(ids(f.ok(f.run(add(definition)))), batch);
-  const [eu, us] = batch.targets;
-  assert.ok(eu && us);
-  const euBead = f.show(eu);
-  assert.deepEqual([euBead['parent'], euBead['metadata'], euBead['acceptance_criteria'], f.show(us)['acceptance_criteria']],
-    [batch.bead, { key: 'audit-eu' }, 'Name the EU owner.', entry.acceptance]);
-  assert.equal(f.lookup(spec).length, 1);
-  assert.deepEqual([euBead['status'], f.show(batch.bead)['status'], f.show(us)['status']], ['open', 'open', 'open']);
+test('task follow-up requires a worker and assigned actor then creates one deferred parentless bead', (t) => {
+  const f = intakeFixture(t); f.write('follow.md', '# Discovered issue\n## Description\nInvestigate');
+  const args = ['task', 'follow-up', '--file', `${f.env['INTAKE_FIXTURE']}/follow.md`];
+  assert.equal(f.run(args).status, 1);
+  assert.equal(f.run(args, { INTAKE_MODE: 'worker' }).status, 1);
+  const source = f.create('Assigned', '--assignee', 'w-assigned', '--status', 'in_progress');
+  const id = f.ok(f.run(args, { INTAKE_MODE: 'worker', BEADS_ACTOR: 'w-assigned', ORCH_BEAD: source }));
+  const row = f.show(id); assert.equal(row['status'], 'deferred'); assert.equal(row['parent'] ?? null, null);
+  assert.ok(Array.isArray(row['labels']) && row['labels'].includes('follow-up'));
+  assert.ok(Array.isArray(row['dependencies']) && row['dependencies'].some((dep: unknown) => object(dep) && dep['id'] === source));
 });

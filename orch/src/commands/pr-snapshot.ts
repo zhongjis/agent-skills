@@ -1,8 +1,4 @@
-import { cp, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { CommandError, run } from '../adapters/exec.ts';
-import type { RunOptions } from '../adapters/exec.ts';
 import { json, object } from './intake-data.ts';
 const states = ['OPEN', 'MERGED', 'CLOSED'] as const;
 const statuses = ['ready', 'merged', 'blocked', 'closed', 'bot_timeout', 'waiting'] as const;
@@ -32,37 +28,11 @@ function botRecord(value: unknown): value is PrSnapshot['bots'] {
   return object(value) && Object.values(value).every((entry) => botStatuses.some(status => status === entry));
 }
 
-export async function readPrSnapshot(url: string, signal?: AbortSignal, options: { readonly dryRun?: boolean } = {}): Promise<PrSnapshot> {
-  if (!options.dryRun) return invoke(url, { signal });
-  const match = /^https?:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
-  if (!match) throw new CommandError(`Invalid PR URL: ${url}`);
-  const prefix = `${match[1]}#${match[2]}#${match[3]}#`.toLowerCase();
-  const cache = process.env['PR_WAIT_STATE_DIR'] || join(homedir(), '.local', 'state', 'pr-wait');
-  const existing = join(cache, 'bot-windows');
-  const directory = await mkdtemp(join(tmpdir(), 'orch-pr-preview-'));
-  try {
-    let files: string[];
-    try { files = await readdir(existing); }
-    catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
-      files = [];
-    }
-    const windows = join(directory, 'bot-windows');
-    await mkdir(windows);
-    for (const file of files) {
-      if (file.startsWith(prefix)) await cp(join(existing, file), join(windows, file), { preserveTimestamps: true });
-    }
-    return await invoke(url, { signal, env: { ...process.env, PR_WAIT_STATE_DIR: directory } });
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-}
-
-async function invoke(url: string, options: RunOptions): Promise<PrSnapshot> {
+export async function readPrSnapshot(url: string, signal?: AbortSignal): Promise<PrSnapshot> {
   const command = process.env['ORCH_PR_WAIT'] || 'pr-wait';
   let output: string;
   try {
-    output = await run(command, [url, '--once', '--json'], options);
+    output = await run(command, [url, '--once', '--json'], { signal });
   } catch (error) {
     if (!(error instanceof CommandError) || ![1, 3, 4].includes(error.code) || !error.stdout.trim()) throw error;
     output = error.stdout;

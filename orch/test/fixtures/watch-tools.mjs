@@ -18,6 +18,7 @@ if (tool === 'hc') {
       const first = !existsSync(log);
       appendFileSync(log, 'subscription\n');
       if (stream === 'fail') {
+        appendFileSync(`${file}.retry-times`, `${Date.now()}\n`);
         console.error('fixture event transport failed');
         process.exit(2);
       }

@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { addComment, beads, comments, type BeadComment, type BeadId } from '../adapters/bd.ts';
 import { CommandError, sha256, stateDir, withLocks } from '../adapters/exec.ts';
 import { git } from '../adapters/git.ts';
 import { hc, isTerminalId, type TerminalId } from '../adapters/hc.ts';
-import { agent, argvParts, caller, fleet, id, kindOf, line, object, refuse, repoOf, scope, sent, str, task, type Task } from './agent-data.ts';
+import { agent, argvParts, caller, fleet, id, kindOf, line, object, refuse, repoOf, scope, str, task, type Task } from './agent-data.ts';
 import { cleanResources, closeBrowser, inside, removeTerm, sameTerminals, type ResourceStage } from './agent-resources.ts';
 import { eventField } from './session-fence.ts';
 import { byCommentCreation } from './session-view.ts';
@@ -18,6 +18,10 @@ async function succeeds(effect:Promise<string>, missing=1) {
 }
 async function exists(path:string) {
   try { await lstat(path); return true; } catch(error) { if(error instanceof Error && 'code' in error && error.code==='ENOENT') return false; throw error; }
+}
+async function canonicalWorktree(path:string) {
+  // The parent survives cleanup, so aliases retain their identity after the leaf is removed.
+  return await exists(path) ? realpath(path) : join(await realpath(dirname(resolve(path))), basename(path));
 }
 function history(events:readonly BeadComment[]) {
   return events.map(c=>({trusted:c.author.startsWith('o-'), text:c.text, name:/^event=([a-z-]+)(?: |$)/.exec(line(c.text))?.[1], field:(key:string)=>eventField(line(c.text),key)}));
@@ -261,8 +265,7 @@ async function latestReviewRound(review: { readonly name: string; readonly owner
       const target = eventField(header, 'terminal');
       if (!isTerminalId(target) || (address && target !== address) || eventField(header, 'agent') !== name) continue;
       const kind = eventField(header, 'event');
-      const receipt = kind === 're-instructed' || kind === 're-instruction-completed' ? eventField(header, 'receipt') : undefined;
-      if (kind === 'dispatched' ? eventField(header, 'result') !== 'working' : !receipt || !sent(await task(id), receipt)) continue;
+      if (kind !== 'dispatched' || eventField(header, 'result') !== 'working') continue;
       matches.push({ id, event });
       break;
     }
@@ -276,7 +279,7 @@ export async function reap(args: readonly string[]) {
   const record=async(stopped:string[], operation?: string)=>addComment(bead,`o-${owner}`,`event=reaped stopped=${[...new Set(stopped)].join(',')||'none'}${operation ? `\n\ncleanup=${operation}` : ''}`);
   if(v.reviewer) {
     const name=agent(v.reviewer);
-    if(!name.startsWith('r-') || p.length || v.full || v.ported || v['keep-remote'] || v['keep-agent']) refuse('usage: orch reap --reviewer <r-name> --bead <id>');
+    if(!name.startsWith('r-') || p.length || v.full || v.ported || v['keep-remote'] || v['keep-agent']) refuse('usage: orch reviewer close <review>');
     const initial = await sameTerminals([name], await fleet());
     const cwd = initial[0]?.cwd || str((await task(bead)).meta['worktree']);
     if (!cwd) refuse('cannot resolve reviewer lifecycle scope');
@@ -305,21 +308,22 @@ export async function reap(args: readonly string[]) {
     });
     return;
   }
-  if(p.length!==2 || !(v.full || v.ported || v['keep-agent']) || (v['keep-agent'] && (v.full||v.ported||v['keep-remote'])) || (v['keep-remote'] && (!v.full || v.ported))) refuse('usage: orch reap --bead <id> <worktree> <name> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>])');
+  if(p.length!==2 || !(v.full || v.ported || v['keep-agent']) || (v['keep-agent'] && (v.full||v.ported||v['keep-remote'])) || (v['keep-remote'] && (!v.full || v.ported))) refuse('usage: orch worker reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>])');
   const path=p[0] ?? '', name=agent(p[1]), keep=!!v['keep-agent'];
   const before=await task(bead);
-  const root=await exists(path)?await realpath(path):resolve(path);
+  const root=await canonicalWorktree(path);
   if(root==='/' || root===await realpath(homedir())) refuse(`refusing to reap ${root}`);
   const planDir = join(stateDir(), 'reap');
   const planPath = join(planDir, `${sha256(JSON.stringify([owner, bead, root, name]))}.json`);
   const options = JSON.stringify([v.full, v['keep-remote'] ?? false, v.ported]);
-  const repo = await exists(root) ? await repoOf(root) : (keep ? undefined : (await loadCleanup(planPath))?.repo) ?? str(before.meta['repo']);
+  const source = str(before.meta['repo']);
+  const repo = await exists(root) ? await repoOf(root) : (keep ? undefined : (await loadCleanup(planPath))?.repo) ?? (source ? await repoOf(source) : '');
   if(!repo) refuse('unknown-state: removed worktree has no recorded repository');
   await withLocks(await scope(owner,repo),async(signal)=>{
     const t=await task(bead), events=history(await comments(bead)); boundAgent(t,name,events);
     if(!keep && t.status!=='closed') refuse(`refusing: ${bead} is not closed`);
     if(!t.meta['worktree'] && !t.meta['branch']) refuse(`refusing: ${bead} records no worktree or branch`);
-    if(t.meta['worktree'] && resolve(str(t.meta['worktree']))!==root && (!await exists(str(t.meta['worktree'])) || await realpath(str(t.meta['worktree']))!==root)) refuse('bead worktree does not match');
+    if(t.meta['worktree'] && await canonicalWorktree(str(t.meta['worktree']))!==root) refuse('bead worktree does not match');
     const names=keep?[name]:[`w-${name.slice(2)}`,`r-${name.slice(2)}`];
     const listed = await fleet();
     const terms = await sameTerminals(names, listed);
@@ -339,7 +343,7 @@ export async function reap(args: readonly string[]) {
     const onBranch = present ? await gitAt(root,'symbolic-ref','-q','--short','HEAD') : '';
     if(present && t.meta['branch'] && t.meta['branch']!==onBranch) refuse('bead branch does not match worktree branch');
     if(keep) {
-      const stopped=await cleanResources(root,name,{keep:true,signal}), live=terms.find(s=>s.state==='live');
+      const stopped=await cleanResources(root,name,{bead,keep:true,signal}), live=terms.find(s=>s.state==='live');
       if(live) { const kind=kindOf(live);
         if(kind) await hc(['label',live.address,kind==='codex'?'hibernate=':'hibernate=ok']);
         else console.log(`cannot identify the agent program of ${name}; not labelled hibernate=ok`);
@@ -406,7 +410,7 @@ export async function reap(args: readonly string[]) {
     if (present) {
       let progress = plan;
       const priorComposePending = plan.composePending;
-      await cleanResources(root, name, { keep: false, signal, checkpoint: async (stage, phase) => {
+      await cleanResources(root, name, { bead, keep: false, signal, checkpoint: async (stage, phase) => {
         const composePending = stage === 'compose' ? priorComposePending || phase !== undefined : progress.composePending;
         const resources = phase === 'pending' || progress.resources.includes(stage) ? progress.resources : [...progress.resources, stage];
         if (resources === progress.resources && composePending === progress.composePending) return;
