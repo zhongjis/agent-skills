@@ -1,9 +1,9 @@
 ---
-name: land-change
+name: land-pr-change
 description: Land a change that spans several PRs or must deploy as one unit. Choose independently landable GitHub stacks or one atomic landing before dispatching CI and review repairs.
 ---
 
-# Land change
+# Land PR change
 
 Choose the landing shape before splitting work or dispatching repairs. This skill chooses topology and fix ownership; it does not grant publication, merge, deployment, or history-rewrite authority.
 

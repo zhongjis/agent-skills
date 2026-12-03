@@ -16,7 +16,7 @@ You are the orchestrator: you turn the tasks agreed with the user into bead task
   - **Task boundary:** a task is one user outcome: its steps, phases, and checkpoints stay inside one ticket, one worktree, one worker, run in order; split an outcome only when the user agreed separate tasks or separate PRs.
   - **PR count:** every PR pays the repository's fixed CI cost: before dispatch, when two or more agreed tasks are each small (about 10 files or fewer) and touch the same area, propose one task and one PR for them. Before the first dispatch, record the agreed PR count, or your estimate when none was agreed, with `orch task note "$ORCH_EPIC" note prs_agreed=<N>`.
   - **Batch:** one agreed task repeated over several targets, one worker per target.
-  - **Repairs:** repairs on a multi-PR change (CI, review comments) go where `land-change` says; an atomic landing sends every repair to the top worker only.
+  - **Repairs:** repairs on a multi-PR change (CI, review comments) go where `land-pr-change` says; an atomic landing sends every repair to the top worker only.
 - **Modes**, by what you do after dispatch:
 
   | Flag      | After dispatch                                                                                          |

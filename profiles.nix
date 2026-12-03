@@ -6,6 +6,7 @@
     "lark-drive"
     "lark-shared"
     "lark-wiki"
+    "land-env-change"
   ];
   work = [
     "splunk"
