@@ -87,12 +87,33 @@ switch (basename(entry)) {
       output({ stats: { skipped: 1 }, last_sync });
       break;
     }
-    if (mode === 'double-skip' || (mode === 'skip-apply' && count === 1)) {
+    if (mode === 'not-found') {
+      output({ stats: { skipped: 1 }, last_sync, warnings: [`Issue ${identifier} not found in ${verb}`] });
+      break;
+    }
+    if (mode === 'write-between' && count === 2) {
+      // Cross a whole-second boundary so the write changes updated_at, as any write that trips bd's guard does.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1001 - (Date.now() % 1000));
+      bd('update', existing.id, '--notes', 'written between pulls');
+      output({ stats: { skipped: 1 }, last_sync });
+      break;
+    }
+    // skip-apply models bd's conflict guard: a local edit after last_sync skips the first pull.
+    if (mode === 'write-between' || (mode === 'skip-apply' && count === 1)) {
       output({ stats: { skipped: 1 }, last_sync });
       break;
     }
     const id = existing?.id ?? bd('create', 'Remote title', '--external-ref', ref, '--silent');
     const old = JSON.parse(bd('show', id, '--json'))[0];
+    const parents = (old.dependencies ?? []).filter((dep) => (dep.dependency_type ?? dep.type) === 'parent-child').map((dep) => dep.id ?? dep.depends_on_id);
+    if (old.parent) parents.push(old.parent);
+    if (existing && old.title === (process.env.INTAKE_TITLE ?? 'Remote title') && (old.description ?? '') === (process.env.INTAKE_BODY ?? 'Remote body')
+      && old.status === (process.env.INTAKE_STATUS ?? 'open') && (!process.env.INTAKE_ASSIGNEE || old.assignee === process.env.INTAKE_ASSIGNEE)
+      && (!process.env.INTAKE_PARENT || parents.includes(process.env.INTAKE_PARENT))) {
+      // Real bd skips a re-pull whose remote equals the local bead and leaves the bead untouched.
+      output({ stats: { skipped: 1 }, last_sync });
+      break;
+    }
     bd('update', id, '--title', process.env.INTAKE_TITLE ?? 'Remote title', '--description', process.env.INTAKE_BODY ?? 'Remote body',
       '--status', process.env.INTAKE_STATUS ?? 'open', ...Object.keys(old.metadata ?? {}).flatMap((key) => ['--unset-metadata', key]),
       ...(process.env.INTAKE_ASSIGNEE ? ['--assignee', process.env.INTAKE_ASSIGNEE] : []));

@@ -24,14 +24,44 @@ test('task import rejects an oversized explicit key without pulling', (t) => {
   assert.equal(f.read('pulls'), '');
 });
 
-test('task import holds a second skipped pull after local changes', (t) => {
+test('task import continues when both pulls skip an unchanged ticket', (t) => {
   const f = intakeFixture(t);
   const id = f.ok(f.run(args)).slice('bead='.length);
   f.write('pulls', '');
-  const out = f.run(args, { INTAKE_MODE: 'double-skip' });
+  assert.equal(f.ok(f.run(args)), `bead=${id}`);
+  assert.equal(f.read('pulls').split('\n').length, 2);
+  assert.doesNotMatch(JSON.stringify(f.show(id)['metadata'] ?? {}), /blocked_reason/);
+});
+
+test('task import continues for a locally edited ticket whose remote is unchanged', (t) => {
+  const f = intakeFixture(t);
+  const id = f.ok(f.run(args)).slice('bead='.length);
+  f.beads('update', id, '--notes', 'local edit');
+  f.write('pulls', '');
+  assert.equal(f.ok(f.run(args, { INTAKE_MODE: 'skip-apply' })), `bead=${id}`);
+  assert.doesNotMatch(JSON.stringify(f.show(id)['metadata'] ?? {}), /blocked_reason/);
+});
+
+test('task import holds a second skipped pull when the bead is written between pulls', (t) => {
+  const f = intakeFixture(t);
+  const id = f.ok(f.run(args)).slice('bead='.length);
+  f.write('pulls', '');
+  const out = f.run(args, { INTAKE_MODE: 'write-between' });
   assert.equal(out.status, 1, out.stderr);
   assert.match(out.stderr, /second pull skipped/);
   assert.ok(records(f.beads('comments', id, '--json')).some((row) => row['text'] === 'event=blocked reason=pull-skipped'));
+});
+
+test('task import holds a ticket the tracker reports not found', (t) => {
+  const f = intakeFixture(t);
+  const id = f.ok(f.run(args)).slice('bead='.length);
+  f.write('pulls', '');
+  const out = f.run(args, { INTAKE_MODE: 'not-found' });
+  assert.equal(out.status, 1, out.stderr);
+  assert.match(out.stderr, /not found/);
+  assert.equal(f.read('pulls').split('\n').length, 1);
+  assert.match(JSON.stringify(f.show(id)['metadata']), /"blocked_reason":"pull-not-found"/);
+  assert.ok(records(f.beads('comments', id, '--json')).some((row) => row['text'] === 'event=blocked reason=pull-not-found'));
 });
 
 test('task import refuses implicit adoption from another session', (t) => {

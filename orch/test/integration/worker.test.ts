@@ -117,6 +117,18 @@ test('worker start re-pulls a tracker task once before its first dispatch', t =>
   assert.equal(readFileSync(pulls, 'utf8'), 'DEMO-42\n');
 });
 
+test('worker start dispatches an unchanged tracker task whose re-pulls both skip', t => {
+  const f = setup(t, 'demo-43', ['--external-ref', 'https://linear.app/fixture/issue/DEMO-43']);
+  const pulls = join(f.dir, 'pulls');
+  f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull') {
+    require('node:fs').appendFileSync(${JSON.stringify(pulls)}, args[2] + '\\n');
+    console.log(JSON.stringify({ stats: { skipped: 1 } }));
+  } else process.stdout.write(bd(...args));`);
+  assert.equal(JSON.parse(f.start().stdout).name, 'w-demo-43');
+  assert.equal(readFileSync(pulls, 'utf8'), 'DEMO-43\nDEMO-43\n');
+  assert.equal(f.show(f.task).metadata.blocked_reason, undefined);
+});
+
 test('worker report writes to the newest assigned bead from a worker terminal only', t => {
   const f = setup(t);
   const name = 'w-report', bead = f.create(name), older = f.create('w-other');

@@ -50,6 +50,20 @@ async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<In
     ...process.env, GITHUB_TOKEN: (await run('gh', ['auth', 'token'])).trim(), GITHUB_OWNER: input.owner, GITHUB_REPO: input.repo,
   } : undefined;
   const args = [input.tracker, 'pull', input.identifier, '--json', ...(input.tracker === 'linear' ? ['--relations'] : [])];
+  const hold = async (reason: string, message: string): Promise<never> => {
+    const held = await byRef(input.ref);
+    if (held) {
+      requireUnclaimed(held);
+      await addComment(held.id, actor, `event=blocked reason=${reason}`);
+      await bd(['update', held.id, '--set-metadata', `blocked_reason=${reason}`, '--actor', actor]);
+    }
+    throw new CommandError(message);
+  };
+  // bd counts both "local edit since last sync" and "remote equals local" as skipped, and every pull moves
+  // last_sync forward. So a second skip with no bead write since the first pull means the ticket is unchanged.
+  // updated_at has whole-second precision; bd's guard needs updated_at past the first pull's next-second
+  // last_sync, so any write that can trip it shows up as a changed updated_at here.
+  let firstUpdated: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const current = await byRef(input.ref);
     if (expected && current?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13);
@@ -59,17 +73,18 @@ async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<In
     if (!object(result) || !object(stats) || typeof stats['skipped'] !== 'number' || (stats['errors'] ?? 0) !== 0) {
       throw new CommandError(`pull failed: ${input.ref}`);
     }
+    const warnings = Array.isArray(result['warnings']) ? result['warnings'] : [];
+    if (warnings.some((warning) => typeof warning === 'string' && /\bnot found\b/i.test(warning))) {
+      await hold('pull-not-found', `held: ${input.ref} not found in ${input.tracker}; no dispatch`);
+    }
     if (stats['skipped'] === 0) break;
     if (attempt === 0) {
+      firstUpdated = (await byRef(input.ref))?.updated;
       continue;
     }
-    const skipped = await byRef(input.ref);
-    if (skipped) {
-      requireUnclaimed(skipped);
-      await addComment(skipped.id, actor, 'event=blocked reason=pull-skipped');
-      await bd(['update', skipped.id, '--set-metadata', 'blocked_reason=pull-skipped', '--actor', actor]);
-    }
-    throw new CommandError(`held: second pull skipped ${input.ref} after local changes; no dispatch`);
+    const second = await byRef(input.ref);
+    if (second && firstUpdated !== undefined && second.updated === firstUpdated) break;
+    await hold('pull-skipped', `held: second pull skipped ${input.ref} after local changes; no dispatch`);
   }
   const after = await byRef(input.ref);
   if (!after) throw new CommandError(`pull did not produce external_ref=${input.ref}`);
