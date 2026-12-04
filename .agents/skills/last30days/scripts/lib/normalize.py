@@ -95,6 +95,8 @@ def normalize_source_items(
         ),
         "hackernews": _normalize_hackernews,
         "devto": _normalize_devto,
+        "v2ex": _normalize_v2ex,
+        "juejin": _normalize_juejin,
         "stocktwits": _normalize_stocktwits,
         "dripstack": _normalize_dripstack,
         "bluesky": lambda s, i, idx, fd, td: _normalize_microblog(
@@ -115,6 +117,7 @@ def normalize_source_items(
         "digg": _normalize_digg,
         "arxiv": _normalize_arxiv,
         "techmeme": _normalize_techmeme,
+        "news_rss": _normalize_news_rss,
         "trustpilot": _normalize_trustpilot,
         "amazon": _normalize_amazon,
         "meta_ads": _normalize_meta_ads,
@@ -655,6 +658,75 @@ def _normalize_devto(
     )
 
 
+def _normalize_juejin(
+    source: str,
+    item: dict[str, Any],
+    index: int,
+    from_date: str,
+    to_date: str,
+) -> schema.SourceItem:
+    top_comments = _remap_comments(
+        item.get("top_comments") or [],
+        score_keys=("score", "likes"),
+        excerpt_keys=("text", "excerpt"),
+    )
+    comment_text = _join_comment_excerpts(top_comments, "excerpt")
+    title = str(item.get("title") or "").strip()
+    description = str(item.get("text") or "").strip()
+    body = "\n".join(part for part in [title, description, comment_text] if part)
+    return _source_item(
+        item_id=str(item.get("id") or f"JJ{index + 1}"),
+        source=source,
+        title=title or f"Juejin article {index + 1}",
+        body=body,
+        url=str(item.get("url") or ""),
+        author=str(item.get("author") or ""),
+        container="Juejin",
+        published_at=item.get("date"),
+        date_confidence=_date_confidence(item, from_date, to_date, default="low"),
+        engagement=item.get("engagement") or {},
+        relevance_hint=item.get("relevance", 0.5),
+        why_relevant=str(item.get("why_relevant") or ""),
+        snippet=description or comment_text,
+        metadata={**(item.get("metadata") or {}), "top_comments": top_comments},
+    )
+
+
+def _normalize_v2ex(
+    source: str,
+    item: dict[str, Any],
+    index: int,
+    from_date: str,
+    to_date: str,
+) -> schema.SourceItem:
+    top_comments = _remap_comments(
+        item.get("top_comments") or [],
+        score_keys=("score",),
+        excerpt_keys=("text", "excerpt"),
+        preserve_absent_score=True,
+    )
+    comment_text = _join_comment_excerpts(top_comments, "excerpt")
+    title = str(item.get("title") or "").strip()
+    content = str(item.get("text") or "").strip()
+    body = "\n".join(part for part in [title, content, comment_text] if part)
+    return _source_item(
+        item_id=str(item.get("id") or f"V2EX{index + 1}"),
+        source=source,
+        title=title or f"V2EX topic {index + 1}",
+        body=body,
+        url=str(item.get("url") or ""),
+        author=str(item.get("author") or ""),
+        container="V2EX",
+        published_at=item.get("date"),
+        date_confidence=_date_confidence(item, from_date, to_date, default="high"),
+        engagement=item.get("engagement") or {},
+        relevance_hint=item.get("relevance", 0.5),
+        why_relevant=str(item.get("why_relevant") or ""),
+        snippet=content or comment_text,
+        metadata={**(item.get("metadata") or {}), "top_comments": top_comments},
+    )
+
+
 def _normalize_hackernews(
     source: str,
     item: dict[str, Any],
@@ -769,7 +841,7 @@ def _normalize_digg(
         source=source,
         title=title or f"Digg cluster {index + 1}",
         body=body,
-        url=str(item.get("url") or f"https://di.gg/ai/{cluster_url_id}"),
+        url=str(item.get("url") or f"https://digg.com/ai/{cluster_url_id}"),
         author="",
         container="Digg",
         published_at=item.get("date"),
@@ -855,6 +927,56 @@ def _normalize_techmeme(
         metadata={
             "publication": source_name,
         },
+    )
+
+
+def _normalize_news_rss(
+    source: str,
+    item: dict[str, Any],
+    index: int,
+    from_date: str,
+    to_date: str,
+) -> schema.SourceItem:
+    """Normalizer for mainstream news & OPML RSS stories (news-rss-pp-cli).
+
+    Uses the headline as title and the article summary (or truncated newsletter
+    body) as body/snippet. Publisher sits in author/container, and multi-outlet
+    corroboration count + outlets travel in metadata.
+    """
+    title = str(item.get("title") or "").strip()
+    summary = str(item.get("summary") or "").strip()
+    publisher = str(item.get("publisher") or "").strip()
+    domain = str(item.get("publisher_domain") or "").strip()
+    body = summary if summary and summary != title else title
+    raw_cluster = item.get("cluster_count")
+    try:
+        cluster_count = max(1, int(raw_cluster)) if raw_cluster is not None else 1
+    except (TypeError, ValueError):
+        cluster_count = 1
+    metadata: dict[str, Any] = {
+        "publication": publisher,
+        "publisher_domain": domain,
+        "cluster_count": cluster_count,
+        "rss_source": str(item.get("rss_source") or ""),
+    }
+    outlets = item.get("cluster_outlets")
+    if isinstance(outlets, list) and outlets:
+        metadata["cluster_outlets"] = [str(o) for o in outlets if str(o).strip()]
+    return _source_item(
+        item_id=str(item.get("id") or f"NR{index + 1}"),
+        source=source,
+        title=title or f"News RSS story {index + 1}",
+        body=body,
+        url=str(item.get("url") or ""),
+        author=publisher or domain or None,
+        container=publisher or domain or "News RSS",
+        published_at=item.get("date"),
+        date_confidence=_date_confidence(item, from_date, to_date, default="low"),
+        engagement={},
+        relevance_hint=item.get("relevance", 0.5),
+        why_relevant=str(item.get("why_relevant") or ""),
+        snippet=(summary or title)[:400],
+        metadata=metadata,
     )
 
 
@@ -1165,6 +1287,8 @@ def _normalize_github(
             "state": metadata.get("state", ""),
             "is_pr": metadata.get("is_pr", False),
             "date_is_snapshot": bool(metadata.get("date_is_snapshot")),
+            **{key: metadata[key] for key in ("repo_counts_observed_at", "repo_counts_observed_on") if metadata.get(key)},
+            **({"repo_description": metadata["repo_description"]} if "repo_description" in metadata else {}),
         },
     )
 

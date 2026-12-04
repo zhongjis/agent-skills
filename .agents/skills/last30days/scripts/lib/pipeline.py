@@ -54,6 +54,7 @@ from . import (
     jobs,
     jobs_digest,
     jobs_story,
+    juejin,
     linkedin,
     library,
     library_index,
@@ -84,12 +85,14 @@ from . import (
     snippet,
     stocktwits,
     techmeme,
+    news_rss,
     telegram,
     threads,
     tiktok,
     topic_shape,
     truthsocial,
     trustpilot,
+    v2ex,
     x_api,
     x_envelope,
     x_judge,
@@ -142,7 +145,8 @@ SEARCH_ALIAS = {
 # resolved per run, so every subquery would issue the identical page fetch.
 MAX_SOURCE_FETCHES: dict[str, int] = {
     "x": 2, "jobs": 1, "linkedin": 1, "stocktwits": 1, "trustpilot": 1, "amazon": 1,
-    "telegram": 1, "meta_ads": 1, "devto": 1,
+    "telegram": 1, "meta_ads": 1, "devto": 1, "v2ex": 1,
+    "juejin": 1,
 }
 
 # Sources whose thin result is their normal success state, so the "<3 items"
@@ -169,6 +173,7 @@ STREAM_ARTIFACT_LIFT_KEYS: tuple[str, ...] = ("meta_ads_page", "meta_ads_tally")
 # Worst case per stream is one timeout ceiling (+ one inline 5xx retry in the
 # main fan-out, itself bounded by the lane's own timeouts); no new config knobs.
 STREAM_FUTURE_TIMEOUT_SECONDS = 180.0
+PLANNER_TIMEOUT_SECONDS = 30.0
 _TRANSIENT_RETRY_DELAY_SECONDS = 3.0
 # Leave time for the background adapter to return its final poll receipt.
 DEEP_RESEARCH_RECEIPT_SECONDS = 1.0
@@ -195,6 +200,14 @@ DISCOVERY_FINALIZATION_RESERVE_SECONDS = 10.0
 # owns a shared monotonic deadline (x_api's TIMEOUT 30/RETRIES 2/DEADLINE 90
 # pattern); backends past the deadline are skipped.
 X_CHAIN_DEADLINE_SECONDS = 90.0
+# Ceiling for a user-set X chain budget. The measured grok call is 150-170s at
+# the default depth, whose per-call ceiling is 240s (grok_x._TIMEOUT_SECONDS);
+# a deep call can be bounded at 360s, but this chain knob only needs to cover
+# the measured call plus headroom.
+X_CHAIN_DEADLINE_MAX_SECONDS = 240.0
+# Margin kept between the X chain budget and the stream wait that inherited it,
+# so the lane can return, normalize and score the last call's items.
+X_STREAM_WAIT_MARGIN_SECONDS = 10.0
 
 
 def _research_stopped(config: dict[str, Any]) -> bool:
@@ -210,6 +223,71 @@ def _research_deadline(config: dict[str, Any], seconds: float) -> float:
     deadline = time.monotonic() + seconds
     inherited = config.get("_research_deadline")
     return min(deadline, inherited) if inherited is not None else deadline
+
+
+def _x_lane_deadline(config: dict[str, Any], seconds: float) -> float:
+    """A supplemental X lane's own budget, never past the run's cutoff.
+
+    ``run()`` records its finalization cutoff in ``_finalization_deadline`` when
+    an explicit X budget raised the stream wait. The supplemental handle lanes
+    start after the main collection, so left on ``_research_deadline`` alone
+    their own budget can outlive that cutoff: a 200s X stream that uses most of
+    the window leaves a fresh 150s lane (grok and the bird/xapi/xquik lanes
+    share that constant) running past the host's finalization deadline. Clamp
+    every supplemental lane to the recorded cutoff, and keep the previous
+    behaviour when no cutoff was recorded.
+    """
+    deadline = _research_deadline(config, seconds)
+    cutoff = config.get("_finalization_deadline")
+    return min(deadline, cutoff) if cutoff is not None else deadline
+
+
+def _configured_x_budget_seconds(config: dict[str, Any]) -> float | None:
+    """The explicit LAST30DAYS_X_BUDGET_SECONDS value, or None when unusable."""
+    raw = config.get("LAST30DAYS_X_BUDGET_SECONDS")
+    if raw is None or str(raw).strip() == "":
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value <= 0:
+        return None
+    return min(value, X_CHAIN_DEADLINE_MAX_SECONDS)
+
+
+def _x_chain_budget_seconds(config: dict[str, Any]) -> float:
+    """X chain budget: the explicit setting, else the fixed 90s default."""
+    budget = _configured_x_budget_seconds(config)
+    return X_CHAIN_DEADLINE_SECONDS if budget is None else budget
+
+
+def _plan_includes_x(plan: schema.DiscoveryPlan, available: Any) -> bool:
+    """Whether this plan schedules an X stream in the main fan-out."""
+    return "x" in available and any(
+        "x" in subquery.sources for subquery in plan.subqueries
+    )
+
+
+def _x_lane_scheduled(
+    plan: schema.DiscoveryPlan, available: Any, config: dict[str, Any],
+) -> bool:
+    """Whether a configured X stream will actually be submitted."""
+    if not _plan_includes_x(plan, available):
+        return False
+    cap = _source_fetch_cap("x", config)
+    return cap is None or cap > 0
+
+
+def _x_stream_wait_seconds(config: dict[str, Any]) -> float:
+    """Stream wait that covers an explicitly configured X chain budget."""
+    budget = _configured_x_budget_seconds(config)
+    if budget is None:
+        return STREAM_FUTURE_TIMEOUT_SECONDS
+    return max(
+        STREAM_FUTURE_TIMEOUT_SECONDS,
+        budget + X_STREAM_WAIT_MARGIN_SECONDS,
+    )
 
 
 def _finalization_deadline(config: dict[str, Any], run_started: float) -> float:
@@ -287,13 +365,22 @@ def _completed_streams(
     bundle: schema.RetrievalBundle,
     retry_origins: dict[Any, Exception] | None = None,
 ):
-    for futures, wait_config, timeout_seconds, _keep_ready in batches:
+    for futures, wait_config, wait_deadline, _keep_ready in batches:
+        # Every batch carries an absolute monotonic deadline fixed before
+        # fan-out, so time spent submitting the streams cannot push the wait
+        # past the run's finalization cutoff. The batch's own research
+        # deadline can only shorten it further.
+        deadline = wait_deadline
+        inherited = wait_config.get("_research_deadline")
+        if inherited is not None:
+            deadline = min(deadline, inherited)
+        collection_wait = max(0.0, deadline - time.monotonic())
         yielded: set[Any] = set()
         while not _research_stopped(wait_config):
             pending = {f for f in futures if f not in yielded}
             if not pending:
                 break
-            remaining = wait_config["_research_deadline"] - time.monotonic()
+            remaining = deadline - time.monotonic()
             completed, _ = futures_wait(
                 pending,
                 timeout=max(0, min(0.1, remaining)),
@@ -312,7 +399,9 @@ def _completed_streams(
             if future.done() and not future.cancelled():
                 finished.add(future)
                 continue
-            detail = f"{source} timed out after {timeout_seconds:g}s"
+            # Report the wait the collector actually had, not the pre-fan-out
+            # budget, so a cutoff-clamped wait is never mislabelled.
+            detail = f"{source} timed out after {collection_wait:g}s"
             if retry_origins is not None and future in retry_origins:
                 detail = f"{retry_origins[future]} (retried once, still failed: {detail})"
             bundle.errors_by_source[source] = detail
@@ -621,7 +710,8 @@ def _resolve_depth_settings(depth: str, config: dict[str, Any]) -> dict[str, int
     """Depth profile with optional CLI cap overrides applied (issue #716).
 
     Returns a copy so the module-level DEPTH_SETTINGS is never mutated. Overrides
-    are set directly (not max()) so callers can also lower a cap. `--max-results`
+    are applied as given (not max()'d against the default) so callers can also
+    lower a cap; negative values are floored at 0. `--max-results`
     raises the final ranked pool (pool_limit/rerank_limit); `--max-per-source`
     raises the per-stream truncation applied before pooling, Digg's included. The per-source fetch
     cap (`--max-source-fetches`) is applied separately at the fetch site.
@@ -629,14 +719,19 @@ def _resolve_depth_settings(depth: str, config: dict[str, Any]) -> dict[str, int
     settings = dict(DEPTH_SETTINGS[depth])
     # `is not None` (not truthiness) so an explicit 0 is honored as a real lower
     # bound rather than ignored as "unset" — matches how main() stashes these.
+    # The caps are used directly as slice bounds, where a negative value keeps
+    # every item except the last |cap| instead of capping the stream, so floor
+    # them at 0 (the documented lower bound, as `_source_fetch_cap` does).
     max_per_source = config.get("_max_per_source")
     if max_per_source is not None:
-        settings["per_stream_limit"] = int(max_per_source)
-        settings["digg_stream_limit"] = int(max_per_source)
+        per_stream_limit = max(0, int(max_per_source))
+        settings["per_stream_limit"] = per_stream_limit
+        settings["digg_stream_limit"] = per_stream_limit
     max_results = config.get("_max_results")
     if max_results is not None:
-        settings["pool_limit"] = int(max_results)
-        settings["rerank_limit"] = int(max_results)
+        pool_limit = max(0, int(max_results))
+        settings["pool_limit"] = pool_limit
+        settings["rerank_limit"] = pool_limit
     return settings
 
 # Per-handle result caps for the X handle-search lanes. The FROM lane (the
@@ -674,6 +769,7 @@ MOCK_AVAILABLE_SOURCES = [
     "digg",
     "arxiv",
     "techmeme",
+    "news_rss",
     "trustpilot",
     "amazon",
     "meta_ads",
@@ -683,6 +779,8 @@ MOCK_AVAILABLE_SOURCES = [
     "dripstack",
     "telegram",
     "devto",
+    "v2ex",
+    "juejin",
 ]
 
 # Full set of searchable source names accepted by --search /
@@ -838,6 +936,18 @@ def available_sources(
         or config.get("_devto_tags")
     ):
         available.append("devto")
+    # V2EX is opt-in for the same reason: SOV2EX is a community-run index
+    # that should only see queries from users who asked for V2EX.
+    if "v2ex" in include_sources or (
+        requested_sources and "v2ex" in requested_sources
+    ):
+        available.append("v2ex")
+    # Juejin is opt-in like dev.to and V2EX: its search API serves Juejin's
+    # own web client and should only see queries from users who asked for it.
+    if "juejin" in include_sources or (
+        requested_sources and "juejin" in requested_sources
+    ):
+        available.append("juejin")
     if which("digg-pp-cli"):
         available.append("digg")
     # arXiv is default-on when its Printing Press CLI is installed (zero auth).
@@ -848,6 +958,10 @@ def available_sources(
     # local sync before each run's first search).
     if which("techmeme-pp-cli"):
         available.append("techmeme")
+    # News RSS is default-on when its Printing Press CLI is installed (free,
+    # keyless Google News + Bing News RSS + optional synced OPML feeds).
+    if which("news-rss-pp-cli"):
+        available.append("news_rss")
     if env.is_bluesky_available(config):
         available.append("bluesky")
     if env.is_truthsocial_available(config):
@@ -1000,7 +1114,7 @@ def _mock_discovery_items(
             items.append({
                 "id": f"discovery-d-{index}",
                 "title": label,
-                "url": f"https://di.gg/ai/{slug}",
+                "url": f"https://digg.com/ai/{slug}",
                 "tldr": label,
                 "date": published,
                 "engagement": {"postCount": 30 - index, "uniqueAuthors": 12 - index},
@@ -1118,7 +1232,10 @@ def _fetch_discovery_source(
         # Discovery uses domain directly as query (no planner search_query)
         query = plan.domain
         last_error = ""
-        chain_deadline = _research_deadline(config, X_CHAIN_DEADLINE_SECONDS)
+        chain_deadline = _research_deadline(config, _x_chain_budget_seconds(config))
+        cutoff = config.get("_finalization_deadline")
+        if cutoff is not None:
+            chain_deadline = min(chain_deadline, cutoff)
         x_warnings: list[str] = []
         for backend in env.x_backend_chain(config):
             if _research_stopped(config) or time.monotonic() >= chain_deadline:
@@ -3057,6 +3174,8 @@ def run(
             model=None if mock else runtime.planner_model,
             context=config.get("_auto_resolve_context", ""),
             internal_subrun=internal_subrun,
+            deadline=_research_deadline(config, PLANNER_TIMEOUT_SECONDS),
+            cancel=config.get("_enrich_cancel"),
         )
         # Source labelling: the fallback path annotates notes with "fallback-plan"
         # or "deterministic-comparison-plan"; anything else came from the LLM.
@@ -3097,7 +3216,8 @@ def run(
             explicit=hiring_signals_mode or company_jobs_attached,
             topic=topic,
         )
-        _ensure_devto_in_plan(plan, available)
+        for opt_in_source in ("devto", "v2ex", "juejin"):
+            _ensure_opt_in_source_in_plan(plan, available, opt_in_source)
     if "corpus" in available and plan.subqueries:
         # Corpus is deterministic and user-registered, so it always gets one
         # bounded stream even when a quick/LLM plan omits it. Reuse the primary
@@ -3267,9 +3387,10 @@ def run(
         else:
             bundle.mark_attempted("github")
             try:
+                project_failures = []
                 project_items = github.search_github_project(
                     github_repos, from_date, to_date,
-                    depth=depth, token=_github_token,
+                    depth=depth, token=_github_token, failure_out=project_failures,
                 )
                 if project_items:
                     normalized = _normalize_score_dedupe(
@@ -3281,12 +3402,20 @@ def run(
                     primary_label = plan.subqueries[0].label if plan.subqueries else "primary"
                     bundle.add_items(primary_label, "github", normalized)
                     _github_enriched_repos = {r.lower() for r in github_repos}
-                else:
+                elif not project_failures:
                     bundle.record_failure(
                         "github",
                         schema.NO_RESULTS,
                         f"Project mode found no activity for {', '.join(github_repos)} in the window",
                     )
+                if project_failures:
+                    failures = sorted(set(project_failures))
+                    state = min(
+                        (http.classify_failure(message=reason) for _, reason in failures),
+                        key=lambda value: health.FAILURE_SPECIFICITY.get(value, 9),
+                    )
+                    detail = " | ".join(f"{repo}: {reason}" for repo, reason in failures)
+                    bundle.record_failure("github", state, detail)
             except Exception as exc:
                 bundle.errors_by_source["github"] = f"Project-mode failed: {exc}"
                 state, attempted = _classify_source_failure(exc)
@@ -3416,9 +3545,33 @@ def run(
         # the first jobs stream starts because that stream settles the
         # lane's budget.
         config["_jobs_story_terms"] = _jobs_story_terms(plan, topic, config)
+    # Only an explicit, usable budget raises the wait; without one the run keeps
+    # exactly the base behaviour (fixed 180s shared wait, no cutoff clamp). When
+    # it is set and X will be submitted, the raise is capped by this run's
+    # finalization cutoff: if less time remains, the worker gets exactly the
+    # cutoff as its deadline. The cutoff is recorded in the run config so later
+    # X work — the supplemental handle lanes and the thin-result retries'
+    # chain calls — clamps to that same bound.
+    # The batch takes the absolute deadline, never the relative budget, so any
+    # time spent submitting the streams cannot extend the collector's wait.
+    stream_wait = STREAM_FUTURE_TIMEOUT_SECONDS
+    finalization_cutoff = None
+    if (
+        _configured_x_budget_seconds(config) is not None
+        and _x_lane_scheduled(plan, available, config)
+    ):
+        finalization_cutoff = _finalization_deadline(config, run_started)
+        config["_finalization_deadline"] = finalization_cutoff
+        stream_wait = min(
+            _x_stream_wait_seconds(config),
+            max(0.0, finalization_cutoff - time.monotonic()),
+        )
+    stream_deadline = _research_deadline(config, stream_wait)
+    if finalization_cutoff is not None:
+        stream_deadline = min(stream_deadline, finalization_cutoff)
     stream_config = dict(config)
-    stream_config["_research_deadline"] = _research_deadline(config, STREAM_FUTURE_TIMEOUT_SECONDS)
-    batches = [(futures, stream_config, STREAM_FUTURE_TIMEOUT_SECONDS, False)]
+    stream_config["_research_deadline"] = stream_deadline
+    batches = [(futures, stream_config, stream_deadline, False)]
     background_futures = {}
     with contextlib.ExitStack() as stack:
         executor = stack.enter_context(_abandoning_executor(max_workers=max_workers))
@@ -3496,7 +3649,12 @@ def run(
                     }
                     active_executor = stack.enter_context(_abandoning_executor(max_workers=1))
                     active_futures = background_futures
-                    batches.append((background_futures, background_wait_config, background_timeout, True))
+                    batches.append((
+                        background_futures,
+                        background_wait_config,
+                        background_wait_config["_research_deadline"],
+                        True,
+                    ))
                 active_futures[
                     active_executor.submit(
                         _retrieve_stream,
@@ -4126,14 +4284,14 @@ def run(
             star_map = star_replayed if isinstance(star_replayed, dict) else {}
             github.apply_star_map(ranked_candidates, star_map)
         else:
-            collected_star_map: dict[str, int] = {}
+            collected_snapshots: dict[str, dict[str, Any]] = {}
             github.enrich_candidates_with_stars(
                 ranked_candidates,
                 token=config.get("GITHUB_TOKEN"),
                 already_enriched=_github_enriched_repos,
-                collect_map=collected_star_map,
+                collect_snapshots=collected_snapshots,
             )
-            http.fixture_source_record(star_request, collected_star_map)
+            http.fixture_source_record(star_request, collected_snapshots)
 
     # Reorder here, not in render, so chat numbering, the saved file and
     # --drill N (report.clusters[N - 1]) agree on which cluster is which.
@@ -5007,6 +5165,24 @@ def _finalize_items_by_source(
                 http.fixture_source_record(enrichment_request, schema.to_dict(items))
             else:
                 http.fixture_source_record(enrichment_request, [])
+        if source == "v2ex" and items and not mock:
+            matched, replayed = http.fixture_source_replay(enrichment_request)
+            if matched:
+                items = _merge_replayed_enrichment(items, replayed)
+            elif time.monotonic() < finalization_deadline:
+                v2ex.enrich_source_items(items, deadline=finalization_deadline)
+                http.fixture_source_record(enrichment_request, schema.to_dict(items))
+            else:
+                http.fixture_source_record(enrichment_request, [])
+        if source == "juejin" and items and not mock:
+            matched, replayed = http.fixture_source_replay(enrichment_request)
+            if matched:
+                items = _merge_replayed_enrichment(items, replayed)
+            elif time.monotonic() < finalization_deadline:
+                juejin.enrich_source_items(items, deadline=finalization_deadline)
+                http.fixture_source_record(enrichment_request, schema.to_dict(items))
+            else:
+                http.fixture_source_record(enrichment_request, [])
         if source == "amazon" and items and not mock:
             # Attach-if-missing: review enrichment now runs at search time in
             # _retrieve_stream_impl, so items arriving here should already have
@@ -5689,21 +5865,23 @@ def _mean_source_weight(weights: Mapping[str, float]) -> float:
     return (sum(positive) / len(positive)) if positive else 1.0
 
 
-def _ensure_devto_in_plan(plan: schema.QueryPlan, available: list[str]) -> None:
-    """Give an activated dev.to source the primary subquery.
+def _ensure_opt_in_source_in_plan(
+    plan: schema.QueryPlan, available: list[str], source: str,
+) -> None:
+    """Give an activated off-by-default source (dev.to, V2EX) the primary subquery.
 
-    dev.to is off by default, so a host plan built from the default source
-    list never names it. Once tags or INCLUDE_SOURCES turn it on, activation
-    must not be a no-op.
+    These sources are off by default, so a plan built from the default source
+    list never names them. Once a flag or INCLUDE_SOURCES turns one on,
+    activation must not be a no-op.
     """
-    if "devto" not in available or not plan.subqueries:
+    if source not in available or not plan.subqueries:
         return
-    # A plan that already routes dev.to keeps its route: MAX_SOURCE_FETCHES
-    # allows one dev.to fetch, and a second route would spend it first.
-    if not any("devto" in subquery.sources for subquery in plan.subqueries):
-        plan.subqueries[0].sources.append("devto")
-    if "devto" not in plan.source_weights:
-        plan.source_weights["devto"] = _mean_source_weight(plan.source_weights)
+    # A plan that already routes the source keeps its route: MAX_SOURCE_FETCHES
+    # allows one fetch, and a second route would spend it first.
+    if not any(source in subquery.sources for subquery in plan.subqueries):
+        plan.subqueries[0].sources.append(source)
+    if source not in plan.source_weights:
+        plan.source_weights[source] = _mean_source_weight(plan.source_weights)
         plan.source_weights = planner._normalize_weights(plan.source_weights)
 
 
@@ -6748,12 +6926,15 @@ def _run_supplemental_searches(
     # never @-mentions them, so the two lanes reach disjoint sets.
     _name_lane = None
     cancel = config.get("_enrich_cancel")
-    supplemental_deadline = _research_deadline(config, x_api.LANE_BUDGET_SECONDS)
+    # Both supplemental budgets clamp to the run's recorded finalization cutoff:
+    # the lanes run after the main collection, so their own budget alone could
+    # outlive the window the raised X stream wait was capped to.
+    supplemental_deadline = _x_lane_deadline(config, x_api.LANE_BUDGET_SECONDS)
 
     if primary == "grok":
         # One budget shared by all three lanes, started here rather than per
         # lane: the point is to bound the total, not each part.
-        lane_deadline = _research_deadline(config, grok_x.LANE_BUDGET_SECONDS)
+        lane_deadline = _x_lane_deadline(config, grok_x.LANE_BUDGET_SECONDS)
 
         def _from_lane(hs: list, count: int, and_topic: bool = False) -> tuple[list, bool]:
             items, revoked = grok_x.search_handles(
@@ -7612,6 +7793,7 @@ def _retrieve_stream(*args, **kwargs) -> tuple[list[dict], dict]:
         "digg",
         "arxiv",
         "techmeme",
+        "news_rss",
         "trustpilot",
         "github",
     }
@@ -8141,7 +8323,9 @@ def _retrieve_stream_impl(
         return _mock_stream_results(source, subquery)
     if source == "grounding":
         return grounding.web_search(
-            subquery.search_query, date_range, config, backend=web_backend)
+            subquery.search_query, date_range, config, backend=web_backend,
+            include_news=freshness_mode == "strict_recent",
+        )
     if source == "jobs":
         # The company the topic resolved to, so a person's name searches the
         # board of the company they lead, starting from its official site.
@@ -8536,7 +8720,10 @@ def _retrieve_stream_impl(
         used_backend_auth_failed = False
         x_warnings: list[str] = []
         artifact: dict[str, Any] = {}
-        chain_deadline = _research_deadline(config, X_CHAIN_DEADLINE_SECONDS)
+        chain_deadline = _research_deadline(config, _x_chain_budget_seconds(config))
+        cutoff = config.get("_finalization_deadline")
+        if cutoff is not None:
+            chain_deadline = min(chain_deadline, cutoff)
         for i, backend in enumerate(chain):
             if _research_stopped(config) or time.monotonic() >= chain_deadline:
                 msg = "X chain budget exhausted (timed out or cancelled)"
@@ -8970,6 +9157,30 @@ def _retrieve_stream_impl(
         # Comment enrichment is deferred to _finalize_items_by_source so it
         # lands on the articles that survive relevance pruning.
         return items, _result_outcome_artifact(source, result)
+    if source == "v2ex":
+        relevance_topic = raw_topic or topic or subquery.search_query
+        result = v2ex.search_v2ex(
+            relevance_topic, from_date, to_date, depth=depth,
+            search_query=subquery.search_query,
+        )
+        items = v2ex.parse_v2ex_response(result, query=relevance_topic)
+        # Reply enrichment is deferred to _finalize_items_by_source so it
+        # lands on the topics that survive relevance pruning.
+        return items, _result_outcome_artifact(source, result)
+    if source == "juejin":
+        relevance_topic = raw_topic or topic or subquery.search_query
+        result = juejin.search_juejin(
+            relevance_topic, from_date, to_date, depth=depth,
+            search_query=subquery.search_query,
+        )
+        items = juejin.parse_juejin_response(result, query=relevance_topic)
+        # Comment enrichment is deferred to _finalize_items_by_source so it
+        # lands on the articles that survive relevance pruning.
+        if detail := result.get("partial_error"):
+            if items:
+                return items, _outcome_artifact(schema.PARTIAL, detail)
+            return items, _result_outcome_artifact(source, {"error": detail})
+        return items, _result_outcome_artifact(source, result)
     if source == "stocktwits":
         # Pass raw_topic so symbol detection sees the full topic, not the
         # narrowed per-subquery search_query (same rationale as reddit).
@@ -9033,6 +9244,22 @@ def _retrieve_stream_impl(
             techmeme.parse_techmeme_response(result, query=relevance_topic),
             _result_outcome_artifact(source, result),
         )
+    if source == "news_rss":
+        result = news_rss.search_news_rss(
+            subquery.search_query, from_date, to_date, depth=depth, config=config,
+        )
+        relevance_topic = raw_topic or topic or subquery.search_query
+        items = news_rss.parse_news_rss_response(result, query=relevance_topic)
+        artifact = _result_outcome_artifact(source, result)
+        if not artifact:
+            failure_summary = news_rss.summarize_fetch_failures(result)
+            if failure_summary:
+                if items:
+                    artifact = _outcome_artifact(schema.PARTIAL, failure_summary)
+                else:
+                    state, attempted = _classify_source_failure(SourceRunError(failure_summary))
+                    artifact = _outcome_artifact(state, failure_summary, attempted=attempted)
+        return items, artifact
     if source == "trustpilot":
         # Brand-shape gate keys off the stable research topic, not the narrowed
         # per-subquery search_query, so the company is detected consistently.
@@ -9195,17 +9422,63 @@ def _retrieve_stream_impl(
         )
     if source == "github":
         token = github.resolve_token(config.get("GITHUB_TOKEN"))
-        response = github.search_github(subquery.search_query, from_date, to_date, depth=depth, token=token)
+        deadline = config.get("_research_deadline")
+        stopped_fn = lambda: _research_stopped(config)
+        response = github.search_github(
+            subquery.search_query,
+            from_date,
+            to_date,
+            depth=depth,
+            token=token,
+            deadline=deadline,
+            stopped=stopped_fn,
+        )
         # Judge results against the stable research topic, not the narrowed
         # per-subquery search_query, as polymarket does above.
         relevance_topic = raw_topic or topic or subquery.search_query
         items = github.parse_github_response(response, topic=relevance_topic)
+        # Title-first search can return zero topical matches when the planner
+        # added extra keywords that appear only in issue bodies. Retry once
+        # across title and body only after a clean, non-error, non-empty core
+        # search while the run still has budget left so rate-limited, cancelled,
+        # or qualifier-only queries never double-fetch.
+        if (
+            not items
+            and not response.get("error")
+            and not _research_stopped(config)
+            and github.strip_search_qualifiers(github.extract_core_subject(subquery.search_query))
+        ):
+            fallback_response = github.search_github(
+                subquery.search_query,
+                from_date,
+                to_date,
+                depth=depth,
+                token=token,
+                title_only=False,
+                deadline=deadline,
+                stopped=stopped_fn,
+            )
+            fallback_items = github.parse_github_response(
+                fallback_response, topic=relevance_topic
+            )
+            if fallback_items or fallback_response.get("error"):
+                response = fallback_response
+                items = fallback_items
         # Note: an unauth rate-limit (response["error"]) is expected on the
         # tokenless anon tier and returns empty here rather than raising — github
         # is now always eligible, so raising would spam "github failed" on every
         # tokenless run. The condition is logged in github.search_github.
-        if token:
-            items = github.enrich_with_comments(items, depth=depth)
+        # Reserve a short return margin before _research_deadline so slow comment
+        # fetches never cause the stream collector to discard already-found issues.
+        comment_deadline = (deadline - 1.0) if deadline is not None else None
+        if token and items and not _research_stopped(config):
+            items = github.enrich_with_comments(
+                items, depth=depth, deadline=comment_deadline, stopped=stopped_fn, to_date=to_date,
+            )
+        if response.get("stopped_reason"):
+            state = schema.PARTIAL if items else health.TIMEOUT
+            detail = str(response.get("error") or response["stopped_reason"])
+            return items, _outcome_artifact(state, detail, attempted=True)
         return items, _result_outcome_artifact(source, response)
     if source == "pinterest":
         result = pinterest.search_pinterest(
@@ -9282,7 +9555,7 @@ def _mock_stream_results(source: str, subquery: schema.SubQuery) -> tuple[list[d
             {
                 "id": "mock1abc",
                 "title": f"Digg cluster about {subquery.search_query}",
-                "url": f"https://di.gg/ai/mock1abc-{slug}",
+                "url": f"https://digg.com/ai/mock1abc-{slug}",
                 "tldr": f"Curated cluster summarizing recent {subquery.search_query} discussion across the AI 1000.",
                 "author": "",
                 "date": dates.get_date_range(3)[0],
@@ -9306,7 +9579,7 @@ def _mock_stream_results(source: str, subquery: schema.SubQuery) -> tuple[list[d
             {
                 "id": "mock2def",
                 "title": f"Second Digg cluster on {subquery.search_query}",
-                "url": f"https://di.gg/ai/mock2def-{slug}",
+                "url": f"https://digg.com/ai/mock2def-{slug}",
                 "tldr": f"Another angle on {subquery.search_query}.",
                 "author": "",
                 "date": dates.get_date_range(8)[0],
@@ -9341,6 +9614,22 @@ def _mock_stream_results(source: str, subquery: schema.SubQuery) -> tuple[list[d
                 "engagement": {},
                 "relevance": 0.83,
                 "why_relevant": "Mock Techmeme headline",
+            },
+        ],
+        "news_rss": [
+            {
+                "id": f"nr-{slug}-1",
+                "title": f"Mainstream coverage highlights major developments around {subquery.search_query}",
+                "summary": f"Reporting across multiple national outlets examines recent milestones for {subquery.search_query}.",
+                "url": f"https://www.reuters.com/world/{slug}-developments",
+                "publisher": "Reuters",
+                "publisher_domain": "reuters.com",
+                "date": dates.get_date_range(2)[0],
+                "cluster_count": 3,
+                "cluster_outlets": ["Reuters", "Bloomberg", "Associated Press"],
+                "rss_source": "google-news+bing-news",
+                "relevance": 0.86,
+                "why_relevant": "Reuters · 3 outlets · google-news+bing-news",
             },
         ],
         "dripstack": [

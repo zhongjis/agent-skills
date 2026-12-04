@@ -8,6 +8,9 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from contextlib import nullcontext
+from dataclasses import replace
+from threading import Event
 
 from . import (
     categories, competitors, entity_extract, http, jobs_story, log, polymarket, providers, query, relevance,
@@ -24,12 +27,15 @@ HOST_PLAN_BACKFILL_SOURCES = (
     "digg",
     "arxiv",
     "techmeme",
+    "news_rss",
     "bluesky",
     "truthsocial",
     "stocktwits",
     "linkedin",
     "dripstack",
     "devto",
+    "v2ex",
+    "juejin",
     "telegram",
     "trustpilot",
 )
@@ -162,6 +168,8 @@ SOURCE_CAPABILITIES = {
     "instagram": {"video", "video_shortform", "social"},
     "hackernews": {"discussion", "link"},
     "devto": {"discussion", "link", "reference"},
+    "v2ex": {"discussion"},
+    "juejin": {"discussion", "link", "reference"},
     "bluesky": {"discussion", "social"},
     "truthsocial": {"discussion", "social"},
     "linkedin": {"discussion", "social"},
@@ -171,6 +179,7 @@ SOURCE_CAPABILITIES = {
     "digg": {"discussion", "social", "link"},
     "arxiv": {"reference", "analysis", "link"},
     "techmeme": {"discussion", "link", "reference"},
+    "news_rss": {"discussion", "link", "reference"},
     "trustpilot": {"reference", "company_signal", "social"},
     "amazon": {"reference", "company_signal", "product_signal"},
     "meta_ads": {"reference", "company_signal", "product_signal"},
@@ -514,6 +523,8 @@ def plan_query(
     model: str | None,
     context: str = "",
     internal_subrun: bool = False,
+    deadline: float | None = None,
+    cancel: Event | None = None,
 ) -> schema.QueryPlan:
     """Create a query plan. Comparison queries with extractable entities use a
     deterministic plan; other intents prefer the configured reasoning provider.
@@ -540,7 +551,12 @@ def plan_query(
         prompt += f"\n\nCurrent context (from web search): {context}"
     if provider and model:
         try:
-            raw = provider.generate_json(model, prompt)
+            budget = (
+                provider.request_budget(deadline, cancel, attempts=2)
+                if deadline is not None else nullcontext()
+            )
+            with budget:
+                raw = provider.generate_json(model, prompt)
             plan = _sanitize_plan(
                 raw, topic, available_sources, requested_sources, depth,
             )
@@ -696,10 +712,12 @@ def _sanitize_source_weights(
     else:
         default_weight = 1.0
     for source in eligible_sources:
-        source_weights.setdefault(source, default_weight)
+        weight = default_weight * 0.6 if source == "news_rss" else default_weight
+        source_weights.setdefault(source, weight)
     if intent_hint in DEFAULT_INTENT_CAPABILITIES and depth != "quick":
         for source in _default_sources_for_intent(intent_hint, eligible_sources):
-            source_weights.setdefault(source, default_weight)
+            weight = default_weight * 0.6 if source == "news_rss" else default_weight
+            source_weights.setdefault(source, weight)
     return _normalize_weights(source_weights)
 
 
@@ -743,12 +761,23 @@ def _sanitize_plan(
     )
 
     subqueries: list[schema.SubQuery] = []
-    for index, subquery in enumerate((raw.get("subqueries") or [])[:_max_subqueries(intent_hint, topic)], start=1):
+    raw_subqueries = raw.get("subqueries")
+    if not isinstance(raw_subqueries, list):
+        raw_subqueries = []
+    max_subqueries = _max_subqueries(intent_hint, topic)
+    # Only usable subqueries count against the cap; an external lane can be
+    # unavailable under the current configuration or source selection.
+    for index, subquery in enumerate(raw_subqueries, start=1):
         if not isinstance(subquery, dict):
             continue
-        sources = [source for source in subquery.get("sources") or [] if source in source_weights]
+        raw_sources = subquery.get("sources")
+        sources = [
+            source for source in raw_sources
+            if isinstance(source, str) and source in source_weights
+        ] if isinstance(raw_sources, list) else []
         if requested:
             sources = [source for source in sources if source in requested]
+        sources = list(dict.fromkeys(sources))
         if not sources:
             if honor_plan_sources:
                 label = str(subquery.get("label") or f"q{index}")
@@ -762,19 +791,32 @@ def _sanitize_plan(
             sources = list(source_weights)
         if not sources:
             continue
-        search_query = str(subquery.get("search_query") or "").strip()
-        ranking_query = str(subquery.get("ranking_query") or "").strip()
+        search_query = subquery.get("search_query")
+        ranking_query = subquery.get("ranking_query")
+        if not isinstance(search_query, str) or not isinstance(ranking_query, str):
+            continue
+        search_query = search_query.strip()
+        ranking_query = ranking_query.strip()
         if not search_query or not ranking_query:
             continue
+        raw_weight = subquery.get("weight")
+        try:
+            weight = float(raw_weight or 1.0)
+        except (TypeError, ValueError, OverflowError):
+            weight = 1.0
+        if not math.isfinite(weight):
+            weight = 1.0
         subqueries.append(
             schema.SubQuery(
                 label=str(subquery.get("label") or f"q{index}").strip() or f"q{index}",
                 search_query=search_query,
                 ranking_query=ranking_query,
                 sources=sources,
-                weight=max(0.05, float(subquery.get("weight") or 1.0)),
+                weight=max(0.05, weight),
             )
         )
+        if len(subqueries) == max_subqueries:
+            break
     if (
         depth != "quick"
         and subqueries
@@ -813,12 +855,15 @@ def _sanitize_plan(
         hints = polymarket_hints(raw.get("polymarket_hints"))
     except ValueError:
         hints = None
+    notes = raw.get("notes")
+    if not isinstance(notes, list):
+        notes = []
     return schema.QueryPlan(
         intent=intent,
         freshness_mode=freshness_mode,
         cluster_mode=cluster_mode,
         raw_topic=topic,
-        subqueries=_normalize_subquery_weights(
+        subqueries=_normalize_subquery_weights(_unique_subquery_labels(
             _trim_subqueries_for_depth(
                 subqueries,
                 intent,
@@ -827,14 +872,31 @@ def _sanitize_plan(
                 requested_sources=requested_sources,
                 honor_plan_sources=honor_plan_sources,
             )
-        ),
+        )),
         source_weights=source_weights,
-        notes=[str(note).strip() for note in raw.get("notes") or [] if str(note).strip()]
+        notes=[note.strip() for note in notes if isinstance(note, str) and note.strip()]
         + (_enablement_notes(topic) if not honor_plan_sources and intent == "how_to" and _is_enablement(topic) else []),
         person_identity_anchors=[a.strip() for a in anchors if _is_identity_anchor(a)],
         polymarket_hints=hints,
         jobs_queries=jobs_story.clean_terms(raw.get("jobs_queries")),
     )
+
+
+def _unique_subquery_labels(subqueries: list[schema.SubQuery]) -> list[schema.SubQuery]:
+    # Retrieval, ranking, and provenance use the label as a stream key.
+    reserved = {query.label for query in subqueries}
+    used: set[str] = set()
+    out = []
+    for query in subqueries:
+        if query.label in used:
+            suffix = 2
+            while f"{query.label}-{suffix}" in reserved:
+                suffix += 1
+            query = replace(query, label=f"{query.label}-{suffix}")
+            reserved.add(query.label)
+        used.add(query.label)
+        out.append(query)
+    return out
 
 
 def _normalize_subquery_weights(subqueries: list[schema.SubQuery]) -> list[schema.SubQuery]:
@@ -1239,6 +1301,8 @@ def _default_cluster_mode(intent: str) -> str:
 
 def _default_source_weights(intent: str, sources: list[str]) -> dict[str, float]:
     base = {source: 1.0 for source in sources}
+    if "news_rss" in base:
+        base["news_rss"] = 0.75 if intent == "breaking_news" else 0.55
     if intent == "prediction":
         for source, bonus in {"polymarket": 2.5, "x": 1.3}.items():
             if source in base:
