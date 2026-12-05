@@ -29,7 +29,8 @@ const print=(v)=>console.log(JSON.stringify(v));
 const fault=process.env.AGENT_FAULT;
 if(cmd==='ls') {
  const pair=args.includes('--label')?val('--label'):undefined;
- print({terminals:state.filter(t=>!pair||Object.entries(t.labels).some(([k,v])=>`${k}=${v}`===pair)).map(t=>({...t,status:t.status.state}))});
+ // Real hc 0.1.23 ls: filters on labels but omits labels, argv, the status object and exit_code; hc get has them.
+ print({terminals:state.filter(t=>!pair||Object.entries(t.labels).some(([k,v])=>`${k}=${v}`===pair)).map(({address,name,cwd,parent,state,status,turn})=>({address,name,cwd,parent,state,status:status.state,turn}))});
 } else if(cmd==='get') {
  if(!term) fail('no such terminal',3);
  if(fault==='vanish' && term.delivered) fail('vanished',3);

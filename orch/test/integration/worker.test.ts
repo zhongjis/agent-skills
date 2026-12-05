@@ -49,6 +49,13 @@ test('worker start refuses a duplicate while a live agent holds the task', t => 
   assert.equal(f.calls('run').length, 1);
 });
 
+test('worker start refuses a live agent bound to the task only by its launch ORCH_BEAD', t => {
+  const f = setup(t);
+  f.save(f.terminal('w-elsewhere', f.task));
+  assert.match(f.start([], {}, 1).stderr, /agent_live: w-elsewhere/);
+  assert.equal(f.calls('run').length, 0);
+});
+
 test('worker start runs the host check and refuses a worker terminal', t => {
   const f = setup(t);
   assert.match(f.start([], { T3_MCP_URL: 'http://t3.invalid' }, 1).stderr, /T3 Code/);

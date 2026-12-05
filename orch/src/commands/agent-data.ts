@@ -68,7 +68,9 @@ export async function maybeTerminal(target: string): Promise<Terminal | undefine
 export async function fleet(label?: string): Promise<readonly Terminal[]> {
   const raw: unknown = JSON.parse(await hc(['ls', '--all', ...(label ? ['--label', label] : []), '--json']));
   if (!object(raw) || !Array.isArray(raw['terminals'])) refuse('invalid hc terminal list');
-  return raw['terminals'].map(terminal);
+  // hc ls omits labels, argv and the status app; only hc get returns the full record. Skip terminals removed since the list.
+  const listed = raw['terminals'].map(terminal);
+  return (await Promise.all(listed.map(t => maybeTerminal(t.address)))).filter(t => t !== undefined);
 }
 export function argvParts(argv: readonly string[]) {
   let i = basename(argv[0] ?? '') === 'env' ? 1 : 0;
