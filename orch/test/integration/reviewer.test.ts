@@ -158,3 +158,74 @@ test('reviewer round and close refuse a review bead that points at a worker chec
   assert.equal(f.git(f.wt, 'symbolic-ref', '--short', 'HEAD'), 'feature');
   assert.equal(f.show(out.review).status, 'in_progress');
 });
+
+function reported(f: ReturnType<typeof setup>, out: { review: string; name: string; head: string }, notes?: string) {
+  if (notes !== undefined) f.bd(['update', out.review, '--notes', notes]);
+  f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head}`, '--actor', out.name]);
+}
+
+test('reviewer findings keep nested axis headings and stop at the next same-level heading', t => {
+  const f = setup(t);
+  const out = JSON.parse(f.start().stdout);
+  reported(f, out, '## Findings\n### Correctness\n- M1 [MAJOR] stale cache\n### Tests\n- N1 [MINOR] gap\n## Summary\nignored');
+  const text = f.run(['reviewer', 'findings', out.review]).stdout;
+  assert.match(text, /M1 \[MAJOR\] stale cache/);
+  assert.match(text, /N1 \[MINOR\] gap/);
+  assert.doesNotMatch(text, /ignored/);
+});
+
+test('reviewer findings name the missing notes and keep No findings. for an empty section', t => {
+  const f = setup(t);
+  const out = JSON.parse(f.start().stdout);
+  reported(f, out);
+  const text = f.run(['reviewer', 'findings', out.review]).stdout;
+  assert.match(text, new RegExp(`no notes recorded on ${out.review}`));
+  assert.doesNotMatch(text, /No findings/);
+  f.bd(['update', out.review, '--notes', '## Findings\n\n## Summary\nall fine']);
+  assert.equal(f.run(['reviewer', 'findings', out.review]).stdout.trim(), 'No findings.');
+});
+
+function secondRound(f: ReturnType<typeof setup>, rewrite: boolean, flags: readonly string[] = [], status = 0) {
+  const first = JSON.parse(f.start().stdout);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, status: { state: 'idle', app: 'codex' } });
+  if (rewrite) f.git(f.wt, 'commit', '--amend', '--allow-empty', '-qm', 'rebased change');
+  else f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
+  const head = f.git(f.wt, 'rev-parse', 'HEAD');
+  return { first, head, result: f.run(['reviewer', 'round', first.review, '--target', head, ...flags], f.env, status) };
+}
+
+test('reviewer round designs carry exactly one pinned range and one report footer', t => {
+  const f = setup(t);
+  const { first, head, result } = secondRound(f, false);
+  const next = JSON.parse(result.stdout);
+  const design: string = f.show(next.review).design;
+  assert.equal(design.match(/Pinned range/g)?.length, 1);
+  assert.equal(design.match(/Report done at/g)?.length, 1);
+  assert.match(design, new RegExp(`${first.head}\\.\\.${head}`));
+  assert.match(design, new RegExp(`Report done at ${head}`));
+  assert.match(f.show(first.review).design, /bd show .* --json \| jq/);
+});
+
+test('reviewer round --repin continues the chain with the full range after a rewrite', t => {
+  const f = setup(t);
+  const { first, head, result } = secondRound(f, true, ['--repin']);
+  const next = JSON.parse(result.stdout);
+  const bead = f.show(next.review);
+  const base = f.show(first.review).metadata.review_from;
+  assert.equal(bead.metadata.round, 2);
+  assert.equal(bead.metadata.review_head, head);
+  assert.equal(bead.metadata.review_from, base);
+  assert.equal(bead.design.match(/Pinned range/g)?.length, 1);
+  assert.match(bead.design, new RegExp(`${base}\\.\\.${head}`));
+  assert.match(bead.design, /range-diff/);
+  assert.equal(f.show(first.review).status, 'closed');
+});
+
+test('reviewer round without --repin names it when the head was rewritten', t => {
+  const f = setup(t);
+  const { first, result } = secondRound(f, true, [], 1);
+  assert.match(result.stderr, /not_ancestor.*--repin/);
+  assert.equal(f.show(first.review).status, 'in_progress');
+});

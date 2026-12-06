@@ -17,7 +17,7 @@ if (process.argv[1].endsWith('pr-wait')) {
 } else if (a[0] === 'pr' && a[1] === 'view') {
   out({url,baseRefName:p.branch,state:p.state,headRefOid:p.head,mergeCommit:merged?{oid:p.sha}:null,mergedAt:merged?p.at:null,isDraft:false,mergeable:'MERGEABLE',mergeStateStatus:'CLEAN',autoMergeRequest:null,reviewDecision:'APPROVED'});
 } else if(a.some(v=>v.includes('/git/ref/heads/'))) out({object:{sha:db.tip}});
-else if(a.some(v=>v.includes('/contents/'))) process.stdout.write(db.yaml);
+else if(a.some(v=>v.includes('/contents/'))) { const c=a.find(v=>v.includes('/contents/')); process.stdout.write(db.files?.[decodeURIComponent(c.split('/contents/')[1].split('?')[0])] ?? db.yaml); }
 else if(a.some(v=>v.includes('/jobs?'))) out([{total_count:db.jobs.length,jobs:db.jobs}]);
 else if(a.some(v=>v.includes('/actions/runs?'))) {
   out([{total_count:db.runs.length,workflow_runs:db.runs}]);
@@ -66,7 +66,9 @@ test('push deployment waits for the bound run and all environment jobs, includin
   const f = setup(t,workflow), ctx = f.context(); f.db.prs[1].state = 'MERGED'; f.write();
   const pr = await readPr(ctx.url);
   assert.equal(await inspectRelease(ctx, pr),'pending');
-  assert.equal(await inspectRelease(ctx, {...pr,mergedAt:Date.now()-610_000}),'not-deployed');
+  // No run is missing evidence: it stays pending and holds at the hour instead of counting as not deployed.
+  assert.equal(await inspectRelease(ctx, {...pr,mergedAt:Date.now()-610_000}),'pending');
+  assert.equal(await inspectRelease(ctx, {...pr,mergedAt:Date.now()-3_600_001}),'held');
   f.db.runs = [{path,id:7,head_sha:f.root,status:'completed',conclusion:'success'}]; f.write();
   assert.equal(await inspectRelease(ctx,pr),'pending'); // older deploy is not proof
   f.db.runs = [{path,id:8,head_sha:f.tip,status:'in_progress',conclusion:null}]; f.write();
@@ -83,4 +85,20 @@ test('push deployment waits for the bound run and all environment jobs, includin
   f.db.runs.unshift({path,id:9,head_sha:f.tip,status:'completed',conclusion:'skipped'});
   f.db.jobs[2] = {name:'Ship linux',status:'completed',conclusion:'failure'}; f.write();
   assert.equal(await inspectRelease(ctx,pr),'held'); // a different skipped build cannot clear this failure
+});
+
+test('a push workflow that calls a local reusable workflow with an environment waits for that deploy', async t => {
+  const caller = 'on:\n  push:\n    branches: [main]\njobs:\n  verify:\n    uses: ./.github/workflows/verify.yml\n  app:\n    needs: verify\n    uses: ./.github/workflows/railway-app.yml\n';
+  const f = setup(t, caller), ctx = f.context(); f.db.prs[1].state = 'MERGED';
+  Object.assign(f.db, { files: {
+    '.github/workflows/verify.yml': 'on: workflow_call\njobs:\n  test:\n    runs-on: linux\n',
+    '.github/workflows/railway-app.yml': 'on: workflow_call\njobs:\n  deploy:\n    environment: runtime-production\n    runs-on: linux\n',
+  } });
+  f.db.runs = [{path,id:5,head_sha:f.sha,status:'in_progress',conclusion:null}];
+  f.db.jobs = [{name:'verify / test',status:'completed',conclusion:'success'},{name:'app / deploy',status:'in_progress',conclusion:null}]; f.write();
+  const pr = await readPr(ctx.url);
+  assert.equal(await inspectRelease(ctx, pr), 'pending');
+  f.db.runs = [{path,id:5,head_sha:f.sha,status:'completed',conclusion:'success'}];
+  f.db.jobs[1] = {name:'app / deploy',status:'completed',conclusion:'success'}; f.write();
+  assert.equal(await inspectRelease(ctx, pr), 'deployed');
 });

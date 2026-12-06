@@ -47,22 +47,34 @@ async function pages(endpoint: string, key: string, options: RunOptions): Promis
 }
 
 const workflowPath = (path: unknown): path is string => typeof path === 'string' && /^\.github\/workflows\/[^/\x00]+\.ya?ml$/.test(path);
-async function definition(source: { readonly repo: string; readonly path: string; readonly sha: string }, options: RunOptions) {
+type Definition = { readonly on: unknown; readonly environments: readonly { readonly id: string; readonly name: string; readonly environment: string }[]; readonly otherJobs: readonly string[] };
+async function definition(source: { readonly repo: string; readonly path: string; readonly sha: string }, options: RunOptions, depth = 0): Promise<Definition> {
   const path = source.path.split('/').map(encodeURIComponent).join('/');
   const text = await gh(['api', '-H', 'Accept: application/vnd.github.raw+json', `repos/${source.repo}/contents/${path}?ref=${source.sha}`], options);
   const workflow = json(await run('yq', ['-p', 'yaml', '-o', 'json', '.', '-'], { ...options, input: text }), 'workflow YAML');
   if (!object(workflow) || !object(workflow['jobs'])) invalid(`invalid workflow ${source.path}`);
   const otherJobs: string[] = [];
-  const environments = Object.entries(workflow['jobs']).flatMap(([id, job]) => {
+  const environments: { id: string; name: string; environment: string }[] = [];
+  for (const [id, job] of Object.entries(workflow['jobs'])) {
     if (!object(job)) invalid(`invalid job ${id}`);
     if (job['name'] !== undefined && typeof job['name'] !== 'string') invalid(`invalid job name ${id}`);
     const name = job['name'] ?? id;
-    if (!Object.hasOwn(job, 'environment')) { otherJobs.push(name); return []; }
+    // A job calling a local reusable workflow deploys when the callee does; GitHub names its jobs "<caller> / <callee>".
+    const uses = typeof job['uses'] === 'string' ? job['uses'].replace(/^\.\//, '') : '';
+    if (!Object.hasOwn(job, 'environment') && workflowPath(uses)) {
+      if (depth >= 4) invalid(`reusable workflow nesting too deep at ${uses}`);
+      const callee = await definition({ ...source, path: uses }, options, depth + 1);
+      const [first] = callee.environments;
+      if (first) environments.push({ id, name, environment: first.environment });
+      else otherJobs.push(name);
+      continue;
+    }
+    if (!Object.hasOwn(job, 'environment')) { otherJobs.push(name); continue; }
     const value = job['environment'];
     const environment = object(value) ? value['name'] : value;
     if (typeof environment !== 'string' || !environment) invalid(`invalid environment on ${id}`);
-    return [{ id, name, environment }];
-  });
+    environments.push({ id, name, environment });
+  }
   return { on: workflow['on'], environments, otherJobs };
 }
 
@@ -214,7 +226,8 @@ export async function inspectRelease(options: Probe, pr: Merged): Promise<Releas
       // A skipped successor never proves the actual merge's deploy was skipped.
       if (outcome !== 'not-deployed') newer ??= outcome;
     }
-    outcomes.push(exact ?? newer ?? (age >= 600_000 ? 'not-deployed' : waiting));
+    // No run yet is missing evidence, not proof of no deploy: wait, then hold at the hour.
+    outcomes.push(exact ?? newer ?? waiting);
   }
   return outcomes.includes('held') ? 'held' : outcomes.includes('pending') ? 'pending' : outcomes.includes('not-deployed') ? 'not-deployed' : 'deployed';
 }

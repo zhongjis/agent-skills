@@ -48,11 +48,13 @@ export async function task(args: readonly string[]): Promise<void> {
       file: { type: 'string' }, task: { type: 'string', multiple: true }, kind: { type: 'string' },
       flags: { type: 'string' }, 'flags-file': { type: 'string' },
     } });
-    if (!values.file) usage(`orch task ${verb} --file <path|->${verb === 'add' ? ' [--key <slug>]' : ''}`);
+    if (!values.file) usage(`orch task ${verb} --file <path|->${verb === 'add' ? ' [--key <slug>]' : ''}${verb === 'follow-up' ? '  (file: "# Title" line, then the gap, its size and area)' : ''}`);
     const body = await readInput(values.file);
     const doc = sections(body);
     const key = slug(doc.title);
-    if (!doc.title || (verb !== 'add' && !key)) usage('file needs # Title');
+    if (!doc.title || (verb !== 'add' && !key)) usage(verb === 'follow-up'
+      ? 'file needs a "# Title" first line, then the gap, its size and area (for example under "## Description")'
+      : 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections');
     if (verb === 'follow-up') {
       const terminal = hostTerminal();
       if (!await isWorkerTerminal(terminal)) throw new CommandError('role_denied: follow-up requires a worker terminal');
@@ -68,7 +70,7 @@ export async function task(args: readonly string[]): Promise<void> {
     await requireOrchestrator();
     if (verb === 'add') {
       const explicitKey = typeof values['key'] === 'string' ? values['key'] : undefined;
-      if (explicitKey !== undefined && !isDispatchKey(explicitKey)) usage(`--key must be a slug of at most ${dispatchKeyLimit} characters`);
+      if (explicitKey !== undefined && !isDispatchKey(explicitKey)) usage(`--key must be a lowercase slug (a-z, 0-9, - and _) of at most ${dispatchKeyLimit} characters, e.g. a2a-885`);
       if (explicitKey === undefined && !key) usage('file needs # Title');
       const boundary = key.lastIndexOf('-', dispatchKeyLimit);
       const dispatchKey = explicitKey ?? (key.length <= dispatchKeyLimit ? key : key.slice(0, boundary > 0 ? boundary : dispatchKeyLimit));

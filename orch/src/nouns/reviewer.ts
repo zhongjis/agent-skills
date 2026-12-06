@@ -29,6 +29,9 @@ async function commit(cwd: string, ref: string): Promise<string> {
   catch (error) { if (error instanceof CommandError) refused(`not a commit: ${ref}`); throw error; }
 }
 
+/** orch regenerates the pinned-range and report-footer lines each round; stored briefs never carry them. */
+const withoutGenerated = (text: string): string => text.split('\n').filter((line) => !/^(Pinned range: |Report done at )/.test(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
 type Review = {
   readonly bead: IntakeBead; readonly name: string; readonly head: string; readonly from: string; readonly round: number;
   readonly worktree: string; readonly repo: string; readonly task: string; readonly brief: string;
@@ -42,7 +45,7 @@ async function review(id: BeadId, owner?: TerminalId): Promise<Review> {
   const name = /^r-/.test(bead.assignee) ? bead.assignee : field(m, 'review_agent');
   if (!head || !sha.test(head) || !worktree || !repo || !/^r-/.test(name)) refused(`${id} is not a review bead`);
   if (owner && m['session'] !== owner) refused(`review ${id} belongs to session ${String(m['session'])}`);
-  return { bead, name, head, from, worktree, repo, round: Number(m['round'] ?? 1), task: field(m, 'review_task'), brief: field(m, 'review_brief') || bead.design };
+  return { bead, name, head, from, worktree, repo, round: Number(m['round'] ?? 1), task: field(m, 'review_task'), brief: withoutGenerated(field(m, 'review_brief') || bead.design) };
 }
 
 /** The checkout must be a detached worktree of the repo that no task records: never a worker's checkout or branch. */
@@ -128,7 +131,7 @@ async function confirmReviewLaunch(address: TerminalId, l: Launch) {
 async function launchReviewer(r: { readonly name: string; readonly worktree: string; readonly kind: string; readonly bead: BeadId; readonly design: string; readonly model?: string }, owner: TerminalId): Promise<{ readonly address: TerminalId; readonly prompt: string }> {
   const l: Launch = { name: r.name, cwd: r.worktree, kind: r.kind, bead: r.bead };
   await launchGuards(l, owner);
-  const prompt = bootstrap(`Load the orchestrate-worker skill, run bd prime, run bd show ${r.bead}, and review per its design. Read its latest event=re-instructed comment with agent=${r.name} in bd comments ${r.bead} for any later instructions.`, r.design, l);
+  const prompt = bootstrap(`Load the orchestrate-worker skill, run bd prime, run bd show ${r.bead}, and review per its design. Read its latest event=re-instructed comment with agent=${r.name} in bd comments ${r.bead}, if any. Later instructions arrive as new messages; never poll the bead for them.`, r.design, l);
   const address = await launch(l, owner, prompt);
   const result = await confirmReviewLaunch(address, l);
   await record(r.bead, owner, `event=dispatched agent=${r.name} terminal=${address} worktree=${r.worktree} kind=${r.kind} result=${result}`);
@@ -138,10 +141,11 @@ async function launchReviewer(r: { readonly name: string; readonly worktree: str
   return { address, prompt };
 }
 
-function taskBrief(task: IntakeBead, scope: { readonly from: string; readonly head: string; readonly size: unknown; readonly worktree: string }): string {
+const rangeLine = (range: string, worktree: string, size: unknown) => `Pinned range: ${range} in ${worktree}; size ${JSON.stringify(size)}.`;
+
+function taskBrief(task: IntakeBead): string {
   return [
-    `Review ${task.id} (${task.ref || 'the task bead is the authority'}), author ${task.assignee}. Read the task definition and acceptance criteria with bd show ${task.id}.`,
-    `Pinned range: ${scope.from}..${scope.head} in ${scope.worktree}; size ${JSON.stringify(scope.size)}.`,
+    `Review ${task.id} (${task.ref || 'the task bead is the authority'}), author ${task.assignee}. Read the task definition and acceptance criteria with bd show ${task.id} --json | jq '.[0] | {title, description, acceptance_criteria, design}' (never the human bd show, which dumps every comment).`,
     'Load $skill:axis-review. Review only: no edits, commits or remote comments. Record findings under Findings in this bead’s notes; tag pre-existing issues fix-here, widen, or ticket.',
   ].join('\n');
 }
@@ -184,7 +188,7 @@ async function start(args: readonly string[]): Promise<void> {
   const worktree = join(root, name);
   await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', worktree, head], { cwd: repo });
   await detachedCheckout(repo, worktree);
-  let from = '', design = brief;
+  let from = '', size: unknown = undefined, body = withoutGenerated(brief);
   if (task) {
     const base = field(task.metadata, 'base').replace(/@[0-9a-f]{40}$/, '') || refused(`${task.id} records no base`);
     const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
@@ -192,13 +196,14 @@ async function start(args: readonly string[]): Promise<void> {
       const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [worktree, '--base', base, '--head', head, '--out', out]), 'review-diff');
       if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !object(scope['size'])) refused('review-diff returned no range');
       from = scope['from'];
-      design = [taskBrief(task, { from, head, size: scope['size'], worktree }), brief].filter(Boolean).join('\n\n');
+      size = scope['size'];
+      body = [taskBrief(task), body].filter(Boolean).join('\n\n');
     } finally { await rm(out, { recursive: true, force: true }); }
   }
-  design = `${design}\n\n${footer(head)}`;
+  const design = [body, task ? rangeLine(`${from}..${head}`, worktree, size) : '', footer(head)].filter(Boolean).join('\n\n');
   const bead = await createReview({ title: `Review ${task?.id ?? head.slice(0, 12)} round 1`, design, owner, metadata: {
-    session: owner, review_head: head, review_from: from, round: 1, worktree, repo, reviewer: chosen.kind, model: chosen.family, review_agent: name,
-    review_brief: brief || design, ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
+    session: owner, review_head: head, review_from: from, round: 1, review_base: from, worktree, repo, reviewer: chosen.kind, model: chosen.family, review_agent: name,
+    review_brief: body, ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
   await bd(['update', bead, '--claim', '--actor', name]);
   if (task) await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${Number(task.metadata['review_round'] ?? 0) + 1}`]);
   const { address } = await launchReviewer({ name, worktree, kind: chosen.kind, bead, design, ...(chosen.model ? { model: chosen.model } : {}) }, owner);
@@ -208,14 +213,21 @@ async function start(args: readonly string[]): Promise<void> {
 const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Read its design with bd show ${bead}, then read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
 async function round(args: readonly string[]): Promise<void> {
-  const { values, positionals } = parse(args, { target: { type: 'string' } }, 1);
-  if (!positionals[0] || !values.target) usage('usage: orch reviewer round <review> --target <commit>');
+  const { values, positionals } = parse(args, { target: { type: 'string' }, repin: { type: 'boolean' } }, 1);
+  if (!positionals[0] || !values.target) usage('usage: orch reviewer round <review> --target <commit> [--repin]');
   const owner = await requireOrchestrator();
   const prev = await review(beadId(positionals[0]), owner);
   if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`);
   const head = await commit(prev.worktree, values.target);
+  let rewritten = false;
   try { await git(['--no-replace-objects', 'merge-base', '--is-ancestor', prev.head, head], { cwd: prev.worktree }); }
-  catch (error) { if (error instanceof CommandError && error.code === 1) refused(`not_ancestor: ${prev.head} is not an ancestor of ${head}`); throw error; }
+  catch (error) {
+    if (!(error instanceof CommandError && error.code === 1)) throw error;
+    if (!values.repin) refused(`not_ancestor: ${prev.head} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the full range`);
+    rewritten = true;
+  }
+  // A rewritten branch re-pins the full base..head range; the round number (the cap) continues.
+  const base = rewritten ? (await git(['--no-replace-objects', 'merge-base', field(prev.bead.metadata, 'review_base') || (prev.round === 1 ? prev.from : '') || refused(`${prev.bead.id} records no review base; start a new review`), head], { cwd: prev.worktree })).trim() : prev.head;
   const term = await maybeTerminal(prev.name);
   if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`);
   if (term?.state === 'live' && term.status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`);
@@ -223,16 +235,19 @@ async function round(args: readonly string[]): Promise<void> {
   await slot(owner);
   if (prev.bead.status !== 'closed') await bd(['close', prev.bead.id, '--actor', prev.name]);
   const n = prev.round + 1;
-  const design = `Incremental review round ${n}: review only ${prev.head}..${head}; earlier rounds covered up to ${prev.head}.\n\n${prev.brief}\n\n${footer(head)}`;
+  const lead = rewritten
+    ? `Review round ${n}: the branch was rewritten since ${prev.head}. Review the full range again and compare with git range-diff ${prev.head}...${head}.`
+    : `Incremental review round ${n}: review only ${base}..${head}; earlier rounds covered up to ${prev.head}.`;
+  const design = [lead, prev.brief, `Pinned range: ${base}..${head} in ${prev.worktree}.`, footer(head)].filter(Boolean).join('\n\n');
   const bead = await createReview({ title: `Review ${prev.task || head.slice(0, 12)} round ${n}`, design, owner,
-    metadata: { ...prev.bead.metadata, review_head: head, review_from: prev.head, round: n, review_previous: prev.bead.id } });
+    metadata: { ...prev.bead.metadata, review_head: head, review_from: base, round: n, review_previous: prev.bead.id } });
   await bd(['update', bead, '--claim', '--actor', prev.name]);
   await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
   if (prev.task) {
     const task = await show(beadId(prev.task));
     await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${Number(task.metadata['review_round'] ?? 0) + 1}`]);
   }
-  const scope = `Review scope for this round (supersedes any scope in the following instructions): ${prev.head}..${head}`;
+  const scope = `Review scope for this round (supersedes any scope in the following instructions): ${base}..${head}`;
   let address: TerminalId;
   if (term?.state === 'live') {
     await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
@@ -263,12 +278,18 @@ async function round(args: readonly string[]): Promise<void> {
     }
   }
   await stamp(address, 're-instructed');
-  console.log(JSON.stringify({ review: bead, name: prev.name, address, head, from: prev.head }));
+  console.log(JSON.stringify({ review: bead, name: prev.name, address, head, from: base }));
 }
 
+/** The Findings section ends at the next heading of the same or higher level; a plain `Findings:` line ends at any heading. */
 function findingsOf(notes: string): string {
-  const section = /^#{0,6}\s*Findings:?\s*$/im.exec(notes);
-  return (section ? notes.slice(section.index + section[0].length).split(/^#{1,6}\s/m)[0] ?? '' : notes).trim();
+  const lines = notes.split('\n');
+  const at = lines.findIndex((line) => /^(#{1,6})?\s*Findings:?\s*$/i.test(line));
+  if (at < 0) return notes.trim();
+  const level = /^#*/.exec(lines[at] ?? '')?.[0].length || 7;
+  const rest = lines.slice(at + 1);
+  const end = rest.findIndex((line) => { const h = /^(#{1,6})\s/.exec(line); return h !== null && (h[1] ?? '').length <= level; });
+  return (end < 0 ? rest : rest.slice(0, end)).join('\n').trim();
 }
 
 async function findings(args: readonly string[]): Promise<void> {
@@ -291,7 +312,9 @@ async function findings(args: readonly string[]): Promise<void> {
   }
   const rows: unknown = JSON.parse(await bd(['show', '--json', '--', r.bead.id]));
   const row: unknown = Array.isArray(rows) ? rows[0] : undefined;
-  console.log(findingsOf(object(row) ? str(row['notes']) : '') || 'No findings.');
+  const notes = object(row) ? str(row['notes']).trim() : '';
+  if (!notes) { console.log(`no notes recorded on ${r.bead.id}; read its done report with bd comments ${r.bead.id}`); return; }
+  console.log(findingsOf(notes) || 'No findings.');
 }
 
 async function close(args: readonly string[]): Promise<void> {

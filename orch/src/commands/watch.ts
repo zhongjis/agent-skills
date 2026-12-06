@@ -6,6 +6,7 @@ import { owningSession } from './events.ts';
 import { taskFacts, observeTaskPr, releaseStatus } from './pr-facts.ts';
 import { CommandError } from '../adapters/exec.ts';
 import { isTerminalId } from '../adapters/hc.ts';
+import { maybeTerminal } from './agent-data.ts';
 import { observeBeads, observeTerminals, screenLines } from './watch-observations.ts';
 import type { TerminalFact, TerminalObservation, WatchBaseline } from './watch-observations.ts';
 
@@ -135,7 +136,6 @@ export class TerminalWatch {
       return { reason: 'settled', ...anchor, detail: `status=${status} turn=${fact.turn}`, screen: excerpt };
     }
     if (!['working', ''].includes(fact.status) && !bg) throw new CommandError(`Unexpected terminal status ${fact.status} on ${target}`);
-    if (!this.#standalone && diff && !bg) return { reason: 'terminal', ...anchor, screen: lines.slice(-20).map(line => line.slice(0, 200)) };
     const elapsed = this.#elapsed(target, { kind: 'quiet', key: `${fact.address}/${fact.created_ms}/${fact.fingerprint}`, start: now });
     const remaining = 15 * 60_000 - elapsed;
     if (remaining > 0) return Math.min(remaining, quietInterval);
@@ -157,9 +157,18 @@ async function watchFacts(options: {
   readonly terminals: readonly ReturnType<typeof terminalArg>[];
   readonly beads: readonly ReturnType<typeof beadArg>[];
 }, deadline: AbortSignal): Promise<Wake> {
-  const { baseline, caller, terminals, beads } = options;
+  const { baseline, caller, beads } = options;
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, deadline]);
+  const read = () => observeBeads(baseline ? [baseline.epic] : beads, { session: baseline ? caller : undefined, signal });
+  const first = baseline || beads.length ? read() : undefined;
+  let terminals = options.terminals;
+  if (!baseline && first) {
+    // A standalone bead watch also watches its assigned worker's terminal, if one exists.
+    const names = new Set((await first).map(({ assignee }) => assignee).filter(name => /^[wr]-/.test(name)));
+    const found = await Promise.all([...names].map(name => maybeTerminal(name)));
+    terminals = [...new Set([...terminals, ...found.flatMap(term => term ? [term.address] : [])])];
+  }
   const checker = new TerminalWatch(baseline);
   let event = new AbortController();
   const notify = () => {
@@ -187,10 +196,8 @@ async function watchFacts(options: {
     })());
   }
   if (baseline || beads.length) {
-    const read = () => observeBeads(baseline ? [baseline.epic] : beads, { session: baseline ? caller : undefined, signal });
-    const first = read();
     lanes.push((async () => {
-      const initial = await first;
+      const initial = await first ?? [];
       const prior = baseline?.beads ?? initial.map(({ fact }) => fact);
       let current = initial;
       for (;;) {
@@ -201,7 +208,7 @@ async function watchFacts(options: {
       }
     })());
     lanes.push((async () => {
-      const initial = await first;
+      const initial = await first ?? [];
       const readPrs = async () => {
         const facts: { readonly id: string; readonly observation: unknown }[] = [];
         for (const { fact } of initial) {

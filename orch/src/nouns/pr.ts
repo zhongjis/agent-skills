@@ -12,7 +12,7 @@ export async function pr(args: readonly string[]): Promise<void> {
   const { positionals, values } = parseArgs({ args: [...args], allowPositionals: true, options: { pr: { type: 'string' } } });
   const [id, verb] = positionals;
   if (!id || positionals.length !== 2 || !['ready', 'released'].includes(verb ?? '')) usage('usage: orch pr <task> ready|released [--pr <url>]');
-  const { task, events, urls } = await taskFacts(id);
+  const { task, events, urls, workers } = await taskFacts(id);
   const url = values.pr ?? (urls.length === 1 ? urls[0] : undefined);
   if (!url || !urls.includes(url)) usage('select an active PR with --pr <url>');
   const observation = await observeTaskPr(task, url);
@@ -22,7 +22,7 @@ export async function pr(args: readonly string[]): Promise<void> {
   const scoped = events.filter(e => !e.fields.has('pr') || e.fields.get('pr') === url);
   const mode = task.metadata['mode'] ?? parent.metadata['mode'] ?? (await history(parent.id)).findLast(e => orchestrator(e) && e.name === 'mode')?.fields.get('flags') ?? '';
   const authority = typeof mode === 'string' && mode.split(/\s+/).includes('--auto') ? 'auto' : 'user';
-  const report = scoped.findLast(e => e.name === 'report' && e.comment.author === task.assignee);
+  const report = scoped.findLast(e => e.name === 'report' && workers.has(e.comment.author));
   const ready = latest(scoped, 'ready', head);
   // pr-wait reports each review bot that appeared on the PR; an empty map means none is installed.
   const botsDone = Object.values(current.bots ?? {}).every(state => state === 'done' || state === 'skipped');

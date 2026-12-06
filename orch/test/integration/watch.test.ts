@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { TerminalWatch } from '../../src/commands/watch.ts';
 import { isTerminalId } from '../../src/adapters/hc.ts';
+import type { BeadId } from '../../src/adapters/bd.ts';
 import { bead, comment, fixture, terminal } from '../fixtures/session.ts';
 
 const address = 't-worker';
@@ -34,6 +35,11 @@ test('watch Pi Compacting and background tasks never settle as idle', () => {
     const w = checker(); w.check(observation('idle', screen), 0);
     assert.equal(typeof w.check(observation('idle', screen), 30000), 'number');
   }
+});
+test('watch session baseline ignores a working agent screen churn', () => {
+  const w = new TerminalWatch({ epic: 'epic' as BeadId, beads: [], terminals: [{ address, status: 'working', state: 'live', created_ms: 1, turn: 1, fingerprint: 'in 64k' }] });
+  assert.equal(typeof w.check(observation('working', 'in 70k out 400'), 0), 'number');
+  assert.equal(typeof w.check(observation('working', 'in 80k out 900'), 5000), 'number');
 });
 test('watch crash scan excludes hibernated lines', () => {
   for (const [screen, expected] of [['uncaughtException', 'exited'], ['hibernated uncaughtException', 'done']]) {
@@ -81,6 +87,43 @@ syncBuiltinESMExports();`);
   const out = f.run(['session', 'watch', '--timeout', '15s'], { NODE_OPTIONS: `--import=${clock}` });
   assert.deepEqual(out, { status: 0, stdout: 'wake bead review\n', stderr: '' });
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).comments.review.at(-1).id, 'report');
+});
+
+function bdHcTools(f: ReturnType<typeof fixture>) {
+  const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
+  for (const program of ['hc', 'bd']) writeFileSync(join(f.bin, program), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
+  const clock = join(f.dir, 'watch-clock.mjs');
+  writeFileSync(clock, `import timers from 'node:timers/promises';
+import { syncBuiltinESMExports } from 'node:module';
+const sleep = timers.setTimeout;
+timers.setTimeout = (ms, ...args) => sleep(ms === 10000 ? 1 : ms, ...args);
+syncBuiltinESMExports();`);
+  return { NODE_OPTIONS: `--import=${clock}` };
+}
+
+test('watch ignores a task note and wakes on the next report comment', t => {
+  const f = fixture(t);
+  const env = bdHcTools(f);
+  const epic = bead('epic', { issue_type: 'epic', metadata: { session: terminal } });
+  const task = bead('task', { parent: 'epic', assignee: 'w-task', status: 'in_progress' });
+  const state = f.env['ORCH_FIXTURE'] ?? '';
+  writeFileSync(state, JSON.stringify({ terminals: [], beads: [epic, task], comments: { epic: [comment('mode', 'event=mode flags=--watch max=none')] },
+    beadUpdates: [null, { id: task.id, updated_at: '2026-01-01T00:01:00Z', comment: comment('note', 'event=note text=working') },
+      { id: task.id, updated_at: '2026-01-01T00:02:00Z', comment: { ...comment('report', 'event=report kind=done'), author: 'w-task' } }],
+  }));
+  const out = f.run(['session', 'watch', '--timeout', '15s'], env);
+  assert.deepEqual(out, { status: 0, stdout: 'wake bead task\n', stderr: '' });
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).comments.task.at(-1).id, 'report');
+});
+
+test('watch --bead also watches the assigned worker terminal and wakes when it settles', t => {
+  const f = fixture(t);
+  const env = bdHcTools(f);
+  const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
+  const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: {}, screen: 'boom' };
+  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [worker], beads: [task], comments: {} }));
+  const out = f.run(['session', 'watch', '--bead', 'task', '--timeout', '15s'], env);
+  assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake settled t-worker status=error/);
 });
 
 test('watch resubscription backs off exponentially after short failed streams', t => {

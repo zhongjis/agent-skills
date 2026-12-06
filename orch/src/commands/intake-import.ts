@@ -197,7 +197,7 @@ async function importLocked(input: Ticket, epic: IntakeBead, context: ImportCont
 async function runImport(tracker: string, ref: string, options: ImportOptions): Promise<BeadId> {
   const input = await ticket(tracker, ref);
   const key = options.key || input.identifier.toLowerCase();
-  if (!isDispatchKey(key)) throw new CommandError(`--key must be a slug of at most ${dispatchKeyLimit} characters`, 2);
+  if (!isDispatchKey(key)) throw new CommandError(`--key must be a lowercase slug (a-z, 0-9, - and _) of at most ${dispatchKeyLimit} characters, e.g. a2a-885`, 2);
   if (options.worker) checkWorker(options.worker, key);
   if (options.blocker && options.worker) throw new CommandError('--blocker cannot dispatch');
   const { actor, terminal } = await caller();

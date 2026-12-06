@@ -7,6 +7,7 @@ import { CommandError, executable, withLocks } from '../adapters/exec.ts';
 import { hc, isTerminalId } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
 import { clearActiveSession, eventField, isActiveMode, offFence, readActiveSession, sessionGroup } from './session-fence.ts';
+import { show } from './intake-data.ts';
 
 const statusUsage = 'usage: orch session status [<epic>] [--live | --summary | --ready] | orch session status --all-sessions';
 const eventPattern = /^event=[a-z-]+( |$)/;
@@ -311,7 +312,12 @@ async function workerContext(): Promise<string> {
   const bead = assigned || process.env['ORCH_BEAD'];
   if (!isBeadId(bead)) return '';
   const skill = await readFile(process.env['ORCH_WORKER_SKILL'] || join(skillsDir, 'orchestrate-worker/SKILL.md'), 'utf8');
-  const task = await bd(['show', '--', bead]);
+  // Fields only: the comment history is the event log, and the latest re-instruction is appended below.
+  const shown = await show(bead);
+  const [raw] = JSON.parse(await bd(['show', bead, '--json'])) as readonly { readonly notes?: unknown }[];
+  const notes = typeof raw?.notes === 'string' ? raw.notes : '';
+  const task = [`${shown.id}: ${shown.title} [${shown.status}]`, ...(['worktree', 'branch', 'base'] as const).flatMap(key => typeof shown.metadata[key] === 'string' ? [`${key}: ${String(shown.metadata[key])}`] : []),
+    `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, `\nNOTES\n${notes}`].join('\n');
   const latest = (await comments(bead)).filter(({ text }) => {
     const fields = firstLine(text).split(' ');
     return fields[0] === 'event=re-instructed' && fields.includes(`agent=${actor}`);

@@ -8,7 +8,7 @@ import { argvParts, kindOf, maybeTerminal, snapshot, str } from '../commands/age
 import { show } from '../commands/intake-data.ts';
 import { readInput, requireOrchestrator, uncertain, usage } from './common.ts';
 import {
-  agentName, beadId, bootstrap, confirm, currentBead, designSkills, encode, envOf, familyOf, familyOfModel, launch, launchGuards,
+  agentName, beadId, bootstrap, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, familyOfModel, launch, launchGuards,
   owned, parse, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, switchModel, typeCommand, type Launch, type Terminal,
 } from './agents.ts';
 
@@ -29,9 +29,10 @@ async function readable(target: string): Promise<Terminal> {
 async function info(target: string, args: readonly string[]): Promise<void> {
   const { values } = parse(args, { json: { type: 'boolean' } });
   const term = await readable(target);
+  const { status, bg } = await effectiveStatus(term);
   const facts = {
     name: term.name, address: term.address, kind: kindOf(term) || 'unknown', family: await familyOf(term) ?? 'unknown',
-    state: term.state, status: term.status || 'unknown', turn: term.turn,
+    state: term.state, status: status || 'unknown', ...bg > 0 ? { bg } : {}, turn: term.turn,
     bead: await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? '', worktree: term.cwd,
   };
   if (values.json) console.log(JSON.stringify(facts));

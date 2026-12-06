@@ -37,7 +37,7 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
   for (const entry of ['AGENT_BROWSER_NAMESPACE=w-ship', 'BEADS_ACTOR=w-ship', `ORCH_BEAD=${f.task}`, `BEADS_DIR=${join(f.dir, '.beads')}`]) assert.ok(child.argv.includes(entry), entry);
-  assert.match(child.argv.at(-1) ?? '', new RegExp(`run bd show ${f.task}, and work that bead\\..* \\$skill:orchestrate-worker \\$skill:verify ulw$`));
+  assert.match(child.argv.at(-1) ?? '', new RegExp(`bd show ${f.task} --json, and work that bead\\..*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
 });

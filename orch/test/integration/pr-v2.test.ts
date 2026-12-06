@@ -18,8 +18,9 @@ function setup(t: TestContext) {
   const meta: Record<string, unknown> = { repo, target: 'main', mode: '--auto', prs: [url] };
   const events = [{ ...comment('1', `event=report kind=pr-opened head=${head} pr=${url}`), author: 'w-test' }, comment('4', `event=ready head=${head}`), comment('5', `event=claims result=clear head=${head}`)];
   const pr = { state: 'OPEN', head, sha: head, at: new Date().toISOString(), draft: false, threads: 0, review: 'APPROVED', botHash: 'bot', bots: { bot: 'done' }, target: 'main', mergeable: 'MERGEABLE', checks: { status: 'green', buckets: { build: 'pass' } } };
-  const task = { ...bead('task'), assignee: 'w-test', metadata: meta };
-  const db = { beads: [task], comments: { task: events }, prs: { [url]: pr }, tip: head, merges: [], queue: false };
+  const task = { ...bead('task'), assignee: 'w-test', parent: 'session', metadata: meta };
+  const beads: Record<string, unknown>[] = [task, { ...bead('session'), assignee: '', issue_type: 'epic', metadata: { session: terminal } }];
+  const db = { beads, comments: { task: events }, prs: { [url]: pr }, tip: head, merges: [], queue: false };
   const file = join(f.dir, 'db.json');
   const save = () => writeFileSync(file, JSON.stringify(db));
   f.env['ORCH_FIXTURE'] = file;
@@ -80,7 +81,7 @@ test('settle refuses unmerged, off-target and failed release, then records all e
   assert.deepEqual(r.read().comments.task.slice(-3).map((e: { text: string }) => e.text.split(' ')[0]), ['event=merged', 'event=released', 'event=settled']);
 });
 
-test('release waits ten minutes for an absent workflow then reports not deployed; hour deadline blocks', t => {
+test('release keeps an absent deploy run pending, never released, and the hour deadline blocks', t => {
   const r = setup(t);
   writeFileSync(join(r.f.bin, 'yq'), `#!${process.execPath}\nprocess.stdin.resume(); process.stdin.on('end', () => console.log(JSON.stringify({on:'push',jobs:{deploy:{environment:'production'}}})));\n`, { mode: 0o755 });
   mkdirSync(join(r.repo, '.github', 'workflows'), { recursive: true });
@@ -89,7 +90,7 @@ test('release waits ten minutes for an absent workflow then reports not deployed
   r.pr.sha = r.git('rev-parse', 'HEAD'); r.db.tip = r.pr.sha; r.pr.state = 'MERGED';
   const release = () => { r.save(); const out = r.f.run(['pr', 'task', 'released']); assert.equal(out.status, 0, out.stderr); return out.stdout.trim(); };
   assert.equal(release(), 'pending');
-  r.pr.at = new Date(Date.now() - 600_001).toISOString(); assert.equal(release(), 'released');
+  r.pr.at = new Date(Date.now() - 600_001).toISOString(); assert.equal(release(), 'pending');
   r.pr.at = new Date(Date.now() - 3_600_001).toISOString(); assert.equal(release(), 'blocked');
 });
 
@@ -146,7 +147,7 @@ test('worker report replacement uses prior actor reports without PR metadata', t
   const r = setup(t), replacement = 'https://github.com/fixture/target/pull/8';
   delete r.meta['prs']; delete r.meta['target'];
   const task = r.db.beads[0]; if (!task) throw new Error('missing fixture task');
-  task.status = 'in_progress';
+  task['status'] = 'in_progress';
   const file = join(r.f.dir, 'report'); writeFileSync(file, 'report');
   r.save();
   const out = r.f.run(['worker', 'report', '--kind', 'pr-opened', '--head', r.head, '--pr', replacement, '--replaces', url, '--file', file],
@@ -175,4 +176,12 @@ test('orchestrator question answers clear G7', t => {
   const answer = r.f.run(['task', 'answer', 'task', '--question', question, '--by', 'orchestrator', '--file', file]);
   assert.equal(answer.status, 0, answer.stderr);
   assert.equal(JSON.parse(r.f.run(['pr', 'task', 'ready']).stdout).ready, true);
+});
+
+test('ready probes from the source checkout when a peer task records a deleted worktree', t => {
+  const r = setup(t), peerUrl = 'https://github.com/fixture/target/pull/9';
+  r.db.beads.push({ ...bead('epic'), assignee: '', metadata: { session: terminal }, issue_type: 'epic' });
+  r.db.beads.push({ ...bead('peer'), assignee: 'w-peer', parent: 'epic', metadata: { ...r.meta, prs: [peerUrl], worktree: join(r.f.dir, 'reaped-worktree') } });
+  Object.assign(r.db.prs, { [peerUrl]: { ...r.pr, state: 'MERGED' } });
+  assert.equal(r.ready().ready, true);
 });

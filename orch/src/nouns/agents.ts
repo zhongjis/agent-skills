@@ -94,12 +94,23 @@ export async function sessionMode(owner: TerminalId): Promise<{ readonly epic: B
   return { epic: epic.id, flags: eventField(header, 'flags') ?? '', max: eventField(header, 'max') };
 }
 
+/** Pi shows idle/done while a background job runs (`◉ N bg tasks`); that agent is still working. Reads the screen only for idle/done agents. */
+export async function effectiveStatus(term: Terminal): Promise<{ readonly status: string; readonly bg: number }> {
+  if (term.state !== 'live' || (term.status !== 'idle' && term.status !== 'done')) return { status: term.status, bg: 0 };
+  let screen = '';
+  try { screen = await hc(['read', term.address, '--lines', '15']); }
+  catch (error) { if (!(error instanceof CommandError && error.code === 3)) throw error; }
+  const bg = Number(/◉ (\d+) bg tasks?/.exec(screen)?.[1] ?? 0);
+  return { status: bg > 0 ? 'working' : term.status, bg };
+}
+
 /** Exit 4 when `--max` agents of this owner are already working (`name` itself does not need a new slot). */
 export async function slot(owner: TerminalId, name?: string): Promise<void> {
   const max = (await sessionMode(owner))?.max ?? process.env['ORCH_MAX'];
   if (!max || max === 'none') return;
   if (!/^[1-9][0-9]*$/.test(max)) refused(`invalid max ${max}`);
-  const held = new Set((await fleet(`orch=${owner}`)).filter((t) => t.state === 'live' && t.status === 'working' && /^[wr]-/.test(t.name)).map((t) => t.name));
+  const agents = (await fleet(`orch=${owner}`)).filter((t) => t.state === 'live' && /^[wr]-/.test(t.name));
+  const held = new Set((await Promise.all(agents.map(async (t) => ({ t, ...await effectiveStatus(t) })))).filter((a) => a.status === 'working').map((a) => a.t.name));
   if (held.size >= Number(max) && !(name && held.has(name))) {
     throw new CommandError(`no free slot: ${held.size} of max ${max} working: ${[...held].join(' ')}`, exit.noSlot);
   }
@@ -109,7 +120,7 @@ export function designSkills(design: string): readonly string[] { return [...new
 
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
 export function pointer(bead: BeadId, name: string): string {
-  return `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, and work that bead. Read its latest event=re-instructed comment with agent=${name} in bd comments ${bead} for any later instructions.`;
+  return `Load the orchestrate-worker skill, run bd prime, read bead ${bead} with bd show ${bead} --json, and work that bead. Read its latest event=re-instructed comment with agent=${name} in bd comments ${bead}, if any. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
 /** Per-kind first prompt (agent-quirks.md): Pi takes `$skill:` triggers and `ulw`; Claude reviewers run design skills as `/skill`. */

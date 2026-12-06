@@ -10,6 +10,7 @@ Applies [SKILL.md](../SKILL.md) to a spec, a ticket breakdown, or any plan befor
   - a claim about the codebase the repository contradicts (the reviewer checks the repository)
   - a missing constraint (scale, compatibility, security, migration)
   - scope creep, as defined in [SKILL.md](../SKILL.md) Judge
+  - disproportion: a finding that adds a ticket, a mechanism or a wider change is scope creep until the user approves that item by name; "you decide" lets the caller judge findings, not add scope
   - for tickets: a wrong blocking edge, a horizontal slice, or a ticket too large for one context window
 - **Acceptance criteria an agent can check** (a criterion that fails this is a gap): each one runnable without a human, free of placeholders, and covering the failure case as well as the happy path.
 - **Judged as written:** another approach, style or performance (unless broken) is a note.

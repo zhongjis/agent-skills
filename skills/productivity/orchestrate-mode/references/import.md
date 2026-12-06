@@ -11,7 +11,7 @@ Planning sources remain authoritative. Import only agreed tickets and blockers, 
 
 ## Re-pull, then claim
 
-`orch task ready` lists non-closed children whose blocks prerequisites are closed, regardless of pulled status. Wait for capacity; `orch worker start <task>` checks slots itself (exit 4), re-pulls tracker work once before first dispatch, checks prerequisites and claims atomically. Never re-pull for steering. Read the refreshed title/body with `orch task show <task>` and the full refreshed Jira ticket through MCP, then complete task-specific fields after claim. The command owns worktree/branch/base metadata and bootstrap.
+`orch task ready` lists non-closed children whose blocks prerequisites are closed, regardless of pulled status. Wait for capacity; `orch worker start <task>` checks slots itself (exit 4), re-pulls tracker work once before first dispatch, checks prerequisites and claims atomically. Never re-pull for steering. Pass the drafted definition with `--task-file`: the command writes it after the claim and before the first prompt, and owns worktree/branch/base metadata and bootstrap. Then compare `orch task show <task>` (and the full Jira ticket through MCP) with the draft, and steer the worker on any change.
 
 A failed or held pull, remote done/cancelled ticket, readiness failure or claim race stops dispatch. A second skipped pull holds the bead rather than hiding a possible remote change: report it, never forge timestamps or last_sync. Inspect exit 3 before retrying any effect. Prerequisite outputs become inputs; merging a dependent still requires every prerequisite settled succeeded, including release.
 

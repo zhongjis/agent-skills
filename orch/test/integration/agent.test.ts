@@ -37,6 +37,18 @@ test('agent info reports kind, model family, status, turn, bead and worktree', t
   assert.equal(JSON.parse(f.run(['agent', f.name, 'info', '--json'], noTerminal).stdout).family, 'gemini');
 });
 
+test('agent info and slots treat an idle Pi agent with background tasks as working', t => {
+  const f = setup(t);
+  const env = { AGENT_CONTEXT: 'screen' };
+  f.save({ ...f.term, screen: 'done\n◉ 2 bg tasks' });
+  const facts = JSON.parse(f.run(['agent', f.name, 'info', '--json'], env).stdout);
+  assert.equal(facts.status, 'working'); assert.equal(facts.bg, 2);
+  const busy = f.terminal('w-busy', f.create('w-busy'), { status: { state: 'idle', app: 'pi' }, screen: '◉ 1 bg task' });
+  const other = f.terminal('w-other', f.create('w-other'), { status: { state: 'idle', app: 'pi' }, screen: 'prompt' });
+  f.save(other, busy);
+  f.run(['agent', 'w-other', 'steer', '--file', f.input('continue')], { ...env, ORCH_MAX: '1' }, 4);
+});
+
 test('agent read caps the screen and refuses an agent of another orchestrator', t => {
   const f = setup(t);
   f.run(['agent', f.name, 'read', '--lines', '9000']);
@@ -139,7 +151,7 @@ test('Pi new restarts with the bead bootstrap when /new exits Pi', t => {
   assert.notEqual(out.address, f.term.address);
   assert.ok(!f.state().some(({ address }) => address === f.term.address));
   const replacement = f.state().find(({ address }) => address === out.address);
-  assert.match(replacement?.argv.at(-1) ?? '', new RegExp(`bd show ${f.bead}, and work that bead.*ulw$`));
+  assert.match(replacement?.argv.at(-1) ?? '', new RegExp(`bd show ${f.bead} --json, and work that bead.*ulw$`));
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
   assert.equal(JSON.parse(f.run(['agent', f.name, 'new'], { AGENT_CONTEXT: 'pi' }).stdout).address, f.term.address);
 });

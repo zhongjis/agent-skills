@@ -29,7 +29,7 @@ function definition(row: JsonObject, base?: Definition): Definition {
   const design = textField(row, 'design', base?.design ?? '');
   if (!isDispatchKey(key)) {
     const subject = base ? `combined key for target "${localKey}"` : 'task key';
-    throw new CommandError(`${subject} must be a slug of at most ${dispatchKeyLimit} characters`, 2);
+    throw new CommandError(`${subject} must be a lowercase slug (a-z, 0-9, - and _) of at most ${dispatchKeyLimit} characters, e.g. a2a-885`, 2);
   }
   if (base && !slug(localKey)) throw new CommandError(`invalid target key: ${localKey}`, 2);
   if (!title.trim()) throw new CommandError('task needs a nonempty title');

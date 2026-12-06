@@ -19,9 +19,9 @@ Fill each section from the agreed conversation and the ticket, if any. Write "No
 - **design — Out of scope:** explicit exclusions and protected work, each stated as work not to do, not as behavior to preserve.
 - **design — Deliverables:** external results the mode/task grants. Under `--watch` or `--auto`, state whether a PR is required and that the standing contract's PR worker contract applies: local review before publication, publication only once the orchestrator allows it, no merge. For a ticket split into several PRs, every PR body except the last links the ticket with a non-closing reference (`Part of <KEY>` for Linear) and the last uses the tracker's closing reference (`Closes <KEY>`, or `Closes #N` for GitHub), so the tracker does not close the ticket at the first merge. `--track` creates and imports tickets, never ticket close-out comments; reports stay local. Write "None" for a plain local task. Narrow any standing authority to match user restrictions such as read-only, no commit or no push.
 - **native dependencies — Blocked by:** prerequisite task beads; put artifact paths and outputs in design as inputs.
-- **metadata after claim — worktree, branch, base:** assigned worktree path, branch and agreed base as `<ref>@<sha>`. Write these only after the pre-dispatch re-pull and claim ([import.md](import.md)).
+- **metadata after claim — worktree, branch, base:** `orch worker start` writes the assigned worktree path, branch and agreed base as `<ref>@<sha>` after the pre-dispatch re-pull and claim ([import.md](import.md)).
 
-For imported work update the refreshed bead fields only after launch's re-pull and claim. Draft long field content in files, not shell arguments. Keep dependency edits native to bd rather than encoding dependencies only in prose.
+For imported work, pass the task file to `orch worker start --task-file`, which writes the fields after the re-pull and claim and before the first prompt. Draft long field content in files, not shell arguments. Keep dependency edits native to bd rather than encoding dependencies only in prose.
 
 ## Batch targets
 

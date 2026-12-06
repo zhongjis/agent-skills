@@ -13,7 +13,7 @@ Read the task definition: `description` names what to build; `acceptance` holds 
 
 Use the resolved current bead ID for every read, notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the bead, assignment or required inputs cannot be resolved, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database.
 
-Draft long text with your file tool in `$TMPDIR/orch/`, then pass the path (`--file`, `--body-file`, `--brief-file`); never use heredocs.
+Draft long text with your file tool in `${TMPDIR:-/tmp}/orch/`, then pass the path (`--file`, `--body-file`, `--brief-file`); never use heredocs. If reading a drafted file fails, stop before writing anything from it.
 
 ## Scope and authority
 
@@ -22,8 +22,8 @@ Draft long text with your file tool in `$TMPDIR/orch/`, then pass the path (`--f
 - **Out of scope:** follow the task definition's explicit exclusions and protected work; the base branch's current behavior is the baseline. Route discovered overlap to the orchestrator for coordination.
 - **Authority:** everything the agreed outcome needs on your own branch is authorized, including history rewrites, lease-guarded pushes, and edits wherever the change reaches within scope; stop only at a Tripwire. Publication, merge, deployment, and shared-branch rewrites only as Deliverables grant.
 - **Resources:** keep the `AGENT_BROWSER_NAMESPACE` set for your terminal. Launch every browser through the automation tool itself, headless by default, using its executable and profile options when you need the user's browser or a copied profile, so the tool owns it and reaping closes it. A browser you start yourself and attach to is not owned and survives reaping. Before reporting, stop the browser sessions, dev servers, and containers you started; name any you leave running on purpose (port, session).
-- **Agents:** start no other `hc` terminals or agents; your harness's own subagents are fine.
-- **Waits:** commit in increments as you like; end your turn at each handoff point (the local commit that completes the assigned task or repair, a push, or a review-thread reply), with its head SHA. The orchestrator waits on CI, review bots, merge, and release, and sends you what needs work; never run `pr-wait` or watch the PR or CI yourself. Your own local checks are part of your turn: let them finish and read their results before you end it.
+- **Agents:** start no other `hc` terminals or agents; your harness's own subagents are fine. They work for you: you write every report, comment and notepad update yourself, and their prompts never carry the bead's instructions as their own orders.
+- **Waits:** commit in increments as you like; end your turn at each handoff point (the local commit that completes the assigned task or repair, a push, or a review-thread reply), with its head SHA. The orchestrator waits on CI, review bots, merge, and release, and sends you what needs work; never run `pr-wait` or watch the PR or CI yourself. Let your own local checks finish and read their results before you report; a check you run in the background pauses your turn only until its notification arrives. Later instructions arrive as new messages; read the bead when one arrives or after recovery, never by polling.
 - **Tripwires:** stop and report when the work needs a path, service, or data boundary outside scope, a change to Unchanged behavior, a migration that drops, renames or rewrites data or edits an existing migration that the task definition does not name, an authority change, or a user decision. Every choice should follow from what to build and the acceptance criteria; when two reasonable choices both meet them but give the user a different result, ask before choosing.
 
 ## Reviewer
@@ -43,7 +43,9 @@ Use the configured database and `$BEADS_ACTOR`; do not impersonate another actor
 
 ## Verification
 
-Run the named focused tests plus lint and type checks for touched packages. Repository hooks are checks; keep them installed and running. Run one verification command at a time in your worktree, never during a rebuild, and never rebuild while tests run. Read each result before the next command. CI is the broad gate; follow the task definition's `Broad run: <command>` once before publication or `Broad run: none: single service` without inventing a broad run.
+Run the named focused tests plus lint and type checks for touched packages. Named focused tests include every test file that imports a module your diff changes. Repository hooks are checks; keep them installed and running. Run one verification command at a time in your worktree, never during a rebuild, and never rebuild while tests run. Read each result before the next command. CI is the broad gate; follow the task definition's `Broad run: <command>` once before publication or `Broad run: none: single service` without inventing a broad run.
+
+A named check or hook that also fails on the base branch is unrelated: list it in the report (and as "failed locally, not seen in CI" in the PR body) and continue; it is not a `blocked` report, and you never skip or disable the test for it.
 
 A commit invalidates every earlier check that covers a file it changes, including any build a compiled-service test consumes. Before each report, rerun every invalidated named check at the reported head, or list it as stale with the commit it last passed on.
 
@@ -63,7 +65,7 @@ The command resolves your current assignment and writes a comment with this firs
 event=report kind=<ready-local|pushed|pr-opened|blocked|done> head=<sha> [pr=<url>]
 ```
 
-Choose one kind; use the actual head SHA, and include `pr=<url>` when applicable. Put the result or blocker, checks and evidence paths in the body; for a long implementation answer, put it in a file outside the worktree and name its path in the body. For each check, report its last run at the reported head and the exit code of the check itself, never of a pipe after it. Name every failure you hit during the task and what fixed it. `ready-local` means committed and ready for local review; `pushed` and `pr-opened` require publication authority; `blocked` names the missing decision or resource; `done` reports completion of the assigned deliverables, not permission to close a bead or merge.
+Choose one kind; use the actual head SHA, and include `pr=<url>` when applicable. Put the result or blocker, checks and evidence paths in the body; for a long implementation answer, put it in a file outside the worktree and name its path in the body. Back every claim with evidence the orchestrator can audit: for each check, the command, its last run at the reported head, the exit code of the check itself (never of a pipe after it), and the saved output path. Take after-screenshots at the reported head, after the last production commit. Name every failure you hit during the task and what fixed it. `ready-local` means committed and ready for local review; `pushed` and `pr-opened` require publication authority; `blocked` names the missing decision or resource; `done` reports completion of the assigned deliverables, not permission to close a bead or merge.
 
 Then end your turn with a one-line summary and head SHA (PR URL when applicable). The orchestrator reads the report comment. Never `hc send` to the orchestrator or any other terminal, even when a message carries a `reach=` hint or the `hc` skill says to report with `hc send`. If the database is unavailable, end your turn with the blocker and state that the report comment could not be written.
 

@@ -49,7 +49,11 @@ if (tool === 'hc') {
       row.metadata[field.slice(0, equals)] = field.slice(equals + 1);
     }
     save();
-  } else if (command === 'close' && row && (option('--actor') === row.assignee || option('--actor')?.startsWith('o-'))) {
+  } else if (command === 'close' && row && row.assignee && option('--actor') !== row.assignee) {
+    // Real bd refuses to close another actor's claim without --force.
+    console.error(`cannot close ${id}: assignee is "${row.assignee}", actor is "${option('--actor')}"; reclaim or use --force to override`);
+    process.exitCode = 1;
+  } else if (command === 'close' && row) {
     row.status = 'closed';
     save();
   } else if (command === 'dep' && sub === 'list') print([]);

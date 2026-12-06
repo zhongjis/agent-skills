@@ -45,10 +45,10 @@ async function port(root:string,dest:string,tip:string) {
 }
 const matchesHead = (tip: string, head: string) => head.length === 40 ? tip === head : tip.startsWith(head);
 async function mergedProof(repo:string,tip:string,{ t, events }: { readonly t: Task; readonly events: History }) {
+  // Settlement writes one merge record per PR; task-wide merged_sha metadata is a legacy hint only.
   const merged = str(t.meta['merged_sha']);
   const base = str(t.meta['base']).split('@')[0]?.replace(/^origin\//, '') ?? '';
   const fullSha = /^[a-f0-9]{40}$/;
-  if (!fullSha.test(merged)) refuse('no verified merge on base');
   const ready = new Map<string | undefined, string>();
   const proofs: { readonly sha: string; readonly head: string | undefined; readonly target: string }[] = [];
   let primary: (typeof proofs)[number] | undefined;
@@ -80,7 +80,8 @@ async function mergedProof(repo:string,tip:string,{ t, events }: { readonly t: T
     targets.set(target, fetched);
     return fetched;
   }
-  primary ??= proofs.findLast(({ sha }) => sha === merged);
+  primary ??= fullSha.test(merged) ? proofs.findLast(({ sha }) => sha === merged) : proofs.at(-1);
+  if (!primary && !fullSha.test(merged)) refuse('no verified merge on base');
   const primarySha = primary?.sha ?? merged;
   const target = primary?.target ?? base;
   if (!target) refuse('no verified merge on base');
@@ -406,7 +407,14 @@ export async function reap(args: readonly string[]) {
       plan = { ...plan, refs: eligible };
       await saveCleanup(planPath, plan, signal);
     }
-    for (const { ref, remote } of leased) await gitAt(repo,'push','-q','--no-verify',`--force-with-lease=${ref}:${remote}`,plan.remote,`:${ref}`);
+    for (const { ref, remote } of leased) {
+      try { await gitAt(repo,'push','-q','--no-verify',`--force-with-lease=${ref}:${remote}`,plan.remote,`:${ref}`); }
+      catch (error) {
+        // The host may delete a merged branch itself (GitHub "delete branch on merge") between the lease check and the push.
+        if (!(error instanceof CommandError) || await remoteTip(repo, ref)) throw error;
+        console.log(`remote branch ${ref} already deleted`);
+      }
+    }
     if (present) {
       let progress = plan;
       const priorComposePending = plan.composePending;

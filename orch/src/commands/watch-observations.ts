@@ -28,7 +28,7 @@ export function screenLines(screen: string): readonly string[] {
 }
 
 function fingerprint(turn: number, screen: string): string {
-  return sha256(`${turn}\n${screen.replace(/[\u2800-\u28ff·✢✳✶✻✽*]/g, '')
+  return sha256(`${turn}\n${screen.replace(/\bin [\d.]+[kKmM]? · out [\d.]+[kKmM]? · cache \d+%/g, '').replace(/[\u2800-\u28ff·✢✳✶✻✽*]/g, '')
     .replace(/\b\d+(?:\.\d+)?\s?tok\/s\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/g, '')
     .replace(/\b\d+h(?:\s?\d+m)?(?:\s?\d+s)?\b|\b\d+m(?:\s?\d+s)?\b|\b\d+(?:\.\d+)?s\b/g, '')
     .replace(/[ \t]+$/gm, '').trimEnd()}`).slice(0, 12);
@@ -93,8 +93,8 @@ export async function observeBeads(ids: readonly BeadId[], options: { readonly s
   }
   return Promise.all([...found].map(async ([id, row]) => {
     const meta = object(row['metadata']) ? row['metadata'] : {};
-    const review = row['parent'] == null && typeof meta['review_head'] === 'string';
-    // Notes and unrelated comments advance updated_at too. Only report comments and status count for a review.
+    // Notes and unrelated comments advance updated_at too. Only report comments and status count for every non-epic bead.
+    const review = row['issue_type'] !== 'epic';
     const count = review ? (await comments(id, runOptions)).filter(comment => parseEvent(comment)?.name === 'report').length : row['comment_count'];
     const fact = { id, updated_at: review ? '' : str(row['updated_at']), status: str(row['status']), comments: typeof count === 'number' ? count : 0 };
     return { fact, meta, assignee: str(row['assignee']) };

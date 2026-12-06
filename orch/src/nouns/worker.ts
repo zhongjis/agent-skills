@@ -11,7 +11,7 @@ import { databaseLock, field, isDispatchKey, json, openEpic, readBeads, show, ty
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from '../commands/intake-import.ts';
 import { parseEvent } from '../commands/event-parser.ts';
 import { eventField } from '../commands/session-fence.ts';
-import { exit, readInput, requireOrchestrator, uncertain, usage } from './common.ts';
+import { exit, readInput, requireOrchestrator, sections, uncertain, usage } from './common.ts';
 import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, parse, pointer, record, refused, sessionMode, slot, stamp, type Launch } from './agents.ts';
 
 // orch worker start|report|reap (docs/specs/orch-cli.md).
@@ -178,8 +178,11 @@ async function claim(input: { readonly owner: TerminalId; readonly epic: IntakeB
 }
 
 async function start(args: readonly string[]): Promise<void> {
-  const { values, positionals } = parse(args, { kind: { type: 'string' }, resume: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' } }, 1);
-  const task = beadId(positionals[0] ?? usage('usage: orch worker start <task> [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]'));
+  const { values, positionals } = parse(args, { kind: { type: 'string' }, resume: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' }, 'task-file': { type: 'string' } }, 1);
+  const task = beadId(positionals[0] ?? usage('usage: orch worker start <task> [--task-file <task.md>] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]'));
+  // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
+  const definition = values['task-file'] === undefined ? undefined : sections(await readInput(values['task-file'])).sections;
+  if (definition && !definition.get('acceptance')?.trim()) usage('--task-file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
   const kind = values.kind ?? 'pi';
   if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
   const requested = values.name === undefined ? undefined : agentName(values.name);
@@ -205,11 +208,16 @@ async function start(args: readonly string[]): Promise<void> {
     if (claimed.metadata['worktree'] && claimed.metadata['worktree'] !== worktree) refused(`${task} records another worktree: ${String(claimed.metadata['worktree'])}`);
     await provision(repo, worktree, { branch, base });
     await prepareDirenv(repo, worktree);
-    await bd(['update', task, '--if-assignee', worker, '--actor', `o-${owner}`, '--set-metadata', `repo=${repo}`,
+    const fields = definition ? [['--description', 'description'], ['--acceptance', 'acceptance'], ['--design', 'design']].flatMap(([flag, name]) => {
+      const text = definition.get(name ?? '')?.trim();
+      return text && flag ? [flag, text] : [];
+    }) : [];
+    await bd(['update', task, '--if-assignee', worker, '--actor', `o-${owner}`, ...fields, '--set-metadata', `repo=${repo}`,
       '--set-metadata', `worktree=${worktree}`, '--set-metadata', `branch=${branch}`, '--set-metadata', `base=${base}`]);
+    const design = definition?.get('design')?.trim() || claimed.design;
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(values.resume ? { session: values.resume } : {}) };
     await launchGuards(l, owner);
-    const address = await launch(l, owner, bootstrap(pointer(task, worker), claimed.design, l));
+    const address = await launch(l, owner, bootstrap(pointer(task, worker), design, l));
     const result = await confirm(address, l);
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
     if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent ${worker} read`);

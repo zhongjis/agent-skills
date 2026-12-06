@@ -18,7 +18,7 @@ Use `orch task settle <task> --result succeeded|failed|blocked|uncertain --file 
 
 Applies whoever merged: you under --auto, the user under --watch or after unsupervised dispatch. Read back `gh pr view <pr> --json state,mergeCommit` and verify the merge SHA on its target; a user's message alone is not evidence. Run `orch pr <task> released`; while pending wait with `orch session watch --bead <task>` and inspect again on wake. Failed release or the one-hour deadline is a shared blocker: merge nothing more until understood and pause affected dependents.
 
-Run `orch task settle <task> --result succeeded --file <evidence.md>` only after every active PR's merge is on its target and release passes. It records merged/released events per PR and closes the bead; batch parents close when all targets close. With no deploy, report merged, not live. With deploy, report live only with successful deployment evidence. Then follow [reap.md](reap.md). Settlement applies in every mode.
+Run `orch task settle <task> --result succeeded --file <evidence.md>` only after every active PR's merge is on its target and release passes. It records one merged record per PR (merge SHA, landed head, target) and a released event, closes the bead as its claimant, records `settled`, then cleans up per [reap.md](reap.md); batch parents close when all targets close. With no deploy, report merged, not live. With deploy, report live only with successful deployment evidence. Settlement applies in every mode.
 
 ## Worker results
 

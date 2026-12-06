@@ -20,14 +20,18 @@ export async function taskFacts(id: string) {
     if (typeof url !== 'string') throw new CommandError('invalid PR URL');
     urls.add(url);
   }
+  // Reports count from every worker an orchestrator dispatched on this task, not only the current
+  // assignee: settlement must not depend on who holds the claim at close time.
+  const workers = new Set(events.flatMap(e => orchestrator(e) && e.name === 'dispatched' ? [e.fields.get('agent') ?? ''] : []).filter(Boolean));
+  if (/^w-/.test(task.assignee)) workers.add(task.assignee);
   const replaced = new Set<string>();
   for (const event of events) {
-    if (event.name !== 'report' || event.comment.author !== task.assignee) continue;
+    if (event.name !== 'report' || !workers.has(event.comment.author)) continue;
     const url = event.fields.get('pr'), prior = event.fields.get('replaces');
     if (url) urls.add(url);
     if (prior) replaced.add(prior);
   }
-  return { task, events, urls: [...urls].filter(url => !replaced.has(url)) };
+  return { task, events, workers, urls: [...urls].filter(url => !replaced.has(url)) };
 }
 
 export async function observeTaskPr(task: IntakeBead, url: string) {
@@ -47,8 +51,8 @@ export async function observeTaskPr(task: IntakeBead, url: string) {
   const authority = await authorizedTarget(source, branch);
   if (!url.toLowerCase().startsWith(`https://github.com/${authority.repo}/pull/`)) throw new CommandError('PR repository is not authorized');
   const pr = await readPr(url, { branch });
-  const cwd = typeof task.metadata['worktree'] === 'string' ? task.metadata['worktree'] : source;
-  return { pr, cwd, parent };
+  // Probe from the source checkout: a worker worktree is disposable and may already be reaped.
+  return { pr, cwd: source, parent };
 }
 
 export async function releaseStatus(task: IntakeBead, observation: { readonly pr: PrSnapshot; readonly cwd: string }): Promise<'released' | 'pending' | 'blocked'> {
@@ -69,7 +73,7 @@ export async function releaseStatus(task: IntakeBead, observation: { readonly pr
     }
   }
   const status = await inspectRelease({ cwd }, pr);
-  return status === 'held' || status === 'not-deployed' && Date.now() - (pr.mergedAt ?? 0) >= 3_600_000 ? 'blocked' : status === 'pending' ? 'pending' : 'released';
+  return status === 'held' ? 'blocked' : status === 'pending' ? 'pending' : 'released';
 }
 
 export async function unreleasedPeers(task: IntakeBead, pr: PrSnapshot): Promise<readonly string[]> {
@@ -81,7 +85,8 @@ export async function unreleasedPeers(task: IntakeBead, pr: PrSnapshot): Promise
       if (!parent) break;
       for (const child of await readBeads(['list', '--parent', parent, '--all', '--limit', '0'])) {
         pending.push(child.id);
-        if (child.id === task.id) continue;
+        // A closed peer settled with its release verified (or was dropped); it holds nothing.
+        if (child.id === task.id || child.status === 'closed') continue;
         const facts = await taskFacts(child.id);
         for (const url of facts.urls) {
           const observation = await observeTaskPr(child, url);

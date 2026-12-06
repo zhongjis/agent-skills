@@ -23,6 +23,7 @@ Exit 1 is refusal, 2 usage, 3 uncertain (inspect before retry), 4 no slot on lau
 - Numbered choosers may show blocked or idle. Read with `orch agent <name> read`, answer authorized numbered options with `hc keys <name> <digit> enter`, confirm working and read the answered line. Other has no digit; an invalid digit followed by Enter selects the highlighted recommendation. For a custom answer interrupt and steer; never force through a permission decision.
 - A blocked goal shows `Goal blocked (/goal resume)`; ordinary chat does not resume it. Inspect the goal and use the native keyed goal-resume action when authorized before steering; `orch agent <name> steer` is not a slash-command transport.
 - `orch agent <name> new` handles the occasional Pi exit-on-new bug and revival. Confirm the replacement is active before `steer --new-context`.
+- Pi ends its turn while a `bg_run` job runs: status idle/done with `◉ N bg tasks` on screen. That agent is mid-work (`orch agent <name> info` shows `bg=<N>`); wait for its `event=report` and never nudge it.
 - During compaction status can say done; queued messages can be dropped. `orch agent <name> compact` confirms completion before steering. Inspect if uncertain.
 - Pi handoff preloads the summary/request in a new editor without submitting; `orch agent <name> handoff --file <h.md>` handles the final submission.
 - Pi can crash mid-turn with uncaughtException/AbortError. Inspect work already done before repeating instructions through steer.
