@@ -121,7 +121,9 @@ async function branches(root:string,primary:Branch,heads:ReadonlySet<string>) {
 }
 async function requireSharedOrigin(repo: string, root: string | undefined, deleteRemote: boolean) {
   // Only inspect raw config. Git resolves the named remote itself exactly once.
-  const routing = (cwd: string) => gitAt(cwd, 'config', '--null', '--get-regexp', '^remote\\.origin\\.(url|pushurl)$|^url\\..*\\.(insteadof|pushinsteadof)$');
+  // `git config --get-regexp` exits 1 when nothing matches: no origin is a refusal, not a crash.
+  const routing = (cwd: string) => gitAt(cwd, 'config', '--null', '--get-regexp', '^remote\\.origin\\.(url|pushurl)$|^url\\..*\\.(insteadof|pushinsteadof)$')
+    .catch((error: unknown) => { if (error instanceof CommandError && error.code === 1) return ''; throw error; });
   const config = await routing(repo);
   if (root && await routing(root) !== config) refuse('origin differs between linked and main checkout');
   const entries = config.split('\0').filter(Boolean).map(entry => {

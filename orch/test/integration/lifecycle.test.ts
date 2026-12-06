@@ -8,7 +8,7 @@ import { actor, agentFixture } from '../fixtures/agent.ts';
 // (with a squash merge), faking only the hc and GitHub edges. The fakes elsewhere once let any
 // orchestrator close a worker's claim and hand-set merge metadata, which hid that this path never worked.
 const url = 'https://github.com/fixture/target/pull/7';
-function setup(t: TestContext) {
+function setup(t: TestContext, { pr = true } = {}) {
   const f = agentFixture(t), name = 'w-topic', bead = f.create(name);
   const remote = join(f.dir, 'origin.git'); mkdirSync(remote); f.git(remote, 'init', '--bare', '-q');
   f.git(f.repo, 'remote', 'add', 'origin', 'https://github.com/fixture/target.git');
@@ -29,7 +29,8 @@ function setup(t: TestContext) {
   save();
   const env = { ORCH_FIXTURE: github, ORCH_PR_WAIT: join(f.bin, 'pr-wait') };
   const report = f.input('Opened the PR; checks passed.');
-  f.run(['worker', 'report', '--kind', 'pr-opened', '--head', tip, '--pr', url, '--file', report], { ...env, HC_TERMINAL_ID: term.address, BEADS_ACTOR: name, ORCH_BEAD: bead });
+  const worker = { ...env, HC_TERMINAL_ID: term.address, BEADS_ACTOR: name, ORCH_BEAD: bead };
+  f.run(['worker', 'report', ...(pr ? ['--kind', 'pr-opened', '--pr', url] : ['--kind', 'done']), '--head', tip, '--file', report], worker);
   const squash = () => {
     f.git(f.repo, 'merge', '-q', '--squash', 'feature'); f.git(f.repo, 'commit', '-qm', 'feature (#7)');
     const sha = f.git(f.repo, 'rev-parse', 'HEAD'); f.git(f.repo, 'push', '-q', 'origin', 'main');
@@ -83,4 +84,12 @@ test('settle refuses a task of another session', t => {
   const foreign = f.bd(['create', 'Foreign task', '--silent', '--parent', epic]).trim();
   const out = f.run(['task', 'settle', foreign, '--result', 'failed'], f.env, 1);
   assert.match(out.stderr, /not a task of this terminal's session/);
+});
+
+test('a succeeded local task without a PR closes but keeps its worktree and branch as the deliverable', t => {
+  const f = setup(t, { pr: false });
+  const out = f.run(['task', 'settle', f.bead, '--result', 'succeeded'], f.env);
+  assert.match(out.stdout, /cleanup done/);
+  assert.equal(f.status(), 'closed');
+  assert.ok(existsSync(f.wt) && f.git(f.repo, 'branch', '--list', 'feature') !== '' && f.upstream('feature'));
 });

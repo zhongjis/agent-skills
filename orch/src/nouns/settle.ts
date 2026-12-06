@@ -16,7 +16,7 @@ async function sessionRoot(task: IntakeBead): Promise<IntakeBead> {
 }
 
 /** Runs the cleanup a settled task needs; a refusal leaves the settlement in place and is reported for a rerun. */
-async function cleanup(task: IntakeBead, workers: ReadonlySet<string>, result: string): Promise<readonly string[]> {
+async function cleanup(task: IntakeBead, workers: ReadonlySet<string>, merged: boolean): Promise<readonly string[]> {
   const pending: string[] = [];
   const attempt = async (what: string, step: () => Promise<void>) => {
     try { await step(); } catch (error) {
@@ -30,7 +30,8 @@ async function cleanup(task: IntakeBead, workers: ReadonlySet<string>, result: s
   const worktree = task.metadata['worktree'], branch = task.metadata['branch'];
   const name = /^w-/.test(task.assignee) ? task.assignee : [...workers].at(-1);
   if (typeof worktree !== 'string' || !name) return pending;
-  const flags = result === 'succeeded' && typeof branch === 'string' ? ['--full', branch] : ['--keep-agent'];
+  // Only merged work loses its branch; a local task's branch and worktree are its deliverable or evidence.
+  const flags = merged && typeof branch === 'string' ? ['--full', branch] : ['--keep-agent'];
   await attempt('worker', () => reapWorktree(['--bead', task.id, worktree, name, ...flags]));
   return pending;
 }
@@ -78,7 +79,7 @@ export async function settle(args: readonly string[]): Promise<void> {
     // Written last: a settlement counts only once its close (for success) has happened.
     await addComment(task.id, actor, `event=settled result=${result}${evidence ? `\n\n${evidence}` : ''}`);
   }
-  const pending = await cleanup(await show(task.id), workers, result);
+  const pending = await cleanup(await show(task.id), workers, result === 'succeeded' && urls.length > 0);
   if (pending.length) {
     console.log(`settled ${task.id} result=${result}; cleanup pending:\n${pending.map(line => `  ${line}`).join('\n')}\nrerun: orch task settle ${task.id} --result ${result}`);
     return;
