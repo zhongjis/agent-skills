@@ -12,7 +12,7 @@ import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked 
 import { parseEvent } from '../commands/event-parser.ts';
 import { eventField } from '../commands/session-fence.ts';
 import { exit, readInput, requireOrchestrator, sections, uncertain, usage } from './common.ts';
-import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, parse, pointer, record, refused, sessionMode, slot, stamp, type Launch } from './agents.ts';
+import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, parse, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp, type Launch } from './agents.ts';
 
 // orch worker start|report|reap (docs/specs/orch-cli.md).
 
@@ -86,7 +86,7 @@ async function allowed(path: string): Promise<boolean> {
 }
 
 /** `direnv allow` only when the source `.envrc` is allowed and byte-identical. */
-async function prepareDirenv(repo: string, worktree: string): Promise<void> {
+export async function prepareDirenv(repo: string, worktree: string): Promise<void> {
   const target = join(worktree, '.envrc'), original = join(repo, '.envrc');
   const entry = await present(target);
   if (!entry || await allowed(target)) return;
@@ -196,9 +196,10 @@ async function start(args: readonly string[]): Promise<void> {
   await readyGuards(bead);
   await slot(owner);
   if (!executable(kind)) refused(`agent program ${kind} not found on PATH`);
+  await requireAgyExclusive(kind);
   const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
   const worker = await claim({ owner, epic, task, repo, flags: mode.flags, ...(requested ? { name: requested } : {}) });
-  await withLocks({ group: { kind: 'epic', id: epic.id }, repo }, async () => {
+  await withLocks({ group: { kind: 'epic', id: epic.id }, repo, ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`);
     await liveAgentGuard(claimed);

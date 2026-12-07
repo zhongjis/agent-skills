@@ -31,9 +31,9 @@ function setup(t: TestContext) {
 
 test('G2 authority reports user without holding and ready pins exact head; queue omits squash', t => {
   const r = setup(t);
-  assert.deepEqual(r.ready(), { ready: true, head: r.head, merge_authority: 'auto', merge: `gh pr merge 7 --squash --match-head-commit ${r.head}` });
+  assert.deepEqual(r.ready(), { ready: true, head: r.head, merge_authority: 'auto', merge: `GH_PROMPT_DISABLED=1 gh pr merge 7 --repo fixture/target --squash --match-head-commit ${r.head}` });
   r.meta['mode'] = '--watch'; r.db.queue = true;
-  assert.deepEqual(r.ready(), { ready: true, head: r.head, merge_authority: 'user', merge: `gh pr merge 7 --match-head-commit ${r.head}` });
+  assert.deepEqual(r.ready(), { ready: true, head: r.head, merge_authority: 'user', merge: `GH_PROMPT_DISABLED=1 gh pr merge 7 --repo fixture/target --match-head-commit ${r.head}` });
 });
 for (const gate of ['G1', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9', 'G10', 'G11']) test(`${gate} ready hold names guard`, t => {
   const r = setup(t);

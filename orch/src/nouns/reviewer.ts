@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bd, comments, type BeadId } from '../adapters/bd.ts';
-import { CommandError, executable, run } from '../adapters/exec.ts';
+import { CommandError, executable, run, withLocks } from '../adapters/exec.ts';
 import { git } from '../adapters/git.ts';
 import { hc, isTerminalId, type TerminalId } from '../adapters/hc.ts';
 import { fleet, kindOf, maybeTerminal, object, snapshot, str } from '../commands/agent-data.ts';
@@ -12,10 +12,10 @@ import { createBead, field, json, readBeads, show, type IntakeBead } from '../co
 import { eventField } from '../commands/session-fence.ts';
 import { exit, readInput, requireOrchestrator, uncertain, usage } from './common.ts';
 import {
-  beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, parse, record, refused, resumeOf, slot, stamp,
+  agyActive, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, parse, record, refused, requireAgyExclusive, resumeOf, slot, stamp,
   switchModel, AgentNotInstalled, type Family, type Launch, type Terminal,
 } from './agents.ts';
-import { sourceCheckout, worktreeRoot } from './worker.ts';
+import { prepareDirenv, sourceCheckout, worktreeRoot } from './worker.ts';
 
 // orch reviewer start|round|findings|close (docs/specs/orch-cli.md). Review beads are parentless with
 // `session=<caller>`; the reviewer works in its own detached checkout pinned at the reviewed head.
@@ -82,11 +82,13 @@ async function pick(input: { readonly kind?: string; readonly model?: string; re
   if (input.kind !== undefined) {
     if (!isKind(input.kind)) usage(`unknown agent kind ${input.kind}`);
     if (model && fixedFamily[input.kind]) usage(`--model applies only to an any-family kind (pi, copilot)`);
+    await requireAgyExclusive(input.kind);
     return choose(input.kind) ?? refused(model || fixedFamily[input.kind]
       ? `same_family: ${input.kind}${model ? ` with ${model}` : ''} is the author's family ${excluded}`
       : `${input.kind} runs any family: pass --model <id> of a family other than ${excluded}`);
   }
   for (const option of await reviewers(input.excluded, input.visual)) {
+    if (option.kind === 'agy' && await agyActive()) continue;
     const chosen = executable(option.kind) ? choose(option.kind) : undefined;
     if (chosen) return chosen;
   }
@@ -182,32 +184,43 @@ async function start(args: readonly string[]): Promise<void> {
   if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>');
   await slot(owner);
   const chosen = await pick({ ...(v.kind === undefined ? {} : { kind: v.kind }), ...(v.model === undefined ? {} : { model: v.model }), excluded, visual: Boolean(v.visual) });
-  const root = await worktreeRoot(repo);
-  const stem = (task ? field(task.metadata, 'key') || task.assignee.replace(/^w-/, '') : owner).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '') || 'review';
-  const name = await nextName(owner, { kind: chosen.kind, stem, root });
-  const worktree = join(root, name);
-  await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', worktree, head], { cwd: repo });
-  await detachedCheckout(repo, worktree);
-  let from = '', size: unknown = undefined, body = withoutGenerated(brief);
-  if (task) {
-    const base = field(task.metadata, 'base').replace(/@[0-9a-f]{40}$/, '') || refused(`${task.id} records no base`);
-    const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
+  const provisionAndLaunch = async () => {
+    if (chosen.kind === 'agy') await requireAgyExclusive('agy');
+    const root = await worktreeRoot(repo);
+    const stem = (task ? field(task.metadata, 'key') || task.assignee.replace(/^w-/, '') : owner).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '') || 'review';
+    const name = await nextName(owner, { kind: chosen.kind, stem, root });
+    const worktree = join(root, name);
+    await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', worktree, head], { cwd: repo });
     try {
-      const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [worktree, '--base', base, '--head', head, '--out', out]), 'review-diff');
-      if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !object(scope['size'])) refused('review-diff returned no range');
-      from = scope['from'];
-      size = scope['size'];
-      body = [taskBrief(task), body].filter(Boolean).join('\n\n');
-    } finally { await rm(out, { recursive: true, force: true }); }
-  }
-  const design = [body, task ? rangeLine(`${from}..${head}`, worktree, size) : '', footer(head)].filter(Boolean).join('\n\n');
-  const bead = await createReview({ title: `Review ${task?.id ?? head.slice(0, 12)} round 1`, design, owner, metadata: {
-    session: owner, review_head: head, review_from: from, round: 1, review_base: from, worktree, repo, reviewer: chosen.kind, model: chosen.family, review_agent: name,
-    review_brief: body, ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
-  await bd(['update', bead, '--claim', '--actor', name]);
-  if (task) await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${Number(task.metadata['review_round'] ?? 0) + 1}`]);
-  const { address } = await launchReviewer({ name, worktree, kind: chosen.kind, bead, design, ...(chosen.model ? { model: chosen.model } : {}) }, owner);
-  console.log(JSON.stringify({ review: bead, name, address, worktree, head, kind: chosen.kind, family: chosen.family }));
+      await detachedCheckout(repo, worktree);
+      await prepareDirenv(repo, worktree);
+    } catch (error) {
+      await git(['worktree', 'remove', '--force', '--', worktree], { cwd: repo }).catch(() => undefined);
+      throw error;
+    }
+    let from = '', size: unknown = undefined, body = withoutGenerated(brief);
+    if (task) {
+      const base = field(task.metadata, 'base').replace(/@[0-9a-f]{40}$/, '') || refused(`${task.id} records no base`);
+      const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
+      try {
+        const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [worktree, '--base', base, '--head', head, '--out', out]), 'review-diff');
+        if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !object(scope['size'])) refused('review-diff returned no range');
+        from = scope['from'];
+        size = scope['size'];
+        body = [taskBrief(task), body].filter(Boolean).join('\n\n');
+      } finally { await rm(out, { recursive: true, force: true }); }
+    }
+    const design = [body, task ? rangeLine(`${from}..${head}`, worktree, size) : '', footer(head)].filter(Boolean).join('\n\n');
+    const bead = await createReview({ title: `Review ${task?.id ?? head.slice(0, 12)} round 1`, design, owner, metadata: {
+      session: owner, review_head: head, review_from: from, round: 1, review_base: from, worktree, repo, reviewer: chosen.kind, model: chosen.family, review_agent: name,
+      review_brief: body, ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
+    await bd(['update', bead, '--claim', '--actor', name]);
+    if (task) await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${Number(task.metadata['review_round'] ?? 0) + 1}`]);
+    const { address } = await launchReviewer({ name, worktree, kind: chosen.kind, bead, design, ...(chosen.model ? { model: chosen.model } : {}) }, owner);
+    console.log(JSON.stringify({ review: bead, name, address, worktree, head, kind: chosen.kind, family: chosen.family }));
+  };
+  if (chosen.kind === 'agy') await withLocks({ exclusive: 'agy' }, provisionAndLaunch);
+  else await provisionAndLaunch();
 }
 
 const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Read its design with bd show ${bead}, then read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
@@ -243,6 +256,7 @@ async function round(args: readonly string[]): Promise<void> {
     metadata: { ...prev.bead.metadata, review_head: head, review_from: base, round: n, review_previous: prev.bead.id } });
   await bd(['update', bead, '--claim', '--actor', prev.name]);
   await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
+  await prepareDirenv(prev.repo, prev.worktree);
   if (prev.task) {
     const task = await show(beadId(prev.task));
     await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${Number(task.metadata['review_round'] ?? 0) + 1}`]);

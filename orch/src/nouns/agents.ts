@@ -4,9 +4,10 @@ import { delimiter, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { activeEpics, addComment, beads, comments, isBeadId, type BeadId } from '../adapters/bd.ts';
-import { CommandError, executable } from '../adapters/exec.ts';
+import { CommandError, executable, run } from '../adapters/exec.ts';
 import { hc, isTerminalId, type TerminalId } from '../adapters/hc.ts';
-import { argvParts, fleet, kindOf, maybeTerminal, object, snapshot, str, type Terminal } from '../commands/agent-data.ts';
+import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, object, snapshot, str, type Terminal } from '../commands/agent-data.ts';
+export { effectiveStatus };
 import { eventField } from '../commands/session-fence.ts';
 import { exit, uncertain, usage } from './common.ts';
 
@@ -94,16 +95,6 @@ export async function sessionMode(owner: TerminalId): Promise<{ readonly epic: B
   return { epic: epic.id, flags: eventField(header, 'flags') ?? '', max: eventField(header, 'max') };
 }
 
-/** Pi shows idle/done while a background job runs (`◉ N bg tasks`); that agent is still working. Reads the screen only for idle/done agents. */
-export async function effectiveStatus(term: Terminal): Promise<{ readonly status: string; readonly bg: number }> {
-  if (term.state !== 'live' || (term.status !== 'idle' && term.status !== 'done')) return { status: term.status, bg: 0 };
-  let screen = '';
-  try { screen = await hc(['read', term.address, '--lines', '15']); }
-  catch (error) { if (!(error instanceof CommandError && error.code === 3)) throw error; }
-  const bg = Number(/◉ (\d+) bg tasks?/.exec(screen)?.[1] ?? 0);
-  return { status: bg > 0 ? 'working' : term.status, bg };
-}
-
 /** Exit 4 when `--max` agents of this owner are already working (`name` itself does not need a new slot). */
 export async function slot(owner: TerminalId, name?: string): Promise<void> {
   const max = (await sessionMode(owner))?.max ?? process.env['ORCH_MAX'];
@@ -162,6 +153,21 @@ export type Launch = {
   readonly session?: string; readonly savedPath?: string; readonly program?: string;
 };
 
+/** True when any live agy process exists (Herdr fleet or outside Herdr); agy shares ~/.gemini/antigravity-cli. */
+export async function agyActive(terminals?: readonly Terminal[]): Promise<boolean> {
+  const list = terminals ?? await fleet();
+  if (list.some((t) => t.state === 'live' && kindOf(t) === 'agy')) return true;
+  if (!executable('pgrep')) return false;
+  try { return (await run('pgrep', ['-x', 'agy'])).trim().length > 0; }
+  catch { return false; }
+}
+
+export async function requireAgyExclusive(kind: string, terminals?: readonly Terminal[]): Promise<void> {
+  if (kind === 'agy' && await agyActive(terminals)) {
+    refused("shared_app_data: another agy process is live on shared ~/.gemini/antigravity-cli; concurrent agy launches auto-resume each other's active conversations");
+  }
+}
+
 /** Launch guards shared by `worker start`, `reviewer start|round`, `agent steer` revival and `agent revive`. */
 export async function launchGuards(l: Launch, owner: TerminalId): Promise<void> {
   const [row] = await beads(['show', '--json', '--', l.bead]);
@@ -173,6 +179,7 @@ export async function launchGuards(l: Launch, owner: TerminalId): Promise<void> 
   if (!directory) refused(`no worktree ${l.cwd}`);
   const terminals = await fleet();
   if (terminals.some((t) => t.name === l.name && t.state === 'live')) refused(`name_taken: ${l.name} is live`);
+  await requireAgyExclusive(l.kind, terminals);
   if (reviewer) {
     for (const t of terminals) {
       if (t.state === 'live' && t.status === 'working' && !t.name.startsWith('r-') && await realpath(t.cwd).catch(() => t.cwd) === l.cwd) {

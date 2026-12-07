@@ -2,6 +2,7 @@ import { activeEpics, children, comments, isBeadId } from '../adapters/bd.ts';
 import { hc, isTerminalId } from '../adapters/hc.ts';
 import { object, field } from '../commands/intake-data.ts';
 import { CommandError } from '../adapters/exec.ts';
+import { effectiveStatus } from '../commands/agent-data.ts';
 import { parseEvent } from '../commands/event-parser.ts';
 import { byCommentCreation } from '../commands/session-view.ts';
 import { init, off, doctor } from '../commands/session.ts';
@@ -49,7 +50,14 @@ export async function session(args: readonly string[]): Promise<void> {
             const snapshot: unknown = JSON.parse(await hc(['get', address, '--json']));
             if (object(snapshot)) {
               const state = object(snapshot['status']) ? field(snapshot['status'], 'state') : field(snapshot, 'status');
-              if (state === 'idle' || state === 'done') attention.push(`${task.id}: agent idle with no report`);
+              const live = field(snapshot, 'state');
+              const labels = object(snapshot['labels']) ? snapshot['labels'] : undefined;
+              if (state === 'idle' || state === 'done') {
+                const eff = live === 'live' && isTerminalId(address)
+                  ? await effectiveStatus({ address, state: live, status: state, ...(labels ? { labels } : {}) })
+                  : { status: state, bg: 0 };
+                if (eff.status === 'idle' || eff.status === 'done') attention.push(`${task.id}: agent idle with no report`);
+              }
             }
           } catch (error) {
             if (!(error instanceof CommandError)) throw error;

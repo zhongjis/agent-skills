@@ -58,5 +58,5 @@ export async function pr(args: readonly string[]): Promise<void> {
   if (!object(policy) || !object(policy['data']) || !object(policy['data']['repository'])) usage('cannot read merge policy');
   const queue = policy['data']['repository']['mergeQueue'];
   const number = url.split('/').filter(Boolean).at(-1);
-  console.log(JSON.stringify({ ready: true, head, merge_authority: authority, merge: ['gh', 'pr', 'merge', number, ...(queue ? [] : ['--squash']), '--match-head-commit', head].join(' ') }));
+  console.log(JSON.stringify({ ready: true, head, merge_authority: authority, merge: ['GH_PROMPT_DISABLED=1', 'gh', 'pr', 'merge', number, '--repo', current.repo, ...(queue ? [] : ['--squash']), '--match-head-commit', head].join(' ') }));
 }

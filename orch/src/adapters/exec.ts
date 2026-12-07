@@ -109,15 +109,17 @@ type LockScopes = {
   readonly target?: { readonly repo: string; readonly branch: string };
   readonly group?: { readonly kind: 'epic' | 'bead'; readonly id: string };
   readonly repo?: string;
+  readonly exclusive?: string;
 };
 
 export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const { target, session, group, repo } = scopes;
+  const { target, session, group, repo, exclusive } = scopes;
   const names = [
     ...(target ? [`target-${sha256(JSON.stringify([target.repo, target.branch]))}`] : []),
     ...(session ? [`epic-${sha256(`session:${session}`)}`] : []),
     ...(group ? [`${group.kind}-${sha256(group.id)}`] : []),
     ...(repo ? [`repo-${sha256(repo)}`] : []),
+    ...(exclusive ? [`exclusive-${sha256(exclusive)}`] : []),
   ];
   if (names.length === 0 || lockScope.getStore()) throw new CommandError('Specify all lock scopes in a single acquisition');
   const dir = join(stateDir(), 'locks');

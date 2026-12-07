@@ -83,6 +83,32 @@ export function kindOf(t: Terminal): string {
   const app = t.app === 'claude-code' ? 'claude' : t.app;
   return [app, exe].includes('codex') ? 'codex' : [app, exe].find(k => ['pi','claude','agy','copilot'].includes(k)) ?? '';
 }
+export function labelBgCount(labels: Readonly<Record<string, unknown>> | undefined): number | undefined {
+  if (!labels || !Object.hasOwn(labels, 'bg')) return undefined;
+  const raw = labels['bg'];
+  if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return undefined;
+  const count = Number(raw);
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+export function screenActivity(screen: string): { readonly bg: number; readonly compacting: boolean } {
+  const tail = screen.trimEnd().split(/\r?\n/).slice(-15).join('\n');
+  const match = /◉ (\d+) bg tasks?/.exec(tail);
+  const bg = match ? Number(match[1]) : 0;
+  return { bg: Number.isFinite(bg) && bg > 0 ? bg : 0, compacting: tail.includes('Compacting') };
+}
+/** Pi shows idle/done while a background job runs; prefer structured `bg` label, fall back to screen marker. */
+export async function effectiveStatus(
+  term: Pick<Terminal, 'address' | 'state' | 'status'> & { readonly labels?: Readonly<Record<string, unknown>> },
+): Promise<{ readonly status: string; readonly bg: number }> {
+  if (term.state !== 'live' || (term.status !== 'idle' && term.status !== 'done')) return { status: term.status, bg: 0 };
+  const labeled = labelBgCount(term.labels);
+  if (labeled !== undefined) return { status: labeled > 0 ? 'working' : term.status, bg: labeled };
+  let screen = '';
+  try { screen = await hc(['read', term.address, '--lines', '15']); }
+  catch (error) { if (!(error instanceof CommandError && error.code === 3)) throw error; }
+  const { bg } = screenActivity(screen);
+  return { status: bg > 0 ? 'working' : term.status, bg };
+}
 export async function repoOf(cwd: string): Promise<string> {
   const root = await realpath(cwd);
   try { return dirname((await git(['rev-parse','--path-format=absolute','--git-common-dir'], {cwd:root})).trim()); }

@@ -354,3 +354,35 @@ test('session status flags the latest unconfirmed dispatch even after a later no
   } });
   assert.match(f.run(['session', 'status']).stdout, /uncertain-launch: uncertain effect/);
 });
+
+test('status --live reports Pi background tasks as working in both table and attention via label or screen fallback', (t) => {
+  const labeled = bead('task-bg-label', { parent: a.id, metadata: { key: 'bg-label' } });
+  const screened = bead('task-bg-screen', { parent: a.id, metadata: { key: 'bg-screen' } });
+  const idle = bead('task-idle', { parent: a.id, metadata: { key: 'plain-idle' } });
+  const f = fixture(t, {
+    beads: [a, labeled, screened, idle],
+    comments: {
+      [a.id]: [activeMode],
+      [labeled.id]: [comment('1', 'event=dispatched agent=w-a terminal=t-label result=working')],
+      [screened.id]: [comment('1', 'event=dispatched agent=w-b terminal=t-screen result=working')],
+      [idle.id]: [comment('1', 'event=dispatched agent=w-c terminal=t-idle result=working')],
+    },
+    terminalSnapshots: {
+      't-label': { state: 'live', status: { state: 'done' }, labels: { bg: '2' } },
+      't-screen': { state: 'live', status: { state: 'done' }, labels: {} },
+      't-idle': { state: 'live', status: { state: 'done' }, labels: {} },
+    },
+    terminalScreens: {
+      't-screen': 'waiting\n◉ 1 bg task\n',
+      't-idle': 'prompt>\n',
+    },
+  });
+  const out = f.run(['session', 'status', '--live']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /\| bg-label \| w-a \(t-label\) \| .* \| working \(bg=2\) \|/);
+  assert.match(out.stdout, /\| bg-screen \| w-b \(t-screen\) \| .* \| working \(bg=1\) \|/);
+  assert.match(out.stdout, /\| plain-idle \| w-c \(t-idle\) \| .* \| done \|/);
+  assert.doesNotMatch(out.stdout, /task-bg-label: agent idle with no report/);
+  assert.doesNotMatch(out.stdout, /task-bg-screen: agent idle with no report/);
+  assert.match(out.stdout, /task-idle: agent idle with no report/);
+});

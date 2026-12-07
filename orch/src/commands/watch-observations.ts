@@ -3,7 +3,7 @@ import type { BeadId } from '../adapters/bd.ts';
 import { CommandError, sha256 } from '../adapters/exec.ts';
 import { hc, isTerminalId } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
-import { rows, str } from './agent-data.ts';
+import { labelBgCount, rows, screenActivity, str } from './agent-data.ts';
 import { parseEvent } from './event-parser.ts';
 import { json, object } from './intake-data.ts';
 
@@ -14,6 +14,8 @@ export type TerminalFact = {
   readonly status: string;
   readonly state: string;
   readonly turn: number;
+  readonly settled?: boolean;
+  readonly bg?: number;
   readonly fingerprint: string;
 };
 export type TerminalObservation = { readonly target: TerminalId; readonly fact?: TerminalFact; readonly screen: string };
@@ -43,10 +45,14 @@ async function observe(target: TerminalId, signal?: AbortSignal): Promise<Termin
     const address = raw['address'];
     const status = object(raw['status']) ? str(raw['status']['state']) : str(raw['status']);
     const turn = typeof raw['turn'] === 'number' ? raw['turn'] : 0;
-    const state = object(raw['labels']) && Object.hasOwn(raw['labels'], 'hibernated') ? 'hibernated' : raw['state'];
+    const labels = object(raw['labels']) ? raw['labels'] : undefined;
+    const state = labels && Object.hasOwn(labels, 'hibernated') ? 'hibernated' : raw['state'];
     const screen = state === 'live' ? await hc(['read', address], signal ? { signal } : undefined) : '';
+    const activity = screenActivity(screen);
+    const bg = labelBgCount(labels) ?? activity.bg;
+    const settled = state === 'live' && (status === 'idle' || status === 'done') && !activity.compacting && bg === 0;
     const fact = { address, created_ms: typeof raw['created_ms'] === 'number' ? raw['created_ms'] : null,
-      state, status, turn, fingerprint: fingerprint(turn, screen) };
+      state, status, turn, settled, bg, fingerprint: fingerprint(turn, screen) };
     return { target, fact, screen };
   } catch (error) {
     if (error instanceof CommandError && error.code === 3) return { target, screen: '' };

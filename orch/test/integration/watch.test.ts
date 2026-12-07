@@ -126,6 +126,44 @@ test('watch --bead also watches the assigned worker terminal and wakes when it s
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake settled t-worker status=error/);
 });
 
+test('watch session baseline ignores already-settled idle terminals but wakes when a Pi bg task finishes at the same turn', () => {
+  const settled = new TerminalWatch({
+    epic: 'epic' as BeadId,
+    beads: [],
+    terminals: [{ address, status: 'done', state: 'live', created_ms: 1, turn: 8, settled: true, bg: 0, fingerprint: 'done' }],
+  });
+  assert.equal(typeof settled.check([{ target: address, screen: 'done', fact: { address, status: 'done', state: 'live', created_ms: 1, turn: 8, settled: true, bg: 0, fingerprint: 'done' } }], 0), 'number');
+  assert.equal(typeof settled.check([{ target: address, screen: 'done', fact: { address, status: 'done', state: 'live', created_ms: 1, turn: 8, settled: true, bg: 0, fingerprint: 'done' } }], 60_000), 'number');
+
+  const withBg = new TerminalWatch({
+    epic: 'epic' as BeadId,
+    beads: [],
+    terminals: [{ address, status: 'done', state: 'live', created_ms: 1, turn: 8, settled: false, bg: 1, fingerprint: 'bg' }],
+  });
+  withBg.check([{ target: address, screen: 'done', fact: { address, status: 'done', state: 'live', created_ms: 1, turn: 8, settled: true, bg: 0, fingerprint: 'done' } }], 0);
+  const wake = withBg.check([{ target: address, screen: 'done', fact: { address, status: 'done', state: 'live', created_ms: 1, turn: 8, settled: true, bg: 0, fingerprint: 'done' } }], 30_000);
+  assert.notEqual(typeof wake, 'number');
+  if (typeof wake !== 'number') assert.equal(wake.reason, 'settled');
+});
+
+test('watch with explicit --terminal excludes other --bead assignee terminals while still waking on bead changes', t => {
+  const f = fixture(t);
+  const env = bdHcTools(f);
+  const taskA = bead('task-a', { assignee: 'w-a', status: 'in_progress' });
+  const taskB = bead('task-b', { assignee: 'w-b', status: 'in_progress' });
+  const termA = { address: 't-a', name: 'w-a', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: {}, screen: 'boom' };
+  const termB = { address: 't-b', name: 'w-b', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: {}, screen: 'working' };
+  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({
+    terminals: [termA, termB],
+    beads: [taskA, taskB],
+    comments: {},
+    beadUpdatesOnId: true,
+    beadUpdates: [null, { id: taskA.id, updated_at: '2026-01-01T00:01:00Z', comment: { ...comment('r', 'event=report kind=pushed'), author: 'w-a' } }],
+  }));
+  const out = f.run(['session', 'watch', '--terminal', 't-b', '--bead', 'task-a', '--bead', 'task-b', '--timeout', '15s'], env);
+  assert.deepEqual(out, { status: 0, stdout: 'wake bead task-a\n', stderr: '' });
+});
+
 test('watch resubscription backs off exponentially after short failed streams', t => {
   const f = fixture(t);
   const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');

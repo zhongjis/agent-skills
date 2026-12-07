@@ -88,7 +88,11 @@ if (tool === 'bd') {
   } else if (command === 'get') {
     if (sub === 't-gone') fail('unknown terminal', 3);
     if (sub === 't-error') fail('hc offline', 4);
-    print({ state: state.terminalStates?.[sub] ?? 'live', ...(state.terminalStates?.[sub] === 'finished' ? {} : { status: { state: 'working' } }), labels: state.terminalLabels ?? {} });
+    if (state.terminalSnapshots?.[sub]) print(state.terminalSnapshots[sub]);
+    else print({ state: state.terminalStates?.[sub] ?? 'live', ...(state.terminalStates?.[sub] === 'finished' ? {} : { status: { state: 'working' } }), labels: state.terminalLabels ?? {} });
+  } else if (command === 'read') {
+    if (sub === 't-gone') fail('unknown terminal', 3);
+    console.log(state.terminalScreens?.[sub] ?? '');
   } else if (command === 'connect') {
     const request = JSON.parse(readFileSync(0, 'utf8'));
     if (request.method !== 'doc.get') fail('unexpected hc request');

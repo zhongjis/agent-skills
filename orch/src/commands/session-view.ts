@@ -6,6 +6,7 @@ import type { Bead, BeadComment, BeadId } from '../adapters/bd.ts';
 import { CommandError, executable, withLocks } from '../adapters/exec.ts';
 import { hc, isTerminalId } from '../adapters/hc.ts';
 import type { TerminalId } from '../adapters/hc.ts';
+import { effectiveStatus } from './agent-data.ts';
 import { clearActiveSession, eventField, isActiveMode, offFence, readActiveSession, sessionGroup } from './session-fence.ts';
 import { show } from './intake-data.ts';
 
@@ -65,6 +66,13 @@ async function terminalState(terminal: TerminalId): Promise<string> {
     const status = 'status' in snapshot ? snapshot.status : undefined;
     const nested = status && typeof status === 'object' && 'state' in status ? status.state : undefined;
     const state = (nested === false ? undefined : nested) ?? ('state' in snapshot ? snapshot.state : null);
+    const liveState = 'state' in snapshot && typeof snapshot.state === 'string' ? snapshot.state : '';
+    const labels = 'labels' in snapshot && snapshot.labels !== null && typeof snapshot.labels === 'object' && !Array.isArray(snapshot.labels)
+      ? snapshot.labels as Readonly<Record<string, unknown>> : undefined;
+    if (liveState === 'live' && (state === 'idle' || state === 'done')) {
+      const eff = await effectiveStatus({ address: terminal, state: liveState, status: state, ...(labels ? { labels } : {}) });
+      if (eff.bg > 0) return `working (bg=${eff.bg})`;
+    }
     return typeof state === 'string' ? state : JSON.stringify(state ?? null);
   } catch (error) {
     if (error instanceof CommandError && error.code === 3) return 'gone';

@@ -20,6 +20,11 @@ if(program==='ss'||program==='lsof') {
  else if(args.includes('-iTCP')) console.log([...listeners.matchAll(/pid=(\d+)/g)].map(x=>x[1]).join('\n'));
  process.exit(0);
 }
+if(program==='pgrep') {
+ const hit=process.env.AGENT_PGREP_AGY==='1' && args.includes('agy');
+ if(hit) console.log('4242');
+ process.exit(hit?0:1);
+}
 if(program!=='hc') process.exit(0);
 const state=JSON.parse(readFileSync(file,'utf8'));
 const save=()=>{writeFileSync(file+'.tmp',JSON.stringify(state));renameSync(file+'.tmp',file);};

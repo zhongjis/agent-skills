@@ -57,7 +57,7 @@ if (tool === 'hc') {
   if (command === 'where') {
     print({ path: dirname(file) });
   } else if (command === 'list') {
-    if (args.includes('--no-parent') && state.beadUpdates?.length) {
+    if ((args.includes('--no-parent') || (state.beadUpdatesOnId && args.includes('--id'))) && state.beadUpdates?.length) {
       const update = state.beadUpdates.shift();
       if (update) {
         const { id, comment, updated_at } = update;

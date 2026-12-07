@@ -229,3 +229,60 @@ test('reviewer round without --repin names it when the head was rewritten', t =>
   assert.match(result.stderr, /not_ancestor.*--repin/);
   assert.equal(f.show(first.review).status, 'in_progress');
 });
+
+test('reviewer start skips agy in auto-selection and refuses explicit --kind agy when another agy process is live', t => {
+  const f = setup(t);
+  const visualChain = join(f.dir, 'reviewers-visual');
+  writeFileSync(visualChain, `#!${process.execPath}
+console.log('agy gemini');
+console.log('codex gpt');
+`, { mode: 0o755 });
+  // Fleet agy live: auto-pick skips agy and falls through to codex; explicit --kind agy refuses before provisioning/claim.
+  const agyTerm = f.terminal('agy-live', '', { address: 't-agy', status: { state: 'working', app: 'agy' }, argv: ['agy'] });
+  f.save(f.worker, agyTerm);
+  const refused = f.run(['reviewer', 'start', '--task', f.task, '--kind', 'agy'], { ...f.env, ORCH_REVIEWERS: visualChain }, 1);
+  assert.match(refused.stderr, /shared_app_data/);
+  assert.equal(f.calls('run').length, 0);
+  assert.ok(!existsSync(join(f.root, 'r-agy-topic-1')));
+  const fallback = JSON.parse(f.run(['reviewer', 'start', '--task', f.task, '--visual'], { ...f.env, ORCH_REVIEWERS: visualChain }).stdout);
+  assert.equal(fallback.kind, 'codex');
+
+  // Outside-Herdr host agy detected via pgrep also refuses explicit --kind agy before provisioning.
+  f.save(f.worker);
+  const hostRefused = f.run(['reviewer', 'start', '--task', f.task, '--kind', 'agy'], { ...f.env, ORCH_REVIEWERS: visualChain, AGENT_PGREP_AGY: '1' }, 1);
+  assert.match(hostRefused.stderr, /shared_app_data/);
+  assert.ok(!existsSync(join(f.root, 'r-agy-topic-1')));
+});
+
+test('reviewer start prepares matching .envrc and removes detached worktree on direnv refusal before claiming', t => {
+  const f = setup(t);
+  writeFileSync(join(f.repo, '.envrc'), 'use flake\n');
+  f.git(f.repo, 'add', '.envrc');
+  f.git(f.repo, 'commit', '-qm', 'add envrc');
+  writeFileSync(join(f.wt, '.envrc'), 'use flake\n');
+  f.git(f.wt, 'add', '.envrc');
+  f.git(f.wt, 'commit', '-qm', 'worker matching envrc');
+  const direnvLog = join(f.dir, 'direnv.log');
+  writeFileSync(join(f.bin, 'direnv'), `#!${process.execPath}
+const { appendFileSync } = require('node:fs');
+const { join } = require('node:path');
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(direnvLog)}, JSON.stringify([process.cwd(), ...args]) + '\\n');
+if (args[0] === 'status') {
+  const allowed = process.cwd() === ${JSON.stringify(realpathSync(f.repo))} ? 0 : 1;
+  console.log(JSON.stringify({ state: { foundRC: { path: join(process.cwd(), '.envrc'), allowed } } }));
+}
+`, { mode: 0o755 });
+  const ok = JSON.parse(f.start().stdout);
+  assert.match(existsSync(direnvLog) ? f.git(ok.worktree, 'rev-parse', '--abbrev-ref', 'HEAD') : '', /^HEAD$/);
+
+  // Modified .envrc in the worker branch must refuse and remove the newly created detached worktree before creating a bead.
+  writeFileSync(join(f.wt, '.envrc'), 'use flake # modified\n');
+  f.git(f.wt, 'add', '.envrc');
+  f.git(f.wt, 'commit', '-qm', 'modify envrc');
+  const denied = f.start([], 1);
+  assert.match(denied.stderr, /direnv approval required/);
+  assert.ok(!existsSync(join(f.root, 'r-codex-topic-2')));
+  const reviews = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-codex-topic-2', '--json']));
+  assert.equal(reviews.length, 0);
+});

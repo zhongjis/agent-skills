@@ -6,7 +6,7 @@ import { owningSession } from './events.ts';
 import { taskFacts, observeTaskPr, releaseStatus } from './pr-facts.ts';
 import { CommandError } from '../adapters/exec.ts';
 import { isTerminalId } from '../adapters/hc.ts';
-import { maybeTerminal } from './agent-data.ts';
+import { maybeTerminal, screenActivity } from './agent-data.ts';
 import { observeBeads, observeTerminals, screenLines } from './watch-observations.ts';
 import type { TerminalFact, TerminalObservation, WatchBaseline } from './watch-observations.ts';
 
@@ -120,14 +120,18 @@ export class TerminalWatch {
     }
     const lines = screenLines(screen);
     const tail = lines.slice(-15).join('\n');
+    const activity = screenActivity(tail);
     const idle = fact.status === 'idle' || fact.status === 'done';
     const blocked = fact.status === 'blocked' || fact.status === 'error';
-    if (idle && tail.includes('Compacting')) {
+    if (idle && activity.compacting) {
       this.#episodes.delete(target);
       return settleInterval;
     }
-    const bg = /◉ \d+ bg tasks?/.test(tail);
+    const bg = (fact.bg ?? activity.bg) > 0;
+    const alreadySettled = !this.#standalone && old?.settled === true
+      && old.created_ms === fact.created_ms && old.turn === fact.turn && old.status === fact.status;
     if ((idle && !bg) || blocked) {
+      if (idle && !blocked && alreadySettled) return quietInterval;
       const elapsed = this.#elapsed(target, { kind: 'settle', key: `${fact.address}/${fact.created_ms}/${fact.turn}/${idle}`, start: now });
       const remaining = (idle ? 30_000 : settleInterval) - elapsed;
       if (remaining > 0) return Math.min(remaining, settleInterval);
@@ -163,7 +167,7 @@ async function watchFacts(options: {
   const read = () => observeBeads(baseline ? [baseline.epic] : beads, { session: baseline ? caller : undefined, signal });
   const first = baseline || beads.length ? read() : undefined;
   let terminals = options.terminals;
-  if (!baseline && first) {
+  if (!baseline && first && terminals.length === 0) {
     // A standalone bead watch also watches its assigned worker's terminal, if one exists.
     const names = new Set((await first).map(({ assignee }) => assignee).filter(name => /^[wr]-/.test(name)));
     const found = await Promise.all([...names].map(name => maybeTerminal(name)));
