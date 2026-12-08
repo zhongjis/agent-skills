@@ -199,135 +199,172 @@ async function locked(key: string, action: (scope: Scope, facts: Facts) => Promi
   }
 }
 
-// V2 did not store the bead in the body. The exact hash, checkout marker and pinned
-// ref/lease bind a simple plan. Never infer permissions from an ambiguous saved plan.
-async function legacyPlan(key: readonly string[], branch: string, mode: Mode) {
+async function refuseLegacyJournals(key: readonly string[], repo: string, branch: string): Promise<void> {
   const dir = join(stateDir(), 'reap');
   if (!await present(dir)) return;
-  const path = join(dir, `${sha256(JSON.stringify(key))}.json`);
-  let saved: unknown;
+  const exact = join(dir, `${sha256(JSON.stringify(key))}.json`);
+  if (await present(exact)) {
+    refuse(`v2 reap journal present: inspect ${exact} and reconcile its pinned resources manually`);
+  }
   for (const file of await readdir(dir)) {
     if (!file.endsWith('.json')) continue;
-    const entry = join(dir, file), raw = json(await readFile(entry, 'utf8'), entry);
-    if (entry === path) saved = raw;
-    else if (object(raw) && raw['bead'] === key[1]) refuse(`v2 reap journal belongs to another cleanup identity: inspect ${entry} before retrying`);
+    const entry = join(dir, file);
+    let raw: unknown;
+    try {
+      raw = json(await readFile(entry, 'utf8'), entry);
+    } catch (error) {
+      if (error instanceof CommandError) continue;
+      throw error;
+    }
+    if (object(raw) && ((raw['repo'] === repo && raw['branch'] === branch) || raw['bead'] === key[1])) {
+      refuse(`v2 reap journal belongs to another cleanup identity: inspect ${entry} before retrying`);
+    }
   }
-  if (saved === undefined) return;
-  const stop = () => refuse(`cannot safely drain v2 reap journal: inspect ${path} and reconcile its pinned resources manually`);
-  if (!object(saved) || saved['branch'] !== branch || saved['options'] !== JSON.stringify([mode.full, !!mode.keepRemote, mode.ported]) || typeof saved['operation'] !== 'string'
-      || saved['abandoned'] !== false || saved['remote'] !== 'origin' || saved['composePending'] !== false || !Array.isArray(saved['resources']) || !Array.isArray(saved['refs']) || saved['refs'].length !== 1 || !Array.isArray(saved['terminals'])) return stop();
-  const ref: unknown = saved['refs'][0];
-  if (!object(ref) || ref['name'] !== branch || !oid(ref['tip']) || (mode.keepRemote || mode.ported ? ref['remote'] !== null : ref['remote'] !== '' && ref['remote'] !== ref['tip'])) return stop();
-  const terminals = saved['terminals'].map((t: unknown) => object(t) && typeof t['address'] === 'string' && typeof t['name'] === 'string' ? {address:t['address'],name:t['name']} : stop());
-  return { path, tip:ref['tip'], remote:ref['remote'], terminals, raw:saved, stop };
 }
 
-async function reapUnlocked({owner, repo, signal, writing}: Scope, {task, events, workers}: Facts, mode: Mode) {
-  const bead = task.id, keep = !mode.full, {ported, keepRemote} = mode;
+async function reapUnlocked({ owner, repo, signal, writing }: Scope, { task, events, workers }: Facts, mode: Mode) {
+  const bead = task.id;
+  const keep = !mode.full;
+  const { ported, keepRemote } = mode;
   const name = agentName(/^w-/.test(task.assignee) ? task.assignee : [...workers].at(-1));
-  const trusted = events.filter(e => e.comment.author === `o-${owner}`);
+  const trusted = events.filter((e) => e.comment.author === `o-${owner}`);
   const record = (stopped: string[]) => addComment(bead, `o-${owner}`, `event=reaped stopped=${[...new Set(stopped)].join(',') || 'none'}`);
-  const path = field(task.metadata, 'worktree'), branch = field(task.metadata, 'branch');
-  if (!isAbsolute(path) || !branch || branch.startsWith('-') || (!keep && (branch !== mode.full || task.status !== 'closed'))) refuse('full cleanup requires closed task with its recorded worktree and branch');
-  const entry = await present(path), root = entry ? await realpath(path) : join(await realpath(dirname(path)), basename(path));
+  const path = field(task.metadata, 'worktree');
+  const branch = field(task.metadata, 'branch');
+  if (!isAbsolute(path) || !branch || branch.startsWith('-') || (!keep && (branch !== mode.full || task.status !== 'closed'))) {
+    refuse('full cleanup requires closed task with its recorded worktree and branch');
+  }
+  const entry = await present(path);
+  const root = entry ? await realpath(path) : join(await realpath(dirname(path)), basename(path));
   if (root === '/' || root === await realpath(homedir()) || repo === root) refuse(`refusing to reap ${root}`);
-  const trees = await worktrees(repo), ref = `refs/heads/${branch}`;
+  const trees = await worktrees(repo);
+  const ref = `refs/heads/${branch}`;
   await gitAt(repo, 'check-ref-format', ref);
-  const checkout = trees.find(tree => tree.path === root);
-  if (entry ? checkout?.branch !== ref || await repoOf(root) !== repo || await gitAt(root,'symbolic-ref','HEAD') !== ref : checkout !== undefined) refuse('not the recorded registered worktree and branch');
+  const checkout = trees.find((tree) => tree.path === root);
+  if (entry
+    ? checkout?.branch !== ref || await repoOf(root) !== repo || await gitAt(root, 'symbolic-ref', 'HEAD') !== ref
+    : checkout !== undefined) {
+    refuse('not the recorded registered worktree and branch');
+  }
   const names = keep ? [name] : [name, `r-${name.slice(2)}`];
-  const listed = await fleet(), terms = listed.filter(t => names.includes(t.name));
-  const journal = await legacyPlan([owner,bead,root,name], branch, mode);
-  if (journal && (journal.raw['repo'] !== repo || journal.raw['generation'] !== 1 ||
-    terms.some(t => !journal.terminals.some(p => p.address === t.address && p.name === t.name)) || journal.terminals.some(p => listed.some(t => t.address === p.address && t.name !== p.name)))) journal.stop();
+  const listed = await fleet();
+  const terms = listed.filter((t) => names.includes(t.name));
+  await refuseLegacyJournals([owner, bead, root, name], repo, branch);
   const verifyCheckout = async () => {
-    if (journal) {
-      const marker = join(await gitAt(root,'rev-parse','--absolute-git-dir'), 'orch-reap-identity');
-      if (journal.raw['worktreeRemoved'] !== false || !await present(marker) || await readFile(marker,'utf8') !== journal.raw['operation']) journal.stop();
-    }
     const identity = task.metadata['checkout_identity'];
     if (identity !== undefined) {
       if (await checkoutIdentity(root, bead) !== identity) refuse('replacement worktree: checkout identity changed');
-    } else if (!keep && !journal) {
+    } else if (!keep) {
       // A legacy checkout must strictly predate the recorded close. A coarse timestamp
       // cannot distinguish a same-second close from a same-second replacement.
       const closed = Date.parse(task.closedAt);
-      const admin = await present(await gitAt(root,'rev-parse','--absolute-git-dir'));
-      if (!admin?.birthtimeMs || !(admin.birthtimeMs < closed)) refuse('cannot prove checkout predates task close: possible replacement worktree');
+      const admin = await present(await gitAt(root, 'rev-parse', '--absolute-git-dir'));
+      if (!admin?.birthtimeMs || !(admin.birthtimeMs < closed)) {
+        refuse('cannot prove checkout predates task close: possible replacement worktree');
+      }
     }
   };
   if (entry) await verifyCheckout();
   for (const t of terms) {
-    const dispatched = trusted.findLast(e => e.name === 'dispatched' && e.fields.get('agent') === t.name)?.fields.get('terminal');
-    if (!entry || t.labels['orch'] !== owner || !inside(root, await realpath(t.cwd)) || (dispatched && dispatched !== t.address) ||
-        !argvParts(t.argv).env.includes(`ORCH_BEAD=${bead}`)) refuse(`replacement terminal ${t.name} is not bound to ${bead} at ${root}`);
+    const dispatched = trusted.findLast((e) => e.name === 'dispatched' && e.fields.get('agent') === t.name)?.fields.get('terminal');
+    if (!entry
+      || t.labels['orch'] !== owner
+      || !inside(root, await realpath(t.cwd))
+      || (dispatched && dispatched !== t.address)
+      || !argvParts(t.argv).env.includes(`ORCH_BEAD=${bead}`)) {
+      refuse(`replacement terminal ${t.name} is not bound to ${bead} at ${root}`);
+    }
   }
   if (keep) {
     if (!entry) refuse('cannot clean resources of an absent checkout');
     writing();
-    const stopped = await cleanResources(root,name,{bead,keep,signal});
-    const live = terms.find(t => t.state === 'live');
-    if (live && kindOf(live)) await hc(['label',live.address,kindOf(live)==='codex'?'hibernate=':'hibernate=ok']);
-    await record(stopped); return;
+    const stopped = await cleanResources(root, name, { bead, keep, signal });
+    const live = terms.find((t) => t.state === 'live');
+    if (live && kindOf(live)) await hc(['label', live.address, kindOf(live) === 'codex' ? 'hibernate=' : 'hibernate=ok']);
+    await record(stopped);
+    return;
   }
   const removeRemote = !ported && !keepRemote;
-  const remoteTip = async (name: string) => {
-    const ref = `refs/heads/${name}`;
-    return (await gitAt(repo,'ls-remote','--heads','origin',ref)).split('\n').find(line=>line.endsWith(`\t${ref}`))?.split('\t')[0] ?? '';
+  const remoteTip = async (branchName: string) => {
+    const branchRef = `refs/heads/${branchName}`;
+    return (await gitAt(repo, 'ls-remote', '--heads', 'origin', branchRef))
+      .split('\n').find((line) => line.endsWith(`\t${branchRef}`))?.split('\t')[0] ?? '';
   };
   if (removeRemote || keepRemote) {
-    const pushes = (await gitAt(repo,'remote','get-url','--push','--all','origin')).split('\n');
+    const pushes = (await gitAt(repo, 'remote', 'get-url', '--push', '--all', 'origin')).split('\n');
     if (removeRemote) {
       const authorized = githubRepoOf(await sourceOrigins(repo));
-      if (!authorized || githubRepoOf(pushes) !== authorized) refuse('origin push destination is not the authorized GitHub repository');
+      if (!authorized || githubRepoOf(pushes) !== authorized) {
+        refuse('origin push destination is not the authorized GitHub repository');
+      }
     }
-    const fetches = (await gitAt(repo,'remote','get-url','--all','origin')).split('\n');
+    const fetches = (await gitAt(repo, 'remote', 'get-url', '--all', 'origin')).split('\n');
     const fetchIdentity = githubRepoOf(fetches);
     const sameGitHub = fetchIdentity && fetchIdentity === githubRepoOf(pushes);
-    if (pushes.length !== 1 || fetches.length !== 1 || (pushes[0] !== fetches[0] && !sameGitHub)) refuse('cannot verify remote refs: origin fetch and push destinations differ');
+    if (pushes.length !== 1 || fetches.length !== 1 || (pushes[0] !== fetches[0] && !sameGitHub)) {
+      refuse('cannot verify remote refs: origin fetch and push destinations differ');
+    }
   }
-  const existsRef = await succeeds(gitAt(repo,'show-ref','--verify','--quiet',ref));
+  const existsRef = await succeeds(gitAt(repo, 'show-ref', '--verify', '--quiet', ref));
   if (entry && !existsRef) refuse('cannot verify HEAD of the registered worktree');
-  if (!entry && !existsRef && !journal && trusted.some(e => e.name === 'reaped' && e.fields.get('stopped')?.split(',').includes('worktree'))) return;
-  if (!entry && (trees.some(tree => tree.branch === ref) || ported)) refuse('cleanup pending: missing worktree; cannot prove ownership of remaining ref');
-  const receipts = trusted.filter(e => e.name === 'merged' && oid(e.fields.get('head')) && e.fields.get('target'));
-  const tip = journal?.tip ?? (existsRef ? await gitAt(repo,'rev-parse',ref) : receipts.at(-1)?.fields.get('head') ?? '');
-  if (!entry && !journal && !receipts.some(e=>e.fields.get('head')===tip)) refuse('cleanup pending: missing worktree without a matching merged head and target');
-  if (journal && existsRef && await gitAt(repo,'rev-parse',ref) !== tip) journal.stop();
-  if (!entry && !existsRef && !journal && removeRemote && await remoteTip(branch)) refuse('cleanup pending: cannot attribute remote branch without its local ref');
-  const heads = removeRemote || (!entry && !journal) ? await mergedProof(repo,tip,{t:task, events:trusted}) : new Set<string>();
-  const targets = new Set([field(task.metadata,'base').split('@')[0]?.replace(/^origin\//,''), ...trusted.filter(e=>e.name==='merged').map(e=>e.fields.get('target'))]);
+  if (!entry && !existsRef && trusted.some((e) => e.name === 'reaped' && e.fields.get('stopped')?.split(',').includes('worktree'))) return;
+  if (!entry && (trees.some((tree) => tree.branch === ref) || ported)) {
+    refuse('cleanup pending: missing worktree; cannot prove ownership of remaining ref');
+  }
+  const receipts = trusted.filter((e) => e.name === 'merged' && oid(e.fields.get('head')) && e.fields.get('target'));
+  const tip = existsRef ? await gitAt(repo, 'rev-parse', ref) : receipts.at(-1)?.fields.get('head') ?? '';
+  if (!entry && !receipts.some((e) => e.fields.get('head') === tip)) {
+    refuse('cleanup pending: missing worktree without a matching merged head and target');
+  }
+  if (!entry && !existsRef && removeRemote && await remoteTip(branch)) {
+    refuse('cleanup pending: cannot attribute remote branch without its local ref');
+  }
+  const heads = removeRemote || !entry ? await mergedProof(repo, tip, { t: task, events: trusted }) : new Set<string>();
+  const targets = new Set([
+    field(task.metadata, 'base').split('@')[0]?.replace(/^origin\//, ''),
+    ...trusted.filter((e) => e.name === 'merged').map((e) => e.fields.get('target')),
+  ]);
   if (targets.has(branch)) refuse('cannot delete the landing branch');
   if (ported) {
-    if (trusted.findLast(e=>e.name==='settled')?.fields.get('result') !== 'succeeded') refuse('port requires result=succeeded');
-    await port(root,ported,tip);
-  } else if (entry && await gitAt(root,'--no-replace-objects','status','--porcelain','--untracked-files=all','--ignore-submodules=none')) refuse('refusing: uncommitted work');
+    if (trusted.findLast((e) => e.name === 'settled')?.fields.get('result') !== 'succeeded') refuse('port requires result=succeeded');
+    await port(root, ported, tip);
+  } else if (entry && await gitAt(root, '--no-replace-objects', 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')) {
+    refuse('refusing: uncommitted work');
+  }
   if (keepRemote) {
     const upstream = await remoteTip(branch);
     if (!oid(upstream)) refuse('branch is not published');
     await fetchOid(repo, upstream);
-    if (!await succeeds(gitAt(repo,'--no-replace-objects','merge-base','--is-ancestor',tip,upstream))) refuse('branch head not on origin');
+    if (!await succeeds(gitAt(repo, '--no-replace-objects', 'merge-base', '--is-ancestor', tip, upstream))) {
+      refuse('branch head not on origin');
+    }
   }
-  const primary = {name:branch,tip};
+  const primary = { name: branch, tip };
   const primaryRemote = removeRemote ? await remoteTip(branch) : '';
   if (primaryRemote && primaryRemote !== tip) refuse(`remote tip changed: ${ref}`);
-  if ((await worktrees(repo)).some(tree=>tree.branch===ref && tree.path!==root)) refuse(`primary branch ${branch} checked out elsewhere`);
-  const refs = entry && !journal ? await branches(root,primary,heads) : [primary];
+  if ((await worktrees(repo)).some((tree) => tree.branch === ref && tree.path !== root)) {
+    refuse(`primary branch ${branch} checked out elsewhere`);
+  }
+  const refs = entry ? await branches(root, primary, heads) : [primary];
   const stopped: string[] = [];
   // Finish siblings while the task's worktree reflog still identifies them on retry.
   for (const b of [...refs.slice(1), primary]) {
     const r = `refs/heads/${b.name}`;
     const upstream = b === primary ? primaryRemote : await remoteTip(b.name);
-    if ((await worktrees(repo)).some(tree => tree.branch === r && tree.path !== root) || targets.has(b.name)) {
+    if ((await worktrees(repo)).some((tree) => tree.branch === r && tree.path !== root) || targets.has(b.name)) {
       if (b === primary) refuse(`primary branch ${branch} checked out elsewhere`);
-      console.log(`kept branch ${b.name}: checked out elsewhere or landing branch`); continue;
+      console.log(`kept branch ${b.name}: checked out elsewhere or landing branch`);
+      continue;
     }
-    if (journal && upstream && upstream !== journal.remote) journal.stop();
-    if (upstream && upstream !== b.tip) { console.log(`kept branch ${b.name}: remote tip changed`); continue; }
-    await localTipMatches(repo,b);
+    if (upstream && upstream !== b.tip) {
+      console.log(`kept branch ${b.name}: remote tip changed`);
+      continue;
+    }
+    await localTipMatches(repo, b);
     if (upstream) {
-      try { await gitAt(repo,'push','--no-verify',`--force-with-lease=${r}:${b.tip}`,'origin','--delete',r); }
-      catch (error) {
+      try {
+        await gitAt(repo, 'push', '--no-verify', `--force-with-lease=${r}:${b.tip}`, 'origin', '--delete', r);
+      } catch (error) {
         const after = await remoteTip(b.name).catch(() => undefined);
         if (after === undefined) {
           writing();
@@ -335,24 +372,31 @@ async function reapUnlocked({owner, repo, signal, writing}: Scope, {task, events
         }
         if (after) throw error;
       }
-      writing(); stopped.push('remote-branch');
+      writing();
+      stopped.push('remote-branch');
     }
     if (b === primary && entry) {
       writing();
-      stopped.push(...await cleanResources(root,name,{bead,keep:false,signal}));
-      for (const t of terms) { await removeTerm(t); stopped.push(t.name === name ? 'worker' : 'reviewer'); }
-      if ((await fleet()).some(t=>names.includes(t.name))) refuse('replacement terminal present before worktree removal');
-      if (!await localTipMatches(repo,b) || await gitAt(root,'symbolic-ref','HEAD') !== ref || (await present(root))?.ino !== entry.ino) refuse('replacement worktree or branch');
-      if (ported) await port(root,ported,tip);
+      stopped.push(...await cleanResources(root, name, { bead, keep: false, signal }));
+      for (const t of terms) {
+        await removeTerm(t);
+        stopped.push(t.name === name ? 'worker' : 'reviewer');
+      }
+      if ((await fleet()).some((t) => names.includes(t.name))) refuse('replacement terminal present before worktree removal');
+      if (!await localTipMatches(repo, b)
+        || await gitAt(root, 'symbolic-ref', 'HEAD') !== ref
+        || (await present(root))?.ino !== entry.ino) {
+        refuse('replacement worktree or branch');
+      }
+      if (ported) await port(root, ported, tip);
       await verifyCheckout();
-      await gitAt(repo,'worktree','remove',...(ported?['--force']:[]),'--',root);
+      await gitAt(repo, 'worktree', 'remove', ...(ported ? ['--force'] : []), '--', root);
     }
     writing();
-    if (await removeLocalBranch(repo,b)) stopped.push(b===primary?'branch':'sibling-branches');
+    if (await removeLocalBranch(repo, b)) stopped.push(b === primary ? 'branch' : 'sibling-branches');
     else if (b === primary) refuse('primary branch checked out elsewhere');
   }
-  await record([...stopped,'worktree']);
-  if (journal) await rm(journal.path);
+  await record([...stopped, 'worktree']);
 }
 
 export async function reap(args: readonly string[]) {
@@ -368,7 +412,14 @@ async function verifyPr(scope: Scope, task: Bead, url: string) {
   const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
   if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`);
   const pr = json(await gh(['pr','view',url,'--json','url,state,baseRefName,headRefOid,mergeCommit'],{cwd:repo}),'gh pr view');
-  if (!object(pr) || str(pr['url']).toLowerCase() !== `https://github.com/${authorized}/pull/${match[2]}` || pr['state'] !== 'MERGED' || !oid(pr['headRefOid']) || !object(pr['mergeCommit']) || !oid(pr['mergeCommit']['oid'])) refuse(`no verified merged PR at ${url}`);
+  if (!object(pr)
+    || str(pr['url']).toLowerCase() !== `https://github.com/${authorized}/pull/${match[2]}`
+    || pr['state'] !== 'MERGED'
+    || !oid(pr['headRefOid'])
+    || !object(pr['mergeCommit'])
+    || !oid(pr['mergeCommit']['oid'])) {
+    refuse(`no verified merged PR at ${url}`);
+  }
   const definition = task.metadata['orch_definition'];
   const d = typeof definition === 'string' ? json(definition,'orch_definition') : definition;
   const landing = object(d) ? d['landing'] : undefined;

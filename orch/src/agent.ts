@@ -9,12 +9,12 @@ import { CommandError, executable, withLocks, readInput, requireOrchestrator, un
 import { hc, isTerminalId, isWorkerTerminal } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
-import { agentName, beadId, bootstrap, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, familyOfModel, launch, launchGuards, owned, parse, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, switchModel, typeCommand } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, parse, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
-// orch agent <name> info|read|steer|compact|new|handoff|interrupt|stop|revive|model (docs/specs/orch-cli.md).
+// orch agent <name> info|read|steer|compact|new|handoff|interrupt|stop|revive (docs/specs/orch-v3-simplification.md).
 
-const verbs = 'info|read|steer|compact|new|handoff|interrupt|stop|revive|model';
+const verbs = 'info|read|steer|compact|new|handoff|interrupt|stop|revive';
 
 /** Read-only verbs: any caller with hc; an orchestrator sees only its own agents. */
 async function readable(target: string): Promise<Terminal> {
@@ -61,7 +61,7 @@ async function steer(target: string, args: readonly string[]): Promise<void> {
   const owner = await requireOrchestrator();
   const text = await readInput(values.file);
   if (!text.trim()) usage('empty instruction');
-  if (/^\s*\//.test(text)) refused('slash_text: an instruction cannot start with /; use compact, new, handoff or model');
+  if (/^\s*\//.test(text)) refused('slash_text: an instruction cannot start with /; use compact, new or handoff');
   const anchor = await owned(target, owner);
   const agy = anchor.state === 'finished' && kindOf(anchor) === 'agy';
   await withLocks({ session: owner, ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
@@ -298,15 +298,6 @@ function refuseReviewerModel(kind: 'pi' | 'copilot'): never {
     : 'model_unverified: Copilot reviewers are unsupported; choose an eligible reviewer');
 }
 
-async function model(target: string, args: readonly string[]): Promise<void> {
-  const { positionals } = parse(args, {}, 1);
-  const [id] = positionals;
-  if (!id || !/^[\w.:/-]+$/.test(id)) usage('usage: orch agent <name> model <model-id>   (Pi: <provider>/<model>)');
-  const term = await owned(target, await requireOrchestrator());
-  await switchModel(term, id);
-  console.log(`agent ${term.name}: ${id} (${familyOfModel(id)})`);
-}
-
 export async function agent(args: readonly string[]): Promise<void> {
   const [target, verb, ...rest] = args;
   if (target === 'models') return models(args.slice(1));
@@ -319,7 +310,6 @@ export async function agent(args: readonly string[]): Promise<void> {
     case 'interrupt': return interrupt(target, rest);
     case 'stop': return stop(target, rest);
     case 'revive': return revive(target, rest);
-    case 'model': return model(target, rest);
     default: usage(`unknown verb: orch agent <name> ${verb} (${verbs})`);
   }
 }

@@ -94,7 +94,8 @@ export async function observeBeads(ids: readonly BeadId[], options: {
   const found = new Map<BeadId, Bead>();
   const byIds = async (requested: readonly BeadId[]) => {
     const rows = await readBeads([...listing, '--id', requested.join(',')], runOptions);
-    if (rows.some(({ id }) => !requested.includes(id))) throw new CommandError('bd returned an unrequested watch bead');
+    const extra = rows.filter(({ id }) => !requested.includes(id)).map(({ id }) => id);
+    if (extra.length) throw new CommandError(`bd returned unrequested watch bead(s): ${extra.join(', ')}`);
     return rows;
   };
   const take = (beads: readonly Bead[]) => {
@@ -236,21 +237,21 @@ export class TerminalWatch {
     this.#standalone = baseline === undefined;
   }
 
-  check(observed: readonly TerminalObservation[], now: number): Wake | number {
+  check(observed: readonly TerminalObservation[], now: number, immediate = false): Wake | number {
     const seen = new Set(observed.map(({ target }) => target));
     for (const target of this.#baseline.keys()) {
       if (!seen.has(target)) return { reason: 'gone', target };
     }
     let next = quietInterval;
     for (const entry of observed) {
-      const result = this.#checkTerminal(entry, now);
+      const result = this.#checkTerminal(entry, now, immediate);
       if (typeof result !== 'number') return result;
       next = Math.min(next, result);
     }
     return next;
   }
 
-  #checkTerminal({ target, fact, screen }: TerminalObservation, now: number): Wake | number {
+  #checkTerminal({ target, fact, screen }: TerminalObservation, now: number, immediate: boolean): Wake | number {
     const old = this.#baseline.get(target);
     const diff = JSON.stringify(fact) !== JSON.stringify(old);
     const anchor = { target };
@@ -272,9 +273,11 @@ export class TerminalWatch {
       && old.created_ms === fact.created_ms && old.turn === fact.turn && old.status === fact.status;
     if ((idle && !bg) || blocked) {
       if (idle && !blocked && alreadySettled) return quietInterval;
-      const elapsed = this.#elapsed(target, { kind: 'settle', key: `${fact.address}/${fact.created_ms}/${fact.turn}/${idle}`, start: now });
-      const remaining = (idle ? 30_000 : settleInterval) - elapsed;
-      if (remaining > 0) return Math.min(remaining, settleInterval);
+      if (!immediate) {
+        const elapsed = this.#elapsed(target, { kind: 'settle', key: `${fact.address}/${fact.created_ms}/${fact.turn}/${idle}`, start: now });
+        const remaining = (idle ? 30_000 : settleInterval) - elapsed;
+        if (remaining > 0) return Math.min(remaining, settleInterval);
+      }
       const status = /exiting due to|uncaughtException/.test(lines.slice(-40).filter(line => !line.includes('hibernated')).join('\n')) ? 'exited' : fact.status;
       const excerpt = lines.filter((line) => line.trim()).slice(status === 'idle' || status === 'done' ? -8 : -20).map((line) => line.slice(0, 200));
       return { reason: 'settled', ...anchor, detail: `status=${status} turn=${fact.turn}`, screen: excerpt };
@@ -328,12 +331,14 @@ async function watchFacts(options: {
     terminals = [...new Set(found.flatMap(term => term ? [term.address] : []))];
   }
   const prior = initial.map(({ fact }) => fact);
-  const baseline = session ? (await observeTerminals(session.owner, [], signal)).flatMap(entry => entry.fact ? [entry.fact] : []) : undefined;
-  const checker = new TerminalWatch(baseline);
   if (options.once) {
-    const result = checker.check(await observeTerminals(session?.owner, terminals, signal), performance.now());
+    const observed = await observeTerminals(session?.owner, terminals, signal);
+    const baseline = session ? observed.flatMap(entry => entry.fact ? [entry.fact] : []) : undefined;
+    const result = new TerminalWatch(baseline).check(observed, performance.now(), true);
     return typeof result === 'number' ? undefined : result;
   }
+  const baseline = session ? (await observeTerminals(session.owner, [], signal)).flatMap(entry => entry.fact ? [entry.fact] : []) : undefined;
+  const checker = new TerminalWatch(baseline);
   let event = new AbortController();
   const notify = () => {
     event.abort();

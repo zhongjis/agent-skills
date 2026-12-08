@@ -41,7 +41,7 @@ if (a[0] === 'api' && a[1] === 'graphql') {
   assert.deepEqual(args.slice(2, 6), ['-f', 'owner=' + owner, '-f', 'name=' + name]);
   if (prQuery(a)) {
     assert.deepEqual(args.slice(6), ['-F', 'number=1']);
-    if (fixture.retryPr && prCalls === 0) { console.error('gh: Something went wrong (HTTP 503)'); process.exit(1); }
+    if ((fixture.retryPr && prCalls === 0) || f.transientPr) { console.error('gh: Something went wrong (HTTP 503)'); process.exit(1); }
     if (f.badPr) { out({}); process.exit(0); }
     const watch = earlier.some(v => v[0] === 'pr' && v[1] === 'view');
     assert.equal(args[1].includes('mergeQueueEntry { state }'), !watch);
@@ -392,4 +392,36 @@ test('invalid flag combinations are rejected before tools run; task waits resolv
   const multiple = f.run('orch', ['task-1', ...once]);
   assert.equal(multiple.status, 2);
   assert.ok(multiple.stdout.includes(url2) && multiple.stdout.includes(prUrl));
+});
+
+test('default --until ready watch covers ready, unresolved threads, BEHIND, non-transient stop, and unreachable exit paths', { timeout: 30_000 }, async t => {
+  await Promise.all([
+    { data: { steps: [ready, ready] }, code: 0, pattern: /^#1 ready on aaaaaaa:/m },
+    { data: { steps: [
+        { ...ready, threads: [{ isResolved: false, path: 'src/main.ts', line: 9, comments: [rabbit] }] },
+        { ...ready, threads: [{ isResolved: false, path: 'src/main.ts', line: 9, comments: [rabbit] }] },
+      ] }, code: 1, pattern: /^#1 blocked by 1 unresolved threads on aaaaaaa:/m },
+    { data: { steps: [{ ...ready, mergeState: 'BEHIND' }, { ...ready, mergeState: 'BEHIND' }] },
+      code: 1, pattern: /^#1 merge state is BEHIND:/m },
+    { data: { ...ready, badPr: true }, code: 1, pattern: /^#1 pr-wait stopped: .*pull request/m },
+    { data: { ...ready, transientPr: true }, code: 1, pattern: /^#1 pr-wait stopped: GitHub unreachable for 10 polls:/m },
+  ].map(async ({ data, code, pattern }) => {
+    const f = fixture(t);
+    f.put(data);
+    const clock = join(f.dir, 'fast-clock.mjs');
+    writeFileSync(clock, "import timers from 'node:timers/promises';import {syncBuiltinESMExports} from 'node:module';timers.setTimeout=async()=>{};syncBuiltinESMExports();");
+    const child = spawn(process.execPath, [cli, 'pr', 'wait', prUrl, '--interval', '5'], {
+      cwd: f.dir,
+      env: { ...process.env, HOME: f.dir, PR_WAIT_STATE_DIR: join(f.dir, 'timer-override'), PATH: `${f.dir}${delimiter}${process.env['PATH'] ?? ''}`, NODE_OPTIONS: `--import=${clock}` },
+    });
+    let stdout = '', stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    const done = await new Promise<{ readonly code: number | null; readonly stdout: string; readonly stderr: string }>((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', exitCode => resolve({ code: exitCode, stdout, stderr }));
+    });
+    assert.equal(done.code, code, `${pattern}: ${done.stderr}\n${done.stdout}`);
+    assert.match(done.stdout, pattern);
+  }));
 });

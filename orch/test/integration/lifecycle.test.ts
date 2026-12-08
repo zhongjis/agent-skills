@@ -83,6 +83,47 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   assert.ok(!existsSync(worktree));
 });
 
+test('offline v3 lifecycle covers local-only task delivery and standalone scoped review auto-close', t => {
+  const f = agentFixture(t);
+  f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
+  f.run(['session', 'init', 'local', '--mode', '']);
+  const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
+  const { bead } = JSON.parse(f.run(['task', 'add', '--file', taskFile], { ORCH_EPIC: f.epic }).stdout);
+  assert.ok(bead);
+  const { address, name, worktree } = JSON.parse(f.run(['worker', 'start', bead, '--base', 'main']).stdout);
+  const worker = f.state().find(term => term.address === address);
+  assert.ok(worker);
+  f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
+  writeFileSync(join(worktree, 'local.txt'), 'done');
+  f.git(worktree, 'add', 'local.txt');
+  f.git(worktree, 'commit', '-qm', 'local work');
+  const head = f.git(worktree, 'rev-parse', 'HEAD');
+  const diff = join(f.bin, 'review-diff.sh');
+  writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
+const base = execFileSync('git', ['merge-base', 'main', ${JSON.stringify(head)}], {cwd:process.argv[2],encoding:'utf8'}).trim();
+console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0o755 });
+  const rev = JSON.parse(f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff }).stdout);
+  f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('Clean local branch.')], { HC_TERMINAL_ID: rev.address, ORCH_BEAD: rev.review, BEADS_ACTOR: rev.name });
+  assert.match(f.run(['reviewer', 'findings', rev.review]).stdout, /Clean local branch/);
+  f.run(['reviewer', 'close', rev.review]);
+  assert.match(f.run(['task', 'settle', bead, '--result', 'succeeded']).stdout, /cleanup done/);
+  assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
+  assert.ok(existsSync(worktree));
+
+  // Standalone scoped review opens a scoped epic and auto-closes it when the review closes.
+  f.run(['session', 'off']);
+  const initOut = f.run(['session', 'init', 'review-only', '--scoped']).stdout;
+  const scopedEpic = /export ORCH_EPIC=(\S+)/.exec(initOut)?.[1] ?? '';
+  assert.ok(scopedEpic);
+  const scopedEnv = { ORCH_EPIC: scopedEpic };
+  const mainHead = f.git(f.repo, 'rev-parse', 'main');
+  const standalone = JSON.parse(f.runIn(f.repo, ['reviewer', 'start', '--target', mainHead, '--brief-file', f.input('Audit main.'), '--kind', 'codex', '--not', 'claude'], scopedEnv).stdout);
+  f.run(['worker', 'report', '--kind', 'done', '--head', mainHead, '--file', f.input('No findings.')], { HC_TERMINAL_ID: standalone.address, ORCH_BEAD: standalone.review, BEADS_ACTOR: standalone.name });
+  assert.match(f.run(['reviewer', 'findings', standalone.review], scopedEnv).stdout, /No findings/);
+  f.run(['reviewer', 'close', standalone.review], scopedEnv);
+  assert.equal(JSON.parse(f.bd(['show', scopedEpic, '--json']))[0].status, 'closed');
+});
+
 test('settle closes the worker-claimed task after a squash merge and cleans up worktree, local and remote branch', t => {
   const f = setup(t);
   assert.match(f.run(['task', 'settle', f.bead, '--result', 'succeeded'], {}, 1).stderr, /no verified merged PR/);

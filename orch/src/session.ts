@@ -307,7 +307,7 @@ export async function off(args: readonly string[]): Promise<void> {
       throw error;
     });
     const epic = current[0];
-    if (epic?.id !== pinned?.id) throw new CommandError('session epic changed before off; retry');
+    if (epic && epic.id !== pinned?.id) throw new CommandError('session epic changed before off; retry');
     await clearSession(terminal, signal);
     await pingBeads();
     if (epic) {
@@ -363,8 +363,10 @@ async function* table(epic: BeadId, live: boolean, options: { readonly history?:
   yield `| --- | --- | --- | --- | --- | --- |${live ? ' --- |' : ''}\n`;
   const attention: string[] = [];
   const targets = options.attention ? (await Promise.all(tasks.map(({ id }) => children(id)))).flat() : [];
-  for (const [index, task] of [...tasks, ...targets].entries()) {
-    const events = (await comments(task.id)).filter(({ text }) => eventPattern.test(text)).toSorted(byCommentCreation);
+  const all = [...tasks, ...targets];
+  const histories = await Promise.all(all.map((task) => comments(task.id)));
+  for (const [index, task] of all.entries()) {
+    const events = (histories[index] ?? []).filter(({ text }) => eventPattern.test(text)).toSorted(byCommentCreation);
     const latest = events.at(-1);
     let worker: string | undefined;
     let terminal: TerminalId | undefined;

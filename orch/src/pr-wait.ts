@@ -520,14 +520,36 @@ async function evaluateOnce(target: Target) {
     ...bots, unresolved_threads: unresolved, bot_window_started_at: started, status, exit_code: ONCE_EXIT[status] };
 }
 
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', euro: '\u20ac',
+  mdash: '\u2014', ndash: '\u2013', hellip: '\u2026', copy: '\u00a9', reg: '\u00ae',
+  trade: '\u2122', times: '\u00d7', rarr: '\u2192', larr: '\u2190',
+};
+const plainCache = new Map<string, string>();
+
+function decodeNumeric(raw: string, base: number, value: string): string {
+  const code = Number.parseInt(value, base);
+  if (!Number.isSafeInteger(code) || code <= 0 || code > 0x10ffff) return raw;
+  return String.fromCodePoint(code);
+}
+
 function plain(body: string): string {
+  const cached = plainCache.get(body);
+  if (cached !== undefined) return cached;
   const stripped = body.replace(/<!--.*?-->/gs, ' ').replace(/<[^>]+>/g, ' ');
-  if (!/&(?:#|[a-z])/i.test(stripped)) return stripped;
-  // The shared summary cache uses Python's complete HTML5 entity table, including semicolonless references.
-  const decoded = spawnSync('python3', ['-I', '-c', 'import html, sys; sys.stdout.buffer.write(html.unescape(sys.stdin.buffer.read().decode()).encode())'],
-    { input: stripped, encoding: 'utf8', timeout: 3_000 });
-  if (decoded.status !== 0) throw new WaitError(`cannot decode review HTML: ${decoded.error?.message ?? decoded.stderr.trim()}`);
-  return decoded.stdout;
+  let decoded = stripped.replace(/&(?:#x([0-9a-f]+)|#([0-9]+)|([a-z]+));/gi, (raw, hex?: string, dec?: string, name?: string) => {
+    if (hex) return decodeNumeric(raw, 16, hex);
+    if (dec) return decodeNumeric(raw, 10, dec);
+    return (name && NAMED_ENTITIES[name.toLowerCase()]) ?? raw;
+  });
+  if (/&[a-z][a-z0-9]{1,31};/i.test(decoded)) {
+    const py = spawnSync('python3', ['-I', '-c', 'import html, sys; sys.stdout.buffer.write(html.unescape(sys.stdin.buffer.read().decode()).encode())'],
+      { input: decoded, encoding: 'utf8', timeout: 3_000 });
+    if (py.status === 0) decoded = py.stdout;
+  }
+  if (plainCache.size > 512) plainCache.clear();
+  plainCache.set(body, decoded);
+  return decoded;
 }
 
 const collapseSpace = (text: string) => text.replace(/[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/gu, ' ');
@@ -600,12 +622,12 @@ class Watcher {
     console.log(`#${this.target.number} ${line}`);
   }
 
-  private emit(key: string, line: string): void {
+  private emit(key: string, line: string | (() => string)): void {
     if (this.reported.has(key)) return;
     this.reported.add(key);
     if (!this.baseline) {
       this.events++;
-      this.say(line);
+      this.say(typeof line === 'function' ? line() : line);
     }
   }
 
@@ -641,12 +663,12 @@ class Watcher {
     const mine = new Set([pr.author, pr.viewer]);
     for (const row of pr.comments) {
       if (mine.has(row.login) || watchBot(row.login) || (row.isBot && STATUS_BOTS.some(bot => row.login.includes(bot)))) continue;
-      this.emit(`c:${row.id}`, `comment from ${row.login}: ${snippet(row.body)} ${row.url}`);
+      this.emit(`c:${row.id}`, () => `comment from ${row.login}: ${snippet(row.body)} ${row.url}`);
     }
     for (const row of pr.reviews) {
       if (mine.has(row.login) || row.isBot) continue;
       if (row.state === 'APPROVED' || row.state === 'CHANGES_REQUESTED' || row.body.trim()) {
-        this.emit(`c:${row.id}`, `review from ${row.login} (${row.state.toLowerCase().replaceAll('_', ' ')}): ${snippet(row.body)} ${row.url}`);
+        this.emit(`c:${row.id}`, () => `review from ${row.login} (${row.state.toLowerCase().replaceAll('_', ' ')}): ${snippet(row.body)} ${row.url}`);
       }
     }
     const unresolved: string[] = [];
@@ -654,7 +676,7 @@ class Watcher {
       const [first] = thread.comments;
       if (!thread.resolved && first) unresolved.push(first.url);
       for (const [index, row] of thread.comments.entries()) {
-        if (!mine.has(row.login)) this.emit(`c:${row.id}`, `${index ? 'thread reply' : 'new thread'} from ${row.login} on ${thread.where}: ${snippet(row.body)} ${row.url}`);
+        if (!mine.has(row.login)) this.emit(`c:${row.id}`, () => `${index ? 'thread reply' : 'new thread'} from ${row.login} on ${thread.where}: ${snippet(row.body)} ${row.url}`);
       }
     }
     return unresolved;
@@ -667,22 +689,24 @@ class Watcher {
     let waiting = false;
     for (const { bot, status, own, summaries } of botReviews(pr, checks, false)) {
       if (status) statusLines.push(`${bot} ${status}`);
-      if (status === 'skipped') this.emit(`skip:${bot}:${pr.head}`, `${bot} skipped ${short} without reviewing it`);
+      if (status === 'skipped') this.emit(`skip:${bot}:${pr.head}`, () => `${bot} skipped ${short} without reviewing it`);
       if (status === 'pending') waiting = true;
       const key = `bot:${bot}:${pr.head}`;
       const wasDone = this.reported.has(key);
       if (status === 'done') {
         reviewed = true;
-        const failures = [...own.values()].filter(row => failed(row.bucket)).map(row => row.name);
-        const detail = [summaries.map(row => verdict(row.body)).find(Boolean), failures.length && `failed: ${failures.join(', ')}`].filter(Boolean).join('; ');
-        this.emit(key, `${bot} finished on ${short}${detail ? `: ${detail}` : ''}`);
+        this.emit(key, () => {
+          const failures = [...own.values()].filter(row => failed(row.bucket)).map(row => row.name);
+          const detail = [summaries.map(row => verdict(row.body)).find(Boolean), failures.length && `failed: ${failures.join(', ')}`].filter(Boolean).join('; ');
+          return `${bot} finished on ${short}${detail ? `: ${detail}` : ''}`;
+        });
       }
       for (const row of summaries) {
         const hash = digest(row.body);
         const old = this.summaries.get(row.id);
         this.summaries.set(row.id, hash);
         if (wasDone && old && old !== hash) {
-          this.emit(`summary:${row.id}:${hash}`, `${bot} summary changed on ${short}: ${verdict(row.body) || snippet(row.body)} ${row.url}`);
+          this.emit(`summary:${row.id}:${hash}`, () => `${bot} summary changed on ${short}: ${verdict(row.body) || snippet(row.body)} ${row.url}`);
         }
       }
     }

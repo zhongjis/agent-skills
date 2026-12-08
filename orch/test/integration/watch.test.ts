@@ -218,6 +218,25 @@ test('watch --once immediately wakes on a finished standalone terminal', t => {
   assert.deepEqual(out, { status: 0, stdout: `wake finished ${address}\n`, stderr: '' });
 });
 
+test('watch --once immediately wakes on a blocked or error terminal and stays quiet on working', t => {
+  const f = fixture(t);
+  const env = bdHcTools(f);
+  for (const status of ['blocked', 'error']) {
+    writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({
+      terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: status }, turn: 2, labels: { orch: terminal }, screen: 'Prompt?' }],
+      beads: [sessionEpic], comments: { epic: [watchMode] },
+    }));
+    const out = f.run(['session', 'watch', '--once'], env);
+    assert.equal(out.status, 0, out.stderr);
+    assert.match(out.stdout, new RegExp(`^wake settled ${address} status=${status} turn=2`));
+  }
+  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({
+    terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 2, labels: { orch: terminal }, screen: 'Working' }],
+    beads: [sessionEpic], comments: { epic: [watchMode] },
+  }));
+  assert.deepEqual(f.run(['session', 'watch', '--once'], env), { status: 4, stdout: '', stderr: '' });
+});
+
 test('watch --bead also watches the assigned worker terminal and wakes when it settles', t => {
   const f = fixture(t);
   const env = bdHcTools(f);

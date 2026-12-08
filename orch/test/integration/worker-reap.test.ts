@@ -449,11 +449,21 @@ function v2Plan(f: ReturnType<typeof setup>) {
   return file;
 }
 
-test('full reap drains the v2 hash journal only after its pinned effects complete',t=>{
-  const f=setup(t, { bind: false });f.close();const file=v2Plan(f), args=[...f.args,'--keep-remote'];
-  breakReap(f); f.run(args,{REAP_BREAK:'branch'},3);
-  assert.ok(existsSync(file) && f.local('feature'));
-  f.run(args); assert.ok(!existsSync(file) && !f.local('feature') && f.upstream('feature'));
+test('full reap refuses when a v2 reap journal is present and ignores unrelated malformed files', t => {
+  const f = setup(t, { bind: false });
+  f.close();
+  const file = v2Plan(f);
+  const args = [...f.args, '--keep-remote'];
+  assert.match(f.run(args, {}, 1).stderr, /v2 reap journal present: inspect .*\.json/);
+  assert.ok(existsSync(file) && existsSync(f.wt) && f.local('feature'));
+  rmSync(file);
+  writeFileSync(join(f.dir, 'state', 'reap', 'corrupt.json'), '{not-json');
+  writeFileSync(join(f.dir, 'state', 'reap', 'other.json'), JSON.stringify({ repo: realpathSync(f.repo), branch: 'feature' }));
+  assert.match(f.run(args, {}, 1).stderr, /another cleanup identity: inspect .*other\.json/);
+  assert.ok(existsSync(f.wt) && f.local('feature'));
+  rmSync(join(f.dir, 'state', 'reap', 'other.json'));
+  f.run(args);
+  assert.ok(!existsSync(f.wt) && !f.local('feature') && f.upstream('feature'));
 });
 
 test('journal-free retry refuses a recreated checkout with the same Git admin path, branch and head',t=>{
@@ -502,15 +512,7 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(f.b)}) {
   assert.ok(existsSync(f.wt) && f.local('feature') && f.upstream('feature'));
 });
 
-test('full reap leaves an actionable v2 refusal for a replaced worktree or mismatched key',t=>{
-  const f=setup(t, { bind: false });f.close();const file=v2Plan(f), args=[...f.args,'--keep-remote'];
-  f.git(f.repo,'worktree','remove',f.wt);f.git(f.repo,'worktree','add',f.wt,'feature');
-  assert.match(f.run(args,{},1).stderr,/inspect .*\.json/); assert.ok(existsSync(file) && existsSync(f.wt));
-  rmSync(file);writeFileSync(join(f.dir,'state','reap','other.json'),JSON.stringify({bead:f.b}));
-  assert.match(f.run(args,{},1).stderr,/another cleanup identity/);assert.ok(existsSync(f.wt) && f.local('feature'));
-});
-
-test('missing checkout never authorizes keep-remote recovery without a pinned v2 plan',t=>{
+test('missing checkout never authorizes keep-remote recovery',t=>{
   const f=setup(t);f.close();breakReap(f); const args=[...f.args,'--keep-remote'];
   f.run(args,{REAP_BREAK:'branch'},3);
   assert.match(f.run(args,{},1).stderr,/missing worktree/);assert.ok(f.local('feature') && f.upstream('feature'));

@@ -57,7 +57,6 @@ const verbUsage: Readonly<Record<keyof typeof nouns, Readonly<Record<string, str
     interrupt: '',
     stop: '',
     revive: '',
-    model: '<model-id>   (Pi: <provider>/<model>)',
   },
   pr: { wait: '<pr-or-task> [--repo <owner/name>] [--until green|ready|any-change] [--interval <sec>] | --once --json' },
 };

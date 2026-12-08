@@ -151,41 +151,42 @@ export async function readBeads(args: readonly string[], options?: RunOptions): 
   return beads([...args, '--json'], options);
 }
 
+function decodeDeps(raw: unknown, id: BeadId): readonly Dependency[] {
+  if (!Array.isArray(raw)) throw new CommandError(`invalid dependencies on ${id}`);
+  return raw.map((dep: unknown) => {
+    if (!object(dep)) throw new CommandError('invalid dependency');
+    const depId = dep['id'] ?? dep['depends_on_id'];
+    const type = dep['dependency_type'] ?? dep['type'];
+    if (!isBeadId(depId) || typeof type !== 'string') throw new CommandError('invalid dependency identity');
+    return { id: depId, type, status: field(dep, 'status') };
+  });
+}
+
 export async function beads(args: readonly string[], options?: RunOptions): Promise<readonly Bead[]> {
   return rows(await bd(args, options)).map((row) => {
     if (!object(row) || !isBeadId(row['id']) || typeof row['title'] !== 'string' || typeof row['status'] !== 'string' || !row['status']) {
       throw new CommandError('bd returned an invalid bead');
     }
+    const id = row['id'];
     const { assignee = '', issue_type: issueType = '', updated_at: updated = '', comment_count: commentCount = 0 } = row;
     if (typeof assignee !== 'string' || typeof issueType !== 'string' || typeof updated !== 'string') {
-      throw new CommandError(`invalid assignee, issue type or update time on ${row['id']}`);
+      throw new CommandError(`invalid assignee, issue type or update time on ${id}`);
     }
     if (typeof commentCount !== 'number' || !Number.isSafeInteger(commentCount) || commentCount < 0) {
-      throw new CommandError(`invalid comment count on ${row['id']}`);
+      throw new CommandError(`invalid comment count on ${id}`);
     }
-    const rawDeps: unknown = row['dependencies'] ?? [];
-    if (!Array.isArray(rawDeps)) throw new CommandError(`invalid dependencies on ${row['id']}`);
-    const deps = rawDeps.map((dep: unknown) => {
-      if (!object(dep)) throw new CommandError('invalid dependency');
-      const id = dep['id'] ?? dep['depends_on_id'];
-      const type = dep['dependency_type'] ?? dep['type'];
-      if (!isBeadId(id) || typeof type !== 'string') throw new CommandError('invalid dependency identity');
-      return { id, type, status: field(dep, 'status') };
-    });
+    const deps = decodeDeps(row['dependencies'] ?? [], id);
     const parent = row['parent'];
-    if (parent != null && !isBeadId(parent)) throw new CommandError(`invalid parent ID on ${row['id']}`);
-    const parents = new Set(deps.filter((dep) => dep.type === 'parent-child').map((dep) => dep.id));
-    if (parent != null) parents.add(parent);
+    if (parent != null && !isBeadId(parent)) throw new CommandError(`invalid parent ID on ${id}`);
+    const parents = [...new Set([...deps.filter((d) => d.type === 'parent-child').map((d) => d.id), ...(parent != null ? [parent] : [])])];
     const labels: unknown = row['labels'] ?? [];
-    if (!Array.isArray(labels) || !labels.every((label: unknown): label is string => typeof label === 'string')) {
-      throw new CommandError('invalid bead labels');
-    }
+    if (!Array.isArray(labels) || !labels.every((l: unknown): l is string => typeof l === 'string')) throw new CommandError('invalid bead labels');
     const metadata = row['metadata'] ?? {};
     if (!object(metadata)) throw new CommandError('invalid bead metadata');
     const session = metadata['session'];
-    if (session !== undefined && !isTerminalId(session)) throw new CommandError(`invalid session on ${row['id']}`);
+    if (session !== undefined && !isTerminalId(session)) throw new CommandError(`invalid session on ${id}`);
     return {
-      id: row['id'], title: row['title'], status: row['status'], deps, parents: [...parents], labels, metadata,
+      id, title: row['title'], status: row['status'], deps, parents, labels, metadata,
       description: field(row, 'description'), acceptance: field(row, 'acceptance_criteria'), design: field(row, 'design'),
       assignee, issueType, updated, commentCount,
       ref: field(row, 'external_ref'), created_at: field(row, 'created_at'), closedAt: field(row, 'closed_at'), notes: field(row, 'notes'),
@@ -194,10 +195,7 @@ export async function beads(args: readonly string[], options?: RunOptions): Prom
       ...(session === undefined ? {} : { session }),
       ...(typeof metadata['blocked_reason'] === 'string' ? { blockedReason: metadata['blocked_reason'] } : {}),
       ...(typeof metadata['blocked_question'] === 'string' ? { blockedQuestion: metadata['blocked_question'] } : {}),
-      evidence: evidenceKeys.flatMap((name) => {
-        const value = metadata[name];
-        return value == null ? [] : [`${name}=${typeof value === 'string' ? value : JSON.stringify(value)}`];
-      }),
+      evidence: evidenceKeys.flatMap((name) => metadata[name] == null ? [] : [`${name}=${typeof metadata[name] === 'string' ? metadata[name] : JSON.stringify(metadata[name])}`]),
     };
   });
 }

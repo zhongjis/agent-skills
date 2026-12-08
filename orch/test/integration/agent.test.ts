@@ -182,10 +182,10 @@ test('context changes refuse a working agent until it is interrupted', t => {
   assert.deepEqual(f.calls('keys').at(-1)?.slice(3, 11), [...'/compact']);
 });
 
-test('Pi background work blocks compact, new, handoff, and model changes', t => {
+test('Pi background work blocks compact, new, and handoff changes', t => {
   const f = setup(t);
   f.save({ ...f.term, labels: { ...f.term.labels, bg: '1', model: 'openai/gpt-5' } });
-  for (const verb of [['compact'], ['new'], ['handoff', '--file', f.input('next')], ['model', 'openai/gpt-5']]) {
+  for (const verb of [['compact'], ['new'], ['handoff', '--file', f.input('next')]]) {
     assert.match(f.run(['agent', f.name, ...verb], {}, 1).stderr, /interrupt first/);
   }
   assert.equal(f.calls('keys').length, 0);
@@ -277,17 +277,6 @@ test('revive never revives Codex', t => {
     assert.match(f.run(['agent', f.term.address, 'revive'], noTerminal, 1).stderr, /never revives Codex/);
   }
   assert.equal(f.calls('run').length, 0);
-});
-
-test('model switches a Pi agent to an explicit model id, confirmed by its label, and refuses fixed kinds', t => {
-  const f = setup(t);
-  assert.match(f.run(['agent', f.name, 'model', 'openai/gpt-6']).stdout, /openai\/gpt-6 \(gpt\)/);
-  assert.equal(f.state().find(({ name }) => name === f.name)?.labels['model'], 'openai/gpt-6');
-  assert.deepEqual(f.calls('keys').at(-1)?.slice(3, 14), [...'/mode-model'].map((key) => key));
-  f.save({ ...f.term, labels: { ...f.term.labels, model: 'anthropic/claude' } });
-  assert.match(f.run(['agent', f.name, 'model', 'openai/gpt-6'], { ...f.fast, AGENT_FAULT: 'model-ignored' }, 3).stderr, /does not show model/);
-  f.save({ ...f.term, status: { state: 'idle', app: 'claude-code' } });
-  assert.match(f.run(['agent', f.name, 'model', 'openai/gpt-6'], {}, 1).stderr, /fixed_kind/);
 });
 
 test('a worker terminal may read but not mutate agents', t => {

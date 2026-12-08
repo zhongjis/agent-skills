@@ -72,8 +72,6 @@ if(cmd==='ls') {
   if(context==='pi-exit') term.state='finished';
   else if(context==='claude') term.screen='Conversation cleared';
   else term.screen='New session started\nctx: 2%';
- } else if(typed.startsWith('/mode-model ')||typed.startsWith('/model ')) {
-  if(fault!=='model-ignored') term.labels.model=typed.split(' ')[1];
  } else if(context && typed.startsWith('/handoff ')) {
   if(context==='claude') term.screen='Handoff document written to `/tmp/fixture-handoff.md`';
   else term.screen=`Handoff ready. Press Enter to start.\n${typed.slice('/handoff '.length)}`;

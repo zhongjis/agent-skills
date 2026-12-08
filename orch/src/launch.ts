@@ -307,19 +307,3 @@ export async function stamp(address: TerminalId, action: string): Promise<void> 
 export async function record(bead: BeadId, owner: TerminalId, header: string, body?: string): Promise<void> {
   await addComment(bead, `o-${owner}`, body ? `${header}\n\n${body}` : header);
 }
-
-/** Switches a Pi or Copilot agent to an explicit model id and confirms it through the `model` label. */
-export async function switchModel(term: Terminal, id: string): Promise<void> {
-  const kind = kindOf(term);
-  if (kind !== 'pi' && kind !== 'copilot') refused(`fixed_kind: ${term.name} runs ${kind || 'an unknown kind'}; only Pi and Copilot switch models`);
-  const shows = (label: string) => label === id || label.endsWith(`/${id}`);
-  const { status } = await effectiveStatus(term);
-  if (term.state !== 'live' || (status !== 'idle' && status !== 'done')) refused(`${term.name} must be idle to switch models; interrupt first`);
-  if (shows(str(term.labels['model']))) return;
-  await typeCommand(term.address, kind === 'pi' ? `/mode-model ${id}` : `/model ${id}`);
-  for (let n = 0; n < 15; n++) {
-    if (shows(str((await snapshot(term.address)).labels['model']))) return;
-    if (n < 14) await delay(2000);
-  }
-  uncertain(`${term.name} does not show model ${id} after the switch`);
-}

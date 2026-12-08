@@ -487,3 +487,45 @@ if (args[0] === 'status') {
   const reviews = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-codex-topic-2', '--json']));
   assert.equal(reviews.length, 0);
 });
+
+test('missing Pi model label stops cleanly, rolls back scoped epic and exits 1', t => {
+  const f = scopedSetup(t);
+  const clock = join(f.dir, 'fast-clock.mjs');
+  writeFileSync(clock, "import timers from 'node:timers/promises';import {syncBuiltinESMExports} from 'node:module';timers.setTimeout=async()=>{};syncBuiltinESMExports();");
+  const out = f.runIn(
+    f.repo,
+    ['reviewer', 'start', '--target', f.git(f.repo, 'rev-parse', 'main'), '--brief-file', f.input('Review.'), '--kind', 'pi', '--not', 'claude'],
+    { ...f.env, AGENT_FAULT: 'no-model-label', NODE_OPTIONS: `--import=${clock}` },
+    1,
+  );
+  assert.match(out.stderr, /model_unverified/);
+  assert.equal(f.show(f.epic).status, 'closed');
+  assert.equal(f.state().find(({ address }) => address === caller)?.labels['orch-context'], '');
+  assert.equal(f.state().some(({ name }) => name.startsWith('r-pi-')), false);
+  assert.equal(existsSync(join(f.root, `r-pi-${caller}-1`)), false);
+});
+
+test('concurrent reviewer close and session off serialize cleanly on the session lock', async t => {
+  const f = scopedSetup(t);
+  const started = JSON.parse(f.startReview().stdout);
+  const env = { ...f.env, ORCH_EPIC: f.epic };
+  const [closeCode, offCode] = await Promise.all([
+    f.concurrent(['reviewer', 'close', started.review], env),
+    f.concurrent(['session', 'off'], env),
+  ]);
+  assert.deepEqual([closeCode, offCode], [0, 0]);
+  assert.equal(f.show(started.review).status, 'closed');
+  assert.equal(f.show(f.epic).status, 'closed');
+  assert.equal(f.state().find(({ address }) => address === caller)?.labels['orch-context'], '');
+});
+
+test('failed reviewer round rolls back round bead and closes empty scoped epic', t => {
+  const f = scopedSetup(t);
+  const first = JSON.parse(f.startReview().stdout);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: '' } });
+  const out = f.run(['reviewer', 'round', first.review, '--target', first.head], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
+  assert.match(out.stderr, /not_installed/);
+  assert.equal(f.show(f.epic).status, 'closed');
+});

@@ -171,8 +171,7 @@ async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly pr
     let previous: Terminal | undefined;
     if (pi) {
       let term = await maybeTerminal(address) ?? uncertain(`reviewer ${address} disappeared before model verification`);
-      const deadline = performance.now() + 30_000;
-      while (performance.now() < deadline && term.state === 'live' && !liveModel(term) && !['blocked', 'error'].includes(term.status)) {
+      for (let n = 0; n < 120 && term.state === 'live' && !liveModel(term) && !['blocked', 'error'].includes(term.status); n++) {
         await delay(250);
         term = await maybeTerminal(address) ?? uncertain(`reviewer ${address} disappeared before model verification`);
       }
@@ -217,6 +216,42 @@ async function createReview(input: { readonly title: string; readonly design: st
     await writeFile(file, input.design, { mode: 0o600 });
     return await createBead(['--title', input.title, '--design-file', file, '--actor', `o-${input.owner}`, '--metadata', JSON.stringify(input.metadata), ...(input.scoped ? ['--deps', `discovered-from:${input.scoped}`] : [])], input.title);
   } finally { await rm(dir, { recursive: true, force: true }); }
+}
+
+async function bumpReviewRound(taskId: BeadId, owner: TerminalId): Promise<void> {
+  const task = await show(taskId);
+  const next = Number(task.metadata['review_round'] ?? 0) + 1;
+  await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${next}`]);
+}
+
+async function rollbackReview(input: {
+  readonly error: CommandError;
+  readonly owner: TerminalId;
+  readonly name?: string;
+  readonly bead?: BeadId;
+  readonly checkout?: { readonly repo: string; readonly worktree: string };
+  readonly scoped?: BeadId;
+  readonly signal: AbortSignal;
+}): Promise<void> {
+  const { error, owner, name, bead, checkout, scoped, signal } = input;
+  if (name && (await maybeTerminal(name))?.state === 'live') {
+    uncertain(`reviewer ${name} is live after failure: ${error.message}`);
+  }
+  if (bead) {
+    const row = await show(bead);
+    if (row.status !== 'closed') {
+      if (error.code === exit.notInstalled && row.assignee === name) {
+        await bd([
+          'update', bead, '--status', 'closed', '--assignee', '',
+          '--if-status', 'in_progress', '--if-assignee', row.assignee, '--actor', row.assignee,
+        ]);
+      } else {
+        await bd(['close', bead, '--actor', row.assignee || `o-${owner}`]);
+      }
+    }
+  }
+  if (checkout) await git(['worktree', 'remove', '--force', '--', checkout.worktree], { cwd: checkout.repo });
+  if (scoped) await closeScopedSessionUnlocked(owner, scoped, signal);
 }
 
 const footer = (head: string) => `Report done at ${head} with orch worker report --kind done --head ${head} (blocked only if the review cannot proceed), then end your turn.`;
@@ -283,24 +318,26 @@ async function start(args: readonly string[]): Promise<void> {
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
       await bd(['update', bead, '--claim', '--actor', name]);
-      if (task) await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${Number(task.metadata['review_round'] ?? 0) + 1}`]);
+      if (task) await bumpReviewRound(task.id, owner);
       const l: Launch = { name, cwd: worktree, kind: chosen.kind, bead };
-      const prompt = bootstrap(`Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, and review per its design. Read its latest event=re-instructed comment with agent=${name}, if any. Later instructions arrive as new messages; never poll the bead for them.`, design, l);
+      const prompt = bootstrap(
+        `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, and review per its design. `
+        + `Read its latest event=re-instructed comment with agent=${name}, if any. Later instructions arrive as new messages; never poll the bead for them.`,
+        design,
+        l,
+      );
       const { address, family } = await launchReviewer(l, owner, { prompt, excluded, ...(chosen.model ? { model: chosen.model } : {}) });
       console.log(JSON.stringify({ review: bead, name, address, worktree, head, kind: chosen.kind, family }));
     } catch (error) {
-      if (!(error instanceof CommandError) || error.code === exit.uncertain) throw error;
-      if (name && (await maybeTerminal(name))?.state === 'live') uncertain(`reviewer ${name} is live after failure: ${error.message}`);
-      if (bead) {
-        const row = await show(bead);
-        if (row.status !== 'closed') {
-          if (error.code === exit.notInstalled && row.assignee === name) {
-            await bd(['update', bead, '--status', 'closed', '--assignee', '', '--if-status', 'in_progress', '--if-assignee', row.assignee, '--actor', row.assignee]);
-          } else await bd(['close', bead, '--actor', row.assignee || `o-${owner}`]);
-        }
+      if (error instanceof CommandError && error.code !== exit.uncertain) {
+        await rollbackReview({
+          error, owner, signal,
+          ...(name === undefined ? {} : { name }),
+          ...(bead === undefined ? {} : { bead }),
+          ...(checkout === undefined ? {} : { checkout }),
+          ...(scoped === undefined ? {} : { scoped }),
+        });
       }
-      if (checkout) await git(['worktree', 'remove', '--force', '--', checkout.worktree], { cwd: checkout.repo });
-      if (scoped) await closeScopedSessionUnlocked(owner, scoped, signal);
       throw error;
     }
   });
@@ -319,7 +356,7 @@ async function round(args: readonly string[]): Promise<void> {
   const group = isBeadId(pinnedEpic) ? pinnedEpic : (await activeEpics(owner))[0]?.id;
   const previousKind = initial.bead.metadata['reviewer'];
   await withLocks({ session: owner, ...(group ? { group: { kind: 'epic', id: group } } : {}),
-    ...(previousKind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
+    ...(previousKind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const prev = await review(id, owner);
     if (prev.bead.status === 'closed') refused('review round is already closed');
     if (previousKind === 'agy') {
@@ -340,7 +377,9 @@ async function round(args: readonly string[]): Promise<void> {
     } else {
       try { await git(['--no-replace-objects', 'merge-base', '--is-ancestor', prev.head, head], { cwd: prev.worktree }); }
       catch (error) {
-        if (error instanceof CommandError && error.code === 1) refused(`not_ancestor: ${prev.head} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the full range`);
+        if (error instanceof CommandError && error.code === 1) {
+          refused(`not_ancestor: ${prev.head} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the full range`);
+        }
         throw error;
       }
     }
@@ -355,50 +394,66 @@ async function round(args: readonly string[]): Promise<void> {
       ? `Review round ${n}: review the full range again. If the branch was rewritten, compare with git range-diff ${prev.head}...${head}.`
       : `Incremental review round ${n}: review only ${base}..${head}; earlier rounds covered up to ${prev.head}.`;
     const design = [lead, prev.brief, `Pinned range: ${base}..${head} in ${prev.worktree}.`, footer(head)].filter(Boolean).join('\n\n');
-    const bead = await createReview({ ...(scoped ? { scoped } : {}), title: `Review ${prev.task || head.slice(0, 12)} round ${n}`, design, owner,
-      metadata: { ...prev.bead.metadata, review_head: head, review_from: base, round: n, review_previous: prev.bead.id, model_verified: false,
-        ...(baseRef ? { review_base_ref: baseRef } : {}) } });
+    const bead = await createReview({
+      ...(scoped ? { scoped } : {}),
+      title: `Review ${prev.task || head.slice(0, 12)} round ${n}`,
+      design,
+      owner,
+      metadata: {
+        ...prev.bead.metadata,
+        review_head: head,
+        review_from: base,
+        round: n,
+        review_previous: prev.bead.id,
+        model_verified: false,
+        ...(baseRef ? { review_base_ref: baseRef } : {}),
+      },
+    });
     await bd(['update', bead, '--claim', '--actor', prev.name]);
-    await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
-    await prepareDirenv(prev.repo, prev.worktree);
-    if (prev.task) {
-      const task = await show(beadId(prev.task));
-      await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${Number(task.metadata['review_round'] ?? 0) + 1}`]);
-    }
-    const scope = `Review scope for this round (supersedes any scope in the following instructions): ${base}..${head}`;
-    const l: Launch = { name: prev.name, cwd: prev.worktree, kind, bead };
-    const prompt = bootstrap(roundPointer(bead, prev.name), design, l);
-    const model = field(prev.bead.metadata, 'model_id');
-    const deny = isFamily(excluded) ? excluded : 'claude';
-    let address: TerminalId | undefined;
-    if (term?.state === 'live') {
-      const actual = liveModel(term);
-      if (kind === 'pi' && (!actual || actual.family === deny)) await removeUnbriefed(term);
-      else {
-        if (kind === 'pi' && actual) await verifiedModel(bead, owner, actual);
-        await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-        try { await hc(['send', term.address, roundPointer(bead, prev.name)]); }
-        catch (error) { if (error instanceof CommandError) uncertain(`round delivery to ${prev.name} failed: ${error.message}`); throw error; }
-        if (await confirm(term.address, l, term) !== 'working') uncertain(`round delivery to ${prev.name} not confirmed`);
-        address = term.address;
-      }
-    } else if (term) {
-      let resumed: ReturnType<typeof resumeOf> | undefined;
-      try { resumed = resumeOf(term); }
-      catch (error) { if (!(error instanceof CommandError)) throw error; }
-      await hc(['rm', term.address]);
-      if (resumed) {
-        await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-        try {
-          ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, excluded: deny }));
-        } catch (error) {
-          if (!(error instanceof CommandError) || !/^model_(?:unverified|family_mismatch):/.test(error.message)) throw error;
+    try {
+      await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
+      await prepareDirenv(prev.repo, prev.worktree);
+      if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
+      const scope = `Review scope for this round (supersedes any scope in the following instructions): ${base}..${head}`;
+      const l: Launch = { name: prev.name, cwd: prev.worktree, kind, bead };
+      const prompt = bootstrap(roundPointer(bead, prev.name), design, l);
+      const model = field(prev.bead.metadata, 'model_id');
+      const deny = isFamily(excluded) ? excluded : 'claude';
+      let address: TerminalId | undefined;
+      if (term?.state === 'live') {
+        const actual = liveModel(term);
+        if (kind === 'pi' && (!actual || actual.family === deny)) await removeUnbriefed(term);
+        else {
+          if (kind === 'pi' && actual) await verifiedModel(bead, owner, actual);
+          await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
+          try { await hc(['send', term.address, roundPointer(bead, prev.name)]); }
+          catch (error) { if (error instanceof CommandError) uncertain(`round delivery to ${prev.name} failed: ${error.message}`); throw error; }
+          if (await confirm(term.address, l, term) !== 'working') uncertain(`round delivery to ${prev.name} not confirmed`);
+          address = term.address;
+        }
+      } else if (term) {
+        let resumed: ReturnType<typeof resumeOf> | undefined;
+        try { resumed = resumeOf(term); }
+        catch (error) { if (!(error instanceof CommandError)) throw error; }
+        await hc(['rm', term.address]);
+        if (resumed) {
+          await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
+          try {
+            ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, excluded: deny }));
+          } catch (error) {
+            if (!(error instanceof CommandError) || !/^model_(?:unverified|family_mismatch):/.test(error.message)) throw error;
+          }
         }
       }
+      if (address === undefined) ({ address } = await launchReviewer(l, owner, { prompt, excluded: deny, ...(model ? { model } : {}) }));
+      await stamp(address, 're-instructed');
+      console.log(JSON.stringify({ review: bead, name: prev.name, address, head, from: base }));
+    } catch (error) {
+      if (error instanceof CommandError && error.code !== exit.uncertain) {
+        await rollbackReview({ error, owner, name: prev.name, bead, signal, ...(scoped === undefined ? {} : { scoped }) });
+      }
+      throw error;
     }
-    if (address === undefined) ({ address } = await launchReviewer(l, owner, { prompt, excluded: deny, ...(model ? { model } : {}) }));
-    await stamp(address, 're-instructed');
-    console.log(JSON.stringify({ review: bead, name: prev.name, address, head, from: base }));
   });
 }
 

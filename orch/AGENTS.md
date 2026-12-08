@@ -20,7 +20,7 @@
 - Long text arrives by `--file`, `--<flag>-file <path|->`, or stdin. A plain flag value with a newline or over 200 characters is refused.
 - Worker- and reviewer-labelled terminals (`orch=<owner>`) may run only `worker report`, `task follow-up`, and read-only commands.
 - Run TypeScript directly with Node 24 type stripping; no runtime npm dependencies. Execute external tools with argv arrays, never through a shell.
-- Keep state under `$HOME/.local/state/orch` (`ORCH_STATE_DIR` for tests): `locks/`, `sessions/active-*.json` (mode recovery during a beads outage), `sessions/off-*` (the off-fence), and `reap/*.json` (v2 plans may be drained, not created). `pr wait` shares the fallback watcher’s state under `$HOME/.local/state/pr-wait`.
+- Keep state under `$HOME/.local/state/orch` (`ORCH_STATE_DIR` for tests): `locks/`, `sessions/active-*.json` (mode recovery during a beads outage), `sessions/off-*` (the off-fence), and `reap/*.json` (any leftover v2 journal refuses cleanup until inspected and removed manually). `pr wait` shares the fallback watcher’s state under `$HOME/.local/state/pr-wait`.
 - Use `bd` (at least 1.3.4) and `hc` from the caller's `PATH`. Keep event comments and context labels readable by herdr-app.
 - `hc ls` returns only a summary (no labels, argv or status app); read terminal facts from `hc get`, as `fleet()` does. The fake `hc ls` in `test/fixtures/agent-tools.mjs` mirrors that shape.
 
