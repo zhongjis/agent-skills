@@ -5,6 +5,7 @@ import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
+import { agentFixture, caller } from '../fixtures/agent.ts';
 import { bead, comment, fixture, terminal } from '../fixtures/session.ts';
 
 const a = bead('epic-a', { issue_type: 'epic', metadata: { session: terminal } });
@@ -31,9 +32,9 @@ test('doctor works outside a terminal', (t) => {
 
 test('doctor names an unreadable helper path', (t) => {
   const f = fixture(t);
-  const out = f.run(['session', 'doctor'], { ORCH_QUIRKS: join(f.dir, 'missing') });
+  const out = f.run(['session', 'doctor'], { ORCH_WORKER_SKILL: join(f.dir, 'missing') });
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /ORCH_QUIRKS/);
+  assert.match(out.stderr, /ORCH_WORKER_SKILL/);
 });
 
 test('doctor rejects a bd version below the minimum', (t) => {
@@ -62,6 +63,50 @@ test('init creates the terminal epic, links handoff, records mode and marks the 
 });
 
 
+
+test('scoped init creates a marked epic and leaves sticky mode untouched', t => {
+  const scoped = fixture(t);
+  assert.equal(scoped.run(['session', 'init', 'review', '--scoped']).status, 0);
+  assert.deepEqual(scoped.read().beads[0]?.metadata, { repo: scoped.repo, session: terminal, source: '', scoped: true });
+  assert.equal(scoped.read().pane, '[o] review');
+  const sticky = fixture(t, { beads: [a], comments: { [a.id]: [activeMode] } });
+  const before = sticky.read();
+  assert.match(sticky.run(['session', 'init', 'review', '--scoped']).stdout, /^epic=epic-a/m);
+  assert.deepEqual(sticky.read(), before);
+});
+
+test('scoped init reactivates an open epic whose latest mode is off', (t) => {
+  const f = agentFixture(t);
+  f.bd(['create', 'Pending task', '--parent', f.epic]);
+  f.runIn(f.repo, ['session', 'off']);
+
+  const out = f.runIn(f.repo, ['session', 'init', 'review', '--scoped']);
+
+  assert.equal(out.stdout.split('\n')[0], `epic=${f.epic}`);
+  assert.equal(f.metadata(f.epic)['scoped'], true);
+  assert.equal(f.history(f.epic).at(-1)?.text, 'event=mode flags=none max=none scope=scoped');
+  assert.equal(f.state().find(({ address }) => address === caller)?.labels['orch-context'], 'orch:orchestrator');
+});
+
+test('the last scoped review turns the session off without closing unresolved children', (t) => {
+  const f = agentFixture(t);
+  f.runIn(f.repo, ['session', 'init', 'review', '--scoped']);
+  const child = f.bd(['create', 'Pending task', '--parent', f.epic, '--silent']);
+  const reviewer = 'r-codex-scoped-1';
+  const review = f.bd(['create', 'Review', '--silent', '--metadata', JSON.stringify({
+    session: caller, scoped_epic: f.epic, repo: f.repo,
+    review_head: f.git(f.repo, 'rev-parse', 'HEAD'), worktree: join(f.dir, reviewer),
+  })]);
+  f.bd(['update', review, '--claim', '--actor', reviewer]);
+
+  f.run(['reviewer', 'close', review]);
+
+  assert.equal(f.history(f.epic).at(-1)?.text, 'event=mode flags=--off max=none');
+  assert.equal(f.state().find(({ address }) => address === caller)?.labels['orch-context'], '');
+  assert.deepEqual(readdirSync(join(f.dir, 'state', 'sessions')), []);
+  assert.match(f.bd(['show', f.epic, '--json']), /"status":\s*"open"/);
+  assert.match(f.bd(['show', child, '--json']), /"status":\s*"open"/);
+});
 
 test('init refuses supervision without exactly one supported GitHub origin before writing', (t) => {
   const f = fixture(t);
@@ -116,6 +161,16 @@ test('init refuses a malformed handoff parent before writing', (t) => {
   assert.deepEqual(f.read(), before);
 });
 
+test('off fences local mode when beads fails after epic pinning', (t) => {
+  const f = fixture(t, { beads: [a], comments: { [a.id]: [activeMode] }, pane: '[o] work' });
+  const failure = f.run(['session', 'off'], { ORCH_FIXTURE_OFFLINE_AFTER_LIST: '1' });
+  assert.equal(failure.status, 1);
+  assert.match(failure.stderr, /offline during revalidation/);
+  assert.equal(f.read().label, 'orch-context=');
+  const context = f.run(['session', 'context', 'orchestrator'], { ORCH_EPIC: a.id });
+  assert.equal(context.stdout, '');
+});
+
 test('off clears local mode and leaves a fence during a beads outage', (t) => {
   const f = fixture(t, { beads: [a, bead('pending', { parent: a.id })], comments: { [a.id]: [activeMode] }, outage: true, pane: '[o] work' });
   const failure = f.run(['session', 'off']);
@@ -128,6 +183,18 @@ test('off clears local mode and leaves a fence during a beads outage', (t) => {
   const fenced = f.run(['session', 'context', 'orchestrator'], { ORCH_EPIC: a.id });
   assert.deepEqual(fenced, { status: 0, stdout: '', stderr: '' });
   assert.equal(f.run(['session', 'status', '--all-sessions']).stdout, 'No active sessions.\n');
+});
+
+test('scoped init reactivates an epic fenced off during a beads outage', (t) => {
+  const f = fixture(t, { beads: [a], comments: { [a.id]: [activeMode] }, outage: true, pane: '[o] work' });
+  assert.equal(f.run(['session', 'off']).status, 1);
+  const state = f.read();
+  assert.equal(state.comments[a.id]?.at(-1)?.text, activeMode.text);
+  f.save({ ...state, outage: false });
+  const out = f.run(['session', 'init', 'review', '--scoped']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(f.read().label, 'orch-context=orch:orchestrator');
+  assert.match(f.run(['session', 'context', 'orchestrator']).stdout, /Scoped orchestrator session/);
 });
 
 test('off records the mode and preserves an epic with unresolved children', (t) => {
@@ -229,7 +296,7 @@ test('status --all-sessions hides an open epic whose latest mode is off', (t) =>
   assert.doesNotMatch(out.stdout, /epic-a|unresolved/);
 });
 
-test('orchestrator context falls back to the non-live table and includes mode-specific references', (t) => {
+test('orchestrator context falls back to the non-live table and points to the skill and CLI guide', (t) => {
   const task = bead('task', { parent: a.id });
   const f = fixture(t, { beads: [a, task], comments: {
     [a.id]: [comment('1', 'event=mode flags=--auto max=none')],
@@ -238,9 +305,22 @@ test('orchestrator context falls back to the non-live table and includes mode-sp
   const out = f.run(['session', 'context', 'orchestrator'], { HC_TERMINAL_ID: undefined, ORCH_EPIC: a.id });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /event=mode flags=--auto max=none$/m);
-  assert.match(out.stdout, /references\/auto-merge\.md/);
+  assert.ok(out.stdout.includes(`${f.env['ORCH_MODE_SKILL_DIR']}/SKILL.md`));
+  assert.match(out.stdout, /orch --skill/);
   assert.match(out.stdout, /\| Task \| Worker \| Event \|/);
   assert.doesNotMatch(out.stdout, /\| Live \|/);
+});
+
+test('scoped compaction context restores active review IDs and no sticky mode', t => {
+  const epic = bead('scoped-epic', { issue_type: 'epic', metadata: { session: terminal, scoped: true } });
+  const review = bead('scoped-review', { status: 'in_progress', assignee: 'r-active', metadata: { scoped_epic: epic.id } });
+  const closed = bead('scoped-closed', { status: 'closed', metadata: { scoped_epic: epic.id } });
+  const f = fixture(t, { beads: [epic, review, closed], comments: { [epic.id]: [comment('mode', 'event=mode flags=none max=none scope=scoped')] } });
+  const out = f.run(['session', 'context', 'orchestrator']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /Active reviews: scoped-review \(r-active, in_progress\)/);
+  assert.match(out.stdout, /swarm-mind/);
+  assert.doesNotMatch(out.stdout, /scoped-closed|Orchestrator mode ON/);
 });
 
 test('worker context picks the newest active assignment and latest addressed re-instruction', (t) => {
@@ -260,7 +340,7 @@ test('worker context picks the newest active assignment and latest addressed re-
 
 test('kernel locks exclude other processes and release after the owner is killed', { timeout: 10_000 }, async (t) => {
   const f = fixture(t);
-  const url = new URL('../../src/adapters/exec.ts', import.meta.url).href;
+  const url = new URL('../../src/exec.ts', import.meta.url).href;
   const scopes = { target: { repo: 'repo', branch: 'main' }, group: { kind: 'epic', id: 'e' }, repo: 'repo' };
   const source = `import { withLocks } from ${JSON.stringify(url)}; await withLocks(${JSON.stringify(scopes)}, async () => { console.log('entered'); await new Promise((done) => process.stdin.once('end', done).resume()); });`;
   const launch = () => spawn(process.execPath, ['--input-type=module', '-e', source], { env: f.env });
@@ -298,7 +378,7 @@ test('losing the lock helper aborts a subprocess before its effect completes', (
   const cleanup = join(f.dir, 'cleanup');
   writeFileSync(join(f.bin, 'python3'), `#!${process.execPath}\nimport {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(pid)}, String(process.pid)); console.log('ready'); process.stdin.resume();`, { mode: 0o755 });
   const effect = `import {readFileSync, writeFileSync} from 'node:fs'; process.on('SIGTERM', () => {}); writeFileSync(${JSON.stringify(child)}, String(process.pid)); process.kill(Number(readFileSync(${JSON.stringify(pid)})), 'SIGKILL'); setTimeout(() => writeFileSync(${JSON.stringify(late)}, 'child'), 3_000);`;
-  const url = new URL('../../src/adapters/exec.ts', import.meta.url).href;
+  const url = new URL('../../src/exec.ts', import.meta.url).href;
   const after = `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(late)}, 'next command');`;
   const source = `import {writeFile} from 'node:fs/promises'; import {run, withLocks} from ${JSON.stringify(url)};
 await withLocks({repo: 'repo'}, async () => {
@@ -315,7 +395,7 @@ await withLocks({repo: 'repo'}, async () => {
 });
 
 test('off fence uses the default home state root and ignores XDG', () => {
-  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `import { offFence } from ${JSON.stringify(new URL('../../src/commands/session-fence.ts', import.meta.url).href)}; console.log(offFence('t-orch'));`], {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `import { offFence } from ${JSON.stringify(new URL('../../src/session.ts', import.meta.url).href)}; console.log(offFence('t-orch'));`], {
     env: { HOME: '/contract-home', XDG_STATE_HOME: '/ignored' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
@@ -368,8 +448,8 @@ test('status --live reports Pi background tasks as working in both table and att
       [idle.id]: [comment('1', 'event=dispatched agent=w-c terminal=t-idle result=working')],
     },
     terminalSnapshots: {
-      't-label': { state: 'live', status: { state: 'done' }, labels: { bg: '2' } },
-      't-screen': { state: 'live', status: { state: 'done' }, labels: {} },
+      't-label': { state: 'live', status: { state: 'done', app: 'pi' }, labels: { bg: '2' } },
+      't-screen': { state: 'live', program: { name: 'pi' }, status: { state: 'done' }, labels: {} },
       't-idle': { state: 'live', status: { state: 'done' }, labels: {} },
     },
     terminalScreens: {

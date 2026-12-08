@@ -7,7 +7,7 @@ description: Principles for getting second opinions from external agents on othe
 
 You are the **caller**: you ask external **reviewers** for a second opinion and judge what comes back. A reviewer is worth its cost only for what you cannot see yourself, so every rule here protects its independence and keeps its output honest.
 
-The calling skill decides how many reviewers to use and what to do with the findings. It also owns the commands that start, message and record reviewers when it has them; otherwise run them per [references/run-on-host.md](references/run-on-host.md) on a supported host, or through your harness.
+The calling skill decides how many reviewers to use and what to do with the findings. It owns reviewer operations when it provides them. Otherwise read [references/run-on-host.md](references/run-on-host.md) to use `orch --skill` and run reviewers on a supported host, or use your harness outside it.
 
 - For a code change, read [references/code-review.md](references/code-review.md).
 - For a plan (spec, ticket breakdown), read [references/plan-review.md](references/plan-review.md).
@@ -26,12 +26,10 @@ The calling skill decides how many reviewers to use and what to do with the find
 
 ## Pick reviewers
 
-- A kind or model the user names wins.
-- Read the author's family from its current model: `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, else `claude`. With no author (a consult), the caller is the author.
-- Run `scripts/reviewers.sh --not <author family>`, adding `--visual` for a visual target (UI judged against a mock or screenshot). The script owns the reviewer chain and the kind-to-family table: it prints the installed kinds in chain order as `<kind> <family>`, where `any` (Pi, Copilot) runs whichever model is selected. It caches the PATH probe; `--refresh` forces a new one.
-- Take the lines in order, skipping a kind with a quota or outage seen this session and, when you use several reviewers, a family already picked.
-- An `any` kind starts on its default model; when that model's family is excluded, switch it to an allowed family before the review starts. An `any` kind with no allowed model configured is not eligible.
-- When no kind is eligible, ask the user; a same-family review is their decision. When the caller asks for more reviewers than eligible kinds and families allow, use the eligible ones and report the shortfall to the caller.
+- Honor a kind or model the user names. If the backend refuses that choice, explain why and ask before substituting. A same-family review is the user's decision; respect the backend's eligibility checks.
+- Use the author's current model, or the caller's for a consult: `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`.
+- On the `orch` path, use `orch agent models [kind]` for installed kinds and configured model IDs, and follow [the host pick rules](references/run-on-host.md#pick-on-orch). Outside the supported host, run `scripts/reviewers.sh --not <author family>`, adding `--visual` for a UI judged against a mock or screenshot. The script lists installed kinds in chain order as `<kind> <family>`; `--refresh` refreshes its PATH cache. For an `any` kind, keep its default if eligible or use the harness to select an allowed model before briefing it. Skip it if you cannot establish an eligible model.
+- Skip kinds with a quota or outage seen this session and, when using several reviewers, families already picked. If none are eligible, ask the user; if some are eligible but fewer than requested, use those and report the shortfall.
 
 ## Approach
 

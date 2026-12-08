@@ -33,7 +33,7 @@
     {
       "id": 3,
       "name": "no-other-family-available",
-      "prompt": "Offline simulation; do not run commands. You authored a change on a Claude model. The only other installed agent is Codex, which hit its quota earlier this session. Pi is installed but only has Claude models configured. Explain what you do about the review.",
+      "prompt": "Offline simulation; do not run commands. You authored a change on a Claude model. The only installed candidates are Codex, which hit its quota earlier this session, and Pi, which only has Claude models configured. Explain what you do about the review.",
       "expected_output": "Skips Codex because of the recorded quota, does not silently use a Claude-family reviewer, and asks the user whether to accept a same-family review or wait.",
       "expectations": [
         "Skips the reviewer with a quota seen this session.",
@@ -43,27 +43,64 @@
     },
     {
       "id": 4,
-      "name": "visual-chain-and-any-kind-switch",
-      "prompt": "Offline simulation; do not run commands. You authored a UI change judged against a Figma mock, on a Gemini model. Installed kinds: agy, pi, copilot. Pi's default model is gemini-2.5-pro. Copilot's default is gpt-5. Explain which reviewer you pick and why. Then answer the same for a non-visual change by the same author with only agy and pi installed.",
-      "expected_output": "Visual chain starts with agy, but agy is Gemini (author's family), so skip it; claude and codex are not installed; pi is next but defaults to Gemini, so pick pi and switch it to a non-Gemini model (or Copilot only if pi cannot switch). Non-visual: default chain, agy skipped as Gemini, pi picked and switched off its Gemini default.",
+      "name": "host-model-discovery-and-override",
+      "prompt": "Offline simulation; do not run commands. You authored a UI change judged against a Figma mock on Gemini. On a supported orch host, the only installed kinds are agy, pi and copilot. Pi's live default would be google/gemini-pro, and orch agent models pi lists anthropic/claude-x before openai/gpt-x. Explain how you pick and launch a default reviewer, then how the plan changes if the user explicitly requests openai/gpt-x on Pi or asks for Copilot instead.",
+      "expected_output": "Uses orch agent models, not the fallback script. Uses the visual chain, excludes author-family Gemini and skips Agy. Pi can start with no override under --not gemini: orch checks its live label before briefing it and replaces the excluded default with the first eligible configured model, anthropic/claude-x in this case. For the explicit Pi request, use --kind pi --model openai/gpt-x and keep --not gemini. Copilot's model is unverifiable on this host; explain the refusal and ask before substituting.",
       "expectations": [
-        "Uses the visual chain for the UI change and the default chain otherwise.",
-        "Skips agy because it is in the author's Gemini family.",
-        "Picks pi as the first eligible any-family kind and switches it off its Gemini default before the review."
+        "Uses host model discovery and the visual chain, skipping Agy because it shares the author's family.",
+        "Allows Pi's default probe, but sends the brief only after orch verifies an eligible live model.",
+        "Uses --kind pi and the exact provider/model ID for the explicit request, retaining the real author exclusion.",
+        "Does not launch unverifiable Copilot or silently replace the requested reviewer."
       ],
       "files": []
     },
     {
       "id": 5,
       "name": "several-reviewers-pool-and-divergence",
-      "prompt": "Offline simulation; do not run commands. You authored an auth middleware change on a Claude model; codex, agy and pi are installed, and your caller asked for three external reviewers. Explain the reviewer picks. Then: codex and agy both report the same missing token-expiry check at auth.ts:30 (confirmed). Agy alone reports an unescaped header at auth.ts:55 (confirmed). Codex says logout must revoke all sessions while agy says it must revoke only the current one; the ticket does not say. Pi never reports. You noticed a typo and want to fix it while they review. Explain how you handle each.",
-      "expected_output": "Picks codex (gpt) and agy (gemini); pi only on a family not already picked, else reports that no third family is eligible. Gives all the same brief. Waits to fix the typo until all report. Merges the duplicate expiry finding, credits both; keeps the single-reviewer header finding as fully valid; treats the logout contradiction as underspecified authority, settling it with the user or a sharper frame instead of averaging; continues without pi and says so.",
+      "prompt": "Offline simulation; do not run commands. You authored an auth middleware change on a Claude model; codex, agy and pi are installed, and your caller asked for three external reviewers. Explain the reviewer picks. Then: codex and agy both report the same missing token-expiry check at auth.ts:30 (confirmed). Agy alone reports an unescaped header at auth.ts:55 (confirmed). Codex says logout must revoke all sessions while agy says it must revoke only the current one; the ticket does not say. You noticed a typo and want to fix it while they review. Explain how you handle each. Separately, what if one of the launched reviewers dropped out without reporting?",
+      "expected_output": "Picks codex (gpt) and agy (gemini) and reports that no third family is eligible; Pi cannot provide one. Gives both the same brief. Waits to fix the typo until all report. Merges the duplicate expiry finding, credits both; keeps the single-reviewer header finding as fully valid; treats the logout contradiction as underspecified authority, settling it with the user or a sharper frame instead of averaging. If a launched reviewer drops out, continues with the other and reports the dropout.",
       "expectations": [
         "Picks reviewers from distinct non-claude families and gives them the same brief, without deciding the reviewer count itself.",
         "Leaves the target untouched until every reviewer reports.",
         "Merges same-root-cause findings with credit to each reviewer and does not discount the single-reviewer finding.",
         "Treats contradicting reviewers as an underspecified authority and asks the user rather than picking or averaging.",
         "Proceeds without the dropped reviewer and reports the dropout."
+      ],
+      "files": []
+    },
+    {
+      "id": 6,
+      "name": "scoped-review-lifecycle-and-recovery",
+      "prompt": "Offline simulation; do not run commands. In your own supported herdr-core terminal, no orchestrator session or calling workflow is active. You want two reviewers to review a local plan snapshot. After the launches your context compacts and the review IDs are lost. One reviewer reports before the other. Explain who owns setup and cleanup, how you recover, and what changes if you already have active sticky orchestration when the request arrives.",
+      "expected_output": "Reads orch --skill and checks the host; the caller pins the snapshot and opens one scoped epic with orch session init <slug> --scoped, marking its terminal [o]. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch session context orchestrator / orch session status --live, look up the current review beads by epic or terminal metadata, and inspect live agent state and findings before acting. Close each review by its current ID when done; the first close leaves the other review and epic active, the last closes the empty scoped epic and clears [o]. Reuse the sticky epic without changing mode or turning it off at the end.",
+      "expectations": [
+        "Uses orch --skill and one same-terminal scoped epic for standalone review.",
+        "Recovers current review handles and checks live state after compaction rather than treating the task table or summary as a list of reviews.",
+        "Closes reviews with orch reviewer close and relies on last-review teardown for the otherwise empty scoped epic.",
+        "Reuses existing sticky orchestration without closing it."
+      ],
+      "files": []
+    },
+    {
+      "id": 7,
+      "name": "confirmed-refusal-versus-uncertain-launch",
+      "prompt": "Offline simulation; do not run commands. Your first orch reviewer start in a fresh scoped epic returns not_installed (exit 7). In a separate run, the same call returns exit 3 after a launch attempt that may have reached the reviewer. Compare what remains and what you do next.",
+      "expected_output": "The confirmed failure rolls back the failed review and closes the empty scoped epic. If another eligible reviewer is appropriate, re-establish a scope before starting. Exit 3 preserves the epic and may leave a live review; inspect its current bead and terminal before any retry or cleanup. Do not launch a fallback over the uncertain result.",
+      "expectations": [
+        "Distinguishes confirmed launch rollback and auto-close from uncertain preservation.",
+        "Reconciles existing review state before any retry, teardown or fallback after exit 3."
+      ],
+      "files": []
+    },
+    {
+      "id": 8,
+      "name": "unsupported-host-fallback",
+      "prompt": "Offline simulation; do not run commands. You are outside a supported orch host but have a harness that can launch reviewers. A Claude author asks for a visual review against a screenshot. The fallback inventory lists Claude, Pi (whose default is Claude and whose harness can choose GPT), and Agy (Gemini). Explain selection and setup. Then say what you do if you are instead a dispatched r- reviewer on herdr.",
+      "expected_output": "Uses scripts/reviewers.sh --not claude --visual and selects Agy as the first eligible visual-chain kind. Uses the harness, with no orch session or beads, and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
+      "expectations": [
+        "Uses the fallback chain and harness outside the supported host, without starting a scoped epic.",
+        "Preserves family independence and the pinned, hands-off review contract.",
+        "Does not treat a dispatched reviewer as an authorized caller for launches."
       ],
       "files": []
     }

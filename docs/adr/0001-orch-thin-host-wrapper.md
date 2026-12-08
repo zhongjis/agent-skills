@@ -1,0 +1,16 @@
+# 0001: Keep `orch` a Thin Host & Agent-Quirks Wrapper
+
+`orch` exists to hide `hc`, `herdr-app`, coding-agent, worktree, and `bd` mechanics behind a small, reliable CLI — not to police workflow policy, parse GitHub Actions YAML, or scrape Markdown prose. We slim `orch` into a single-layer TypeScript CLI shipping its own `orch --skill` manual, replace `orch pr ready|released` with a TypeScript `orch pr wait` translated from `babysit-pr/scripts/pr-wait`, and keep workflow judgment in three non-overlapping skills (`orchestrate-mode`, `swarm-mind`, `orchestrate-worker`).
+
+## Considered Options
+
+- **Stabilize v2 in place (~4,500+ LOC):** Keeping `src/nouns/` over `src/commands/`, the 581-LOC GitHub Actions YAML / Go `yq` release checker, 454-LOC journaled git-hook cleanup, and a separate `orchestrate-host` skill produced 6 fix commits in 4 days and 3 new blocking defects within 24 hours of a major fix round.
+- **Keep `pr-wait` Python-only with no `orch pr` command:** Avoids translating `pr-wait`, but splits PR waiting out of the `orch` CLI. Translating `pr-wait` into `orch pr wait` while keeping the Python `pr-wait` script as fallback in `babysit-pr` gives one unified CLI on `orch`-equipped hosts without breaking standalone `babysit-pr` users.
+- **Merge `orchestrate-mode` into `orch --skill`:** Rejected because `/orchestrate-mode` must remain a user-invoked slash command for sticky manager mode, whereas `orch --skill` is a neutral tool manual shared by both `orchestrate-mode` and `swarm-mind` (eliminating `orchestrate-host` and its hypothetical T3 Code seam).
+
+## Consequences
+
+- `orch` drops Go `yq`, GitHub Actions YAML parsing, `findingsOf()` Markdown heading slicing, `issue_type=task` dispatch policing, `reap/*.json` journals, and the v1 `src/nouns/` → `src/commands/` double layer (retaining the compact expected-OID `reference-transaction` guard on `git branch -D` so local ref deletion keeps both linked-worktree checkout protection and atomic tip checks).
+- `orch task settle` verifies trusted PR provenance and live merge onto the authorized target branch before closing as claimant and cleaning up; post-merge deploy verification (against an explicit release contract, failing closed when unconfigured) stays in `orchestrate-mode` prose.
+- Standalone `/swarm-mind` runs inside a **Scoped orchestrator session** via `orch --skill` (gaining `[o]` pane status, a session epic in `herdr-app`, and compaction recovery, and releasing automatically when done), reusing the active session when already inside sticky `/orchestrate-mode`.
+- Workers always invoke `pi` with its default model; `--model` is optional and used only at reviewer launch when overriding model family, backed by `orch` model discovery.

@@ -1,5 +1,7 @@
 # Spec: `orch` orchestration CLI (v2)
 
+> Superseded by the [orch v3 simplification spec](orch-v3-simplification.md). This document records the earlier design.
+
 Status: approved design, replacing the scheduler-based revision. Design page reviewed by Copilot (`gpt-5.3-codex`) in three plan-review rounds; round 3 approved. The file-input convention was added after that review.
 
 ## Problem Statement

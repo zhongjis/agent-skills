@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { intakeFixture, records } from '../fixtures/intake.ts';
-import { object } from '../../src/commands/intake-data.ts';
+import { object } from '../../src/bd.ts';
 
 test('task add refuses empty or oversized acceptance and worker callers', (t) => {
   const f = intakeFixture(t);
@@ -47,6 +47,13 @@ for (const [title, key, override] of [
     assert.deepEqual(f.show(value['bead'])['metadata'], { key });
   });
 }
+
+test('task add normalizes a mixed-case dispatch key', t => {
+  const f = intakeFixture(t);
+  f.write('task.md', '# Audit\n## Acceptance\nWorks');
+  const { bead } = JSON.parse(f.ok(f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'A2A-911'])));
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911' });
+});
 
 test('task add rejects an invalid or oversized explicit key before creating a bead', (t) => {
   const f = intakeFixture(t);

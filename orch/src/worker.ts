@@ -1,0 +1,191 @@
+import { basename, join } from 'node:path';
+import { addComment, bd, beads, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show } from './bd.ts';
+import type { BeadId, Bead } from './bd.ts';
+import { CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
+import { bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
+import { isTerminalId, isWorkerTerminal } from './hc.ts';
+import type { TerminalId } from './hc.ts';
+import { argvParts, fleet } from './activity.ts';
+import { reap } from './settle.ts';
+import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
+import { parseEvent } from './events.ts';
+import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, parse, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
+import type { Launch } from './launch.ts';
+
+// orch worker start|report|reap (docs/specs/orch-cli.md).
+
+function trackerOf(ref: string) {
+  if (ref.startsWith('https://linear.app/')) return 'linear';
+  if (ref.startsWith('https://github.com/')) return 'github';
+  if (/^https:\/\/[^/?#]+\/browse\/[a-z0-9]+-\d+$/i.test(ref)) return 'jira';
+  return undefined;
+}
+
+function taskKey(bead: Bead): string {
+  const stored = field(bead.metadata, 'key');
+  const tracker = trackerOf(bead.ref);
+  const match = bead.ref.match(tracker === 'github' ? /\/issues\/(\d+)$/ : /\/(?:issue|browse)\/([a-z0-9]+-\d+)(?:\/[^/?#]+)?$/i)?.[1];
+  const key = stored || (match && tracker ? `${tracker === 'github' ? 'gh-' : ''}${match.toLowerCase()}` : '');
+  if (!isDispatchKey(key)) refused(`no valid dispatch key on ${bead.id}`);
+  return key;
+}
+
+/** The task must be an open, non-batch task directly under the epic or under one of its batch parents. */
+async function sessionTask(id: BeadId, epic: Bead): Promise<{ readonly bead: Bead; readonly batch?: Bead }> {
+  const bead = await show(id);
+  const [parent] = bead.parents;
+  const batch = bead.parents.length === 1 && parent && parent !== epic.id ? await show(parent) : undefined;
+  if (!isSessionTask(bead, epic.id, batch)) refused(`${bead.id} is not an open task of session ${epic.id}`);
+  return batch ? { bead, batch } : { bead };
+}
+
+async function liveAgentGuard(bead: Bead): Promise<void> {
+  const holder = (await fleet()).find((t) => t.state === 'live' && /^[wr]-/.test(t.name) && !t.name.startsWith('r-')
+    && (t.name === bead.assignee || argvParts(t.argv).env.includes(`ORCH_BEAD=${bead.id}`)));
+  if (holder) refused(`agent_live: ${holder.name} (${holder.address}) already holds ${bead.id}`);
+}
+
+/** Claims through the intake helpers: tracker tasks are re-pulled once, before their first dispatch. */
+async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly task: BeadId; readonly name?: string; readonly repo: string; readonly flags: string }): Promise<string> {
+  const { owner, epic, task, name: requested, repo, flags } = input;
+  const { bead, batch } = await sessionTask(task, epic);
+  await liveAgentGuard(bead);
+  if (/^w-/.test(bead.assignee)) {
+    if (requested && requested !== bead.assignee) refused(`claimed: ${bead.id} is already claimed for ${bead.assignee}`);
+    if (bead.status !== 'in_progress') refused(`claimed: ${bead.id} is ${bead.status} for ${bead.assignee}`);
+    const hold = await dispatchHold(bead);
+    if (hold) refused(hold);
+    return bead.assignee;
+  }
+  if (!await isFirstDispatchReady(bead, epic.id, batch)) {
+    refused((await dispatchHold(bead)) ?? `not ready: ${bead.id} is ${bead.status}${bead.assignee ? ` for ${bead.assignee}` : ''}`);
+  }
+  const key = taskKey(bead), root = await worktreeRoot(repo);
+  const [terminals, registered, tasks] = await Promise.all([fleet(), worktrees(repo), readBeads(['list', '--all', '--limit', '0', '--brief'])]);
+  const used = new Set([...terminals.filter(({ state }) => state === 'live').map(({ name }) => name), ...registered.map(({ path }) => basename(path)),
+    ...tasks.filter(({ status }) => status !== 'closed').map(({ assignee }) => assignee)]);
+  let worker = requested;
+  for (let index = 0; !worker; index++) {
+    const candidate = index ? `w-${key}-${index + 1}` : `w-${key}`;
+    if (candidate.length > 32) refused(`no unique worker name fits w-${key}`);
+    if (!used.has(candidate) && !await present(join(root, candidate))) worker = candidate;
+  }
+  if (requested && (used.has(requested) || await present(join(root, requested)))) refused(`name_taken: ${requested}`);
+  const actor = `o-${owner}`;
+  try {
+    const parentTracker = batch && trackerOf(batch.ref);
+    if (batch && parentTracker) await refreshBatchParentLocked(batch, epic, { tracker: parentTracker, actor });
+    const current = batch && parentTracker ? (await sessionTask(task, epic)).bead : bead;
+    const tracker = trackerOf(current.ref);
+    if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id, mode: flags }, epic, actor);
+    else await claimLocalTaskLocked(current, epic.id, { worker, mode: flags });
+  } catch (error) {
+    if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`);
+    throw error;
+  }
+  return worker;
+}
+
+async function start(args: readonly string[]): Promise<void> {
+  const { values, positionals } = parse(args, { kind: { type: 'string' }, resume: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' }, 'task-file': { type: 'string' } }, 1);
+  const task = beadId(positionals[0] ?? usage('usage: orch worker start <task> [--task-file <task.md>] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]'));
+  // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
+  const definition = values['task-file'] === undefined ? undefined : sections(await readInput(values['task-file'])).sections;
+  if (definition && !definition.get('acceptance')?.trim()) usage('--task-file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
+  const kind = values.kind ?? 'pi';
+  if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
+  const requested = values.name === undefined ? undefined : agentName(values.name);
+  if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
+  const owner = await requireOrchestrator();
+  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`);
+  const epic = await openEpic(mode.epic, owner);
+  if (!executable(kind)) refused(`agent program ${kind} not found on PATH`);
+  const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
+  await withLocks({ session: owner, group: { kind: 'epic', id: epic.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
+    await requireAgyExclusive(kind);
+    await slot(owner);
+    const worker = await claimUnlocked({ owner, epic, task, repo, flags: mode.flags, ...(requested ? { name: requested } : {}) });
+    const claimed = await show(task);
+    if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`);
+    await liveAgentGuard(claimed);
+    const worktree = join(await worktreeRoot(repo), worker);
+    const branch = field(claimed.metadata, 'branch') || worker;
+    const recordedBase = field(claimed.metadata, 'base');
+    const pin = /@([0-9a-f]{40})$/;
+    const previousPin = claimed.metadata['worktree'] ? recordedBase.match(pin)?.[1] : undefined;
+    if (previousPin && values.base !== undefined && ![recordedBase, recordedBase.replace(pin, ''), previousPin].includes(values.base)) {
+      refused(`base override disagrees with the dispatched base ${recordedBase}`);
+    }
+    const base = values.base ?? (recordedBase || usage(`--base <ref> is required for ${task}`));
+    if (claimed.metadata['worktree'] && claimed.metadata['worktree'] !== worktree) refused(`${task} records another worktree: ${String(claimed.metadata['worktree'])}`);
+    const baseHead = previousPin ?? base.match(pin)?.[1] ?? (await git(['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${base}^{commit}`], { cwd: repo })
+      .catch((error: unknown) => { if (error instanceof CommandError) refused(`base ${base} is not a commit`); throw error; })).trim();
+    const pinnedBase = previousPin ? recordedBase : `${base.replace(pin, '')}@${baseHead}`;
+    const expectedIdentity = claimed.metadata['checkout_identity'];
+    if (expectedIdentity !== undefined && !await present(worktree)) refused('recorded worktree is missing; cannot resume dispatch');
+    await provision(repo, worktree, { branch, base: baseHead });
+    const identity = await bindCheckoutIdentity(worktree, task, expectedIdentity);
+    await prepareDirenv(repo, worktree);
+    const fields = definition ? [['--description', 'description'], ['--acceptance', 'acceptance'], ['--design', 'design']].flatMap(([flag, name]) => {
+      const text = definition.get(name ?? '')?.trim();
+      return text && flag ? [flag, text] : [];
+    }) : [];
+    await bd(['update', task, '--if-assignee', worker, '--actor', `o-${owner}`, ...fields, '--set-metadata', `repo=${repo}`,
+      '--set-metadata', `worktree=${worktree}`, '--set-metadata', `branch=${branch}`, '--set-metadata', `base=${pinnedBase}`,
+      '--set-metadata', `checkout_identity=${identity}`]);
+    const design = definition?.get('design')?.trim() || claimed.design;
+    const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(values.resume ? { session: values.resume } : {}) };
+    await launchGuards(l, owner);
+    const address = await launch(l, owner, bootstrap(pointer(task, worker), design, l));
+    const result = await confirm(address, l);
+    await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
+    if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent ${worker} read`);
+    await stamp(address, 'dispatched');
+    console.log(JSON.stringify({ task, name: worker, address, worktree, branch, base, result }));
+  });
+}
+
+function httpUrl(value: string) { return /^https?:\/\/\S+$/.test(value) && URL.canParse(value); }
+
+async function report(args: readonly string[]): Promise<void> {
+  const { values: v } = parse(args, { kind: { type: 'string' }, head: { type: 'string' }, pr: { type: 'string' }, replaces: { type: 'string' }, file: { type: 'string' } });
+  const terminal = process.env['HC_TERMINAL_ID'];
+  if (!isTerminalId(terminal) || !executable('hc') || !await isWorkerTerminal(terminal)) refused('role_denied: only a worker or reviewer terminal reports');
+  const actor = agentName(process.env['BEADS_ACTOR']);
+  if (!v.kind || !['ready-local', 'pushed', 'pr-opened', 'blocked', 'done'].includes(v.kind)) usage('--kind ready-local|pushed|pr-opened|blocked|done is required');
+  if (!v.head || !/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
+  if (!v.file) usage('--file <r.md|-> is required');
+  if (v.pr !== undefined && !httpUrl(v.pr)) usage('invalid --pr URL');
+  if (v.kind === 'pr-opened' && !v.pr) usage('pr-opened needs --pr');
+  if (v.replaces !== undefined && (!httpUrl(v.replaces) || !v.pr || v.pr === v.replaces)) usage('--replaces needs a distinct --pr');
+  const [latest] = await beads(['list', '--assignee', actor, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '1', '--json']);
+  const bead = latest?.id ?? beadId(process.env['ORCH_BEAD']);
+  const message = (await readInput(v.file)).trim();
+  await withLocks({ group: { kind: 'bead', id: bead } }, async () => {
+    const t = await show(bead);
+    if (t.assignee !== actor) refused(`not_assigned: ${bead} is assigned to ${t.assignee || 'nobody'}, not ${actor}`);
+    if (v.replaces) {
+      const raw = t.metadata['prs'];
+      const prs: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const known = t.metadata['pr_url'] === v.replaces || Array.isArray(prs) && prs.some((p: unknown) => p === v.replaces || (object(p) && (p['url'] === v.replaces || p['pr'] === v.replaces)));
+      const reported = (await comments(bead)).some(comment => {
+        const event = parseEvent(comment);
+        return comment.author === actor && event?.name === 'report' && event.fields.get('pr') === v.replaces;
+      });
+      if (!known && !reported) refused('--replaces does not name a PR of this task');
+    }
+    const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${v.kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : [])];
+    await addComment(bead, actor, `event=report ${fields.join(' ')}${message ? `\n\n${message}` : ''}`);
+    console.log(bead);
+  });
+}
+
+export async function worker(args: readonly string[]): Promise<void> {
+  const [verb, ...rest] = args;
+  switch (verb) {
+    case 'start': return start(rest);
+    case 'report': return report(rest);
+    case 'reap': return reap(rest);
+    default: usage(`usage: orch worker start|report|reap (got ${verb ?? 'nothing'})`);
+  }
+}

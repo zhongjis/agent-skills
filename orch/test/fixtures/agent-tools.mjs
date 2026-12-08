@@ -7,6 +7,7 @@ const args=process.argv.slice(2), [cmd,target,...rest]=args;
 const val=(arg)=>args[args.indexOf(arg)+1];
 const log=(value)=>appendFileSync(join(dir,'agent.log'),JSON.stringify(value)+'\n');
 log([program,...args]);
+if(program==='herdr-app') { console.log('{"spaces":[]}'); process.exit(0); }
 if(program==='agent-browser') { log(['namespace',process.env.AGENT_BROWSER_NAMESPACE]); process.exit(0); }
 if(program==='docker') {
  const root=process.env.AGENT_COMPOSE;
@@ -21,9 +22,14 @@ if(program==='ss'||program==='lsof') {
  process.exit(0);
 }
 if(program==='pgrep') {
+ if(process.env.AGENT_PGREP_AGY==='error') { console.error('cannot inspect processes'); process.exit(2); }
  const hit=process.env.AGENT_PGREP_AGY==='1' && args.includes('agy');
  if(hit) console.log('4242');
  process.exit(hit?0:1);
+}
+if(program==='pi' && cmd==='--list-models') {
+ console.log('provider model context\nopenai gpt-6 16K\nanthropic claude-x 16K');
+ process.exit(0);
 }
 if(program!=='hc') process.exit(0);
 const state=JSON.parse(readFileSync(file,'utf8'));
@@ -49,6 +55,10 @@ if(cmd==='ls') {
  const t={address,name:val('--name'),cwd:val('--cwd'),parent:args.includes('--parent')?val('--parent'):null,labels,state:['finished-launch','missing-program'].includes(fault)?'finished':'live',
  ...(fault==='missing-program'?{exit_code:127}:fault==='finished-launch'?{exit_code:1}:{}),
  argv:args.slice(args.indexOf('--')+1),turn:['start-turn','idle','trust','other-trust','hook','blocked'].includes(fault)?0:1,status:{state:['trust','other-trust','hook','blocked'].includes(fault)?'blocked':['idle','start-turn'].includes(fault)?'idle':'working'},screen:''};
+ if (t.name.startsWith('r-pi-') && t.argv.includes('pi') && !t.argv.some(arg => arg.includes('Load the orchestrate-worker'))) {
+  t.status.state = 'idle'; t.turn = 0;
+  if (fault !== 'no-model-label') t.labels.model = t.argv.includes('--model') ? val('--model') : process.env.AGENT_PI_DEFAULT ?? 'openai/gpt-6';
+ }
  state.push(t);save(); if(fault==='after-launch') fail('lost launch response');print({address});
 } else if(cmd==='send') {
  if(!term||fault==='send-gone') fail('gone',3);

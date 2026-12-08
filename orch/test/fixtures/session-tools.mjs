@@ -18,6 +18,11 @@ if (tool === 'bd') {
   else if (state.outage) fail('beads offline');
   else if (command === 'ping') console.log('ok');
   else if (command === 'list') {
+    if (process.env.ORCH_FIXTURE_OFFLINE_AFTER_LIST && option('--type') === 'epic') {
+      const marker = `${file}.epic-read`;
+      if (existsSync(marker)) fail('beads offline during revalidation');
+      writeFileSync(marker, '');
+    }
     const meta = option('--metadata-field')?.split('=');
     const statuses = option('--status')?.split(',');
     print(state.beads.filter((row) =>
@@ -62,10 +67,15 @@ if (tool === 'bd') {
     }
     print(state.comments[id] ?? []);
   } else if (command === 'update') {
-    const [id] = positional();
-    const field = option('--set-metadata');
-    const equals = field.indexOf('=');
-    bead(id).metadata[field.slice(0, equals)] = field.slice(equals + 1);
+    const id = args.includes('--') ? positional()[0] : sub;
+    const unset = option('--unset-metadata');
+    if (unset) delete bead(id).metadata[unset];
+    else {
+      const field = option('--set-metadata');
+      const equals = field.indexOf('=');
+      const value = field.slice(equals + 1);
+      bead(id).metadata[field.slice(0, equals)] = value === 'true' ? true : value;
+    }
     save();
   } else if (command === 'dep' && sub === 'add') {
     const [id, dependency] = positional();
@@ -88,8 +98,8 @@ if (tool === 'bd') {
   } else if (command === 'get') {
     if (sub === 't-gone') fail('unknown terminal', 3);
     if (sub === 't-error') fail('hc offline', 4);
-    if (state.terminalSnapshots?.[sub]) print(state.terminalSnapshots[sub]);
-    else print({ state: state.terminalStates?.[sub] ?? 'live', ...(state.terminalStates?.[sub] === 'finished' ? {} : { status: { state: 'working' } }), labels: state.terminalLabels ?? {} });
+    if (state.terminalSnapshots?.[sub]) print({ address: sub, ...state.terminalSnapshots[sub] });
+    else print({ address: sub, state: state.terminalStates?.[sub] ?? 'live', ...(state.terminalStates?.[sub] === 'finished' ? {} : { status: { state: 'working' } }), labels: state.terminalLabels ?? {} });
   } else if (command === 'read') {
     if (sub === 't-gone') fail('unknown terminal', 3);
     console.log(state.terminalScreens?.[sub] ?? '');

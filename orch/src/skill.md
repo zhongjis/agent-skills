@@ -1,0 +1,66 @@
+# orch: Herdr orchestration commands
+
+`orch` handles Herdr terminals, Git worktrees and beads. Use `orchestrate-mode` for delivery, `swarm-mind` for reviews, and `orchestrate-worker` in dispatched terminals. Those skills own decisions; this guide owns commands.
+
+## Check the host
+
+Run `orch session doctor`. Mutable orchestration needs `hc`, a Herdr terminal (`HC_TERMINAL_ID`), and the configured local beads service. T3 Code (`T3_MCP_URL`) is refused. Doctor and context recovery do not require an active orchestration session.
+
+`orch --skill` and `orch <noun> [<verb>] --help` do not mutate state. `orch agent <name> <verb> --help` includes the terminal subject. Use `--file <path|->` for long or multiline input.
+
+## session: own the work and watch local changes
+
+- `orch session init <slug> --mode "<flags>" [--from <handoff>]` opens or updates a sticky session. End it explicitly with `orch session off`.
+- `orch session init <slug> --scoped` opens a review-only session or reuses a sticky session unchanged. Parentless review beads link to the scoped epic. Closing the last review ends it. A confirmed failed sole launch rolls it back; exit 3 preserves it for inspection.
+- `orch session status --live` shows task and terminal state. Use `--summary` for results or `--all-sessions` to inspect other sessions.
+- `orch session watch [--terminal <name>…] [--bead <id>…] [--timeout <dur>] [--after <comment-id>…] [--once]` watches local terminals and beads. Without subjects it watches the session. A report wake names its bead and exact comment ID. `--after` defers only those IDs for this invocation; `--once` exits 4 if quiet. Watch each PR separately.
+- `orch session context orchestrator|worker` reads recovery context. `orch:orchestrator` and `orch:worker` are the terminal’s `orch-context` labels; worker/reviewer terminals also carry `orch=<owner>`.
+
+## task: define and handle delivery work
+
+- `orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>]` imports locally; it does not publish or sync back.
+- `orch task add --file <task.md> [--key <slug>]` defines a task. Start the file with `# Title`, then `## Description`, `## Acceptance`, and `## Design`. `## Targets` lists batch targets.
+- `orch task show <task>` reads the task. `orch task ready [--epic <id>]` lists first-dispatchable work, including open unheld batch targets whose blocking prerequisites are closed.
+- `orch task note <task> <event> [k=v…] [--file <body.md>]` records an event. After handling a report, use `orch task note <task> acked report=<comment-id>` on the same bead.
+- `orch task ask <task> --file <question.md>` holds a task for one answer. `orch task answer <task> --question <id> --file <answer.md>` resolves the matching question.
+- `orch task settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>]` records the outcome. Published success requires current authoritative GitHub merge proof for every active PR. Local success retains the deliverable worktree; other outcomes retain the claim and worktree. Rerun on `cleanup pending` once the named guard is resolved.
+- `orch task follow-up --file <f.md>` lets a dispatched agent record deferred, out-of-scope work. `orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>"]` starts an orchestrator peer.
+
+## worker: dispatch, report, clean up
+
+- `orch worker start <task> [--task-file <task.md>] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]` claims, provisions and starts a worker. A first dispatch re-pulls tracker work; a dead worker’s same claim can resume without re-pull. Workers use the agent’s default model.
+- `orch worker report --kind ready-local|pushed|pr-opened|blocked|done --head <sha> [--pr <url>] [--replaces <url>] --file <report.md>` writes evidence to the current assignment. Record command, exit status, checked SHA and saved log paths. Follow the standing worker contract, then yield.
+- `orch worker reap <task> --keep-agent` stops task resources without removing the agent or worktree. Use `--full <branch> [--keep-remote | --ported <checkout>]` only with a closed task and the required deletion proof. Never bypass refusal for a dirty checkout, moved ref, or mismatched remote.
+
+## reviewer: verify the model and pin the range
+
+- `orch reviewer start --task <task> [--kind <kind>] [--not <family>] [--model <id>] [--visual]` pins a detached checkout. For a standalone review, use `--target <commit> --brief-file <brief.md> [--base <ref>]` instead of `--task`.
+- Pi starts without the brief and verifies its live model label. Use the default when outside the author family; otherwise the CLI stops it before briefing and retries with an eligible native model. `--model` explicitly selects a verified model. Copilot has no reliable model label and cannot review on this host.
+- `orch reviewer round <review> --target <commit>` asks the same reviewer to inspect the delta. After a rewrite or for a fresh full range, add `--repin [--base <ref>]`; remote-tracking base refs refresh without moving local branches.
+- `orch reviewer findings <review>` returns the notes verbatim or the pinned done report body. While the reviewer works it exits 6. Missing completion or unverified any-family models are refused. `orch reviewer close <review>` releases the reviewer and its checkout, not the worker’s.
+
+## agent: inspect and steer
+
+- `orch agent models [kind]` lists installed kinds and model-family information. Pi’s default family is unknown until the TUI starts; the list omits ineligible providers. `orch agent <name> info` reports the current family, lifecycle, bead and checkout. Use `read [--lines <n>]` for the screen.
+- `orch agent <name> steer --file <instructions.md> [--new-context] [--ack <comment-id>]` records instructions and sends a pointer. It acknowledges a report only after delivery is confirmed. It can revive a finished resumable worker. For a finished Pi reviewer use `orch reviewer round` to verify its model before briefing it. A slash command is not a work instruction.
+- Use `compact [--file <keep.md>]`, `new`, or `handoff --file <handoff.md>` for context operations after the current turn and any background work stop. Use `orch reviewer round` instead of `new` or `handoff` for Pi reviewers. Copilot cannot review on this host. Use `interrupt` to stop a turn but keep the session; `stop` removes the terminal. `revive` returns the replacement address; do not reuse the old address. `model <id>` changes an idle supported agent’s model on request.
+
+## pr: observe a pull request
+
+- `orch pr wait <pr-or-task> [--repo <owner/name>] [--until green|ready|any-change] [--interval <sec>]` streams events. Pass canonical lowercase GitHub URLs so it shares the fallback watcher lock and cache. A task bead must resolve to exactly one active PR.
+- `orch pr wait <pr-or-task> [--repo <owner/name>] --once --json` returns a head-pinned snapshot without taking the watcher lock. Inspect all check buckets and the captured head. This command does not merge, post comments or determine release policy.
+
+## Exit codes and authority
+
+- Core: `0` success, `1` refused, `2` usage, `3` uncertain, `4` slot unavailable or quiet one-shot watch, `5` duplicate external reference, `6` review pending, `7` program not installed, `13` claim or identity race. Inspect before retrying an uncertain effect.
+- PR wait: `0` ready/merged (or matching watch exit), `1` blocked/closed/failed, `2` invalid input/error/duplicate watcher, `3` bot timeout, `4` waiting (single shot).
+- Worker/reviewer terminals can report, create a follow-up, or run read-only commands. `orch` never merges, posts remote comments, or publishes code; only guarded branch cleanup can delete remote refs.
+
+## Residual agent quirks
+
+- **All kinds:** Inspect unexpected dialogs, permission requests, or uncertain turns before acting. Startup can confirm trust only for the assigned checkout. A parked `hibernated` terminal is not proof of success; read the bead. Only confirmed non-Codex agents can be marked `hibernate=ok` by cleanup.
+- **Pi:** Its numbered chooser can appear idle or blocked. Inspect the screen, type only an authorized option, and confirm the resulting turn. For custom input, interrupt and steer; do not work around permission decisions. A blocked goal needs the native resume action, not chat. An idle/done pane with `bg` activity is still working. Wait for its report. Compaction can drop queued input; confirm it completed before steering. On crashes, inspect prior work before resending instructions. Bootstrap supplies literal design-skill tokens and `ulw`.
+- **Claude:** Give a reviewer the scoped brief, not `/code-review`. A user-only design skill may need a typed slash command after context changes. Handoff passes the printed handoff document path to the new context. Do not read the private document yourself.
+- **Codex:** No compaction recovery hook or revive. The launch uses `--no-daemon` for Herdr-local commands. Review cleanup may leave a temporary folder-trust entry in `~/.codex/config.toml`; inspect that exact entry before cleaning it up.
+- **Antigravity (`agy`):** Fixed Gemini family, no compaction hook, one live process across Herdr and outside it. Concurrent launches can share active conversations; a live process or unknown probe blocks another launch.
+- **Copilot:** No compaction hook. A resume label can restore a worker session; its model family cannot be verified for reviewer launches.

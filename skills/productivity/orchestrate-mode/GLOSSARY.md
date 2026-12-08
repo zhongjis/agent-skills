@@ -13,8 +13,8 @@ A local work record with its own identity, definition, ownership, state, and his
 _Avoid_: Ticket when referring to the local record.
 
 **Task bead**:
-The bead defining one agreed unit of delivery, whether imported from a ticket or defined locally.
-_Avoid_: Bare task, brief.
+A **Bead** in the delivery role defining one agreed unit of work, whether imported from a **Ticket** (of any tracker type such as task, bug, or feature) or defined locally.
+_Avoid_: Bare task, brief, or restricting delivery to one tracker issue type.
 
 **Batch target bead**:
 A local child of a batch ticket's task bead, defining the work for one target in that batch.
@@ -25,8 +25,16 @@ The root bead grouping the task beads belonging to one orchestrator session.
 _Avoid_: Run, remote planning parent.
 
 **Orchestrator session**:
-One orchestrator's period of ownership from entering orchestration mode to turning it off; spans many agent sessions across compaction and restart.
+One **Orchestrator**'s period of ownership grouped under a **Session epic**, spanning agent turns across compaction and restart.
 _Avoid_: Run, invocation, or bare session when referring to the whole period.
+
+**Sticky orchestrator session**:
+An **Orchestrator session** entered explicitly by the user that stays active across later requests until ended with `--off`.
+_Avoid_: Bare session, scoped session.
+
+**Scoped orchestrator session**:
+An **Orchestrator session** opened automatically for one bounded review or consultation, grouping its **Review beads** under the caller and ending automatically when that work closes (reusing an active **Sticky orchestrator session** when one is already open).
+_Avoid_: Parentless review, sticky session.
 
 **Orchestrator**:
 The agent that turns agreed tasks into beads, dispatches workers, and settles their results.
@@ -37,7 +45,7 @@ One request to the orchestration skill, with its agreed work and flags, within o
 _Avoid_: Run, session when referring to a single request.
 
 **Review bead**:
-A child of a task bead defining one local review round and holding its findings and report.
+A **Bead** defining one local review round — associated either with a **Task bead** or with a **Scoped orchestrator session** — and holding its findings and report.
 _Avoid_: Finding bead, review file.
 
 **Follow-up bead**:

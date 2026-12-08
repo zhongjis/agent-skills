@@ -22,6 +22,16 @@ function setup(t: TestContext, name = 'w-agent', app = 'pi') {
   return { ...f, name, bead, term, fast: fastClock(f) };
 }
 
+test('agent models filters Pi providers and identifies missing Copilot verification', t => {
+  const f = setup(t);
+  writeFileSync(join(f.bin, 'pi'), `#!${process.execPath}\nif (process.argv[2] !== '--list-models') process.exit(2);\nconsole.log('provider model context\\nfixture gpt-mini 16K\\ngoogle-vertex flash 32K\\nopencode sonnet 16K\\nopencode-go fast 16K\\nllama-swap local 16K');`, { mode: 0o755 });
+  const pi = JSON.parse(f.run(['agent', 'models', 'pi']).stdout);
+  assert.equal(pi.defaultFamily, 'unknown');
+  assert.deepEqual(pi.models, [{ id: 'fixture/gpt-mini', family: 'gpt' }, { id: 'google-vertex/flash', family: 'gemini' }]);
+  const copilot = JSON.parse(f.run(['agent', 'models', 'copilot']).stdout);
+  assert.equal(copilot.modelLabelSupported, false);
+});
+
 test('agent info reports kind, model family, status, turn, bead and worktree', t => {
   const f = setup(t);
   const facts = JSON.parse(f.run(['agent', f.name, 'info', '--json']).stdout);
@@ -73,6 +83,40 @@ test('steer records the full instruction once and delivers only a pointer', t =>
   const fresh = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.ok(fresh.includes(f.bead));
   assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:review-a', '$skill:verify']);
+});
+
+test('steer acknowledges a report only after confirmed delivery', t => {
+  const f = setup(t);
+  f.bd(['comments', 'add', f.bead, 'event=report kind=ready-local head=abcdef1', '--actor', f.name]);
+  const report = f.history(f.bead).at(-1);
+  assert.ok(report);
+  const args = ['agent', f.name, 'steer', '--file', f.input('work'), '--ack'];
+  assert.match(f.run([...args, 'missing'], {}, 1).stderr, /report on the current bead/);
+  f.save({ ...f.term, status: { state: 'working', app: 'pi' } });
+  assert.match(f.run([...args, String(report.id)], { ...f.fast, AGENT_FAULT: 'stuck' }, 3).stderr, /not confirmed/);
+  assert.equal(f.history(f.bead).filter(({ text }) => text.startsWith('event=acked')).length, 0);
+  f.save(f.term);
+  f.run([...args, String(report.id)]);
+  assert.equal(f.history(f.bead).at(-1)?.text, `event=acked report=${report.id}`);
+});
+
+test('reviving steer leaves its report pending when old-terminal removal fails', t => {
+  const f = setup(t);
+  f.bd(['comments', 'add', f.bead, 'event=report kind=ready-local head=abcdef1', '--actor', f.name]);
+  const report = f.history(f.bead).at(-1);
+  assert.ok(report);
+  f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
+  const args = ['agent', f.name, 'steer', '--file', f.input('work'), '--ack', String(report.id)];
+  assert.match(f.run(args, { AGENT_FAULT: 'rm-fail' }, 3).stderr, /delivery confirmed but could not remove/);
+  assert.equal(f.history(f.bead).some(({ text }) => text.startsWith('event=acked')), false);
+});
+
+test('generic revival refuses a Pi reviewer before launching with stale model proof', t => {
+  const f = setup(t, 'r-test');
+  f.save({ ...f.term, argv: ['env', `ORCH_BEAD=${f.bead}`, 'sh'], status: { state: 'idle', app: 'shell' }, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
+  assert.match(f.run(['agent', f.term.address, 'revive'], {}, 1).stderr, /model_unverified/);
+  assert.match(f.run(['agent', f.name, 'steer', '--file', f.input('work')], {}, 1).stderr, /model_unverified/);
+  assert.equal(f.calls('run').length, 0);
 });
 
 test('steer refuses an instruction that starts with a slash before recording it', t => {
@@ -136,6 +180,28 @@ test('context changes refuse a working agent until it is interrupted', t => {
   assert.equal(f.calls('interrupt').length, 1);
   assert.match(f.run(['agent', f.name, 'compact', '--file', f.input('keep the failing test')], { AGENT_CONTEXT: 'pi' }).stdout, /compacted/);
   assert.deepEqual(f.calls('keys').at(-1)?.slice(3, 11), [...'/compact']);
+});
+
+test('Pi background work blocks compact, new, handoff, and model changes', t => {
+  const f = setup(t);
+  f.save({ ...f.term, labels: { ...f.term.labels, bg: '1', model: 'openai/gpt-5' } });
+  for (const verb of [['compact'], ['new'], ['handoff', '--file', f.input('next')], ['model', 'openai/gpt-5']]) {
+    assert.match(f.run(['agent', f.name, ...verb], {}, 1).stderr, /interrupt first/);
+  }
+  assert.equal(f.calls('keys').length, 0);
+});
+
+test('Pi and Copilot reviewers refuse new and handoff before touching the terminal', t => {
+  const f = setup(t, 'r-context');
+  for (const app of ['pi', 'copilot']) {
+    f.save({ ...f.term, argv: ['env', app], status: { state: 'idle', app } });
+    for (const verb of [['new'], ['handoff', '--file', f.input('next')]]) {
+      assert.match(f.run(['agent', f.name, ...verb], {}, 1).stderr, app === 'pi'
+        ? /model_unverified:.*orch reviewer round/ : /model_unverified:.*Copilot reviewers are unsupported/);
+    }
+  }
+  assert.equal(f.calls('keys').length, 0);
+  assert.equal(f.history(f.bead).length, 0);
 });
 
 test('an unconfirmed compaction exits 3', t => {

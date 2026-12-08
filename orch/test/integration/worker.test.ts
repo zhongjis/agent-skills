@@ -31,8 +31,10 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.equal(bead.assignee, 'w-ship');
   assert.equal(bead.status, 'in_progress');
   assert.equal(bead.metadata.mode, '--watch');
-  for (const [key, value] of Object.entries({ worktree, branch: 'w-ship', base: 'main', repo: realpathSync(f.repo) })) assert.equal(bead.metadata[key], value);
+  for (const [key, value] of Object.entries({ worktree, branch: 'w-ship', base: `main@${f.git(f.repo, 'rev-parse', 'main')}`, repo: realpathSync(f.repo) })) assert.equal(bead.metadata[key], value);
   assert.equal(f.git(worktree, 'symbolic-ref', '--short', 'HEAD'), 'w-ship');
+  assert.match(bead.metadata.checkout_identity, /^[0-9a-f-]{36}$/);
+  assert.equal(readFileSync(join(f.git(worktree, 'rev-parse', '--absolute-git-dir'), 'orch-checkout-identity'), 'utf8'), `${f.task} ${bead.metadata.checkout_identity}`);
   const child = f.state().find(({ address }) => address === out.address);
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
@@ -40,6 +42,20 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.match(child.argv.at(-1) ?? '', new RegExp(`bd show ${f.task} --json, and work that bead\\..*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
+});
+
+test('worker resume preserves the dispatch pin after source HEAD moves', t => {
+  const f = setup(t);
+  f.start(['--base', 'HEAD']);
+  const initial = f.show(f.task).metadata;
+  f.save();
+  f.git(f.repo, 'commit', '--allow-empty', '-qm', 'advance source');
+  const changed = f.git(f.repo, 'rev-parse', 'HEAD');
+  assert.match(f.start(['--base', changed], {}, 1).stderr, /base override disagrees/);
+  f.start(['--base', 'HEAD']);
+  const resumed = f.show(f.task).metadata;
+  assert.equal(resumed.base, initial.base);
+  assert.equal(resumed.checkout_identity, initial.checkout_identity);
 });
 
 test('worker start refuses a duplicate while a live agent holds the task', t => {
@@ -110,8 +126,9 @@ test('worker start exits 3 when the first turn is not confirmed and does not rel
   assert.equal(f.calls('run').length, 1);
 });
 
-test('worker start re-pulls a tracker task once before its first dispatch', t => {
-  const f = setup(t, 'demo-42', ['--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
+test('a Linear bug appears ready and re-pulls only before first dispatch', t => {
+  const f = setup(t, 'demo-42', ['--type', 'bug', '--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
+  assert.equal(f.run(['task', 'ready', '--epic', f.epic]).stdout.trim(), f.task);
   const pulls = join(f.dir, 'pulls');
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull') {
     require('node:fs').appendFileSync(${JSON.stringify(pulls)}, args[2] + '\\n');
@@ -122,6 +139,18 @@ test('worker start re-pulls a tracker task once before its first dispatch', t =>
   f.save(); // the worker finished and was removed; a second start reuses the claim without pulling
   f.start();
   assert.equal(readFileSync(pulls, 'utf8'), 'DEMO-42\n');
+});
+
+test('task ready and worker start share batch child eligibility', t => {
+  const f = setup(t);
+  f.bd(['update', f.task, '--set-metadata', 'batch=true']);
+  const task = f.bd(['create', 'Batch target', '--silent', '--parent', f.task, '--metadata', '{"key":"target"}']);
+  const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","blocked_reason":"needs-user"}']);
+  assert.equal(f.run(['task', 'ready', '--epic', f.epic]).stdout.trim(), task);
+  f.start([], {}, 1);
+  assert.match(f.run(['worker', 'start', held, '--base', 'main'], {}, 1).stderr, /held:/);
+  const out = JSON.parse(f.run(['worker', 'start', task, '--base', 'main']).stdout);
+  assert.equal(out.name, 'w-target');
 });
 
 test('worker start dispatches an unchanged tracker task whose re-pulls both skip', t => {

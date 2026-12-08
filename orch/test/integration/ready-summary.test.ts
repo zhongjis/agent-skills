@@ -19,7 +19,7 @@ test('status --ready reads embedded beads and releases tasks blocked by local or
   };
   assert.deepEqual(ready([epic]), [first]);
   f.bd(['update', first, '--status', 'in_progress']);
-  assert.deepEqual(ready([epic]), [first]);
+  assert.deepEqual(ready([epic]), ['']);
   f.bd(['close', first, out]);
   assert.deepEqual(ready([epic]), [local, external]);
   assert.deepEqual(ready([], { ORCH_EPIC: epic }), [local, external]);

@@ -1,0 +1,119 @@
+import { activeEpics, comments, isBeadId, object, show } from './bd.ts';
+import type { BeadComment, BeadId } from './bd.ts';
+import { existsSync } from 'node:fs';
+import { CommandError } from './exec.ts';
+import type { TerminalId } from './hc.ts';
+import { isActiveMode, offFence } from './session.ts';
+
+export function hasReport(history: readonly BeadComment[], report: string | undefined): boolean {
+  return history.some((comment) => comment.id === report && parseEvent(comment)?.name === 'report');
+}
+
+type Recorded = { readonly name: string; readonly fields: ReadonlyMap<string, string>; readonly body: string };
+
+export function parseEvent({ text }: Pick<BeadComment, 'text'>): Recorded | undefined {
+  const newline = text.indexOf('\n');
+  const line = newline < 0 ? text : text.slice(0, newline);
+  const name = /^event=([a-z-]+)(?: |$)/.exec(line)?.[1];
+  if (!name) return;
+  const fields = new Map<string, string>();
+  const parts = / ([a-z][a-z0-9_-]*)=("(?:[^"\\]|\\.)*"(?= |$)|.*?(?= [a-z][a-z0-9_-]*=|$))/g;
+  for (const [, key, value] of line.matchAll(parts)) {
+    if (key === undefined || value === undefined || fields.has(key)) continue;
+    fields.set(key, value.startsWith('"') && value.endsWith('"') ? value.slice(1, -1).replace(/\\([\\"nrt])/g, (_, char: string) => {
+      if (char === 'n') return '\n';
+      if (char === 'r') return '\r';
+      if (char === 't') return '\t';
+      return char;
+    }) : value);
+  }
+  return { name, fields, body: newline < 0 ? '' : text.slice(newline + 1).replace(/^\n/, '') };
+}
+
+export function eventField(text: string, key: string): string | undefined {
+  const event = parseEvent({ text });
+  return key === 'event' ? event?.name : event?.fields.get(key);
+}
+
+export function commentStamp(timestamp: string): string {
+  // Keep nanosecond precision and treat an omitted fractional part as zero.
+  return timestamp.replace(/(?:\.(\d+))?Z$/, (_, fraction: string | undefined) =>
+    `.${(fraction ?? '').padEnd(9, '0').slice(0, 9)}Z`);
+}
+
+export function byCommentId(a: BeadComment['id'], b: BeadComment['id']): number {
+  const aNumeric = /^\d+$/.test(a);
+  const bNumeric = /^\d+$/.test(b);
+  if (aNumeric !== bNumeric) return aNumeric ? -1 : 1;
+  if (aNumeric) {
+    const delta = BigInt(a) - BigInt(b);
+    if (delta !== 0n) return delta < 0n ? -1 : 1;
+  }
+  return 0;
+}
+
+export function byCommentCreation(a: BeadComment, b: BeadComment): number {
+  return (commentStamp(a.created_at) < commentStamp(b.created_at) ? -1 : commentStamp(a.created_at) > commentStamp(b.created_at) ? 1 : 0) || byCommentId(a.id, b.id);
+}
+
+export async function history(bead: BeadId) {
+  return (await comments(bead)).toSorted(byCommentCreation).flatMap((comment) => {
+    const event = parseEvent(comment);
+    return event ? [{ ...event, comment }] : [];
+  });
+}
+export type History = Awaited<ReturnType<typeof history>>;
+
+export function orchestrator(event: { readonly comment: BeadComment }): boolean {
+  return event.comment.author.startsWith('o-');
+}
+
+export async function owningSession(owner: TerminalId) {
+  if (existsSync(offFence(owner))) return;
+  const actor = `o-${owner}`;
+  const explicit = process.env['ORCH_EPIC'];
+  if (explicit !== undefined && !isBeadId(explicit)) throw new CommandError('invalid ORCH_EPIC');
+  const candidates = explicit ? [await show(explicit)] : await Promise.all((await activeEpics(owner)).map(({ id }) => show(id)));
+  if (candidates.some((candidate) => candidate.issueType !== 'epic' || candidate.metadata['session'] !== owner)) {
+    throw new CommandError('orch requires an epic owned by the calling terminal');
+  }
+  const active = (await Promise.all(candidates.map(async (epic) => {
+    if (epic.status !== 'open') return;
+    const mode = (await history(epic.id)).findLast((event) => event.name === 'mode' && event.comment.author === actor);
+    const flags = mode?.fields.get('flags');
+    if (!mode || !flags || !isActiveMode(mode.comment.text.split('\n')[0])) return;
+    const rawMax = mode.fields.get('max') ?? 'none';
+    const max = rawMax === 'none' ? Infinity : Number(rawMax);
+    if (rawMax !== 'none' && (!/^[1-9]\d*$/.test(rawMax) || !Number.isSafeInteger(max))) throw new CommandError(`invalid max on ${epic.id}`);
+    return { epic, owner, actor, flags, max };
+  }))).filter((session) => session !== undefined);
+  if (active.length > 1) throw new CommandError(`multiple active orchestration epics for ${owner}`);
+  return active[0];
+}
+export type Session = NonNullable<Awaited<ReturnType<typeof owningSession>>>;
+
+export async function taskFacts(id: string) {
+  if (!isBeadId(id)) throw new CommandError('invalid task ID', 2);
+  const task = await show(id);
+  const events = await history(id);
+  const urls = new Set<string>();
+  const raw: unknown = typeof task.metadata['prs'] === 'string' ? JSON.parse(task.metadata['prs']) : task.metadata['prs'] ?? [];
+  if (!Array.isArray(raw)) throw new CommandError('invalid prs');
+  for (const entry of raw) {
+    const url = typeof entry === 'string' ? entry : object(entry) ? entry['url'] ?? entry['pr'] : undefined;
+    if (typeof url !== 'string') throw new CommandError('invalid PR URL');
+    urls.add(url);
+  }
+  // Reports count from every worker an orchestrator dispatched on this task, not only the current
+  // assignee: settlement must not depend on who holds the claim at close time.
+  const workers = new Set(events.flatMap(e => orchestrator(e) && e.name === 'dispatched' ? [e.fields.get('agent') ?? ''] : []).filter((name) => /^w-/.test(name)));
+  if (/^w-/.test(task.assignee)) workers.add(task.assignee);
+  const replaced = new Set<string>();
+  for (const event of events) {
+    if (event.name !== 'report' || !workers.has(event.comment.author)) continue;
+    const url = event.fields.get('pr'), prior = event.fields.get('replaces');
+    if (url) urls.add(url);
+    if (prior) replaced.add(prior);
+  }
+  return { task, events, workers, urls: [...urls].filter(url => !replaced.has(url)) };
+}

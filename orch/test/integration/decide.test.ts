@@ -1,4 +1,4 @@
-import { parseEvent } from '../../src/commands/event-parser.ts';
+import { parseEvent } from '../../src/events.ts';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +46,18 @@ test('task questions refuse concurrent asks, stale answers, superseded answers a
   f.bd(['comments', 'add', fake, 'event=blocked reason=needs-user question=fake', '--actor', 'w-impostor']);
   f.bd(['update', fake, '--set-metadata', 'blocked_reason=needs-user', '--set-metadata', 'blocked_question=fake']);
   assert.equal(f.run(['task', 'answer', fake, '--question', 'fake', '--file', file]).status, 1);
+});
+
+test('task note acknowledges only a report on the same bead', t => {
+  const f = decisionDb(t);
+  const task = f.create('Task'), foreign = f.create('Other task');
+  f.bd(['comments', 'add', foreign, 'event=report kind=done head=abcdef1', '--actor', 'w-other']);
+  const report = f.history(foreign).at(-1);
+  assert.ok(report);
+  const note = (id: string) => f.run(['task', 'note', id, 'acked', `report=${report.id}`]);
+  assert.equal(note(task).status, 1);
+  assert.equal(note(foreign).status, 0);
+  assert.equal(f.history(foreign).at(-1)?.text, `event=acked report=${report.id}`);
 });
 
 test('task note encoding round trips embedded quotes and event-like fields', t => {

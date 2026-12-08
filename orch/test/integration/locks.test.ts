@@ -4,10 +4,10 @@ import { once } from 'node:events';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { sha256 } from '../../src/adapters/exec.ts';
+import { sha256 } from '../../src/exec.ts';
 import { fixture } from '../fixtures/session.ts';
 
-const adapter = new URL('../../src/adapters/exec.ts', import.meta.url).href;
+const adapter = new URL('../../src/exec.ts', import.meta.url).href;
 const prelude = `import { withLocks, run, CommandError } from ${JSON.stringify(adapter)};`;
 const python = execFileSync('python3', ['-I', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim();
 const poll = { timeout: 5_000 };

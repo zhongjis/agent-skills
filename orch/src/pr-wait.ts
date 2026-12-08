@@ -1,0 +1,840 @@
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { isBeadId, object } from './bd.ts';
+import { taskFacts } from './events.ts';
+import { CommandError, gh, sha256 } from './exec.ts';
+
+const BOT_WINDOW = 900;
+const STALE_STATE_SECONDS = 6 * 3600;
+const MAX_FAILED_POLLS = 10;
+const TRANSIENT = /HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|EOF|temporar|could not resolve host|TLS handshake|Something went wrong/i;
+const BOTS = ['codex', 'coderabbit'] as const;
+const STATUS_BOTS = ['github-actions', 'vercel', 'netlify', 'railway', 'cloudflare'] as const;
+const RANK = { fail: 4, cancel: 3, pending: 2, pass: 1, skipping: 0 } as const;
+const ONCE_EXIT = { ready: 0, merged: 0, blocked: 1, closed: 1, bot_timeout: 3, waiting: 4 } as const;
+
+type Bot = typeof BOTS[number];
+type BotStatus = 'pending' | 'done' | 'skipped';
+type Bucket = keyof typeof RANK;
+type Until = 'green' | 'ready' | 'any-change';
+type Mode = { readonly once: true } | { readonly once: false; readonly until: Until; readonly interval: number };
+type Target = { readonly repo: string; readonly number: number };
+type Json = Readonly<Record<string, unknown>>;
+
+class WaitError extends CommandError {
+  readonly transient: boolean;
+
+  constructor(message: string, transient = false) {
+    super(message, 2);
+    this.transient = transient;
+  }
+}
+
+const PR_QUERY = `
+query($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      url state headRefOid baseRefName mergeStateStatus
+      author { login }
+      baseRef { target { oid } }
+      comments(last: 100) { nodes { id url body author { login __typename } } }
+      reviews(last: 100) {
+        nodes { id url state body commit { oid } author { login __typename } }
+      }
+      reviewThreads(last: 100) {
+        nodes {
+          isResolved path line
+          comments(first: 100) { nodes { id url body author { login __typename } } }
+        }
+      }
+    }
+  }
+}`;
+const ONCE_QUERY = PR_QUERY.replace('      author { login }',
+  '      mergeCommit { oid }\n      mergeQueueEntry { state }\n      author { login }')
+  .replace('reviewThreads(last: 100) {', 'reviewThreads(last: 100) {\n        pageInfo { hasPreviousPage }');
+const CHECK_QUERY = `
+query($owner: String!, $name: String!, $head: GitObjectID!, $endCursor: String) {
+  repository(owner: $owner, name: $name) {
+    object(oid: $head) {
+      ... on Commit {
+        oid
+        statusCheckRollup {
+          contexts(first: 100, after: $endCursor) {
+            pageInfo { hasNextPage endCursor }
+            nodes {
+              __typename
+              ... on CheckRun {
+                name status conclusion startedAt detailsUrl
+                checkSuite { app { slug } workflowRun { event workflow { name } } }
+              }
+              ... on StatusContext { context state createdAt targetUrl }
+            }
+          }
+        }
+      }
+    }
+  }
+}`;
+
+function log(message: string): void { console.error(`pr-wait: ${message}`); }
+function repoArgs(repo: string): readonly string[] {
+  const [owner, name] = repo.split('/');
+  return ['-f', `owner=${owner}`, '-f', `name=${name}`];
+}
+function targetLabel({ repo, number }: Target): string { return `${repo}#${number}`; }
+function stateRoot(): string { return join(homedir(), '.local', 'state', 'pr-wait'); }
+function stem({ repo, number }: Target): string { return join(stateRoot(), `${repo.replace('/', '__')}__${number}`); }
+function fsError(error: unknown, code: string): boolean {
+  return error instanceof Error && 'code' in error && error.code === code;
+}
+
+async function github(args: readonly string[]): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await gh(args);
+    } catch (error) {
+      if (!(error instanceof CommandError)) throw error;
+      const transient = TRANSIENT.test(error.message);
+      const message = error.message.split('\n').at(-1) || `gh exited ${error.code}`;
+      if (!transient || attempt === 4) throw new WaitError(message, transient);
+      const seconds = 2 ** (attempt + 1);
+      log(`gh ${args.slice(0, 2).join(' ')}: ${message}; retry in ${seconds}s`);
+      await delay(seconds * 1000);
+    }
+  }
+}
+
+function options(args: readonly string[]) {
+  let parsed;
+  try {
+    parsed = parseArgs({ args: [...args], allowPositionals: true, options: {
+      once: { type: 'boolean' }, json: { type: 'boolean' }, repo: { type: 'string' },
+      until: { type: 'string' }, interval: { type: 'string' },
+    } });
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new WaitError(error.message);
+  }
+  const { positionals: [raw, ...extra], values } = parsed;
+  if (extra.length) throw new WaitError('expected one PR number, URL or task ID');
+  const once = values.once === true;
+  if (once !== (values.json === true)) throw new WaitError('--once and --json must be used together');
+  const until = values.until ?? 'ready';
+  const interval = values.interval ?? '20';
+  if (once && (values.until !== undefined || values.interval !== undefined)) {
+    throw new WaitError('--until and --interval apply only to watch mode');
+  }
+  if (until !== 'green' && until !== 'ready' && until !== 'any-change') throw new WaitError('expected --until green, ready or any-change');
+  if (!/^[+-]?\d+$/.test(interval) || !Number.isSafeInteger(Number(interval)) || Number(interval) > 2_147_483) {
+    throw new WaitError('--interval must be an integer number of seconds');
+  }
+  const mode: Mode = once ? { once } : { once, until, interval: Math.max(5, Number(interval)) };
+  return { raw, repo: values.repo, mode };
+}
+
+const PR_URL = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/;
+const REPO = /^[\w.-]+\/[\w.-]+$/;
+async function resolveTarget(raw: string | undefined, givenRepo: string | undefined): Promise<Target> {
+  const input = raw?.trim();
+  if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: pr-wait <pr> [--repo owner/name]');
+  let url = PR_URL.exec(input);
+  let spelling = /^#?(\d+)$/.exec(input)?.[1] ?? url?.[2];
+  if (spelling === undefined && isBeadId(input)) {
+    const { urls } = await taskFacts(input);
+    // A report and metadata can name the same PR through equivalent URLs.
+    const active = new Map<string, string>();
+    for (const candidate of urls) {
+      const match = PR_URL.exec(candidate.trim());
+      if (!match?.[1] || !match[2] || !REPO.test(match[1])) throw new WaitError(`invalid PR URL on ${input}: ${candidate}`);
+      const key = `${match[1].toLowerCase()}#${Number(match[2])}`;
+      if (!active.has(key)) active.set(key, candidate.trim());
+    }
+    const [only] = active.values();
+    if (active.size !== 1 || only === undefined) {
+      throw new WaitError(`${input} has ${active.size} active PRs: ${[...active.values()].join(', ') || 'none'}`);
+    }
+    url = PR_URL.exec(only);
+    spelling = url?.[2];
+    if (givenRepo && givenRepo.toLowerCase() !== url?.[1]?.toLowerCase()) {
+      throw new WaitError(`--repo disagrees with ${input}'s PR: ${only}`);
+    }
+  }
+  if (spelling === undefined) throw new WaitError(`'${input}' is not a PR number, URL or task ID`);
+  const number = Number(spelling);
+  if (number <= 0 || number > 2_147_483_647) throw new WaitError(`'${input}' is not a valid PR number`);
+  let repo = givenRepo || url?.[1];
+  if (!repo) {
+    try {
+      repo = (await github(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])).trim();
+    } catch (error) {
+      if (!(error instanceof WaitError)) throw error;
+      throw new WaitError(`no --repo given and the current directory has no GitHub repo (${error.message})`);
+    }
+  }
+  if (!REPO.test(repo) || repo.split('/').some(part => part === '.' || part === '..')) throw new WaitError(`'${repo}' is not owner/name`);
+  return { repo, number };
+}
+
+// flock is attached to the open file description. The helper locks inherited fd 3,
+// then exits; Node's original fd keeps that same inode locked until close or exit.
+const FLOCK = `
+import fcntl, os, sys
+try:
+    fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    print(os.read(3, 4096).decode().strip() or 'unknown')
+    sys.exit(2)
+os.ftruncate(3, 0)
+os.write(3, sys.argv[1].encode())
+`;
+async function withWatcherLock(target: Target, watch: () => Promise<void>): Promise<void> {
+  await mkdir(stateRoot(), { recursive: true });
+  // Open without truncation: the current holder's PID is part of the protocol.
+  const handle = await open(`${stem(target)}.lock`, 'a+', 0o600);
+  try {
+    const acquired = spawnSync('python3', ['-I', '-c', FLOCK, String(process.pid)], {
+      stdio: ['ignore', 'pipe', 'pipe', handle.fd], encoding: 'utf8',
+    });
+    if (acquired.error) throw acquired.error;
+    if (acquired.status === 2) {
+      const pid = acquired.stdout.trim();
+      throw new WaitError(`pid ${pid} already watches ${targetLabel(target)}, so this watcher exits to avoid duplicate events. ` +
+        'Under an orchestrator, only the orchestrator watches a PR; a worker ends its turn instead. ' +
+        `If no events reach you from it, run \`kill ${pid}\` and start again.`);
+    }
+    if (acquired.status !== 0) throw new WaitError(`could not lock ${targetLabel(target)}: ${acquired.stderr.trim() || acquired.signal}`);
+    await watch();
+  } finally {
+    await handle.close();
+  }
+}
+
+function record(value: unknown, field: string): Json {
+  if (!object(value)) throw new WaitError(`expected an object for ${field}`);
+  return value;
+}
+function nullable(value: unknown, field: string): Json {
+  return value === null || value === undefined ? {} : record(value, field);
+}
+function text(value: unknown, field: string): string {
+  if (typeof value !== 'string') throw new WaitError(`expected text for ${field}`);
+  return value;
+}
+function flag(value: unknown, field: string): boolean {
+  if (typeof value !== 'boolean') throw new WaitError(`expected a boolean for ${field}`);
+  return value;
+}
+function nodes(connection: unknown): readonly Json[] {
+  const list = record(connection, 'connection')['nodes'];
+  if (!Array.isArray(list) || !list.every(object)) throw new WaitError('expected a connection with object nodes');
+  return list;
+}
+function decode(output: string): unknown { return JSON.parse(output); }
+function repository(value: unknown): Json {
+  return record(record(record(value, 'response')['data'], 'data')['repository'], 'repository');
+}
+
+type Activity = {
+  readonly id: string; readonly url: string; readonly body: string; readonly login: string; readonly isBot: boolean;
+};
+type Review = Activity & { readonly state: string; readonly commit: string | null };
+type Thread = { readonly resolved: boolean; readonly where: string; readonly comments: readonly Activity[] };
+function activity(row: Json): Activity {
+  const author = row['author'] === null ? null : record(row['author'], 'review author');
+  return { id: text(row['id'], 'review activity id'), body: text(row['body'], 'review activity body'),
+    url: text(row['url'] ?? '', 'review activity URL'), login: author ? text(author['login'], 'review author login') : 'ghost',
+    isBot: author !== null && text(author['__typename'], 'review author type') === 'Bot' };
+}
+function oid(value: unknown, field: string): string | null {
+  return value == null ? null : text(record(value, field)['oid'], `${field}.oid`);
+}
+
+async function readPr(target: Target, once: boolean) {
+  const output = await github(['api', 'graphql', '-f', `query=${once ? ONCE_QUERY : PR_QUERY}`,
+    ...repoArgs(target.repo), '-F', `number=${target.number}`]);
+  try {
+    const payload = decode(output);
+    const pr = record(repository(payload)['pullRequest'], 'pull request');
+    const viewer = record(record(record(payload, 'response')['data'], 'data')['viewer'], 'viewer');
+    const threads = record(pr['reviewThreads'], 'reviewThreads');
+    const state = text(pr['state'], 'state');
+    if (state !== 'OPEN' && state !== 'MERGED' && state !== 'CLOSED') throw new WaitError(`unexpected PR state: ${state}`);
+    return {
+      state, url: text(pr['url'], 'pull request URL'), head: text(pr['headRefOid'], 'headRefOid'),
+      base: text(pr['baseRefName'], 'baseRefName'), mergeState: text(pr['mergeStateStatus'], 'mergeStateStatus'),
+      baseOid: oid(nullable(pr['baseRef'], 'baseRef')['target'], 'base target'),
+      author: text(nullable(pr['author'], 'author')['login'] ?? 'ghost', 'author login'), viewer: text(viewer['login'], 'viewer login'),
+      mergeCommit: oid(pr['mergeCommit'], 'mergeCommit'),
+      mergeQueue: pr['mergeQueueEntry'] == null ? null : text(record(pr['mergeQueueEntry'], 'mergeQueueEntry')['state'], 'merge queue state'),
+      truncated: once && flag(record(threads['pageInfo'], 'reviewThreads.pageInfo')['hasPreviousPage'], 'reviewThreads.pageInfo.hasPreviousPage'),
+      comments: nodes(pr['comments']).map(activity),
+      reviews: nodes(pr['reviews']).map((row): Review => ({ ...activity(row), state: text(row['state'], 'review state'), commit: oid(row['commit'], 'review commit') })),
+      threads: nodes(threads).map((row): Thread => ({ resolved: flag(row['isResolved'], 'review thread resolution'),
+        where: `${row['path'] ?? ''}${row['line'] ? `:${row['line']}` : ''}`, comments: nodes(row['comments']).map(activity) })),
+    };
+  } catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof WaitError)) throw error;
+    throw new WaitError(`invalid pull request response for ${targetLabel(target)}: ${error.message}`);
+  }
+}
+type Pr = Awaited<ReturnType<typeof readPr>>;
+
+function botApp(login: string): Bot | undefined {
+  switch (login) {
+    case 'chatgpt-codex-connector': return 'codex';
+    case 'coderabbitai': return 'coderabbit';
+    default: return undefined;
+  }
+}
+function verifiedBot({ login, isBot }: Activity): Bot | undefined {
+  return isBot ? botApp(login.toLowerCase().replace(/\[bot\]$/, '')) : undefined;
+}
+// Continuous-mode event and gate semantics predate app provenance in --once.
+function watchBot(name: string): Bot | undefined {
+  return BOTS.find(bot => name.toLowerCase().includes(bot));
+}
+function bucket(state: string | null): Bucket {
+  switch (state) {
+    case 'SUCCESS': return 'pass';
+    case 'SKIPPED': case 'NEUTRAL': return 'skipping';
+    case 'CANCELLED': return 'cancel';
+    case 'ERROR': case 'FAILURE': case 'TIMED_OUT': case 'ACTION_REQUIRED': return 'fail';
+    default: return 'pending';
+  }
+}
+function failed(bucket: Bucket): boolean { return bucket === 'fail' || bucket === 'cancel'; }
+function passed(bucket: Bucket): boolean { return bucket === 'pass' || bucket === 'skipping'; }
+
+type Check = {
+  readonly name: string; readonly bucket: Bucket; readonly link: string;
+  readonly bot: Bot | undefined; readonly source: string; readonly at: string;
+};
+function checkObservation(row: Json): Check {
+  switch (row['__typename']) {
+    case 'CheckRun': {
+      const suite = row['checkSuite'] === null ? {} : record(row['checkSuite'], 'checkSuite');
+      const app = nullable(suite['app'], 'checkSuite.app');
+      const slug = text(app['slug'] ?? '', 'app slug');
+      const run = nullable(suite['workflowRun'], 'checkSuite.workflowRun');
+      const workflow = nullable(run['workflow'], 'workflowRun.workflow');
+      const status = text(row['status'], 'check run status');
+      const state = status === 'COMPLETED' ? row['conclusion'] : status;
+      return { name: text(row['name'], 'check run name'), bucket: bucket(state === null ? null : text(state, 'check state')),
+        bot: botApp(slug), source: JSON.stringify(['run', slug, workflow['name'] ?? null, run['event'] ?? null]),
+        at: row['startedAt'] === null ? '' : text(row['startedAt'], 'check start time'), link: text(row['detailsUrl'] ?? '', 'check URL') };
+    }
+    case 'StatusContext':
+      return { name: text(row['context'], 'status context name'), bucket: bucket(text(row['state'], 'status context state')),
+        bot: undefined, source: 'context', at: text(row['createdAt'], 'status context creation time'),
+        link: text(row['targetUrl'] ?? '', 'status context URL') };
+    default: throw new WaitError('unexpected check context from GitHub');
+  }
+}
+function newer(check: Check, current: Check): boolean {
+  const queued = (row: Check) => row.at === '' && row.bucket === 'pending';
+  if (queued(check) !== queued(current)) return queued(check);
+  return check.at === current.at ? RANK[check.bucket] > RANK[current.bucket] : check.at > current.at;
+}
+function keepWorst(checks: Map<string, Check>, check: Check): void {
+  const current = checks.get(check.name);
+  if (!current || RANK[current.bucket] < RANK[check.bucket]) checks.set(check.name, check);
+}
+
+async function readHeadChecks(target: Target, head: string) {
+  const output = await github(['api', 'graphql', '--paginate', '--slurp', '-f', `query=${CHECK_QUERY}`,
+    ...repoArgs(target.repo), '-f', `head=${head}`]);
+  const latest = new Map<string, Check>();
+  try {
+    const pages = decode(output);
+    if (!Array.isArray(pages) || !pages.length) throw new WaitError('expected check rollup response pages');
+    let more = false;
+    for (const page of pages) {
+      const commit = record(repository(page)['object'], 'check commit');
+      if (commit['oid'] !== head) throw new WaitError(`check data did not match head ${head}`);
+      const rollup = commit['statusCheckRollup'];
+      if (rollup === null) {
+        if (more) throw new WaitError(`incomplete check rollup for head ${head}`);
+        continue;
+      }
+      const contexts = record(record(rollup, 'rollup')['contexts'], 'check contexts');
+      more = flag(record(contexts['pageInfo'], 'check contexts pageInfo')['hasNextPage'], 'check contexts pageInfo.hasNextPage');
+      for (const row of nodes(contexts)) {
+        const check = checkObservation(row);
+        const key = JSON.stringify([check.source, check.name]);
+        const current = latest.get(key);
+        if (!current || newer(check, current)) latest.set(key, check);
+      }
+    }
+    if (more) throw new WaitError(`incomplete check rollup for head ${head}`);
+  } catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof WaitError)) throw error;
+    throw new WaitError(`invalid check response for head ${head}: ${error.message}`);
+  }
+  const all = new Map<string, Check>();
+  const byBot = { codex: new Map<string, Check>(), coderabbit: new Map<string, Check>() };
+  const ci = new Set<string>();
+  for (const check of latest.values()) {
+    keepWorst(all, check);
+    if (check.bot) keepWorst(byBot[check.bot], check);
+    else ci.add(check.name);
+  }
+  return { all, byBot, ci };
+}
+type HeadChecks = Awaited<ReturnType<typeof readHeadChecks>>;
+
+async function requiredChecks({ repo }: Target, base: string, strict: boolean): Promise<ReadonlySet<string>> {
+  const branch = encodeURIComponent(base).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const sources = [
+    [`repos/${repo}/rules/branches/${branch}`, '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'],
+    [`repos/${repo}/branches/${branch}/protection/required_status_checks`, '.contexts[]?, .checks[]?.context'],
+  ] as const;
+  const names = new Set<string>();
+  for (const [path, jq] of sources) {
+    try {
+      for (const line of (await github(['api', path, '--jq', jq])).split(/\r?\n/)) if (line) names.add(line);
+    } catch (error) {
+      if (!(error instanceof WaitError)) throw error;
+      if (error.message.includes('HTTP 404')) continue;
+      const message = `could not read required checks from ${path}: ${error.message}`;
+      if (strict) throw new WaitError(message, error.transient);
+      log(message);
+    }
+  }
+  return names;
+}
+
+function codexReviewed(summaries: readonly Activity[], head: string): boolean {
+  return summaries.some(({ body }) => {
+    const marker = /<!-- codex-review-state:v1 (.*?) -->/s.exec(body)?.[1];
+    if (marker === undefined) return false;
+    try {
+      const value = decode(marker);
+      const review = object(value) ? value['code_review'] : undefined;
+      return object(review) && review['commit_sha'] === head && review['status'] === 'completed';
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+      return false;
+    }
+  });
+}
+function botReviews(pr: Pr, checks: HeadChecks, once: boolean) {
+  const identify = once ? verifiedBot : (row: Activity) => watchBot(row.login);
+  return BOTS.map(bot => {
+    const own = once ? checks.byBot[bot] : new Map([...checks.all].filter(([name]) => watchBot(name) === bot));
+    const summaries = pr.comments.filter(comment => identify(comment) === bot);
+    const reviews = pr.reviews.filter(review => identify(review) === bot);
+    let status: BotStatus | undefined;
+    if (own.size) {
+      const rows = [...own.values()];
+      status = rows.every(row => row.bucket === 'skipping') ? 'skipped' : rows.some(row => row.bucket === 'pending') ? 'pending' : 'done';
+    } else if (summaries.length || reviews.length) {
+      const done = reviews.some(row => row.commit === pr.head) || (bot === 'codex' ? codexReviewed(summaries, pr.head) :
+        summaries.some(row => row.body.includes(pr.head.slice(0, 7))));
+      status = done ? 'done' : 'pending';
+    }
+    return { bot, status, own, summaries, reviews };
+  });
+}
+
+// Python's json.dumps uses ensure_ascii=True, including surrogate pairs.
+function ascii(json: string): string {
+  return json.replace(/[\u007f-\uffff]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+function pythonOrder(a: readonly string[], b: readonly string[]): number {
+  for (const [index, part] of a.entries()) {
+    const other = b[index];
+    if (other === undefined) return 1;
+    const order = Buffer.compare(Buffer.from(part), Buffer.from(other));
+    if (order) return order;
+  }
+  return a.length - b.length;
+}
+function botSnapshot(pr: Pr, reviews: ReturnType<typeof botReviews>) {
+  const bots: Partial<Record<Bot, BotStatus>> = {};
+  const entries: string[][] = [];
+  for (const { bot, status, own, summaries, reviews: rows } of reviews) {
+    if (status) bots[bot] = status;
+    for (const { name, bucket } of own.values()) entries.push(['check', bot, name, bucket]);
+    for (const row of summaries) entries.push(['summary', bot, row.id, row.body]);
+    for (const row of rows) entries.push(['review', bot, row.id, row.state, row.commit ?? '', row.body]);
+  }
+  for (const thread of pr.threads) {
+    for (const row of thread.comments) {
+      const bot = verifiedBot(row);
+      if (bot) entries.push(['thread', bot, row.id, row.body, thread.resolved ? 'True' : 'False']);
+    }
+  }
+  return { bots, bot_state_hash: sha256(ascii(JSON.stringify([Object.entries(bots).sort(pythonOrder), entries.sort(pythonOrder)]))) };
+}
+
+async function botStart(target: Target, head: string, green: boolean): Promise<number | null> {
+  const repo = target.repo.toLowerCase().replace('/', '#');
+  const path = join(process.env['PR_WAIT_STATE_DIR'] || stateRoot(), 'bot-windows', `${repo}#${target.number}#${sha256(head)}`);
+  if (green) {
+    await mkdir(dirname(path), { recursive: true });
+    try {
+      await (await open(path, 'wx')).close();
+    } catch (error) {
+      if (!fsError(error, 'EEXIST')) throw error;
+    }
+  }
+  try {
+    const { mtimeNs } = await stat(path, { bigint: true });
+    return Number(mtimeNs / 1_000_000_000n) + Number(mtimeNs % 1_000_000_000n) / 1e9;
+  } catch (error) {
+    if (!fsError(error, 'ENOENT')) throw error;
+    return null;
+  }
+}
+
+async function evaluateOnce(target: Target) {
+  const pr = await readPr(target, true);
+  if (pr.state === 'OPEN' && pr.truncated) throw new WaitError(`review threads for ${targetLabel(target)} exceed the single-shot limit`);
+  const checks = await readHeadChecks(target, pr.head);
+  const required = pr.state === 'OPEN' ? await requiredChecks(target, pr.base, true) : new Set<string>();
+  const buckets = new Map([...checks.all].map(([name, row]) => [name, row.bucket]));
+  for (const name of required) if (!buckets.has(name)) buckets.set(name, 'pending');
+  const values = [...buckets.values()];
+  const checkStatus = values.some(failed) ? 'failed' : values.length && values.every(passed) ? 'green' : 'pending';
+  const bots = botSnapshot(pr, botReviews(pr, checks, true));
+  const gating = Object.values(bots.bots);
+  const unresolved = pr.truncated ? null : pr.threads.filter(thread => !thread.resolved).length;
+  const gate = required.size ? required : checks.ci;
+  const green = gate.size > 0 && [...gate].every(name => passed(buckets.get(name) ?? 'pending'));
+  const started = await botStart(target, pr.head, green && pr.state === 'OPEN');
+  let status: keyof typeof ONCE_EXIT = 'waiting';
+  if (pr.state === 'MERGED') status = 'merged';
+  else if (pr.state === 'CLOSED') status = 'closed';
+  else if (checkStatus === 'failed' || pr.mergeState === 'DIRTY' || pr.mergeState === 'BEHIND' || unresolved) status = 'blocked';
+  else if (green && started !== null && gating.includes('pending') && Date.now() / 1000 - started >= BOT_WINDOW) status = 'bot_timeout';
+  else if (green && checkStatus === 'green' && gating.includes('done') && !gating.includes('pending')) status = 'ready';
+  return { state: pr.state, head_sha: pr.head, merge_commit_sha: pr.state === 'MERGED' ? pr.mergeCommit : null,
+    merge_queue_state: pr.mergeQueue, merge_state: pr.mergeState, checks: { status: checkStatus, buckets: Object.fromEntries(buckets) },
+    ...bots, unresolved_threads: unresolved, bot_window_started_at: started, status, exit_code: ONCE_EXIT[status] };
+}
+
+function plain(body: string): string {
+  const stripped = body.replace(/<!--.*?-->/gs, ' ').replace(/<[^>]+>/g, ' ');
+  if (!/&(?:#|[a-z])/i.test(stripped)) return stripped;
+  // The shared summary cache uses Python's complete HTML5 entity table, including semicolonless references.
+  const decoded = spawnSync('python3', ['-I', '-c', 'import html, sys; sys.stdout.buffer.write(html.unescape(sys.stdin.buffer.read().decode()).encode())'],
+    { input: stripped, encoding: 'utf8', timeout: 3_000 });
+  if (decoded.status !== 0) throw new WaitError(`cannot decode review HTML: ${decoded.error?.message ?? decoded.stderr.trim()}`);
+  return decoded.stdout;
+}
+
+const collapseSpace = (text: string) => text.replace(/[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/gu, ' ');
+
+function snippet(body: string, limit = 100): string {
+  const short = [...collapseSpace(plain(body)).replace(/^ | $/g, '')];
+  return short.length <= limit ? short.join('') : `${short.slice(0, limit - 3).join('')}...`;
+}
+function verdict(body: string): string {
+  const line = plain(body).split(/\r?\n/).find(line => /verdict|confidence score/i.test(line));
+  return line ? snippet(line.replaceAll('*', ''), 80) : '';
+}
+function digest(body: string): string {
+  return createHash('sha1').update(collapseSpace(plain(body))).digest('hex').slice(0, 12);
+}
+
+async function loadCache(target: Target) {
+  const path = `${stem(target)}.json`;
+  try {
+    if (Date.now() / 1000 - (await stat(path)).mtimeMs / 1000 > STALE_STATE_SECONDS) return null;
+    const data = record(decode(await readFile(path, 'utf8')), 'watch cache');
+    const reported = data['reported'];
+    if (!Array.isArray(reported) || !reported.every((id): id is string => typeof id === 'string')) return null;
+    return { reported: new Set(reported), summaries: new Map(Object.entries(record(data['summaries'], 'watch summaries'))
+      .map(([id, hash]) => [id, text(hash, 'watch summary hash')] as const)),
+      baseOid: data['base_oid'] === null ? null : text(data['base_oid'], 'watch base OID'),
+      mergeState: data['merge_state'] === null ? null : text(data['merge_state'], 'watch merge state') };
+  } catch (error) {
+    if (!(error instanceof SyntaxError || error instanceof WaitError) && !fsError(error, 'ENOENT')) throw error;
+    return null;
+  }
+}
+
+class Watcher {
+  private readonly target: Target;
+  private readonly until: Until;
+  private baseline: boolean;
+  private readonly reported: Set<string>;
+  private readonly summaries: Map<string, string>;
+  private baseOid: string | null;
+  private mergeState: string | null;
+  private readonly printed = new Set<string>();
+  private readonly prFiles = new Map<string, ReadonlySet<string>>();
+  private events = 0;
+  private required: { readonly base: string; readonly names: ReadonlySet<string> } | undefined;
+  private previous: string | undefined;
+
+  constructor(target: Target, until: Until, cache: Awaited<ReturnType<typeof loadCache>>) {
+    this.target = target;
+    this.until = until;
+    this.baseline = cache === null;
+    this.reported = cache?.reported ?? new Set();
+    this.summaries = cache?.summaries ?? new Map();
+    this.baseOid = cache?.baseOid ?? null;
+    this.mergeState = cache?.mergeState ?? null;
+  }
+
+  private async save(): Promise<void> {
+    const path = stem(this.target);
+    const reported = [...this.reported].sort((a, b) => pythonOrder([a], [b]));
+    // Match Python's cache fields and JSON string escaping. Format separators outside strings.
+    const cache = JSON.stringify({ reported, summaries: Object.fromEntries(this.summaries), base_oid: this.baseOid, merge_state: this.mergeState });
+    await writeFile(`${path}.tmp`, ascii(cache).replace(/"(?:[^"\\]|\\.)*"|[:,]/g, token => token.length === 1 ? `${token} ` : token));
+    await rename(`${path}.tmp`, `${path}.json`);
+  }
+
+  private say(line: string): void {
+    if (this.printed.has(line)) return;
+    this.printed.add(line);
+    console.log(`#${this.target.number} ${line}`);
+  }
+
+  private emit(key: string, line: string): void {
+    if (this.reported.has(key)) return;
+    this.reported.add(key);
+    if (!this.baseline) {
+      this.events++;
+      this.say(line);
+    }
+  }
+
+  private async baseOverlap(pr: Pr, old: string, current: string): Promise<readonly string[]> {
+    const { repo, number } = this.target;
+    try {
+      let files = this.prFiles.get(pr.head);
+      if (!files) {
+        files = new Set((await github(['pr', 'diff', String(number), '-R', repo, '--name-only'])).split(/\r?\n/).filter(Boolean));
+        this.prFiles.set(pr.head, files);
+      }
+      const moved = await github(['api', `repos/${repo}/compare/${encodeURIComponent(old)}...${encodeURIComponent(current)}`, '--jq', '.files[].filename']);
+      return moved.split(/\r?\n/).filter(file => files.has(file)).sort();
+    } catch (error) {
+      if (!(error instanceof WaitError)) throw error;
+      log(`could not compare base commits: ${error.message}`);
+      return [];
+    }
+  }
+
+  private async behind(pr: Pr): Promise<string> {
+    if (!pr.baseOid) return '';
+    try {
+      const count = (await github(['api', `repos/${this.target.repo}/compare/${encodeURIComponent(pr.baseOid)}...${encodeURIComponent(pr.head)}`, '--jq', '.behind_by'])).trim();
+      return `; ${count} commit${count === '1' ? '' : 's'} behind ${pr.base}`;
+    } catch (error) {
+      if (!(error instanceof WaitError)) throw error;
+      return '';
+    }
+  }
+
+  private activity(pr: Pr): readonly string[] {
+    const mine = new Set([pr.author, pr.viewer]);
+    for (const row of pr.comments) {
+      if (mine.has(row.login) || watchBot(row.login) || (row.isBot && STATUS_BOTS.some(bot => row.login.includes(bot)))) continue;
+      this.emit(`c:${row.id}`, `comment from ${row.login}: ${snippet(row.body)} ${row.url}`);
+    }
+    for (const row of pr.reviews) {
+      if (mine.has(row.login) || row.isBot) continue;
+      if (row.state === 'APPROVED' || row.state === 'CHANGES_REQUESTED' || row.body.trim()) {
+        this.emit(`c:${row.id}`, `review from ${row.login} (${row.state.toLowerCase().replaceAll('_', ' ')}): ${snippet(row.body)} ${row.url}`);
+      }
+    }
+    const unresolved: string[] = [];
+    for (const thread of pr.threads) {
+      const [first] = thread.comments;
+      if (!thread.resolved && first) unresolved.push(first.url);
+      for (const [index, row] of thread.comments.entries()) {
+        if (!mine.has(row.login)) this.emit(`c:${row.id}`, `${index ? 'thread reply' : 'new thread'} from ${row.login} on ${thread.where}: ${snippet(row.body)} ${row.url}`);
+      }
+    }
+    return unresolved;
+  }
+
+  private bots(pr: Pr, checks: HeadChecks) {
+    const short = pr.head.slice(0, 7);
+    const statusLines: string[] = [];
+    let reviewed = false;
+    let waiting = false;
+    for (const { bot, status, own, summaries } of botReviews(pr, checks, false)) {
+      if (status) statusLines.push(`${bot} ${status}`);
+      if (status === 'skipped') this.emit(`skip:${bot}:${pr.head}`, `${bot} skipped ${short} without reviewing it`);
+      if (status === 'pending') waiting = true;
+      const key = `bot:${bot}:${pr.head}`;
+      const wasDone = this.reported.has(key);
+      if (status === 'done') {
+        reviewed = true;
+        const failures = [...own.values()].filter(row => failed(row.bucket)).map(row => row.name);
+        const detail = [summaries.map(row => verdict(row.body)).find(Boolean), failures.length && `failed: ${failures.join(', ')}`].filter(Boolean).join('; ');
+        this.emit(key, `${bot} finished on ${short}${detail ? `: ${detail}` : ''}`);
+      }
+      for (const row of summaries) {
+        const hash = digest(row.body);
+        const old = this.summaries.get(row.id);
+        this.summaries.set(row.id, hash);
+        if (wasDone && old && old !== hash) {
+          this.emit(`summary:${row.id}:${hash}`, `${bot} summary changed on ${short}: ${verdict(row.body) || snippet(row.body)} ${row.url}`);
+        }
+      }
+    }
+    return { reviewed, waiting, statusLines };
+  }
+
+  private async baseMoved(pr: Pr): Promise<void> {
+    if (pr.baseOid && this.baseOid && pr.baseOid !== this.baseOid && !this.baseline) {
+      const touched = await this.baseOverlap(pr, this.baseOid, pr.baseOid);
+      if (touched.length) {
+        const more = touched.length > 5 ? ` and ${touched.length - 5} more` : '';
+        this.emit(`base:${pr.baseOid}`, `${pr.base} moved to ${pr.baseOid.slice(0, 7)} and touches files in this PR: ${touched.slice(0, 5).join(', ')}${more}`);
+      }
+    }
+    if (pr.baseOid) this.baseOid = pr.baseOid;
+  }
+
+  private async poll(): Promise<number | undefined> {
+    const pr = await readPr(this.target, false);
+    if (pr.state === 'MERGED') { this.say(`merged: ${pr.url}`); return 0; }
+    if (pr.state === 'CLOSED') { this.say(`closed without merging: ${pr.url}`); return 1; }
+    const head = pr.head, short = head.slice(0, 7);
+    if (this.required?.base !== pr.base) {
+      const names = await requiredChecks(this.target, pr.base, false);
+      this.required = { base: pr.base, names };
+      log(`watching ${targetLabel(this.target)} until ${this.until}; required checks: ${[...names].sort().join(', ') || 'none set, so every CI check gates'}`);
+    }
+    const checks = await readHeadChecks(this.target, head);
+    const required = this.required.names;
+    const gate = required.size ? required : new Set([...checks.all.keys()].filter(name => !watchBot(name)));
+    const at = (name: string) => checks.all.get(name)?.bucket ?? 'pending';
+    const label = required.size ? 'required check' : 'check';
+    this.events = 0;
+    const failures: string[] = [];
+    for (const name of [...gate].sort()) {
+      const check = checks.all.get(name);
+      if (!check || !failed(check.bucket)) continue;
+      const line = `${label} failed: ${name} ${check.link}`;
+      failures.push(line);
+      this.emit(`fail:${head}:${name}:${check.link}`, line);
+    }
+    const gateGreen = gate.size > 0 && [...gate].every(name => passed(at(name)));
+    const allDone = gate.size > 0 && [...gate].every(name => at(name) !== 'pending') && [...checks.all.values()].every(row => row.bucket !== 'pending');
+    // A push or retarget invalidates even an identical set of check names and buckets.
+    const snapshot = JSON.stringify([head, pr.base, [...gate].sort(), [...checks.all.keys()].sort().map(name => [name, at(name)])]);
+    const stable = snapshot === this.previous;
+    this.previous = snapshot;
+    const started = await botStart(this.target, head, gateGreen);
+    const unresolved = this.activity(pr);
+    const bots = this.bots(pr, checks);
+    await this.baseMoved(pr);
+    const dirty = `merge state is DIRTY: the branch conflicts with ${pr.base}, rebase it`;
+    const behind = `merge state is BEHIND: update the branch from ${pr.base} before merging`;
+    if (pr.mergeState !== 'UNKNOWN') {
+      if ((pr.mergeState === 'DIRTY' || pr.mergeState === 'BEHIND') && this.mergeState !== pr.mergeState) {
+        this.emit(`merge:${pr.mergeState}:${head}:${pr.baseOid ?? 'None'}`, pr.mergeState === 'DIRTY' ? dirty : behind);
+      }
+      this.mergeState = pr.mergeState;
+    }
+    const counts = new Map<Bucket, number>();
+    for (const row of checks.all.values()) counts.set(row.bucket, (counts.get(row.bucket) ?? 0) + 1);
+    const failedNames = [...checks.all.values()].filter(row => failed(row.bucket)).map(row => row.name).sort();
+    const summary = [
+      [...counts.keys()].sort().map(key => `${counts.get(key)} ${key}`).join(', ') + (failedNames.length ? ` (${failedNames.join(', ')})` : ''),
+      required.size ? `required ${[...required].filter(name => passed(at(name))).length}/${required.size} green` : '',
+      bots.statusLines.join(', ') || 'no review bot yet', `${unresolved.length} unresolved threads`, `merge state ${pr.mergeState}`,
+    ].filter(Boolean).join('; ');
+    const key = `checks:${head}`;
+    if (this.until !== 'any-change') {
+      if (pr.mergeState === 'DIRTY') { this.say(dirty); return 1; }
+      if (failures.length) { failures.forEach(line => this.say(line)); return 1; }
+      if (stable && gateGreen) {
+        const ready = this.until === 'ready' && bots.reviewed && !bots.waiting;
+        if (ready && unresolved.length) {
+          this.say(`blocked by ${unresolved.length} unresolved threads on ${short}: ${unresolved.join(' ')}`);
+          return 1;
+        }
+        if (ready && pr.mergeState === 'BEHIND') { this.say(behind); return 1; }
+        if (this.until === 'green' || ready) {
+          this.reported.add(key);
+          this.say(`${this.until} on ${short}: ${summary}${await this.behind(pr)}`);
+          return 0;
+        }
+        const waited = started === null ? 0 : Date.now() / 1000 - started;
+        if (bots.waiting && !unresolved.length && waited >= BOT_WINDOW) {
+          this.say(`bots silent on ${short} after ${Math.floor(waited / 60)}m: ${summary}`);
+          return 3;
+        }
+      }
+    }
+    if (allDone && (stable || this.baseline)) this.emit(key, `checks finished on ${short}: ${summary}`);
+    return this.until === 'any-change' && this.events > 0 ? 0 : undefined;
+  }
+
+  async run(interval: number): Promise<number> {
+    let failures = 0;
+    for (;;) {
+      try {
+        const result = await this.poll();
+        await this.save();
+        if (result !== undefined) return result;
+        failures = 0;
+        if (this.baseline) log(`baseline recorded for ${targetLabel(this.target)}; reporting only new events`);
+        this.baseline = false;
+      } catch (error) {
+        if (!(error instanceof WaitError)) throw error;
+        if (!error.transient) {
+          this.say(`pr-wait stopped: ${error.message}`);
+          await this.save();
+          return 1;
+        }
+        this.previous = undefined;
+        failures++;
+        log(`poll failed (${failures}/${MAX_FAILED_POLLS}): ${error.message}`);
+        if (failures >= MAX_FAILED_POLLS) {
+          this.say(`pr-wait stopped: GitHub unreachable for ${failures} polls: ${error.message}`);
+          await this.save();
+          return 1;
+        }
+      }
+      await delay(interval * 1000);
+    }
+  }
+}
+
+export async function prWait(args: readonly string[]): Promise<void> {
+  const { raw, repo, mode } = options(args);
+  try {
+    const target = await resolveTarget(raw, repo);
+    if (mode.once) {
+      const snapshot = await evaluateOnce(target);
+      console.log(JSON.stringify(snapshot));
+      process.exitCode = snapshot.exit_code;
+    } else {
+      await withWatcherLock(target, async () => {
+        try {
+          await github(['pr', 'view', String(target.number), '-R', target.repo, '--json', 'number']);
+        } catch (error) {
+          if (!(error instanceof WaitError)) throw error;
+          if (!error.transient) throw new WaitError(`cannot read ${targetLabel(target)}: ${error.message}`);
+        }
+        process.exitCode = await new Watcher(target, mode.until, await loadCache(target)).run(mode.interval);
+      });
+    }
+  } catch (error) {
+    // CLI boundary: one-shot errors are part of the JSON protocol; watch failures are visible to monitors.
+    if (!(error instanceof CommandError || error instanceof SyntaxError) && !(error instanceof Error && 'code' in error)) throw error;
+    const message = error.message;
+    if (mode.once) {
+      log(message);
+      console.log(JSON.stringify({ status: 'error', exit_code: 2, error: message }));
+    } else console.log(`pr-wait: ${message}`);
+    process.exitCode = 2;
+  }
+}

@@ -6,8 +6,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { isBeadId } from '../../src/adapters/bd.ts';
-import { object } from '../../src/commands/intake-data.ts';
+import { isBeadId } from '../../src/bd.ts';
+import { object } from '../../src/bd.ts';
 
 const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const double = fileURLToPath(new URL('./intake-tool.mjs', import.meta.url));

@@ -11,7 +11,7 @@ const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const mktool = readFileSync(new URL('./session-tools.mjs', import.meta.url), 'utf8');
 export const terminal = 't-orch';
 const birth = '2026-01-01T00:00:00Z';
-const helperKeys = ['ORCH_REVIEW_DIFF', 'ORCH_REVIEWERS', 'ORCH_PR_WAIT', 'ORCH_WORKER_SKILL', 'ORCH_QUIRKS'] as const;
+const helperKeys = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL'] as const;
 
 export function bead(id: string, fields: object = {}) {
   return { id, title: id, status: 'open', issue_type: 'task', created_at: birth, updated_at: birth, metadata: {}, ...fields };

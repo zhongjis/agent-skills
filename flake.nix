@@ -31,7 +31,6 @@
           git
           gh
           jq
-          yq-go
           python3
           bash
           coreutils
@@ -60,11 +59,8 @@
             runtimeInputs = orchRuntimeInputs pkgs;
             text = ''
               export ORCH_REVIEW_DIFF=${./skills/engineering/axis-review/scripts/review-diff.sh}
-              export ORCH_REVIEWERS=${./skills/productivity/swarm-mind/scripts/reviewers.sh}
-              export ORCH_PR_WAIT=${./skills/productivity/babysit-pr/scripts/pr-wait}
               export ORCH_MODE_SKILL_DIR=${./skills/productivity/orchestrate-mode}
               export ORCH_WORKER_SKILL=${./skills/productivity/orchestrate-worker/SKILL.md}
-              export ORCH_QUIRKS=${./skills/productivity/orchestrate-host}/references/agent-quirks.md
               exec node ${orchSource}/src/cli.ts "$@"
             '';
           };
@@ -109,7 +105,12 @@
                     cp -r ${./orch/test} orch/test
                     cp ${./orch/RULES.md} orch/RULES.md
                     cp ${./orch/package.json} orch/package.json
-                cp ${./orch/tsconfig.json} orch/tsconfig.json
+                    cp ${./orch/tsconfig.json} orch/tsconfig.json
+                    mkdir -p skills/productivity skills/engineering/axis-review/scripts
+                    cp ${./skills/engineering/axis-review/scripts/review-diff.sh} skills/engineering/axis-review/scripts/review-diff.sh
+                    patchShebangs skills/engineering/axis-review/scripts/review-diff.sh
+                    cp -r ${./skills/productivity/babysit-pr} skills/productivity/babysit-pr
+                    cp -r ${./skills/productivity/orchestrate-mode} skills/productivity/orchestrate-mode
                     tar -xf ${nodeTypes} --strip-components=1 -C orch/node_modules/@types/node
                     tar -xf ${undiciTypes} --strip-components=1 -C orch/node_modules/undici-types
                     tsc --noEmit -p orch

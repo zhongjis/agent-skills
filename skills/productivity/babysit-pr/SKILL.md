@@ -12,9 +12,11 @@ right.
 
 ## Waiting
 
-Never write your own watcher, polling loop, or `sleep` loop. Use one watcher
-per PR: `watch_pull_request` in T3 Code, `pr-wait` everywhere else. Never run
-both on the same PR. Every watcher on a GitHub account shares one rate limit.
+Use one watcher per PR: `watch_pull_request` in T3 Code; elsewhere use the
+terminal route below. Every watcher on a GitHub account shares one rate limit.
+Use a canonical `https://github.com/owner/name/pull/42` PR URL with lowercase
+`owner/name` so terminal watchers share their lock and cache. Use the existing watcher, not
+an ad-hoc polling loop.
 
 ### In T3 Code: `watch_pull_request`
 
@@ -37,13 +39,18 @@ branch conflicts.
   watch again. If `remaining` is near 0, wait for `reset` with one background
   command, then watch again. Never watch again in a tight loop.
 
-### Everywhere else: `pr-wait`
+### Everywhere else: terminal watcher
 
-Wait with `scripts/pr-wait` from this skill's directory (use its absolute
-path).
+Set `pr_url` to the canonical URL and `babysit_pr_dir` to the absolute path
+of this skill's directory. Set `until` to `green` or `any-change` to override
+`ready`. Probe the `--until` flag, not the exit status of help.
 
-```bash
-pr-wait <pr> [--repo owner/name] [--until ready|green|any-change]
+```bash pr-watch
+if orch pr wait --help 2>/dev/null | grep -q -- '--until'; then
+  orch pr wait "$pr_url" --until "${until:-ready}"
+else
+  "$babysit_pr_dir/scripts/pr-wait" "$pr_url" --until "${until:-ready}"
+fi
 ```
 
 It prints one line per real event. It exits 0 when the `--until` condition is
@@ -87,15 +94,18 @@ Codex reviews a head only when the PR opens, leaves draft, or someone comments
 on the new head. After you push a repair, comment `@codex review` once.
 
 CodeRabbit reviews each push on its own. When it says it is rate limited, it
-will not review that head: wait with `--until green` instead and report its
-review as missing.
+will not review that head: wait for CI alone and report its review as missing.
+Use `--until green` on the terminal route; in T3 Code stay on the native watcher.
 
-Give bots 15 minutes per head: wait with `timeout 15m pr-wait <pr> --until ready`.
-Three minutes in, run `scripts/bot-active.sh <pr> --repo <owner/name> --since <wait start>`
+Give bots 15 minutes per head. Use the chosen watcher's `ready` route with a
+15-minute harness timeout for a terminal watcher (or prefix its command with
+`timeout 15m`). Three minutes in, run
+`scripts/bot-active.sh <pr> --repo <owner/name> --since <wait start>`
 from this skill's directory. Exit 1 means no bot showed any activity (comment,
 reaction, review, or check run) on the PR since then. On that exit or on the
-timeout (exit 124), wait for CI alone with `--until green` and report the
-missing reviews. A timeout is not an approval.
+timeout (exit 124 for `timeout`), wait for CI alone as above and report the
+missing reviews. End the previous watch before switching terminal modes. A
+timeout is not an approval.
 
 Read a failing check's log before you rerun it. Rerun only an infrastructure
 failure, such as a download or registry 5xx, a port already in use, or a runner
@@ -119,7 +129,7 @@ narrows code.
 
 ## Base branch and merging
 
-Keep an eye on changes to `main` and rebase when needed. `pr-wait` reports when
+Keep an eye on changes to `main` and rebase when needed. The terminal watcher reports when
 new base commits touch this PR's files, and when the PR becomes BEHIND or DIRTY.
 `watch_pull_request` reports conflicts only, so check for BEHIND yourself
 before you call the PR ready.
@@ -127,7 +137,7 @@ If an overlapping PR makes this one obsolete, stop monitoring, report it to the
 user, and ask before closing the PR unless closure was explicitly authorized.
 
 If nothing has changed, stay quiet rather than posting filler comments. Stop
-when `pr-wait` exits 0, or in T3 Code when the merge gate passes on the latest
+when the terminal watcher exits 0, or in T3 Code when the merge gate passes on the latest
 head. Merge only when the user explicitly requested it;
 otherwise report that the PR is ready. Right before a merge, run `git fetch` and
 check the PR again. Never merge when it is BEHIND or DIRTY, or when base commits

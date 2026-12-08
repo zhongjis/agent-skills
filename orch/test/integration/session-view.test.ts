@@ -26,7 +26,7 @@ test('status --all-sessions includes only tagged epics whose newest orchestrator
   assert.deepEqual(out.stdout.match(/^Epic: .+$/gm), [`Epic: ${epic.id}`]);
 });
 
-test('status --ready lists nonclosed children in creation order with only closed blocking prerequisites', (t) => {
+test('status --ready lists only dispatchable children with closed blocking prerequisites', (t) => {
   const blocks = (depends_on_id: string) => ({ type: 'blocks', depends_on_id });
   const f = fixture(t, { beads: [epic,
     bead('later', { parent: epic.id, status: 'deferred', created_at: '2026-01-02T00:00:00Z' }),
@@ -40,7 +40,7 @@ test('status --ready lists nonclosed children in creation order with only closed
     bead('open-external'),
   ] });
   assert.deepEqual(f.run(['session', 'status', epic.id, '--ready']), {
-    status: 0, stdout: 'blocked-status\nopen-status\nworking\nlater\n', stderr: '',
+    status: 0, stdout: 'open-status\n', stderr: '',
   });
 });
 
@@ -50,7 +50,7 @@ test('status --ready refuses a child with an unclassifiable dependency', (t) => 
   const out = f.run(['session', 'status', '--ready']);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, '');
-  assert.match(out.stderr, /invalid dependency type on task/);
+  assert.match(out.stderr, /invalid dependency identity/);
 });
 
 test('orchestrator context restores persisted mode and skill paths when bd is down', (t) => {
@@ -61,7 +61,8 @@ test('orchestrator context restores persisted mode and skill paths when bd is do
   const out = f.run(['session', 'context', 'orchestrator']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /event=mode flags=--auto --max 7 max=7$/m);
-  assert.ok(out.stdout.includes(`${f.env['ORCH_MODE_SKILL_DIR']}/references/auto-merge.md`));
+  assert.ok(out.stdout.includes(`${f.env['ORCH_MODE_SKILL_DIR']}/SKILL.md`));
+  assert.match(out.stdout, /orch --skill/);
   assert.match(out.stdout, /Epic: session$/m);
   assert.match(out.stdout, /warning:.*bd.*unavailable/i);
   assert.doesNotMatch(out.stdout, /^\| Task \|/m);

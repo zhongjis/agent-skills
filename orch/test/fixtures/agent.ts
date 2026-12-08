@@ -12,7 +12,7 @@ export type Snapshot = {address:string;name:string;cwd:string;state:string;statu
 export function agentFixture(t: TestContext, options?: { readonly commandTimeout?: number }) {
   const db=decisionDb(t, options), {dir,bin}=db;
   const mock=readFileSync(new URL('./agent-tools.mjs',import.meta.url),'utf8');
-  for(const name of ['hc','pi','claude','agy','copilot','codex','agent-browser','ss','docker','lsof','pgrep']) writeFileSync(join(bin,name),`#!${process.execPath}\n${mock}`,{mode:0o755});
+  for(const name of ['hc','pi','claude','agy','copilot','codex','agent-browser','ss','docker','lsof','pgrep','herdr-app']) writeFileSync(join(bin,name),`#!${process.execPath}\n${mock}`,{mode:0o755});
   const repo=join(dir,'repo'), wt=join(dir,'checkout with spaces');
   const git=(cwd:string,...args:string[])=>execFileSync('git',['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-C',cwd,...args],{encoding:'utf8',env:{PATH:process.env['PATH'],HOME:dir,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).trim();
   mkdirSync(repo);git(repo,'init','-qb','main');git(repo,'commit','-qm','base','--allow-empty');git(repo,'worktree','add','-qb','feature',wt);

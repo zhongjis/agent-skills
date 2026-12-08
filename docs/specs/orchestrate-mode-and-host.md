@@ -1,5 +1,7 @@
 # Spec: orchestration mode and host skills
 
+> Superseded by the [orch v3 simplification spec](orch-v3-simplification.md). This document records the earlier design.
+
 ## Problem Statement
 
 One skill, `orchestrate-using-herdr`, mixed the orchestration method (flags, authority, the task model, beads records, briefs, and review, merge and reap rules) with herdr mechanics (`hc` terminals, the scripts, per-agent quirks). Another host such as T3 Code would need a copy of the whole skill; the last copy, `orchestrate-using-t3code`, fell behind and was deleted. `swarm-mind` could not launch its own reviewers outside an orchestrator session, and Claude Code's built-in subagents offer only Claude models. The standing contract's name, `orchestrated-worker`, did not group with the other orchestration skills.
