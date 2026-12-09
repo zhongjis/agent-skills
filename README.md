@@ -6,7 +6,7 @@ Canonical, public-safe agent skills for Nix and non-Nix consumers.
 
 Authored and adapted skills live in root `skills/`; vendored common skills remain in `.agents/skills/`. Relative `.agents/skills/` symlinks project centrally excluded authored skills to local agents. Harness-specific physical skills use their agent folders. `skill-harnesses.nix` logically routes sparse root exceptions.
 
-[`skills/productivity/orchestrate-worker`](skills/productivity/orchestrate-worker/SKILL.md) is the standing contract that every worker or reviewer dispatched by `orchestrate-mode` or `swarm-mind` loads; `orch --skill` documents commands and agent-specific behavior on Herdr. `orchestrate-mode` owns sticky delivery sessions; `swarm-mind` opens scoped sessions for standalone reviews.
+[`skills/productivity/orchestrate-worker`](skills/productivity/orchestrate-worker/SKILL.md) is the standing contract that every worker or reviewer dispatched by `orchestrate-mode` or `swarm-mind` loads; `orch --skill` documents commands and agent-specific behavior on Herdr. `orchestrate-mode` owns sticky delivery sessions; `swarm-mind` runs second opinions through `orch`: reviews in scoped sessions, open questions as bead-free consults (`orch consult`). [docs/orchestration.md](docs/orchestration.md) describes the whole flow.
 
 | Folder | Role | Skills |
 | --- | --- | ---: |

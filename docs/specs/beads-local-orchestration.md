@@ -1,6 +1,6 @@
 # Spec: beads-backed local orchestration
 
-Source: wayfinder map "Beads-backed local orchestration setup" (local beads, `wf-bel`), 13 resolved decision tickets. Diagrams: `docs/diagrams/beads-*.html` (current flow, proposal, orchestration sequence, demo run, vocabulary).
+Source: wayfinder map "Beads-backed local orchestration setup" (local beads, `wf-bel`), 13 resolved decision tickets. Its diagrams (`docs/diagrams/beads-*.html`) were retired once the flow changed; [docs/orchestration.md](../orchestration.md) shows the current flow.
 
 ## Problem Statement
 
