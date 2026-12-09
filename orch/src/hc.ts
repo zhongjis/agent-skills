@@ -12,11 +12,15 @@ export function hc(args: readonly string[], options?: RunOptions): Promise<strin
   return run('hc', args, options);
 }
 
-export async function isWorkerTerminal(terminal: TerminalId): Promise<boolean> {
+export async function callerTerminal(terminal = process.env['HC_TERMINAL_ID']) {
+  if (!isTerminalId(terminal)) throw new CommandError('needs HC_TERMINAL_ID');
   const snapshot: unknown = JSON.parse(await hc(['get', terminal, '--json']));
-  const labels = typeof snapshot === 'object' && snapshot !== null && 'labels' in snapshot ? snapshot.labels : undefined;
-  if (typeof labels !== 'object' || labels === null || Array.isArray(labels)) {
+  if (!record(snapshot) || !record(snapshot['labels'])) {
     throw new CommandError('hc get: cannot verify calling terminal labels');
   }
-  return Object.hasOwn(labels, 'orch');
+  return { terminal, actor: `o-${terminal}` as const, snapshot, isWorker: Object.hasOwn(snapshot['labels'], 'orch') };
+}
+
+function record(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }

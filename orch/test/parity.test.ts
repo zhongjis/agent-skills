@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'node:test';
+import { test } from 'bun:test';
 
 const orch = new URL('../', import.meta.url);
 const inventory = new URL('RULES.md', orch);

@@ -1,20 +1,24 @@
 import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { normalize } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import timers from 'node:timers/promises';
+import { buildCommand, buildRouteMap } from '@stricli/core';
+import type { BaseArgs, BaseFlags, CommandBuilderArguments, CommandContext } from '@stricli/core';
 import { activeEpics, comments, show } from './bd.ts';
 import { models } from './models.ts';
 import { hasReport } from './events.ts';
 import { CommandError, executable, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { hc, isTerminalId, isWorkerTerminal } from './hc.ts';
+import { stringFlag } from './flags.ts';
+import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
-import { agentName, beadId, bootstrap, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, parse, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
 // orch agent <name> info|read|steer|compact|new|handoff|interrupt|stop|revive (docs/specs/orch-v3-simplification.md).
 
-const verbs = 'info|read|steer|compact|new|handoff|interrupt|stop|revive';
+type FileFlags = { readonly file?: string };
+type SteerFlags = FileFlags & { readonly newContext: boolean; readonly ack?: string };
 
 /** Read-only verbs: any caller with hc; an orchestrator sees only its own agents. */
 async function readable(target: string): Promise<Terminal> {
@@ -22,12 +26,11 @@ async function readable(target: string): Promise<Terminal> {
   const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`);
   if (!/^[wr]-/.test(term.name) || !term.labels['orch']) refused(`${target} is not an orchestrated agent`);
   const caller = process.env['HC_TERMINAL_ID'];
-  if (isTerminalId(caller) && !await isWorkerTerminal(caller) && term.labels['orch'] !== caller) refused(`agent ${target} belongs to ${term.labels['orch']}`);
+  if (isTerminalId(caller) && !(await callerTerminal(caller)).isWorker && term.labels['orch'] !== caller) refused(`agent ${target} belongs to ${term.labels['orch']}`);
   return term;
 }
 
-async function info(target: string, args: readonly string[]): Promise<void> {
-  const { values } = parse(args, { json: { type: 'boolean' } });
+async function info({ json }: { readonly json: boolean }, target: string): Promise<void> {
   const term = await readable(target);
   const { status, bg } = await effectiveStatus(term);
   const facts = {
@@ -35,13 +38,11 @@ async function info(target: string, args: readonly string[]): Promise<void> {
     state: term.state, status: status || 'unknown', ...bg > 0 ? { bg } : {}, turn: term.turn,
     bead: await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? '', worktree: term.cwd,
   };
-  if (values.json) console.log(JSON.stringify(facts));
+  if (json) console.log(JSON.stringify(facts));
   else console.log(Object.entries(facts).map(([key, value]) => `${key}=${encode(String(value))}`).join(' '));
 }
 
-async function read(target: string, args: readonly string[]): Promise<void> {
-  const { values } = parse(args, { lines: { type: 'string' } });
-  const lines = values.lines ?? '60';
+async function read({ lines }: { readonly lines: string }, target: string): Promise<void> {
   if (!/^[1-9]\d*$/.test(lines)) usage('--lines takes a positive number');
   const term = await readable(target);
   process.stdout.write(await hc(['read', term.address, '--lines', String(Math.min(Number(lines), 500))]));
@@ -55,11 +56,11 @@ const note = (bead: string, name: string) =>
 const savedLabels = (term: Terminal) => Object.entries(term.labels).flatMap(([k, v]) => typeof v === 'string'
   && (!/^(resume(?:\.pid)?|hibernated|hibernate|settled|snoozed|orch\.in|where)$|^herdr\./.test(k) || (k === 'hibernate' && v === 'ok')) ? [[k, v] as const] : []);
 
-async function steer(target: string, args: readonly string[]): Promise<void> {
-  const { values } = parse(args, { file: { type: 'string' }, 'new-context': { type: 'boolean' }, ack: { type: 'string' } });
-  if (!values.file) usage('usage: orch agent <name> steer --file <instr.md|-> [--new-context] [--ack <comment-id>]');
+async function steer(flags: SteerFlags, target: string): Promise<void> {
+  const file = flags.file;
+  if (!file) usage('usage: orch agent <name> steer --file <instr.md|-> [--new-context] [--ack <comment-id>]');
   const owner = await requireOrchestrator();
-  const text = await readInput(values.file);
+  const text = await readInput(file);
   if (!text.trim()) usage('empty instruction');
   if (/^\s*\//.test(text)) refused('slash_text: an instruction cannot start with /; use compact, new or handoff');
   const anchor = await owned(target, owner);
@@ -70,7 +71,7 @@ async function steer(target: string, args: readonly string[]): Promise<void> {
     if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog; read it with orch agent ${term.name} read`);
     const name = term.name;
     const bead = await currentBead(name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${name}`);
-    const ack = values.ack;
+    const ack = flags.ack;
     if (ack !== undefined && !hasReport(await comments(bead), ack)) refused('--ack must identify a report on the current bead');
     const current = await show(bead);
     const kind = kindOf(term);
@@ -80,7 +81,7 @@ async function steer(target: string, args: readonly string[]): Promise<void> {
       }
     }
     const { design } = current;
-    const fresh = Boolean(values['new-context']) || term.state === 'finished';
+    const fresh = Boolean(flags.newContext) || term.state === 'finished';
     const message = fresh ? `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, then: ${note(bead, name)}` : note(bead, name);
     if (term.state === 'finished') {
       const resumed = resumeOf(term);
@@ -102,10 +103,10 @@ async function steer(target: string, args: readonly string[]): Promise<void> {
     await slot(owner, name);
     await record(bead, owner, `event=re-instructed agent=${name} terminal=${term.address}`, text);
     // A Claude reviewer reloads user-only design skills after /new; hc send text never runs a slash command.
-    if (values['new-context'] && kind === 'claude' && name.startsWith('r-')) {
+    if (flags.newContext && kind === 'claude' && name.startsWith('r-')) {
       for (const skill of designSkills(design)) await typeCommand(term.address, `/${skill.slice(7)}`);
     }
-    try { await hc(['send', term.address, values['new-context'] && kind === 'pi' ? bootstrap(message, design, { kind, name }) : message]); }
+    try { await hc(['send', term.address, flags.newContext && kind === 'pi' ? bootstrap(message, design, { kind, name }) : message]); }
     catch (error) {
       if (error instanceof CommandError) uncertain(`delivery to ${name} failed after recording the instruction: ${error.message}`);
       throw error;
@@ -136,7 +137,7 @@ async function settle(term: Terminal, before: readonly string[], marker: RegExp)
       const next = percent(lines);
       if (!compacting(lines) && (lines.some((line) => !before.includes(line) && marker.test(line)) || (prior !== null && next !== null && next < prior))) return now;
     }
-    if (n < 89) await delay(2000);
+    if (n < 89) await timers.setTimeout(2000);
   }
   return uncertain(`agent ${term.name}: no evidence the context changed`);
 }
@@ -162,12 +163,11 @@ async function restartPi(term: Terminal, owner: TerminalId): Promise<TerminalId>
 
 const newMarker = { pi: /\bNew session started\b/, claude: /\b(?:Conversation cleared|Claude Code v\d+\.)/ } as const;
 
-async function context(target: string, verb: 'compact' | 'new' | 'handoff', args: readonly string[]): Promise<void> {
-  const { values } = parse(args, { file: { type: 'string' } });
-  if (verb === 'new' && values.file !== undefined) usage('usage: orch agent <name> new');
-  if (verb === 'handoff' && !values.file) usage('usage: orch agent <name> handoff --file <h.md|->');
+async function context(target: string, verb: 'compact' | 'new' | 'handoff', file: string | undefined): Promise<void> {
+  if (verb === 'new' && file !== undefined) usage('usage: orch agent <name> new');
+  if (verb === 'handoff' && !file) usage('usage: orch agent <name> handoff --file <h.md|->');
   const owner = await requireOrchestrator();
-  const text = values.file ? (await readInput(values.file)).trim() : '';
+  const text = file ? (await readInput(file)).trim() : '';
   const [epic] = await activeEpics(owner);
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}) }, async () => {
     const term = await owned(target, owner);
@@ -204,7 +204,7 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', args
         const now = await snapshot(term.address);
         const lines = ready(now) ? await screen(now.address) : [];
         if (lines.some((line) => line.includes('Handoff ready. Press Enter to start.'))) preloaded = now;
-        else if (n < 89) await delay(2000);
+        else if (n < 89) await timers.setTimeout(2000);
       }
       if (!preloaded) uncertain(`Pi handoff of ${term.name} has no preloaded prompt`);
       await hc(['keys', preloaded.address, 'enter']);
@@ -224,16 +224,14 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', args
   });
 }
 
-async function interrupt(target: string, args: readonly string[]): Promise<void> {
-  parse(args, {});
+async function interrupt(target: string): Promise<void> {
   const term = await owned(target, await requireOrchestrator());
   if (!live(term)) refused(`${term.name} is ${term.state}`);
   await hc(['interrupt', term.address]);
   console.log(`agent ${term.name}: interrupted`);
 }
 
-async function stop(target: string, args: readonly string[]): Promise<void> {
-  parse(args, {});
+async function stop(target: string): Promise<void> {
   const term = await owned(target, await requireOrchestrator());
   if (live(term)) {
     try { await hc(['kill', term.address]); }
@@ -248,11 +246,10 @@ async function stop(target: string, args: readonly string[]): Promise<void> {
 }
 
 /** herdr-app revives an `orch-context=orch:worker` terminal by address and uses the returned address. */
-async function revive(target: string, args: readonly string[]): Promise<void> {
-  parse(args, {});
+async function revive(target: string): Promise<void> {
   if (!executable('hc')) refused('hc not found on PATH');
   const caller = process.env['HC_TERMINAL_ID'];
-  if (isTerminalId(caller) && await isWorkerTerminal(caller)) refused('role_denied: a worker or reviewer terminal cannot revive agents');
+  if (isTerminalId(caller) && (await callerTerminal(caller)).isWorker) refused('role_denied: a worker or reviewer terminal cannot revive agents');
   const anchor = await maybeTerminal(target) ?? refused('finished orchestrated terminal not found');
   if (anchor.address !== target) refused('revive needs the finished terminal address, not its name');
   const owner = anchor.labels['orch'];
@@ -298,18 +295,71 @@ function refuseReviewerModel(kind: 'pi' | 'copilot'): never {
     : 'model_unverified: Copilot reviewers are unsupported; choose an eligible reviewer');
 }
 
-export async function agent(args: readonly string[]): Promise<void> {
-  const [target, verb, ...rest] = args;
-  if (target === 'models') return models(args.slice(1));
-  if (!target || !verb) usage(`usage: orch agent <name> ${verbs}`);
-  switch (verb) {
-    case 'info': return info(target, rest);
-    case 'read': return read(target, rest);
-    case 'steer': return steer(target, rest);
-    case 'compact': case 'new': case 'handoff': return context(target, verb, rest);
-    case 'interrupt': return interrupt(target, rest);
-    case 'stop': return stop(target, rest);
-    case 'revive': return revive(target, rest);
-    default: usage(`unknown verb: orch agent <name> ${verb} (${verbs})`);
-  }
+const subject = { kind: 'tuple', parameters: [{ placeholder: 'name', brief: 'Agent name or terminal address.', parse: String }] } as const;
+
+// Stricli appends customUsage to its route prefix. Insert the subject before the verb in both help views.
+function subjectFirst<const Flags extends BaseFlags, const Args extends BaseArgs>(suffix: string, spec: CommandBuilderArguments<Flags, Args, CommandContext>) {
+  const command = buildCommand<Flags, Args>({ ...spec, docs: { ...spec.docs, customUsage: [suffix] } });
+  const prefixWithSubject = (prefix: readonly string[]) => [...prefix.slice(0, -1), '<name>', prefix.at(-1)].join(' ');
+  return {
+    ...command,
+    formatUsageLine: args => `${prefixWithSubject(args.prefix)} ${suffix}`.trimEnd(),
+    formatHelp: args => command.formatHelp({ ...args, prefix: [prefixWithSubject(args.prefix)] }).replace(/ \n/, '\n'),
+  } satisfies typeof command;
 }
+
+export const routes = buildRouteMap({
+  docs: { brief: 'Inspect or control an agent terminal.' },
+  routes: {
+    info: subjectFirst('[--json]', {
+      func: info,
+      parameters: { positional: subject, flags: { json: { kind: 'boolean', default: false, brief: 'Print terminal facts as JSON.' } } },
+      docs: { brief: 'Inspect the terminal and its active session.' },
+    }),
+    read: subjectFirst('[--lines <n>]', {
+      func: read,
+      parameters: { positional: subject, flags: { lines: { kind: 'parsed', parse: String, default: '60', placeholder: 'n', brief: 'Read this many lines (maximum = 500).' } } },
+      docs: { brief: 'Read the terminal screen.' },
+    }),
+    steer: subjectFirst('--file <instr.md|-> [--new-context] [--ack <comment-id>]', {
+      func: steer,
+      parameters: { positional: subject, flags: {
+        file: stringFlag('Read instructions from a file or stdin (-).', 'instr.md|-'),
+        newContext: { kind: 'boolean', default: false, brief: 'Deliver instructions for a fresh context.' },
+        ack: stringFlag('Acknowledge a report after confirmed delivery.', 'comment-id'),
+      } },
+      docs: { brief: 'Deliver instructions to an agent.' },
+    }),
+    compact: subjectFirst('[--file <keep.md|->]', {
+      func: (flags: FileFlags, target: string) => context(target, 'compact', flags.file),
+      parameters: { positional: subject, flags: { file: stringFlag('Read one line of keep instructions from a file or stdin (-).', 'keep.md|-') } },
+      docs: { brief: 'Compact the active context.' },
+    }),
+    new: subjectFirst('', {
+      func: (flags: FileFlags, target: string) => context(target, 'new', flags.file),
+      parameters: { positional: subject, flags: { file: { ...stringFlag('Not accepted when starting an empty context.', 'path'), hidden: true } } },
+      docs: { brief: 'Start a fresh context.' },
+    }),
+    handoff: subjectFirst('--file <h.md|->', {
+      func: (flags: FileFlags, target: string) => context(target, 'handoff', flags.file),
+      parameters: { positional: subject, flags: { file: stringFlag('Read handoff instructions from a file or stdin (-).', 'h.md|-') } },
+      docs: { brief: 'Hand context to a fresh agent.' },
+    }),
+    interrupt: subjectFirst('', {
+      func: (_flags: Record<never, never>, target: string) => interrupt(target),
+      parameters: { positional: subject },
+      docs: { brief: 'Interrupt the active turn.' },
+    }),
+    stop: subjectFirst('', {
+      func: (_flags: Record<never, never>, target: string) => stop(target),
+      parameters: { positional: subject },
+      docs: { brief: 'Stop the terminal.' },
+    }),
+    revive: subjectFirst('', {
+      func: (_flags: Record<never, never>, target: string) => revive(target),
+      parameters: { positional: subject },
+      docs: { brief: 'Revive a stopped terminal.' },
+    }),
+    models,
+  },
+});

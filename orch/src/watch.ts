@@ -1,6 +1,6 @@
-import { children, comments, isBeadId, json, object, readBeads } from './bd.ts';
+import { children, comments, isBeadId, json, metadataField, object, readBeads } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { CommandError, sha256 } from './exec.ts';
+import { CommandError, sha256, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, screenActivity, str, maybeTerminal } from './activity.ts';
@@ -8,8 +8,7 @@ import { parseEvent, owningSession } from './events.ts';
 import type { Session } from './events.ts';
 import { byCommentCreation } from './events.ts';
 import { spawn } from 'node:child_process';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { parseArgs } from 'node:util';
+import timers from 'node:timers/promises';
 
 type BeadFact = { readonly id: BeadId; readonly updated_at: string; readonly status: string; readonly comments: number };
 export type TerminalFact = {
@@ -108,7 +107,7 @@ export async function observeBeads(ids: readonly BeadId[], options: {
   };
   if (ids.length) take(await byIds(ids));
   if (session !== undefined) {
-    const parentless = await readBeads([...listing, '--no-parent', '--metadata-field', `session=${session}`], runOptions);
+    const parentless = await readBeads([...listing, '--no-parent', ...metadataField('session', session)], runOptions);
     take(parentless.filter((row) => row.status !== 'closed' && /^r-/.test(row.assignee)));
     // Only tasks/batches with actual descendants need expansion, not unrelated parentless tickets.
     let parents = ids;
@@ -152,7 +151,6 @@ export async function observeBeads(ids: readonly BeadId[], options: {
   }));
 }
 
-const watchUsage = 'usage: orch session watch [--terminal <name>…] [--bead <id>…] [--timeout <dur>] [--after <comment-id>…] [--once]';
 const beadInterval = 10_000;
 const quietInterval = 120_000;
 const settleInterval = 5_000;
@@ -166,7 +164,7 @@ function duration(input: string): number {
   const unit = match?.[2] ?? 's';
   const scale = unit === 'ms' ? 1 : unit === 'm' ? 60_000 : unit === 'h' ? hour : 1_000;
   const ms = Number(match?.[1]) * scale;
-  if (!Number.isSafeInteger(ms) || ms < 1 || ms > timerLimit) throw new CommandError(`Invalid duration: ${input}`);
+  if (!Number.isSafeInteger(ms) || ms < 1 || ms > timerLimit) usage(`Invalid duration: ${input}`);
   return ms;
 }
 
@@ -209,7 +207,7 @@ async function follow(args: readonly string[], notify: () => void, signal: Abort
     });
     signal.throwIfAborted();
     if (performance.now() - started > 10_000) backoff = 250;
-    await sleep(backoff, undefined, { signal });
+    await timers.setTimeout(backoff, undefined, { signal });
     notify();
     backoff = Math.min(backoff * 2, 10_000);
   }
@@ -355,9 +353,9 @@ async function watchFacts(options: {
         const result = checker.check(await observeTerminals(baseline ? caller : undefined, terminals, signal), performance.now());
         if (typeof result !== 'number') return result;
         // Coalesce bursts; screen-only changes are sampled by the quiet/settle clock.
-        await sleep(Math.min(250, result), undefined, { signal });
+        await timers.setTimeout(Math.min(250, result), undefined, { signal });
         try {
-          await sleep(Math.max(0, result - 250), undefined, { signal: AbortSignal.any([wakeEvent, signal]) });
+          await timers.setTimeout(Math.max(0, result - 250), undefined, { signal: AbortSignal.any([wakeEvent, signal]) });
         } catch (error) {
           if (!(error instanceof Error && wakeEvent.aborted && !signal.aborted)) throw error;
         }
@@ -367,14 +365,14 @@ async function watchFacts(options: {
   if (baseline || beads.length) {
     lanes.push((async () => {
       // Recheck after taking the terminal baseline; a report may have arrived while sampling it.
-      if (!baseline) await sleep(beadInterval, undefined, { signal });
+      if (!baseline) await timers.setTimeout(beadInterval, undefined, { signal });
       for (;;) {
         const current = await read();
         const report = reportWake(current);
         if (report) return report;
         const id = changed(prior, current.map(({ fact }) => fact), (fact) => fact.id);
         if (id) return { reason: 'bead', target: id };
-        await sleep(beadInterval, undefined, { signal });
+        await timers.setTimeout(beadInterval, undefined, { signal });
       }
     })());
 
@@ -388,34 +386,38 @@ async function watchFacts(options: {
 }
 
 function terminalArg(value: string) {
-  if (!isTerminalId(value)) throw new CommandError(`Invalid terminal: ${value}`);
+  if (!isTerminalId(value)) usage(`Invalid terminal: ${value}`);
   return value;
 }
 
 function beadArg(value: string) {
-  if (!isBeadId(value)) throw new CommandError(`Invalid bead: ${value}`);
+  if (!isBeadId(value)) usage(`Invalid bead: ${value}`);
   return value;
 }
 
-export async function watch(args: readonly string[]): Promise<void> {
-  const { values } = parseArgs({ args: [...args], options: {
-    help: { type: 'boolean', short: 'h' }, terminal: { type: 'string', multiple: true }, bead: { type: 'string', multiple: true },
-    timeout: { type: 'string' }, after: { type: 'string', multiple: true }, once: { type: 'boolean' },
-  } });
-  if (values.help) { console.log(watchUsage); return; }
-  const terminals = [...new Set(values.terminal?.map(terminalArg))];
-  const beads = [...new Set(values.bead?.map(beadArg))];
-  const after = new Set(values.after);
-  for (const id of after) if (!/^\S+$/.test(id)) throw new CommandError('Invalid --after comment ID', 2);
+type WatchFlags = {
+  readonly terminal: readonly string[];
+  readonly bead: readonly string[];
+  readonly timeout?: string;
+  readonly after: readonly string[];
+  readonly once: boolean;
+};
+
+export async function watch(flags: WatchFlags): Promise<void> {
+  const terminals = [...new Set(flags.terminal.map(terminalArg))];
+  const beads = [...new Set(flags.bead.map(beadArg))];
+  const after = new Set(flags.after);
+  for (const id of after) if (!/^\S+$/.test(id)) usage('Invalid --after comment ID');
   const standalone = terminals.length > 0 || beads.length > 0;
-  const timeout = values.timeout === undefined ? undefined : duration(values.timeout);
+  const rawTimeout = flags.timeout;
+  const timeout = rawTimeout === undefined ? undefined : duration(rawTimeout);
   const raw = process.env['HC_TERMINAL_ID'];
   const caller = isTerminalId(raw) ? raw : undefined;
   if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --terminal/--bead');
-  const wake = await bounded(timeout, `watch timeout after ${values.timeout}`, async (signal) => {
+  const wake = await bounded(timeout, `watch timeout after ${rawTimeout}`, async (signal) => {
     const session = !standalone && caller ? await owningSession(caller) : undefined;
     if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead');
-    return watchFacts({ caller, session, terminals, beads, after, once: values.once ?? false }, signal);
+    return watchFacts({ caller, session, terminals, beads, after, once: flags.once }, signal);
   });
   if (!wake) { process.exitCode = 4; return; }
   console.log(`wake ${wake.reason} ${wake.target}${wake.detail ? ` ${wake.detail}` : ''}`);

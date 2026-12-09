@@ -1,10 +1,11 @@
+import { buildCommand } from '@stricli/core';
 import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
-import { agentName, beadId, parse } from './launch.ts';
-import { addComment, bd, field, json, object, readBeads, show } from './bd.ts';
+import { agentName, beadId } from './launch.ts';
+import { addComment, close, field, json, metadataField, object, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
-import { CommandError, exit, gh, sha256, stateDir, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
+import { CommandError, exit, gh, home, sha256, stateDir, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -13,6 +14,7 @@ import { cleanResources, inside, removeTerm } from './resources.ts';
 import { taskFacts } from './events.ts';
 import type { History } from './events.ts';
 import { closeReviewUnlocked } from './reviewer.ts';
+import { stringFlag } from './flags.ts';
 
 const gitAt=(cwd:string,...args:string[])=>git(args,{cwd}).then(s=>s.trimEnd());
 async function succeeds(effect:Promise<string>, missing=1) {
@@ -130,30 +132,39 @@ async function removeLocalBranch(repo: string, branch: Branch): Promise<boolean>
   if (!await localTipMatches(repo, branch)) return true;
   // Keep Git's checkout guard, and check the pinned OID again while Git holds the ref lock.
   const original = await gitAt(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/reference-transaction');
+  const python = Bun.which('python3') ?? refuse('python3 not found on PATH');
   const hooks = await mkdtemp(join(tmpdir(), 'orch-reap-hooks-'));
   try {
-    await writeFile(join(hooks, 'reference-transaction'), `#!${process.execPath}
-const { spawnSync } = require('node:child_process');
-const { readFileSync, accessSync, constants } = require('node:fs');
-const env = {...process.env, GIT_CONFIG_COUNT: process.env.ORCH_REAP_CONFIG_COUNT};
-delete env.ORCH_REAP_CONFIG_COUNT;
-const phase = process.argv[2], input = readFileSync(0);
-const ref = ${JSON.stringify(ref)}, tip = ${JSON.stringify(branch.tip)};
-if (phase === 'prepared' && input.toString().split('\\n').some(row => row.split(' ')[2] === ref)) {
-  const current = spawnSync('git', ['rev-parse', '--verify', ref], { env, encoding: 'utf8' });
-  if (current.status !== 0 || current.stdout.trim() !== tip) {
-    console.error('local tip changed: ' + ref); process.exit(1);
-  }
-}
-const original = ${JSON.stringify(original)};
-let executable = true;
-try { accessSync(original, constants.X_OK); }
-catch (error) { if (!['ENOENT','ENOTDIR','EACCES'].includes(error.code)) throw error; executable = false; }
-if (executable) {
-  const out = spawnSync(original, [phase], { env, input, stdio: ['pipe', 'inherit', 'inherit'] });
-  if (out.error) throw out.error;
-  process.exit(out.status ?? 1);
-}
+    await writeFile(join(hooks, 'reference-transaction'), `#!${python} -I
+import os
+import subprocess
+import sys
+
+env = os.environ.copy()
+env['GIT_CONFIG_COUNT'] = env.pop('ORCH_REAP_CONFIG_COUNT')
+phase = sys.argv[1]
+input_rows = sys.stdin.buffer.read()
+ref = ${JSON.stringify(ref)}
+tip = ${JSON.stringify(branch.tip)}
+if phase == 'prepared' and any(row.split(b' ')[2:3] == [ref.encode()] for row in input_rows.split(b'\\n')):
+    try:
+        current = subprocess.run(['git', 'rev-parse', '--verify', ref], env=env,
+                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        matches = current.returncode == 0 and current.stdout.strip() == tip.encode()
+    except OSError:
+        matches = False
+    if not matches:
+        print('local tip changed: ' + ref, file=sys.stderr)
+        sys.exit(1)
+
+original = ${JSON.stringify(original)}
+try:
+    os.stat(original)
+except (FileNotFoundError, NotADirectoryError, PermissionError):
+    sys.exit(0)
+if os.access(original, os.X_OK):
+    result = subprocess.run([original, phase], env=env, input=input_rows)
+    sys.exit(result.returncode if result.returncode >= 0 else 1)
 `, { mode: 0o700 });
     const count = Number(process.env['GIT_CONFIG_COUNT'] ?? '0');
     await git(['branch', '-D', '--', branch.name], { cwd: repo, env: { ...process.env,
@@ -236,7 +247,7 @@ async function reapUnlocked({ owner, repo, signal, writing }: Scope, { task, eve
   }
   const entry = await present(path);
   const root = entry ? await realpath(path) : join(await realpath(dirname(path)), basename(path));
-  if (root === '/' || root === await realpath(homedir()) || repo === root) refuse(`refusing to reap ${root}`);
+  if (root === '/' || root === await realpath(home()) || repo === root) refuse(`refusing to reap ${root}`);
   const trees = await worktrees(repo);
   const ref = `refs/heads/${branch}`;
   await gitAt(repo, 'check-ref-format', ref);
@@ -399,10 +410,17 @@ async function reapUnlocked({ owner, repo, signal, writing }: Scope, { task, eve
   await record([...stopped, 'worktree']);
 }
 
-export async function reap(args: readonly string[]) {
-  const {values:v,positionals:p} = parse(args,{full:{type:'string'},'keep-agent':{type:'boolean'},'keep-remote':{type:'boolean'},ported:{type:'string'}},1);
-  if (p.length !== 1 || !p[0] || (v['keep-agent'] ? v.full !== undefined || v.ported !== undefined || v['keep-remote'] : !v.full || (v['keep-remote'] && v.ported !== undefined) || v.ported === '')) usage('usage: orch worker reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>])');
-  await locked(p[0], (scope, facts) => reapUnlocked(scope, facts, {full:v.full, keepRemote:v['keep-remote'], ported:v.ported}));
+export async function reap(flags: {
+  readonly full?: string;
+  readonly keepAgent?: boolean;
+  readonly keepRemote?: boolean;
+  readonly ported?: string;
+}, task: string) {
+  const { full, ported } = flags;
+  // Supplying a keep switch must never authorize deletion, even with an explicit false value.
+  const keepAgent = flags.keepAgent !== undefined, keepRemote = flags.keepRemote !== undefined;
+  if (keepAgent ? full !== undefined || ported !== undefined || keepRemote : !full || (keepRemote && ported !== undefined) || ported === '') usage('usage: orch worker reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>])');
+  await locked(task, (scope, facts) => reapUnlocked(scope, facts, {full, keepRemote, ported}));
 }
 
 async function verifyPr(scope: Scope, task: Bead, url: string) {
@@ -432,12 +450,12 @@ async function verifyPr(scope: Scope, task: Bead, url: string) {
   return {url, sha, head:pr['headRefOid'], target};
 }
 
-export async function settle(args: readonly string[]) {
-  const {values,positionals:p} = parse(args,{result:{type:'string'},file:{type:'string'}},1);
-  const result = values.result ?? '';
-  if (p.length !== 1 || !p[0] || !['succeeded','blocked','failed','uncertain'].includes(result)) usage('usage: settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>]');
-  const evidence = values.file ? await readInput(values.file) : '';
-  await locked(p[0],async (scope, facts) => {
+async function settleTask(flags: { readonly result?: string; readonly file?: string }, id: string) {
+  const result = flags.result ?? '';
+  if (!['succeeded','blocked','failed','uncertain'].includes(result)) usage('usage: settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>]');
+  const file = flags.file;
+  const evidence = file ? await readInput(file) : '';
+  await locked(id,async (scope, facts) => {
     const {task, workers, events, urls} = facts, actor = `o-${scope.owner}`;
     const own = events.filter(e => e.comment.author === actor);
     if (result === 'succeeded') {
@@ -453,7 +471,7 @@ export async function settle(args: readonly string[]) {
         const claimant = task.assignee || actor;
         if (claimant !== actor && !workers.has(claimant)) refuse(`unexpected claimant ${claimant}`);
         scope.writing();
-        await bd(['close',task.id,'--actor',claimant]);
+        await close(task.id,{ actor: claimant });
       }
       for (const parent of task.parents) {
         const batch = await show(parent);
@@ -461,7 +479,7 @@ export async function settle(args: readonly string[]) {
           const children = await readBeads(['list','--parent',parent,'--all','--limit','0']);
           if (children.length && children.every(c=>c.status==='closed')) {
             scope.writing();
-            await bd(['close',parent,'--actor',actor]);
+            await close(parent,{ actor });
           }
         }
       }
@@ -475,7 +493,7 @@ export async function settle(args: readonly string[]) {
       try { await run(); } catch (error) { if (!(error instanceof Error)) throw error; pending.push(`${what}: ${error.message}`); }
     };
     await attempt('reviews',async()=>{
-      const reviews = await readBeads(['list','--metadata-field',`review_task=${task.id}`,'--all','--status','open,in_progress,blocked,closed','--limit','0']);
+      const reviews = await readBeads(['list',...metadataField('review_task',task.id),'--all','--status','open,in_progress,blocked,closed','--limit','0']);
       for (const review of reviews.toSorted((a,b)=>b.created_at.localeCompare(a.created_at))) {
         if (review.status === 'closed' && review.metadata['session'] !== scope.owner) continue;
         await attempt(review.id,()=>closeReviewUnlocked(scope.owner,review.id,scope.signal));
@@ -488,3 +506,15 @@ export async function settle(args: readonly string[]) {
     console.log(`settled ${task.id} result=${result}; ${pending.length ? `cleanup pending:\n${pending.join('\n')}\nrerun: orch task settle ${task.id} --result ${result}` : 'cleanup done'}`);
   });
 }
+
+export const settle = buildCommand({
+  func: settleTask,
+  parameters: {
+    flags: {
+      result: stringFlag('Task result: succeeded, failed, blocked or uncertain.', 'result'),
+      file: stringFlag('Read evidence from a file or stdin (-).', 'path|-'),
+    },
+    positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
+  },
+  docs: { brief: 'Record a task result and clean up its resources.' },
+});

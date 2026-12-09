@@ -1,15 +1,17 @@
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { isBeadId, activeEpics, addComment, bd, beads, children, field, readBeads, show, comments, isBatchOf, isFirstDispatchReady } from './bd.ts';
+import { buildCommand, buildRouteMap } from '@stricli/core';
+import { isBeadId, activeEpics, addComment, bd, beads, children, close, create, dep, field, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
-import { CommandError, sha256, stateDir, executable, run, withLocks, readInput, inline, hostTerminal, requireOrchestrator as sessionRequireOrchestrator, usage } from './exec.ts';
-import { hc, isTerminalId, isWorkerTerminal } from './hc.ts';
+import { CommandError, sha256, stateDir, executable, run, withLocks, hostTerminal, requireOrchestrator as sessionRequireOrchestrator, usage } from './exec.ts';
+import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
 import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { encode, effectiveStatus, maybeTerminal } from './activity.ts';
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent } from './events.ts';
 import { watch } from './watch.ts';
+import { readTextFlag, stringFlag, textFlags } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -66,8 +68,7 @@ const executableHelpers = ['ORCH_REVIEW_DIFF'] as const;
 const readableHelpers = ['ORCH_WORKER_SKILL'] as const;
 const initUsage = 'usage: orch session init <slug> (--mode <flags> | --scoped) [--from <handoff>]';
 
-export async function doctor(args: readonly string[]): Promise<void> {
-  if (args.length) throw new CommandError('usage: orch session doctor');
+async function doctor(): Promise<void> {
   for (const tool of ['bd', 'hc']) {
     if (!executable(tool)) throw new CommandError(`${tool} not found on PATH`);
   }
@@ -92,40 +93,21 @@ export async function doctor(args: readonly string[]): Promise<void> {
   console.log(`orch session doctor: ${version}; hc and helper paths available`);
 }
 
-type InitOptions = {
-  readonly slug: string;
-  readonly mode: string;
+type InitFlags = {
   readonly scoped: boolean;
-  readonly max: string;
-  readonly from: BeadId | undefined;
+  readonly mode?: string;
+  readonly modeFile?: string;
+  readonly from?: string;
 };
 
-function parseInit(args: readonly string[]): InitOptions {
-  const [slug, ...flags] = args;
-  if (!slug || slug.startsWith('-')) throw new CommandError(initUsage);
-  let mode: string | undefined;
-  let scoped = false;
-  let from: BeadId | undefined;
-  for (let i = 0; i < flags.length; i += 1) {
-    switch (flags[i]) {
-      case '--scoped': scoped = true; break;
-      case '--mode': {
-        const value = flags[++i];
-        if (value === undefined) throw new CommandError(initUsage);
-        mode = value.trim() || 'none';
-        break;
-      }
-      case '--from': {
-        const value = flags[++i];
-        if (!isBeadId(value)) throw new CommandError(initUsage);
-        from = value;
-        break;
-      }
-      default: throw new CommandError(initUsage);
-    }
-  }
-  if (scoped === (mode !== undefined)) throw new CommandError(initUsage, 2);
-  mode ??= 'none';
+async function initOptions(flags: InitFlags, slug: string) {
+  const { scoped, mode: rawMode, modeFile, from } = flags;
+  if (rawMode !== undefined && modeFile !== undefined) usage('give --mode or --mode-file, not both');
+  if (modeFile === '') usage('--mode-file requires a path');
+  if (!scoped && rawMode === undefined && modeFile === undefined) usage('orch session init <slug> (--mode <flags> | --scoped)');
+  if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from))) usage(initUsage);
+  if (scoped && (rawMode !== undefined || modeFile !== undefined)) usage(initUsage);
+  const mode = (await readTextFlag('mode', rawMode, modeFile))?.trim() || 'none';
   const words = mode.split(/\s+/);
   if (words.includes('--off')) throw new CommandError('Use orch session off to end orchestration');
   let max = 'none';
@@ -151,7 +133,7 @@ async function pingBeads(): Promise<void> {
 }
 
 async function requireOrchestrator(terminal: TerminalId): Promise<void> {
-  if (await isWorkerTerminal(terminal)) throw new CommandError('orch cannot change sessions from a worker or reviewer terminal');
+  if ((await callerTerminal(terminal)).isWorker) throw new CommandError('orch cannot change sessions from a worker or reviewer terminal');
 }
 
 async function setContextLabel(terminal: TerminalId, label: string, signal: AbortSignal): Promise<void> {
@@ -200,8 +182,9 @@ function handoffActor(bead: Bead): string | undefined {
   return bead.issueType === 'task' && bead.parent === undefined && bead.assignee?.startsWith('h-') ? bead.assignee : undefined;
 }
 
-export async function init(args: readonly string[]): Promise<void> {
-  const options = parseInit(args);
+async function init(flags: InitFlags, slug: string): Promise<void> {
+  await sessionRequireOrchestrator();
+  const options = await initOptions(flags, slug);
   const terminal = hostTerminal();
   const actor = `o-${terminal}`;
   await requireOrchestrator(terminal);
@@ -209,7 +192,7 @@ export async function init(args: readonly string[]): Promise<void> {
   const [pinned] = await activeEpics(terminal);
   await withLocks({ session: terminal, ...(pinned ? { group: { kind: 'epic', id: pinned.id } } : {}) }, async (signal) => {
     if (options.from) {
-      const [handoff] = await beads(['show', '--json', '--', options.from]);
+      const handoff = await show(options.from, 'optional');
       if (!handoff || handoff.status !== 'in_progress' || !handoffActor(handoff)) {
         throw new CommandError(`${options.from} is not an active handoff task`);
       }
@@ -229,16 +212,15 @@ export async function init(args: readonly string[]): Promise<void> {
         throw new CommandError(`no_pr_host: ${source} origin ${origins.join(', ') || 'none'} is not a supported PR host; --watch/--auto need GitHub PRs`);
       }
     }
-    const epic = existing?.id ?? (await bd(['create', '--type', 'epic', '--metadata', JSON.stringify({
+    const epic = existing?.id ?? await create({ type: 'epic', actor, title: options.slug, metadata: {
       repo, session: terminal, source: process.env['ORCH_SOURCE'] ?? '', ...(options.scoped ? { scoped: true } : {}),
-    }), '--actor', actor, '--silent', '--', options.slug])).trim();
-    if (!isBeadId(epic)) throw new CommandError('bd create did not return an epic ID');
+    } });
     if (existing) {
       const scoped = (await show(existing.id)).metadata['scoped'] === true;
-      if (options.scoped && !scoped) await bd(['update', epic, '--set-metadata', 'scoped=true', '--actor', actor]);
-      if (!options.scoped && scoped) await bd(['update', epic, '--unset-metadata', 'scoped', '--actor', actor]);
+      if (options.scoped && !scoped) await update(epic, { actor, set: { scoped: 'true' } });
+      if (!options.scoped && scoped) await update(epic, { actor, unset: ['scoped'] });
     }
-    if (options.from) await bd(['dep', 'add', '--type', 'discovered-from', '--actor', actor, '--', epic, options.from]);
+    if (options.from) await dep.add(epic, options.from, { actor, type: 'discovered-from' });
     const mode = `event=mode flags=${encode(options.mode)} max=${options.max}${options.scoped ? ' scope=scoped' : ''}`;
     await addComment(epic, actor, mode);
     signal.throwIfAborted();
@@ -254,12 +236,12 @@ export async function init(args: readonly string[]): Promise<void> {
 
 async function closeHandoffs(epics: readonly BeadId[]): Promise<void> {
   if (epics.length === 0) return;
-  const sources = await beads(['dep', 'list', '--type', 'discovered-from', '--json', '--', ...epics]);
+  const sources = await dep.list(epics, 'discovered-from');
   for (const { id, status } of sources) {
     if (status === 'closed') continue;
-    const [handoff] = await beads(['show', '--json', '--', id]);
+    const handoff = await show(id, 'optional');
     const actor = handoff && handoffActor(handoff);
-    if (actor && handoff?.status === 'in_progress') await bd(['close', '--actor', actor, '--', id]);
+    if (actor && handoff?.status === 'in_progress') await close(id, { actor });
   }
 }
 
@@ -275,7 +257,7 @@ async function clearSession(terminal: TerminalId, signal: AbortSignal): Promise<
 }
 
 function scopedReviews(epic: BeadId) {
-  return readBeads(['list', '--status', 'open,in_progress,blocked', '--limit', '0', '--metadata-field', `scoped_epic=${epic}`]);
+  return readBeads(['list', '--status', 'open,in_progress,blocked', '--limit', '0', ...metadataField('scoped_epic', epic)]);
 }
 
 export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: BeadId, signal: AbortSignal): Promise<void> {
@@ -285,12 +267,12 @@ export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: Bea
   await clearSession(terminal, signal);
   const actor = `o-${terminal}`;
   await addComment(epic, actor, 'event=mode flags=--off max=none');
-  if ((await children(epic)).every((child) => child.status === 'closed')) await bd(['close', '--actor', actor, '--', epic]);
+  if ((await children(epic)).every((child) => child.status === 'closed')) await close(epic, { actor });
   await rm(offFence(terminal), { force: true });
 }
 
-export async function off(args: readonly string[]): Promise<void> {
-  if (args.length) throw new CommandError('usage: orch session off');
+async function off(): Promise<void> {
+  await sessionRequireOrchestrator();
   const terminal = hostTerminal();
   const actor = `o-${terminal}`;
   await requireOrchestrator(terminal);
@@ -312,9 +294,9 @@ export async function off(args: readonly string[]): Promise<void> {
     await pingBeads();
     if (epic) {
       await addComment(epic.id, actor, 'event=mode flags=--off max=none');
-      if ((await children(epic.id)).every((child) => child.status === 'closed')) await bd(['close', '--actor', actor, '--', epic.id]);
+      if ((await children(epic.id)).every((child) => child.status === 'closed')) await close(epic.id, { actor });
     }
-    const closed = await beads(['list', '--type', 'epic', '--metadata-field', `session=${terminal}`, '--status', 'closed', '--limit', '0', '--brief', '--json']);
+    const closed = await beads(['list', '--type', 'epic', ...metadataField('session', terminal), '--status', 'closed', '--limit', '0', '--brief', '--json']);
     await closeHandoffs(closed.map(({ id }) => id));
     signal.throwIfAborted();
     await rm(offFence(terminal), { force: true });
@@ -481,21 +463,11 @@ async function ready(epic: BeadId): Promise<void> {
   }
 }
 
-export async function status(args: readonly string[]): Promise<void> {
-  let explicit: BeadId | undefined;
-  let mode: '--live' | '--summary' | '--ready' | '--all-sessions' | undefined;
-  for (const arg of args) {
-    if (arg === '--live' || arg === '--summary' || arg === '--ready' || arg === '--all-sessions') {
-      if (mode && mode !== arg) throw new CommandError(statusUsage);
-      mode = arg;
-    } else if (!isBeadId(arg) || explicit) {
-      throw new CommandError(statusUsage);
-    } else {
-      explicit = arg;
-    }
-  }
+const statusModes = ['--live', '--summary', '--ready', '--all-sessions'] as const;
+type StatusMode = typeof statusModes[number];
+
+export async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undefined): Promise<void> {
   if (mode === '--all-sessions') {
-    if (explicit) throw new CommandError(statusUsage);
     let shown = false;
     for (const epic of (await activeEpics()).toSorted(byCreation)) {
       if (!epic.session || existsSync(offFence(epic.session))) continue;
@@ -512,7 +484,7 @@ export async function status(args: readonly string[]): Promise<void> {
   if (!epic) {
     throw new CommandError(process.env['HC_TERMINAL_ID'] ? 'no session epic' : 'no session epic: set ORCH_EPIC or HC_TERMINAL_ID');
   }
-  await bd(['show', '--json', '--', epic]);
+  await show(epic, 'exists');
   if (mode === '--summary') process.stdout.write(`${await summary(epic)}\n`);
   else if (mode === '--ready') await ready(epic);
   else for await (const chunk of table(epic, mode === '--live', { attention: true })) process.stdout.write(chunk);
@@ -570,7 +542,7 @@ async function orchestratorContext(): Promise<string> {
       if (terminal) await invalidateInactiveSession(terminal);
       return '';
     }
-    const [session] = await beads(['show', '--json', '--', epic]);
+    const session = await show(epic, 'optional');
     if (!session) return '';
     const owner = session.session;
     if (owner && existsSync(offFence(owner))) return '';
@@ -624,11 +596,8 @@ async function workerContext(): Promise<string> {
   return `${skill}\n\n${task.replace(/\n+$/, '')}\n${latest ? `\n${latest.replace(/\n+$/, '')}\n` : ''}`;
 }
 
-export async function context(args: readonly string[]): Promise<void> {
-  const role = args[0];
-  if (args.length !== 1 || (role !== 'orchestrator' && role !== 'worker')) {
-    throw new CommandError('usage: orch session context orchestrator|worker');
-  }
+async function context(_flags: Record<never, never>, role: string): Promise<void> {
+  if (role !== 'orchestrator' && role !== 'worker') usage('usage: orch session context orchestrator|worker');
   if (!executable('hc')) throw new CommandError('hc is not on PATH');
   try {
     const text = await (role === 'orchestrator' ? orchestratorContext() : workerContext());
@@ -641,27 +610,64 @@ export async function context(args: readonly string[]): Promise<void> {
   }
 }
 
-export async function session(args: readonly string[]): Promise<void> {
-  const [verb, ...rest] = args;
-  if (verb === 'init') {
-    await sessionRequireOrchestrator();
-    const mode = rest.indexOf('--mode');
-    const file = rest.indexOf('--mode-file');
-    if (mode >= 0 && file >= 0) usage('give --mode or --mode-file, not both');
-    if (file >= 0) {
-      const path = rest[file + 1];
-      if (!path) usage('--mode-file requires a path');
-      return init([...rest.slice(0, file), '--mode', await readInput(path), ...rest.slice(file + 2)]);
-    }
-    if (rest.includes('--scoped')) return init(rest);
-    if (mode < 0 || rest[mode + 1] === undefined) usage('orch session init <slug> (--mode <flags> | --scoped)');
-    inline('mode', rest[mode + 1] ?? '');
-    return init(rest);
-  }
-  if (verb === 'off') { await sessionRequireOrchestrator(); return off(rest); }
-  if (verb === 'doctor') return doctor(rest);
-  if (verb === 'status') return status(rest);
-  if (verb === 'context') return context(rest);
-  if (verb === 'watch') return watch(rest);
-  usage('orch session init|off|status|watch|context|doctor');
-}
+const modeText = textFlags('mode', 'Orchestration mode flags.');
+
+export const routes = buildRouteMap({
+  docs: { brief: 'Manage orchestration sessions.' },
+  routes: {
+    init: buildCommand({
+      func: init,
+      parameters: {
+        positional: { kind: 'tuple', parameters: [{ placeholder: 'slug', brief: 'Name for the session epic.', parse: String }] },
+        flags: {
+          scoped: { kind: 'boolean', default: false, brief: 'Start a temporary scoped session instead of setting a mode.' },
+          mode: { ...modeText.inline, placeholder: 'flags' },
+          modeFile: modeText.file,
+          from: stringFlag('Link an active handoff task.', 'handoff'),
+        },
+      },
+      docs: { brief: 'Activate an orchestration session.' },
+    }),
+    off: buildCommand({ func: off, parameters: {}, docs: { brief: 'End the active orchestration session.' } }),
+    status: buildCommand<{
+      readonly live: boolean; readonly summary: boolean; readonly ready: boolean; readonly allSessions: boolean;
+    }, readonly [string?]>({
+      async func({ live, summary, ready, allSessions }, epic) {
+        const enabled = { '--live': live, '--summary': summary, '--ready': ready, '--all-sessions': allSessions };
+        const modes = statusModes.filter(mode => enabled[mode]);
+        const [mode] = modes;
+        if (modes.length > 1 || (epic !== undefined && (!isBeadId(epic) || mode === '--all-sessions'))) usage(statusUsage);
+        await showStatus(mode, epic);
+      },
+      parameters: {
+        positional: { kind: 'tuple', parameters: [{ placeholder: 'epic', brief: 'Epic to inspect instead of the active one.', parse: String, optional: true }] },
+        flags: {
+          live: { kind: 'boolean', default: false, brief: 'Include live terminal state.' },
+          summary: { kind: 'boolean', default: false, brief: 'Summarize progress and outcomes.' },
+          ready: { kind: 'boolean', default: false, brief: 'List dispatchable tasks.' },
+          allSessions: { kind: 'boolean', default: false, brief: 'Show all active sessions; do not specify an epic.' },
+        },
+      },
+      docs: { brief: 'Inspect session progress and attention items.' },
+    }),
+    watch: buildCommand({
+      func: watch,
+      parameters: {
+        flags: {
+          terminal: { kind: 'parsed', variadic: true, default: [], placeholder: 'name', parse: String, brief: 'Watch this terminal.' },
+          bead: { kind: 'parsed', variadic: true, default: [], placeholder: 'id', parse: String, brief: 'Watch this bead and its assigned terminal.' },
+          timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'duration'),
+          after: { kind: 'parsed', variadic: true, default: [], placeholder: 'comment-id', parse: String, brief: 'Defer this report comment for this invocation.' },
+          once: { kind: 'boolean', default: false, brief: 'Check once without waiting.' },
+        },
+      },
+      docs: { brief: 'Wait for session, terminal or bead activity.' },
+    }),
+    context: buildCommand({
+      func: context,
+      parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'orchestrator|worker', brief: 'Role whose context to restore.', parse: String }] } },
+      docs: { brief: 'Restore context for an orchestrator or worker.' },
+    }),
+    doctor: buildCommand({ func: doctor, parameters: {}, docs: { brief: 'Check required tools and helper paths.' } }),
+  },
+});

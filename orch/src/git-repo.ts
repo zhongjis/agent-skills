@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
+import fs, { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { json, object } from './bd.ts';
 import type { BeadId } from './bd.ts';
-import { CommandError, executable } from './exec.ts';
+import { CommandError, executable, home } from './exec.ts';
 import { refuse as refused } from './activity.ts';
 import { run } from './exec.ts';
 import type { RunOptions } from './exec.ts';
@@ -14,7 +13,7 @@ export function git(args: readonly string[], options?: RunOptions): Promise<stri
 }
 
 export async function present(path: string) {
-  try { return await lstat(path); }
+  try { return await fs.lstat(path); }
   catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
     throw error;
@@ -31,7 +30,7 @@ export async function sourceCheckout(cwd: string): Promise<string> {
 
 /** `~/.herdr/worktrees/<repo>`, outside the source checkout. */
 export async function worktreeRoot(repo: string): Promise<string> {
-  const root = join(await realpath(homedir()), '.herdr', 'worktrees', basename(repo));
+  const root = join(await realpath(home()), '.herdr', 'worktrees', basename(repo));
   const rel = relative(repo, root);
   if (!rel || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))) refused('worktree must be outside the source checkout');
   for (const path of [dirname(dirname(root)), dirname(root), root]) {

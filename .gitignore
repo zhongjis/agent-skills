@@ -1,2 +1,4 @@
 .omo
 .pi/tasks
+orch/node_modules/
+orch/dist/

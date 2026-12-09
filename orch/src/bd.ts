@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CommandError, run } from './exec.ts';
 import type { RunOptions } from './exec.ts';
-import { isTerminalId, hc } from './hc.ts';
+import { callerTerminal, isTerminalId, hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { git } from './git-repo.ts';
 
@@ -21,6 +21,88 @@ export type BeadComment = {
 
 export function bd(args: readonly string[], options?: RunOptions): Promise<string> {
   return run('bd', args, options);
+}
+
+export type MetaKey =
+  | 'base' | 'batch' | 'blocked_question' | 'blocked_reason' | 'branch' | 'checkout_identity'
+  | 'handoff_receipt' | 'handoff_signature' | 'handoff_tab' | 'handoff_terminal' | 'head_sha' | 'key'
+  | 'merged_sha' | 'mode' | 'model' | 'model_id' | 'model_verified'
+  | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo'
+  | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
+  | 'review_head' | 'review_previous' | 'review_round' | 'review_task' | 'reviewer' | 'round'
+  | 'scoped' | 'scoped_epic' | 'session' | 'source' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+
+type Fields = {
+  readonly actor: string;
+  readonly status?: string;
+  readonly title?: string;
+  readonly acceptance?: string;
+  readonly designFile?: string;
+  readonly externalRef?: string;
+  readonly body?: string;
+};
+
+type Update = Fields & {
+  readonly set?: Readonly<Partial<Record<MetaKey, string>>>;
+  readonly unset?: readonly MetaKey[];
+  readonly claim?: boolean;
+  readonly assignee?: string;
+  readonly labels?: string;
+  readonly ifStatus?: string;
+  readonly ifAssignee?: string;
+  readonly description?: string;
+  readonly design?: string;
+};
+
+function flag(name: string, value: string | undefined): readonly string[] {
+  return value === undefined ? [] : [name, value];
+}
+
+export function updateArgs(id: BeadId, change: Update): readonly string[] {
+  return ['update', id, ...flag('--if-status', change.ifStatus), ...flag('--if-assignee', change.ifAssignee),
+    ...(change.claim ? ['--claim'] : []), '--actor', change.actor,
+    ...flag('--status', change.status), ...flag('--assignee', change.assignee), ...flag('--set-labels', change.labels),
+    ...flag('--title', change.title), ...flag('--description', change.description), ...flag('--acceptance', change.acceptance),
+    ...flag('--design', change.design), ...flag('--design-file', change.designFile),
+    ...(change.body === undefined ? [] : ['--body-file', '-', '--allow-empty-description']),
+    ...Object.entries(change.set ?? {}).flatMap(([key, value]) => ['--set-metadata', `${key}=${value}`]),
+    ...(change.unset ?? []).flatMap((key) => ['--unset-metadata', key]), ...flag('--external-ref', change.externalRef)];
+}
+
+export function update(id: BeadId, change: Update, options?: Omit<RunOptions, 'input'>): Promise<string> {
+  return bd(updateArgs(id, change), change.body === undefined ? options : { ...options, input: change.body });
+}
+
+type Close = { readonly actor: string; readonly reason?: string };
+
+export function closeArgs(id: BeadId, options: Close): readonly string[] {
+  return ['close', '--actor', options.actor, ...flag('--reason', options.reason), '--', id];
+}
+
+export function close(id: BeadId, options: Close): Promise<string> {
+  return bd(closeArgs(id, options));
+}
+
+type DepType = 'parent-child' | 'blocks' | 'discovered-from';
+
+export const dep = {
+  add(id: BeadId, target: BeadId, options: { readonly actor: string; readonly type: DepType }): Promise<string> {
+    return bd(['dep', 'add', '--type', options.type, '--actor', options.actor, '--', id, target]);
+  },
+  remove(id: BeadId, target: BeadId, options: { readonly actor: string }): Promise<string> {
+    return bd(['dep', 'remove', id, target, '--actor', options.actor]);
+  },
+  list(ids: readonly BeadId[], type: DepType): Promise<readonly Bead[]> {
+    return beads(['dep', 'list', '--type', type, '--json', '--', ...ids]);
+  },
+};
+
+export function supersede(id: BeadId, replacement: BeadId, options: { readonly actor: string }): Promise<string> {
+  return bd(['supersede', id, '--with', replacement, '--actor', options.actor]);
+}
+
+export function metadataField(key: MetaKey, value: string): readonly [string, string] {
+  return ['--metadata-field', `${key}=${value}`];
 }
 
 export function isBeadId(value: unknown): value is BeadId {
@@ -56,7 +138,7 @@ export function children(epic: BeadId, options?: RunOptions): Promise<readonly B
 }
 
 export function activeEpics(session?: TerminalId): Promise<readonly Bead[]> {
-  return beads(['list', '--type', 'epic', ...(session === undefined ? ['--has-metadata-key', 'session'] : ['--metadata-field', `session=${session}`]), '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
+  return beads(['list', '--type', 'epic', ...(session === undefined ? ['--has-metadata-key', 'session'] : metadataField('session', session)), '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
 }
 
 export async function addComment(id: BeadId, actor: string, text: string): Promise<void> {
@@ -109,14 +191,6 @@ export function isDispatchKey(value: string): boolean {
 export function idList(value: unknown, name: string): readonly BeadId[] {
   if (!Array.isArray(value) || !value.every(isBeadId)) throw new CommandError(`expected bead IDs in ${name}`);
   return [...new Set(value)];
-}
-
-export function jsonArg(args: readonly string[], usage: string): JsonObject {
-  const [option, input] = args;
-  if (args.length !== 2 || option !== '--json' || input === undefined) throw new CommandError(usage);
-  const value = json(input, '--json');
-  if (!object(value)) throw new CommandError('--json expects one JSON object');
-  return value;
 }
 
 type Dependency = { readonly id: BeadId; readonly type: string; readonly status: string };
@@ -200,7 +274,20 @@ export async function beads(args: readonly string[], options?: RunOptions): Prom
   });
 }
 
-export async function show(id: BeadId): Promise<Bead> {
+export function show(id: BeadId): Promise<Bead>;
+export function show(id: BeadId, mode: 'raw'): Promise<string>;
+export function show(id: BeadId, mode: 'exists'): Promise<void>;
+export function show(id: BeadId, mode: 'optional'): Promise<Bead | undefined>;
+export async function show(id: BeadId, mode?: 'raw' | 'exists' | 'optional'): Promise<Bead | string | void> {
+  if (mode === 'raw') return bd(['show', id, '--json']);
+  if (mode === 'exists') {
+    await bd(['show', '--json', '--', id]);
+    return;
+  }
+  if (mode === 'optional') {
+    const [bead] = await beads(['show', '--json', '--', id]);
+    return bead;
+  }
   const [bead] = await readBeads(['show', id]);
   if (bead?.id !== id) throw new CommandError(`bd show did not return ${id}`);
   return bead;
@@ -238,7 +325,7 @@ export function normalizeKey(key: string): string {
 
 const batchRefreshPrefix = 'orch_batch_refresh_';
 
-export function batchRefreshKey(id: BeadId): string {
+export function batchRefreshKey(id: BeadId): `${typeof batchRefreshPrefix}${string}` {
   return `${batchRefreshPrefix}${Buffer.from(id).toString('hex')}`;
 }
 
@@ -263,12 +350,12 @@ export function requireUnclaimed(bead: Bead): void {
 }
 
 export async function caller(): Promise<{ readonly terminal: TerminalId; readonly actor: string; readonly snapshot: JsonObject }> {
-  const terminal = process.env['HC_TERMINAL_ID'];
-  if (!isTerminalId(terminal)) throw new CommandError('needs HC_TERMINAL_ID');
-  const snapshot = json(await hc(['get', terminal, '--json']), 'hc get');
-  if (!object(snapshot) || !object(snapshot['labels'])) throw new CommandError('hc get: cannot verify calling terminal labels');
-  if (Object.hasOwn(snapshot['labels'], 'orch')) throw new CommandError('orch cannot run from a worker or reviewer terminal');
-  return { terminal, actor: `o-${terminal}`, snapshot };
+  const { terminal, actor, snapshot, isWorker } = await callerTerminal().catch((error: unknown) => {
+    if (error instanceof SyntaxError) throw new CommandError('hc get: invalid JSON');
+    throw error;
+  });
+  if (isWorker) throw new CommandError('orch cannot run from a worker or reviewer terminal');
+  return { terminal, actor, snapshot };
 }
 
 export function sessionId(): BeadId {
@@ -325,8 +412,23 @@ export async function inspectParents(bead: Bead, context: { readonly epic: BeadI
   return previousSessions;
 }
 
-export async function createBead(args: readonly string[], body: string): Promise<BeadId> {
-  const id = (await bd(['create', '--silent', '--allow-empty-description', '--body-file', '-', ...args], { input: body })).trim();
-  if (!isBeadId(id)) throw new CommandError('bd create did not return a bead ID');
+type Create = Fields & {
+  readonly title: string;
+  readonly labels?: string;
+  readonly parent?: BeadId;
+  readonly deps?: string;
+  readonly metadata?: Readonly<Partial<Record<MetaKey, unknown>>>;
+} & ({ readonly type: 'epic'; readonly body?: never } | { readonly type?: 'task'; readonly body: string });
+
+export async function create(issue: Create): Promise<BeadId> {
+  const metadata = flag('--metadata', issue.metadata === undefined ? undefined : JSON.stringify(issue.metadata));
+  const args = issue.type === 'epic'
+    ? ['--type', 'epic', ...metadata, '--actor', issue.actor, '--silent', '--', issue.title]
+    : ['--silent', '--allow-empty-description', '--body-file', '-', ...flag('--type', issue.type), ...flag('--parent', issue.parent),
+      '--actor', issue.actor, '--title', issue.title, ...flag('--status', issue.status), ...flag('--labels', issue.labels),
+      ...flag('--acceptance', issue.acceptance), ...flag('--design-file', issue.designFile), ...metadata,
+      ...flag('--deps', issue.deps), ...flag('--external-ref', issue.externalRef)];
+  const id = (await bd(['create', ...args], issue.body === undefined ? undefined : { input: issue.body })).trim();
+  if (!isBeadId(id)) throw new CommandError(`bd create did not return ${issue.type === 'epic' ? 'an epic' : 'a bead'} ID`);
   return id;
 }

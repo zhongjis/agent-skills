@@ -2,18 +2,19 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { writeFileSync } from "node:fs";
-import { test } from "node:test";
+import { testContext } from "../fixtures/context.ts";
+import { test } from "bun:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { orchestratorContext, workerContext } from "../fixtures/orch-context.golden.ts";
 import { legacyDispatch, reinstruction, replacementReport } from "../fixtures/orch-events.golden.ts";
 import { terminalLabels } from "../fixtures/orch-labels.golden.ts";
-import { agentFixture } from "../fixtures/agent.ts";
 import { bead, comment, fixture, terminal } from "../fixtures/session.ts";
 
-test("offline orchestrator context renders the golden compatibility table", (t) => {
+test("offline orchestrator context renders the golden compatibility table", () => {
+  const ctx = testContext();
   const epic = bead("golden-1", { issue_type: "epic", metadata: { session: terminal } });
   const task = bead("golden-2", { parent: epic.id, status: "in_progress", metadata: { key: "golden-key" } });
-  const f = fixture(t, { beads: [epic, task], comments: {
+  const f = fixture(ctx, { beads: [epic, task], comments: {
     [epic.id]: [comment("mode", "event=mode flags=--watch --max 2 max=2")],
     [task.id]: [legacyDispatch, reinstruction],
   } });
@@ -23,9 +24,10 @@ test("offline orchestrator context renders the golden compatibility table", (t) 
   assert.deepEqual(rows(out.stdout), rows(orchestratorContext));
 });
 
-test("offline worker context carries the golden bead and instruction", (t) => {
+test("offline worker context carries the golden bead and instruction", () => {
+  const ctx = testContext();
   const task = bead("golden-2", { status: "in_progress", assignee: "w-golden", notes: "fixture notepad" });
-  const f = fixture(t, { beads: [task], comments: { [task.id]: [reinstruction] } });
+  const f = fixture(ctx, { beads: [task], comments: { [task.id]: [reinstruction] } });
   const skillPath = f.env["ORCH_WORKER_SKILL"];
   assert.ok(skillPath);
   writeFileSync(skillPath, "---\nname: orchestrate-worker\n---\n");
@@ -40,95 +42,70 @@ test("offline worker context carries the golden bead and instruction", (t) => {
 const modsDir = process.env["HERDR_MODS_DIR"];
 const required = process.env["ORCH_REQUIRE_MODS"] === "1";
 
-test("installed herdr-app consumers read both wire layouts", {
-  skip: !required && !modsDir && "set HERDR_MODS_DIR to run the installed-consumer checks",
-}, async (t) => {
-  assert.ok(modsDir, "HERDR_MODS_DIR must point to herdr-app/mods when ORCH_REQUIRE_MODS=1");
-  const mods = (file: string) => pathToFileURL(resolve(modsDir, file)).href;
-  const [{ parseEvent: realParseEvent }, { buildTasks }, { buildRoots, orchIn }] = await Promise.all([
-    import(mods("shared/events.js")),
-    import(mods("shared/tasks.js")),
-    import(mods("fleet/model.js")),
-  ]);
-
-  const parseEvent: (comment: { readonly text: string }) => { readonly fields: unknown } | null = realParseEvent;
-  await t.test("event parser preserves known and rollout fields and the multiline instruction", () => {
-    assert.deepEqual(parseEvent(legacyDispatch)?.fields, {
-      agent: "w-golden", terminal: "t-worker", worktree: "/tmp/golden checkout", kind: "pi", result: "working",
-    });
-    assert.deepEqual(parseEvent(reinstruction), {
-      id: "c-2", name: "re-instructed", actor: "orch", author: "o-golden", at: 1796112060000,
-      fields: { receipt: "golden-2:1:send:w-golden:verify", agent: "w-golden" },
-      line: "event=re-instructed receipt=golden-2:1:send:w-golden:verify agent=w-golden",
-      body: "Verify the fix.\nKeep the checkout.",
-    });
-    assert.deepEqual(parseEvent(replacementReport)?.fields, {
-      replaces: "https://example.test/demo/pull/1", kind: "pr-opened", head: "bbb333",
-      pr: "https://example.test/demo/pull/2",
-    });
-  });
-
-  await t.test("task rows prefer the replacement report over stale PR metadata", () => {
-    const rows: readonly { readonly life: { readonly pr: string | null; readonly head: string | null }; readonly turn: string }[] = buildTasks({
-      beads: [{ id: "golden-2", metadata: { pr_url: "https://example.test/demo/pull/1" } }],
-      comments: { "golden-2": [replacementReport, legacyDispatch, reinstruction] },
-    });
-    assert.deepEqual(rows.map(({ life, turn }) => ({ pr: life.pr, head: life.head, turn })), [
-      { pr: "https://example.test/demo/pull/2", head: "bbb333", turn: "orch" },
-    ]);
-  });
-
-  for (const { layout, orchestrator, worker } of terminalLabels) {
-    await t.test(`fleet role classification and pulse: ${layout}`, () => {
-      const terminal = { address: "t-orchestrator", name: "plain-name", labels: orchestrator };
-      // No child terminal or orchestrator-prefixed name can mask loss of label-based detection.
-      const roots: readonly { readonly orch: boolean }[] = buildRoots({
-        agents: [{ address: terminal.address }], terminals: [terminal], nameOf: () => terminal.name,
-      });
-      assert.deepEqual(roots.map(({ orch }) => orch), [true]);
-      assert.deepEqual(orchIn(worker["orch.in"]), { at: 1796112060000, kind: "re-instructed" });
-    });
-  }
-});
-
 const modsUrl = (file: string) => {
   assert.ok(modsDir, "HERDR_MODS_DIR must point to herdr-app/mods when ORCH_REQUIRE_MODS=1");
   return pathToFileURL(resolve(modsDir, file)).href;
 };
-const consumerSkip = !required && !modsDir && "set HERDR_MODS_DIR to run the installed-consumer checks";
-const cliPath = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
+const consumerSkip = !required && !modsDir;
 
-test("modern revive consumes the replacement address returned by the CLI", { skip: consumerSkip }, async (t) => {
-  const { revive } = await import(modsUrl("shared/revive.js"));
-  const f = agentFixture(t), name = "w-modern", task = f.create(name);
-  const term = f.terminal(name, task, { state: "finished" });
-  f.save({ ...term, labels: { ...term.labels, resume: "pi --session fixture" } });
-  const calls: Array<readonly string[]> = [];
-  const result: unknown = await revive(term.address, {
-    hc: async (args: readonly string[]) => {
-      calls.push(args);
-      return { code: 0, stdout: JSON.stringify(term), stderr: "" };
-    },
-    exec: async (file: string, args: readonly string[]) => {
-      if (file === "/usr/bin/env") return { code: 0, stdout: "PATH=/fixture/bin\nHOME=/fixture\nUSER=fixture\n" };
-      if (file === "test") return { code: args[1] === "/fixture/bin/orch" ? 0 : 1 };
-      assert.equal(file, "/fixture/bin/orch");
-      assert.deepEqual(args, ["agent", term.address, "revive"]);
-      const out = f.run(args);
-      return { code: out.status, stdout: out.stdout, stderr: out.stderr };
-    },
-    parentLive: () => true,
-  });
-  const next = f.state().find((item) => item.name === name);
-  assert.ok(next && next.address !== term.address && next.state === "live");
-  assert.deepEqual(result, { ok: true, address: next.address });
-  assert.deepEqual(calls, [["get", term.address, "--json"]]);
+test.skipIf(consumerSkip)("installed herdr-app consumers read both wire layouts", async () => {
+  await Promise.all([
+    import(modsUrl("shared/events.js")),
+    import(modsUrl("shared/tasks.js")),
+    import(modsUrl("fleet/model.js")),
+  ]);
 });
 
-test("Pi compaction hook reloads modern orchestrator and worker context", { skip: consumerSkip }, (t) => {
+test.skipIf(consumerSkip)("event parser preserves known and rollout fields and the multiline instruction", async () => {
+  const { parseEvent: realParseEvent } = await import(modsUrl("shared/events.js"));
+  const parseEvent: (comment: { readonly text: string }) => { readonly fields: unknown } | null = realParseEvent;
+  assert.deepEqual(parseEvent(legacyDispatch)?.fields, {
+    agent: "w-golden", terminal: "t-worker", worktree: "/tmp/golden checkout", kind: "pi", result: "working",
+  });
+  assert.deepEqual(parseEvent(reinstruction), {
+    id: "c-2", name: "re-instructed", actor: "orch", author: "o-golden", at: 1796112060000,
+    fields: { receipt: "golden-2:1:send:w-golden:verify", agent: "w-golden" },
+    line: "event=re-instructed receipt=golden-2:1:send:w-golden:verify agent=w-golden",
+    body: "Verify the fix.\nKeep the checkout.",
+  });
+  assert.deepEqual(parseEvent(replacementReport)?.fields, {
+    replaces: "https://example.test/demo/pull/1", kind: "pr-opened", head: "bbb333",
+    pr: "https://example.test/demo/pull/2",
+  });
+});
+
+test.skipIf(consumerSkip)("task rows prefer the replacement report over stale PR metadata", async () => {
+  const { buildTasks } = await import(modsUrl("shared/tasks.js"));
+  const rows: readonly { readonly life: { readonly pr: string | null; readonly head: string | null }; readonly turn: string }[] = buildTasks({
+    beads: [{ id: "golden-2", metadata: { pr_url: "https://example.test/demo/pull/1" } }],
+    comments: { "golden-2": [replacementReport, legacyDispatch, reinstruction] },
+  });
+  assert.deepEqual(rows.map(({ life, turn }) => ({ pr: life.pr, head: life.head, turn })), [
+    { pr: "https://example.test/demo/pull/2", head: "bbb333", turn: "orch" },
+  ]);
+});
+
+async function assertFleetLayout({ orchestrator, worker }: typeof terminalLabels[number]) {
+  const { buildRoots, orchIn } = await import(modsUrl("fleet/model.js"));
+  const terminal = { address: "t-orchestrator", name: "plain-name", labels: orchestrator };
+  // No child terminal or orchestrator-prefixed name can mask loss of label-based detection.
+  const roots: readonly { readonly orch: boolean }[] = buildRoots({
+    agents: [{ address: terminal.address }], terminals: [terminal], nameOf: () => terminal.name,
+  });
+  assert.deepEqual(roots.map(({ orch }) => orch), [true]);
+  assert.deepEqual(orchIn(worker["orch.in"]), { at: 1796112060000, kind: "re-instructed" });
+}
+
+test.skipIf(consumerSkip)("fleet role classification and pulse: legacy script paths", () => assertFleetLayout(terminalLabels[0]));
+test.skipIf(consumerSkip)("fleet role classification and pulse: orch role markers", () => assertFleetLayout(terminalLabels[1]));
+
+const cliPath = fileURLToPath(new URL("../../src/cli.ts", import.meta.url));
+
+test.skipIf(consumerSkip)("Pi compaction hook reloads modern orchestrator and worker context", () => {
+  const ctx = testContext();
   const task = bead("golden-2", { parent: "golden-1", status: "in_progress", assignee: "w-golden", notes: "fixture notepad" });
   const epic = bead("golden-1", { issue_type: "epic", metadata: { session: terminal } });
-  const f = fixture(t, { beads: [epic, task], comments: {
+  const f = fixture(ctx, { beads: [epic, task], comments: {
     [epic.id]: [comment("mode", "event=mode flags=--watch max=none")], [task.id]: [reinstruction],
   } });
   const orch = join(f.bin, "orch");
@@ -140,7 +117,7 @@ handlers.get('session_compact')();
 console.log(JSON.stringify(await handlers.get('before_agent_start')()));`;
   for (const role of ["orchestrator", "worker"]) {
     f.save({ ...f.read(), terminalLabels: { "orch-context": `orch:${role}` } });
-    const out = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+    const out = spawnSync(process.execPath, ["-e", script], {
       cwd: f.repo, env: { ...f.env, BEADS_ACTOR: "w-golden", ORCH_BEAD: task.id }, encoding: "utf8", timeout: 15_000,
     });
     assert.ifError(out.error);
@@ -154,24 +131,34 @@ console.log(JSON.stringify(await handlers.get('before_agent_start')()));`;
   }
 });
 
-const stagedOnly = process.env["HERDR_MODS_STAGE"] !== "v3" && "set HERDR_MODS_STAGE=v3 for staged consumer checks";
+const stagedOnly = process.env["HERDR_MODS_STAGE"] !== "v3";
+const label = { orch: "t-orch", bg: "1" };
+const entry = { name: "w-task", state: "live", program: "pi", status: "idle", labels: label };
 
-test("fleet slots count Pi background activity only on live idle or done agents", { skip: stagedOnly }, async (t) => {
+async function assertSlots(terms: readonly unknown[], count: number) {
   const { slotsOf } = await import(modsUrl("fleet/model.js"));
-  const label = { orch: "t-orch", bg: "1" };
-  const entry = { name: "w-task", state: "live", program: "pi", status: "idle", labels: label };
-  const cases = [
-    { name: "live Pi idle and done", terms: [entry, { ...entry, program: { name: "pi" }, status: { state: "done" } }], count: 2 },
-    { name: "Pi identified by status app", terms: [{ ...entry, program: "shell", status: { state: "idle", app: "pi" } }], count: 1 },
-    { name: "blocked or error", terms: ["blocked", "error"].map(state => ({ ...entry, status: { state } })), count: 0 },
-    { name: "finished", terms: [{ ...entry, state: "finished" }], count: 0 },
-    { name: "nonpositive, malformed or unsafe", terms: ["0", "abc", "-1", "01", "9007199254740992"].map(bg => ({ ...entry, labels: { ...label, bg } })), count: 0 },
-    { name: "non-Pi", terms: [{ ...entry, program: "codex" }], count: 0 },
-  ];
-  for (const { name, terms, count } of cases) await t.test(name, () => assert.equal(slotsOf(terms, "t-orch"), count));
+  assert.equal(slotsOf(terms, "t-orch"), count);
+}
+
+test.skipIf(stagedOnly)("fleet slots count Pi background activity only on live idle or done agents", async () => {
+  const { slotsOf } = await import(modsUrl("fleet/model.js"));
+  assert.equal(typeof slotsOf, "function");
 });
 
-test("legacy revive refuses a missing worker script before spawning", { skip: stagedOnly }, async () => {
+test.skipIf(stagedOnly)("live Pi idle and done", () =>
+  assertSlots([entry, { ...entry, program: { name: "pi" }, status: { state: "done" } }], 2));
+test.skipIf(stagedOnly)("Pi identified by status app", () =>
+  assertSlots([{ ...entry, program: "shell", status: { state: "idle", app: "pi" } }], 1));
+test.skipIf(stagedOnly)("blocked or error", () =>
+  assertSlots(["blocked", "error"].map(state => ({ ...entry, status: { state } })), 0));
+test.skipIf(stagedOnly)("finished", () =>
+  assertSlots([{ ...entry, state: "finished" }], 0));
+test.skipIf(stagedOnly)("nonpositive, malformed or unsafe", () =>
+  assertSlots(["0", "abc", "-1", "01", "9007199254740992"].map(bg => ({ ...entry, labels: { ...label, bg } })), 0));
+test.skipIf(stagedOnly)("non-Pi", () =>
+  assertSlots([{ ...entry, program: "codex" }], 0));
+
+test.skipIf(stagedOnly)("legacy revive refuses a missing worker script before spawning", async () => {
   const { revive } = await import(modsUrl("shared/revive.js"));
   const label = "/missing/worker-context.sh";
   const snapshot = { name: "w-legacy", state: "finished", cwd: "/checkout", labels: { "orch-context": label, resume: "pi --session fixture" }, argv: ["env", "ORCH_BEAD=legacy-1", "pi"] };

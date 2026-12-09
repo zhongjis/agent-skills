@@ -1,13 +1,14 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { parseArgs } from 'node:util';
+import timers from 'node:timers/promises';
+import { buildCommand } from '@stricli/core';
 import { isBeadId, object } from './bd.ts';
 import { taskFacts } from './events.ts';
-import { CommandError, gh, sha256 } from './exec.ts';
+import { CommandError, gh, home, sha256, usage } from './exec.ts';
+import { stringFlag } from './flags.ts';
+import { tryLockFd } from './lock.ts';
 
 const BOT_WINDOW = 900;
 const STALE_STATE_SECONDS = 6 * 3600;
@@ -21,7 +22,8 @@ const ONCE_EXIT = { ready: 0, merged: 0, blocked: 1, closed: 1, bot_timeout: 3, 
 type Bot = typeof BOTS[number];
 type BotStatus = 'pending' | 'done' | 'skipped';
 type Bucket = keyof typeof RANK;
-type Until = 'green' | 'ready' | 'any-change';
+const conditions = ['green', 'ready', 'any-change'] as const;
+type Until = typeof conditions[number];
 type Mode = { readonly once: true } | { readonly once: false; readonly until: Until; readonly interval: number };
 type Target = { readonly repo: string; readonly number: number };
 type Json = Readonly<Record<string, unknown>>;
@@ -89,7 +91,7 @@ function repoArgs(repo: string): readonly string[] {
   return ['-f', `owner=${owner}`, '-f', `name=${name}`];
 }
 function targetLabel({ repo, number }: Target): string { return `${repo}#${number}`; }
-function stateRoot(): string { return join(homedir(), '.local', 'state', 'pr-wait'); }
+function stateRoot(): string { return join(home(), '.local', 'state', 'pr-wait'); }
 function stem({ repo, number }: Target): string { return join(stateRoot(), `${repo.replace('/', '__')}__${number}`); }
 function fsError(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;
@@ -106,43 +108,31 @@ async function github(args: readonly string[]): Promise<string> {
       if (!transient || attempt === 4) throw new WaitError(message, transient);
       const seconds = 2 ** (attempt + 1);
       log(`gh ${args.slice(0, 2).join(' ')}: ${message}; retry in ${seconds}s`);
-      await delay(seconds * 1000);
+      await timers.setTimeout(seconds * 1000);
     }
   }
 }
 
-function options(args: readonly string[]) {
-  let parsed;
-  try {
-    parsed = parseArgs({ args: [...args], allowPositionals: true, options: {
-      once: { type: 'boolean' }, json: { type: 'boolean' }, repo: { type: 'string' },
-      until: { type: 'string' }, interval: { type: 'string' },
-    } });
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-    throw new WaitError(error.message);
+type WaitFlags = {
+  readonly once: boolean;
+  readonly json: boolean;
+  readonly repo?: string;
+  readonly until?: Until;
+  readonly interval?: number;
+};
+
+function intervalSeconds(input: string): number {
+  const seconds = Number(input);
+  if (!/^[+-]?\d+$/.test(input) || !Number.isSafeInteger(seconds) || seconds > 2_147_483) {
+    usage('--interval must be an integer number of seconds');
   }
-  const { positionals: [raw, ...extra], values } = parsed;
-  if (extra.length) throw new WaitError('expected one PR number, URL or task ID');
-  const once = values.once === true;
-  if (once !== (values.json === true)) throw new WaitError('--once and --json must be used together');
-  const until = values.until ?? 'ready';
-  const interval = values.interval ?? '20';
-  if (once && (values.until !== undefined || values.interval !== undefined)) {
-    throw new WaitError('--until and --interval apply only to watch mode');
-  }
-  if (until !== 'green' && until !== 'ready' && until !== 'any-change') throw new WaitError('expected --until green, ready or any-change');
-  if (!/^[+-]?\d+$/.test(interval) || !Number.isSafeInteger(Number(interval)) || Number(interval) > 2_147_483) {
-    throw new WaitError('--interval must be an integer number of seconds');
-  }
-  const mode: Mode = once ? { once } : { once, until, interval: Math.max(5, Number(interval)) };
-  return { raw, repo: values.repo, mode };
+  return Math.max(5, seconds);
 }
 
 const PR_URL = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
-async function resolveTarget(raw: string | undefined, givenRepo: string | undefined): Promise<Target> {
-  const input = raw?.trim();
+async function resolveTarget(raw: string, givenRepo: string | undefined): Promise<Target> {
+  const input = raw.trim();
   if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: pr-wait <pr> [--repo owner/name]');
   let url = PR_URL.exec(input);
   let spelling = /^#?(\d+)$/.exec(input)?.[1] ?? url?.[2];
@@ -182,34 +172,21 @@ async function resolveTarget(raw: string | undefined, givenRepo: string | undefi
   return { repo, number };
 }
 
-// flock is attached to the open file description. The helper locks inherited fd 3,
-// then exits; Node's original fd keeps that same inode locked until close or exit.
-const FLOCK = `
-import fcntl, os, sys
-try:
-    fcntl.flock(3, fcntl.LOCK_EX | fcntl.LOCK_NB)
-except BlockingIOError:
-    print(os.read(3, 4096).decode().strip() or 'unknown')
-    sys.exit(2)
-os.ftruncate(3, 0)
-os.write(3, sys.argv[1].encode())
-`;
 async function withWatcherLock(target: Target, watch: () => Promise<void>): Promise<void> {
   await mkdir(stateRoot(), { recursive: true });
   // Open without truncation: the current holder's PID is part of the protocol.
   const handle = await open(`${stem(target)}.lock`, 'a+', 0o600);
   try {
-    const acquired = spawnSync('python3', ['-I', '-c', FLOCK, String(process.pid)], {
-      stdio: ['ignore', 'pipe', 'pipe', handle.fd], encoding: 'utf8',
-    });
-    if (acquired.error) throw acquired.error;
-    if (acquired.status === 2) {
-      const pid = acquired.stdout.trim();
-      throw new WaitError(`pid ${pid} already watches ${targetLabel(target)}, so this watcher exits to avoid duplicate events. ` +
-        'Under an orchestrator, only the orchestrator watches a PR; a worker ends its turn instead. ' +
-        `If no events reach you from it, run \`kill ${pid}\` and start again.`);
+    const result = tryLockFd(handle.fd, process.pid);
+    switch (result.kind) {
+      case 'acquired': break;
+      case 'held':
+        throw new WaitError(`pid ${result.holder} already watches ${targetLabel(target)}, so this watcher exits to avoid duplicate events. ` +
+          'Under an orchestrator, only the orchestrator watches a PR; a worker ends its turn instead. ' +
+          `If no events reach you from it, run \`kill ${result.holder}\` and start again.`);
+      case 'failed': throw new WaitError(`could not lock ${targetLabel(target)}: ${result.reason}`);
+      default: throw new Error(`unhandled lock result: ${result satisfies never}`);
     }
-    if (acquired.status !== 0) throw new WaitError(`could not lock ${targetLabel(target)}: ${acquired.stderr.trim() || acquired.signal}`);
     await watch();
   } finally {
     await handle.close();
@@ -827,13 +804,15 @@ class Watcher {
           return 1;
         }
       }
-      await delay(interval * 1000);
+      await timers.setTimeout(interval * 1000);
     }
   }
 }
 
-export async function prWait(args: readonly string[]): Promise<void> {
-  const { raw, repo, mode } = options(args);
+async function prWait({ once, json, repo, until, interval }: WaitFlags, raw: string): Promise<void> {
+  if (once !== json) usage('--once and --json must be used together');
+  if (once && (until !== undefined || interval !== undefined)) usage('--until and --interval apply only to watch mode');
+  const mode: Mode = once ? { once } : { once, until: until ?? 'ready', interval: interval ?? 20 };
   try {
     const target = await resolveTarget(raw, repo);
     if (mode.once) {
@@ -862,3 +841,18 @@ export async function prWait(args: readonly string[]): Promise<void> {
     process.exitCode = 2;
   }
 }
+
+export const wait = buildCommand({
+  func: prWait,
+  parameters: {
+    positional: { kind: 'tuple', parameters: [{ placeholder: 'pr-or-task', brief: 'PR number, URL or task ID.', parse: String }] },
+    flags: {
+      repo: stringFlag('GitHub repository for a PR number.', 'owner/name'),
+      until: { kind: 'enum', values: conditions, optional: true, brief: 'Watch condition (default = ready).' },
+      interval: { kind: 'parsed', parse: intervalSeconds, optional: true, placeholder: 'sec', brief: 'Polling seconds (default = 20, minimum = 5).' },
+      once: { kind: 'boolean', withNegated: false, default: false, brief: 'Read one snapshot; requires --json.' },
+      json: { kind: 'boolean', withNegated: false, default: false, brief: 'Print the snapshot as JSON; requires --once.' },
+    },
+  },
+  docs: { brief: 'Watch a pull request or read a single snapshot.' },
+});

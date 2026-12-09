@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import timers from 'node:timers/promises';
+import { testContext } from '../fixtures/context.ts';
+import { test } from 'bun:test';
 import { TerminalWatch } from '../../src/watch.ts';
 import { isTerminalId } from '../../src/hc.ts';
-import { bead, comment, fixture, terminal } from '../fixtures/session.ts';
+import { bead, comment, fixture, sessionFixture, terminal } from '../fixtures/session.ts';
 
 const address = 't-worker';
 if (!isTerminalId(address)) throw new Error('invalid fixture address');
@@ -58,8 +60,9 @@ test('watch wakes after fifteen quiet minutes and resets on activity', () => {
   assert.notEqual(typeof result, 'number'); if (typeof result !== 'number') assert.equal(result.reason, 'quiet');
   assert.equal(typeof w.check(observation('working', 'new screen'), 900001), 'number');
 });
-for (const stream of ['event', 'eof']) test(`watch standalone hc ${stream} wakes without epic or cursor`, t => {
-  const f = fixture(t);
+for (const stream of ['event', 'eof']) test(`watch standalone hc ${stream} wakes without epic or cursor`, () => {
+  const ctx = testContext();
+  const f = fixture(ctx);
   const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
   writeFileSync(join(f.bin, 'hc'), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
   const worker = { address, name: 'worker', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: {}, screen: 'working' };
@@ -70,8 +73,9 @@ for (const stream of ['event', 'eof']) test(`watch standalone hc ${stream} wakes
   assert.equal(existsSync(join(f.dir, 'state', 't-orch', 'cursor.json')), false);
 });
 
-test('watch ignores a review note and wakes on the next report comment', t => {
-  const f = fixture(t);
+test('watch ignores a review note and wakes on the next report comment', () => {
+  const ctx = testContext();
+  const f = fixture(ctx);
   const env = bdHcTools(f);
   const review = bead('review', { assignee: 'r-review', status: 'in_progress', metadata: { session: terminal, review_head: head } });
   const state = f.env['ORCH_FIXTURE'] ?? '';
@@ -84,20 +88,29 @@ test('watch ignores a review note and wakes on the next report comment', t => {
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).comments.review.at(-1).id, 'report');
 });
 
-function bdHcTools(f: ReturnType<typeof fixture>) {
+function bdHcTools(f: ReturnType<typeof fixture>, fastSettle = false) {
   const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
   for (const program of ['hc', 'bd']) writeFileSync(join(f.bin, program), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
   const clock = join(f.dir, 'watch-clock.mjs');
   writeFileSync(clock, `import timers from 'node:timers/promises';
-import { syncBuiltinESMExports } from 'node:module';
 const sleep = timers.setTimeout;
-timers.setTimeout = (ms, ...args) => sleep(ms === 10000 || ms === 60000 ? 1 : ms, ...args);
-syncBuiltinESMExports();`);
-  return { NODE_OPTIONS: `--import=${clock}` };
+const now = performance.now.bind(performance);
+let elapsed = 0;
+if (${fastSettle}) performance.now = () => now() + elapsed;
+timers.setTimeout = async (ms, ...args) => {
+  if (${fastSettle} && (ms === 250 || ms === 4750)) {
+    const result = await sleep(1, ...args);
+    elapsed += ms;
+    return result;
+  }
+  return sleep(ms === 10000 || ms === 60000 ? 1 : ms, ...args);
+};`);
+  return { BUN_OPTIONS: `--preload=${clock}` };
 }
 
-test('watch ignores a task note and wakes on the next report comment', t => {
-  const f = fixture(t);
+test('watch ignores a task note and wakes on the next report comment', () => {
+  const ctx = testContext();
+  const f = fixture(ctx);
   const env = bdHcTools(f);
   const task = bead('task', { parent: 'epic', assignee: 'w-task', status: 'in_progress' });
   const state = f.env['ORCH_FIXTURE'] ?? '';
@@ -110,94 +123,89 @@ test('watch ignores a task note and wakes on the next report comment', t => {
   assert.equal(JSON.parse(readFileSync(state, 'utf8')).comments.task.at(-1).id, 'report');
 });
 
-test('watch reports unread assigned-actor IDs before taking the terminal baseline', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+test('watch reports unread assigned-actor IDs before taking the terminal baseline', async () => {
+  const ctx = testContext();
   const task = bead('task', { parent: sessionEpic.id, assignee: 'w-task', status: 'in_progress' });
   const worker = { address, name: 'w-task', state: 'live', labels: { orch: terminal } };
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [worker], beads: [sessionEpic, task], comments: {
+  const f = sessionFixture(ctx, { terminals: [worker], beads: [sessionEpic, task], comments: {
     epic: [watchMode], task: [report('1', 'w-other'), report('2', 'w-task')],
-  } }));
-  const out = f.run(['session', 'watch', '--timeout', '5s'], { ...env, ORCH_FIXTURE_STALL: '1' });
+  } });
+  const out = await f.run(['session', 'watch', '--timeout', '5s'], { ORCH_FIXTURE_STALL: '1' });
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=2 kind=done head=${head}\n`, stderr: '' });
 });
 
-test('watch honors only subsequent acknowledgements from the owner on the same bead', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+test('watch honors only subsequent acknowledgements from the owner on the same bead', async () => {
+  const ctx = testContext();
   const batch = bead('batch', { parent: sessionEpic.id });
   const task = bead('task', { parent: batch.id, assignee: 'w-task', status: 'in_progress' });
   const peer = bead('peer', { parent: sessionEpic.id, assignee: 'w-peer', status: 'in_progress' });
   const url = 'https://github.com/fixture/repo/pull/7';
   const split = 'https://github.com/fixture/repo/pull/8';
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [], beads: [sessionEpic, batch, task, peer], comments: {
+  const f = sessionFixture(ctx, { terminals: [], beads: [sessionEpic, batch, task, peer], comments: {
     task: [report('1', 'w-task', `kind=pr-opened pr=${url}`), comment('2', 'event=acked report=1'),
       comment('3', `event=merged head=${head} pr=${split}`), comment('4', 'event=acked report=5'),
       report('5', 'w-task', `kind=pushed pr=${split}`), { ...comment('6', 'event=acked report=5'), author: 'o-t-other' },
       comment('7', 'event=re-instructed ack=5')],
     peer: [comment('8', 'event=acked report=5')],
-  } }));
-  const out = f.run(['session', 'watch', '--bead', task.id, '--bead', peer.id, '--once'], { ...env, HC_TERMINAL_ID: 't-unrelated' });
+  } });
+  const out = await f.run(['session', 'watch', '--bead', task.id, '--bead', peer.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=5 kind=pushed head=${head} pr=${split}\n`, stderr: '' });
 });
 
-test('watch resolves the owner through a parent-child dependency without a parent field', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+test('watch resolves the owner through a parent-child dependency without a parent field', async () => {
+  const ctx = testContext();
   const task = bead('task', { assignee: 'w-task', status: 'in_progress', dependencies: [{ id: sessionEpic.id, dependency_type: 'parent-child' }] });
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [], beads: [sessionEpic, task], comments: {
+  const f = sessionFixture(ctx, { terminals: [], beads: [sessionEpic, task], comments: {
     task: [report('1', 'w-task'), comment('2', 'event=acked report=1')],
-  } }));
-  const out = f.run(['session', 'watch', '--bead', task.id, '--once'], { ...env, HC_TERMINAL_ID: 't-unrelated' });
+  } });
+  const out = await f.run(['session', 'watch', '--bead', task.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
   assert.equal(out.status, 4, out.stdout || out.stderr);
 });
 
-test('watch refuses malformed owner metadata rather than trusting the caller to acknowledge a report', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+test('watch refuses malformed owner metadata rather than trusting the caller to acknowledge a report', async () => {
+  const ctx = testContext();
   const parent = bead('parent', { metadata: { session: ['t-owner'] } });
   const task = bead('task', { parent: parent.id, assignee: 'w-task', status: 'in_progress' });
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [], beads: [parent, task], comments: {
+  const f = sessionFixture(ctx, { terminals: [], beads: [parent, task], comments: {
     task: [report('1', 'w-task'), comment('2', 'event=acked report=1')],
-  } }));
-  const out = f.run(['session', 'watch', '--bead', task.id, '--once'], env);
+  } });
+  const out = await f.run(['session', 'watch', '--bead', task.id, '--once']);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, '');
   assert.match(out.stderr, /invalid session on parent/);
 });
 
-test('watch --after defers exact reports only for that invocation', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+test('watch --after defers exact reports only for that invocation', async () => {
+  const ctx = testContext();
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [], beads: [task], comments: {
+  const f = sessionFixture(ctx, { terminals: [], beads: [task], comments: {
     task: [report('1', 'w-task'), report('2', 'w-task'), report('3', 'w-task')],
-  } }));
+  } });
   const args = ['session', 'watch', '--bead', task.id, '--once'];
-  const deferred = f.run([...args, '--after', '2', '--after', '1'], env);
+  const deferred = await f.run([...args, '--after', '2', '--after', '1']);
   assert.deepEqual(deferred, { status: 0, stdout: `wake report task comment=3 kind=done head=${head}\n`, stderr: '' });
-  const fresh = f.run(args, env);
+  const fresh = await f.run(args);
   assert.deepEqual(fresh, { status: 0, stdout: `wake report task comment=1 kind=done head=${head}\n`, stderr: '' });
 });
 
-for (const resolution of ['current assignee', 'launch ORCH_BEAD']) test(`watch --terminal resolves a report by ${resolution}`, t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+for (const resolution of ['current assignee', 'launch ORCH_BEAD']) test(`watch --terminal resolves a report by ${resolution}`, async () => {
+  const ctx = testContext();
   const name = resolution === 'current assignee' ? 'r-review' : 'w-task';
   const previous = bead('prior', { assignee: name, status: 'blocked' });
   const current = bead('current', { assignee: name, status: 'in_progress' });
   const worker = { address, name, state: 'live', argv: ['env', 'ORCH_BEAD=prior', 'pi'] };
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [worker],
+  const f = sessionFixture(ctx, { terminals: [worker],
     beads: resolution === 'current assignee' ? [previous, current] : [previous],
     comments: { prior: [report('1', name)], current: [report('2', name)] },
-  }));
-  const out = f.run(['session', 'watch', '--terminal', name, '--once'], { ...env, HC_TERMINAL_ID: undefined });
+  });
+  const out = await f.run(['session', 'watch', '--terminal', name, '--once'], { HC_TERMINAL_ID: undefined });
   const expected = resolution === 'current assignee' ? 'current comment=2' : 'prior comment=1';
   assert.deepEqual(out, { status: 0, stdout: `wake report ${expected} kind=done head=${head}\n`, stderr: '' });
 });
 
-test('watch --once exits quiet when only closed or acknowledged beads have reports', t => {
-  const f = fixture(t);
+test('watch --once exits quiet when only closed or acknowledged beads have reports', () => {
+  const ctx = testContext();
+  const f = fixture(ctx);
   const env = bdHcTools(f);
   const closed = bead('closed', { assignee: 'w-closed', status: 'closed' });
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
@@ -210,36 +218,36 @@ test('watch --once exits quiet when only closed or acknowledged beads have repor
   assert.equal(existsSync(`${f.env['ORCH_FIXTURE']}.subscriptions`), false);
 });
 
-test('watch --once immediately wakes on a finished standalone terminal', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [{ address, state: 'finished', name: 'plain' }] }));
-  const out = f.run(['session', 'watch', '--terminal', address, '--once'], env);
+test('watch --once immediately wakes on a finished standalone terminal', async () => {
+  const ctx = testContext();
+  const f = sessionFixture(ctx, { terminals: [{ address, state: 'finished', name: 'plain' }] });
+  const out = await f.run(['session', 'watch', '--terminal', address, '--once']);
   assert.deepEqual(out, { status: 0, stdout: `wake finished ${address}\n`, stderr: '' });
 });
 
-test('watch --once immediately wakes on a blocked or error terminal and stays quiet on working', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+test('watch --once immediately wakes on a blocked or error terminal and stays quiet on working', async () => {
+  const ctx = testContext();
+  const f = sessionFixture(ctx);
   for (const status of ['blocked', 'error']) {
-    writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({
+    f.save({ ...f.read(),
       terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: status }, turn: 2, labels: { orch: terminal }, screen: 'Prompt?' }],
       beads: [sessionEpic], comments: { epic: [watchMode] },
-    }));
-    const out = f.run(['session', 'watch', '--once'], env);
+    });
+    const out = await f.run(['session', 'watch', '--once']);
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, new RegExp(`^wake settled ${address} status=${status} turn=2`));
   }
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({
+  f.save({ ...f.read(),
     terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 2, labels: { orch: terminal }, screen: 'Working' }],
     beads: [sessionEpic], comments: { epic: [watchMode] },
-  }));
-  assert.deepEqual(f.run(['session', 'watch', '--once'], env), { status: 4, stdout: '', stderr: '' });
+  });
+  assert.deepEqual(await f.run(['session', 'watch', '--once']), { status: 4, stdout: '', stderr: '' });
 });
 
-test('watch --bead also watches the assigned worker terminal and wakes when it settles', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
+test('watch --bead also watches the assigned worker terminal and wakes when it settles', () => {
+  const ctx = testContext();
+  const f = fixture(ctx);
+  const env = bdHcTools(f, true);
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
   const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: {}, screen: 'boom' };
   writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [worker], beads: [task], comments: {} }));
@@ -259,8 +267,9 @@ test('watch session baseline ignores already-settled idle terminals but wakes wh
   if (typeof wake !== 'number') assert.equal(wake.reason, 'settled');
 });
 
-test('watch with explicit --terminal excludes other --bead assignee terminals while still waking on bead changes', t => {
-  const f = fixture(t);
+test('watch with explicit --terminal excludes other --bead assignee terminals while still waking on bead changes', () => {
+  const ctx = testContext();
+  const f = fixture(ctx);
   const env = bdHcTools(f);
   const taskA = bead('task-a', { assignee: 'w-a', status: 'in_progress' });
   const taskB = bead('task-b', { assignee: 'w-b', status: 'in_progress' });
@@ -277,34 +286,39 @@ test('watch with explicit --terminal excludes other --bead assignee terminals wh
   assert.deepEqual(out, { status: 0, stdout: `wake report task-a comment=r kind=pushed head=${head}\n`, stderr: '' });
 });
 
-test('watch wakes on an epic comment without an update timestamp change', t => {
-  const f = fixture(t);
-  const env = bdHcTools(f);
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({
+test('watch wakes on an epic comment without an update timestamp change', async () => {
+  const ctx = testContext();
+  const f = sessionFixture(ctx, {
     terminals: [], beads: [sessionEpic], comments: {}, beadUpdatesOnId: true,
     beadUpdates: [null, { id: sessionEpic.id, updated_at: sessionEpic.updated_at, comment: watchMode }],
-  }));
-  const out = f.run(['session', 'watch', '--bead', sessionEpic.id, '--timeout', '10s'], env);
+  });
+  const sleep = timers.setTimeout;
+  timers.setTimeout = (ms, ...args) => sleep(ms === 10_000 ? 1 : ms, ...args);
+  ctx.after(() => { timers.setTimeout = sleep; });
+  const out = await f.run(['session', 'watch', '--bead', sessionEpic.id, '--timeout', '10s']);
   assert.deepEqual(out, { status: 0, stdout: `wake bead ${sessionEpic.id}\n`, stderr: '' });
 });
 
-test('watch stays quiet on a brief epic fixture with no comment count', t => {
-  const f = fixture(t, { beads: [sessionEpic] });
-  const out = f.run(['session', 'watch', '--bead', sessionEpic.id, '--once']);
+test('watch stays quiet on a brief epic fixture with no comment count', async () => {
+  const ctx = testContext();
+  const f = sessionFixture(ctx, { beads: [sessionEpic] });
+  const out = await f.run(['session', 'watch', '--bead', sessionEpic.id, '--once']);
   assert.deepEqual(out, { status: 4, stdout: '', stderr: '' });
 });
 
-test('watch refuses a malformed epic comment count', t => {
+test('watch refuses a malformed epic comment count', async () => {
+  const ctx = testContext();
   const row = { ...sessionEpic, comment_count: '1' };
-  const f = fixture(t, { beads: [row] });
-  const out = f.run(['session', 'watch', '--bead', row.id, '--once']);
+  const f = sessionFixture(ctx, { beads: [row] });
+  const out = await f.run(['session', 'watch', '--bead', row.id, '--once']);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, '');
   assert.match(out.stderr, /invalid comment count on epic/);
 });
 
-test('watch resubscription backs off exponentially after short failed streams', t => {
-  const f = fixture(t);
+test('watch resubscription backs off exponentially after short failed streams', () => {
+  const ctx = testContext();
+  const f = fixture(ctx);
   const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
   writeFileSync(join(f.bin, 'hc'), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
   writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [{ address, state: 'live', status: 'working', turn: 1, screen: 'working' }] }));

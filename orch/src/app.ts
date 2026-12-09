@@ -1,0 +1,64 @@
+import { ArgumentParseError, buildApplication, buildRouteMap, run, text_en } from '@stricli/core';
+import type { CommandContext, RouteMap, StricliProcess } from '@stricli/core';
+import { routes as agentRoutes } from './agent.ts';
+import { CommandError } from './exec.ts';
+import { routes as taskRoutes } from './intake.ts';
+import { wait } from './pr-wait.ts';
+import { routes as reviewerRoutes } from './reviewer.ts';
+import { routes as sessionRoutes } from './session.ts';
+import { routes as workerRoutes } from './worker.ts';
+
+const documentation = {
+  caseStyle: 'convert-camel-to-kebab', onlyRequiredInUsageLine: false, useAliasInUsageLine: false,
+} as const;
+
+const root = buildRouteMap({
+  docs: { brief: 'Orchestrate Herdr terminals, Git worktrees and beads. Run orch --skill for the command guide.' },
+  routes: {
+    session: sessionRoutes,
+    task: taskRoutes,
+    worker: workerRoutes,
+    reviewer: reviewerRoutes,
+    agent: agentRoutes,
+    pr: buildRouteMap({ docs: { brief: 'Inspect GitHub pull requests.' }, routes: { wait } }),
+  },
+});
+
+function helpHint(root: RouteMap<CommandContext>, args: readonly string[]): string {
+  const prefix = ['orch'];
+  let target = root;
+  // Stricli's error callbacks do not receive the resolved route prefix.
+  for (const input of args) {
+    const entry = target.getAllEntries().find(({ name, aliases }) =>
+      input === name.original || input === name['convert-camel-to-kebab'] || aliases.includes(input));
+    if (!entry) break;
+    prefix.push(entry.name['convert-camel-to-kebab']);
+    if (!('getAllEntries' in entry.target)) break;
+    target = entry.target;
+  }
+  return `run: ${prefix.join(' ')} --help`;
+}
+
+export async function runOrch(args: readonly string[], streams: CommandContext['process'], routes = root): Promise<number> {
+  const hint = helpHint(routes, args);
+  const app = buildApplication(routes, {
+    name: 'orch',
+    scanner: { caseStyle: 'allow-kebab-for-camel' },
+    documentation: { ...documentation, disableAnsiColor: true },
+    determineExitCode: error => error instanceof CommandError ? error.code : 1,
+    localization: { text: {
+      ...text_en,
+      noCommandRegisteredForInput: input => `${text_en.noCommandRegisteredForInput(input)}\n${hint}`,
+      exceptionWhileParsingArguments(error, ansiColor) {
+        if (error instanceof ArgumentParseError && error.exception instanceof CommandError) return error.exception.message;
+        return `${text_en.exceptionWhileParsingArguments(error, ansiColor)}\n${hint}`;
+      },
+      exceptionWhileRunningCommand: error => error instanceof Error ? error.message : String(error),
+    } },
+  });
+  // Keep the raw code off process.exitCode until after mapping Stricli's negatives.
+  const io: StricliProcess = { stdout: streams.stdout, stderr: streams.stderr };
+  await run(app, args, { process: io });
+  const code = Number(io.exitCode);
+  return code < 0 ? 2 : code;
+}

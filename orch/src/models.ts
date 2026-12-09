@@ -1,4 +1,5 @@
-import { CommandError, executable, run } from './exec.ts';
+import { buildCommand } from '@stricli/core';
+import { executable, run, usage } from './exec.ts';
 
 export type Family = 'claude' | 'gpt' | 'gemini';
 export const kinds = ['pi', 'claude', 'codex', 'agy', 'copilot'] as const;
@@ -34,8 +35,13 @@ async function modelInfo(kind: Kind) {
   return { kind, family: fixed[kind], defaultFamily: fixed[kind], installed, models: [] };
 }
 
-export async function models(args: readonly string[]): Promise<void> {
-  const [kind, ...extra] = args;
-  if (extra.length || (kind !== undefined && !isKind(kind))) throw new CommandError('usage: orch agent models [kind]', 2);
+async function listModels(_flags: Record<never, never>, kind?: string): Promise<void> {
+  if (kind !== undefined && !isKind(kind)) usage('usage: orch agent models [kind]');
   console.log(JSON.stringify(kind === undefined ? await Promise.all(kinds.map(modelInfo)) : await modelInfo(kind)));
 }
+
+export const models = buildCommand({
+  func: listModels,
+  parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'kind', brief: 'Agent kind (default = all kinds).', parse: String, optional: true }] } },
+  docs: { brief: 'List agent models.' },
+});

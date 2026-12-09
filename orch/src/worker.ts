@@ -1,15 +1,17 @@
+import { buildCommand, buildRouteMap } from '@stricli/core';
 import { basename, join } from 'node:path';
-import { addComment, bd, beads, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show } from './bd.ts';
+import { addComment, beads, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
 import { CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
 import { bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
-import { isTerminalId, isWorkerTerminal } from './hc.ts';
+import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { reap } from './settle.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
-import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, parse, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
+import { stringFlag } from './flags.ts';
+import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
 import type { Launch } from './launch.ts';
 
 // orch worker start|report|reap (docs/specs/orch-cli.md).
@@ -86,15 +88,22 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
   return worker;
 }
 
-async function start(args: readonly string[]): Promise<void> {
-  const { values, positionals } = parse(args, { kind: { type: 'string' }, resume: { type: 'string' }, base: { type: 'string' }, name: { type: 'string' }, 'task-file': { type: 'string' } }, 1);
-  const task = beadId(positionals[0] ?? usage('usage: orch worker start <task> [--task-file <task.md>] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]'));
+type StartFlags = {
+  readonly taskFile?: string;
+  readonly kind: string;
+  readonly resume?: string;
+  readonly base?: string;
+  readonly name?: string;
+};
+
+async function start(flags: StartFlags, rawTask: string): Promise<void> {
+  const task = beadId(rawTask);
+  const { taskFile, name, base: baseOverride, resume, kind } = flags;
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
-  const definition = values['task-file'] === undefined ? undefined : sections(await readInput(values['task-file'])).sections;
+  const definition = taskFile === undefined ? undefined : sections(await readInput(taskFile)).sections;
   if (definition && !definition.get('acceptance')?.trim()) usage('--task-file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
-  const kind = values.kind ?? 'pi';
   if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
-  const requested = values.name === undefined ? undefined : agentName(values.name);
+  const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
   const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`);
@@ -113,10 +122,10 @@ async function start(args: readonly string[]): Promise<void> {
     const recordedBase = field(claimed.metadata, 'base');
     const pin = /@([0-9a-f]{40})$/;
     const previousPin = claimed.metadata['worktree'] ? recordedBase.match(pin)?.[1] : undefined;
-    if (previousPin && values.base !== undefined && ![recordedBase, recordedBase.replace(pin, ''), previousPin].includes(values.base)) {
+    if (previousPin && baseOverride !== undefined && ![recordedBase, recordedBase.replace(pin, ''), previousPin].includes(baseOverride)) {
       refused(`base override disagrees with the dispatched base ${recordedBase}`);
     }
-    const base = values.base ?? (recordedBase || usage(`--base <ref> is required for ${task}`));
+    const base = baseOverride ?? (recordedBase || usage(`--base <ref> is required for ${task}`));
     if (claimed.metadata['worktree'] && claimed.metadata['worktree'] !== worktree) refused(`${task} records another worktree: ${String(claimed.metadata['worktree'])}`);
     const baseHead = previousPin ?? base.match(pin)?.[1] ?? (await git(['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${base}^{commit}`], { cwd: repo })
       .catch((error: unknown) => { if (error instanceof CommandError) refused(`base ${base} is not a commit`); throw error; })).trim();
@@ -126,15 +135,12 @@ async function start(args: readonly string[]): Promise<void> {
     await provision(repo, worktree, { branch, base: baseHead });
     const identity = await bindCheckoutIdentity(worktree, task, expectedIdentity);
     await prepareDirenv(repo, worktree);
-    const fields = definition ? [['--description', 'description'], ['--acceptance', 'acceptance'], ['--design', 'design']].flatMap(([flag, name]) => {
-      const text = definition.get(name ?? '')?.trim();
-      return text && flag ? [flag, text] : [];
-    }) : [];
-    await bd(['update', task, '--if-assignee', worker, '--actor', `o-${owner}`, ...fields, '--set-metadata', `repo=${repo}`,
-      '--set-metadata', `worktree=${worktree}`, '--set-metadata', `branch=${branch}`, '--set-metadata', `base=${pinnedBase}`,
-      '--set-metadata', `checkout_identity=${identity}`]);
+    const description = definition?.get('description')?.trim(), acceptance = definition?.get('acceptance')?.trim(), designText = definition?.get('design')?.trim();
+    await update(task, { ifAssignee: worker, actor: `o-${owner}`,
+      ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),
+      set: { repo, worktree, branch, base: pinnedBase, checkout_identity: identity } });
     const design = definition?.get('design')?.trim() || claimed.design;
-    const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(values.resume ? { session: values.resume } : {}) };
+    const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
     await launchGuards(l, owner);
     const address = await launch(l, owner, bootstrap(pointer(task, worker), design, l));
     const result = await confirm(address, l);
@@ -147,10 +153,17 @@ async function start(args: readonly string[]): Promise<void> {
 
 function httpUrl(value: string) { return /^https?:\/\/\S+$/.test(value) && URL.canParse(value); }
 
-async function report(args: readonly string[]): Promise<void> {
-  const { values: v } = parse(args, { kind: { type: 'string' }, head: { type: 'string' }, pr: { type: 'string' }, replaces: { type: 'string' }, file: { type: 'string' } });
+type ReportFlags = {
+  readonly kind?: string;
+  readonly head?: string;
+  readonly pr?: string;
+  readonly replaces?: string;
+  readonly file?: string;
+};
+
+async function report(v: ReportFlags): Promise<void> {
   const terminal = process.env['HC_TERMINAL_ID'];
-  if (!isTerminalId(terminal) || !executable('hc') || !await isWorkerTerminal(terminal)) refused('role_denied: only a worker or reviewer terminal reports');
+  if (!isTerminalId(terminal) || !executable('hc') || !(await callerTerminal(terminal)).isWorker) refused('role_denied: only a worker or reviewer terminal reports');
   const actor = agentName(process.env['BEADS_ACTOR']);
   if (!v.kind || !['ready-local', 'pushed', 'pr-opened', 'blocked', 'done'].includes(v.kind)) usage('--kind ready-local|pushed|pr-opened|blocked|done is required');
   if (!v.head || !/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
@@ -180,12 +193,48 @@ async function report(args: readonly string[]): Promise<void> {
   });
 }
 
-export async function worker(args: readonly string[]): Promise<void> {
-  const [verb, ...rest] = args;
-  switch (verb) {
-    case 'start': return start(rest);
-    case 'report': return report(rest);
-    case 'reap': return reap(rest);
-    default: usage(`usage: orch worker start|report|reap (got ${verb ?? 'nothing'})`);
-  }
-}
+const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;
+
+export const routes = buildRouteMap({
+  docs: { brief: 'Dispatch and manage workers.' },
+  routes: {
+    start: buildCommand({
+      func: start,
+      parameters: {
+        positional: taskPositionals,
+        flags: {
+          taskFile: stringFlag('Read the task definition from a file or stdin (-).', 'path|-'),
+          kind: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'kind', brief: 'Choose the worker agent kind.' },
+          resume: stringFlag('Resume the given agent session.', 'session'),
+          base: stringFlag('Base ref for the worktree.', 'ref'),
+          name: stringFlag('Choose the worker name.', 'name'),
+        },
+      },
+      docs: { brief: 'Start a worker in a task worktree.' },
+    }),
+    report: buildCommand({
+      func: report,
+      parameters: { flags: {
+        kind: stringFlag('Report kind: ready-local, pushed, pr-opened, blocked or done (required).', 'kind'),
+        head: stringFlag('Head commit SHA (required).', 'sha'),
+        pr: stringFlag('Pull request URL; required for pr-opened.', 'url'),
+        replaces: stringFlag('URL of the previous pull request replaced by --pr.', 'url'),
+        file: stringFlag('Read the report from a file or stdin (-); required.', 'path|-'),
+      } },
+      docs: { brief: 'Record progress on the assigned task.' },
+    }),
+    reap: buildCommand({
+      func: reap,
+      parameters: {
+        positional: taskPositionals,
+        flags: {
+          keepAgent: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the worker and worktree; incompatible with --full.' },
+          full: stringFlag('Reap the checkout and the given branch.', 'branch'),
+          keepRemote: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the remote branch; requires --full and excludes --ported.' },
+          ported: stringFlag('Verify changes were ported to this checkout before cleanup; requires --full.', 'checkout'),
+        },
+      },
+      docs: { brief: 'Clean up resources for a worker task.' },
+    }),
+  },
+});

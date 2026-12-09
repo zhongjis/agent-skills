@@ -1,35 +1,38 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { testContext } from '../fixtures/context.ts';
+import { test } from 'bun:test';
 import { intakeFixture, records } from '../fixtures/intake.ts';
 import { object } from '../../src/bd.ts';
 
-test('task add refuses empty or oversized acceptance and worker callers', (t) => {
-  const f = intakeFixture(t);
+test('task add refuses empty or oversized acceptance and worker callers', async () => {
+  const ctx = testContext();
+  const f = intakeFixture(ctx);
   for (const acceptance of ['', 'a'.repeat(32769)]) {
     f.write('task.md', `# Audit\n## Acceptance\n${acceptance}`);
-    const out = f.run(['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`]);
+    const out = await f.run(['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`]);
     assert.equal(out.status, 1, out.stderr); assert.match(out.stderr, /acceptance/);
   }
   f.write('task.md', '# Audit\n## Acceptance\nWorks');
-  const worker = f.run(['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`], { INTAKE_MODE: 'worker' });
+  const worker = await f.run(['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`], { INTAKE_MODE: 'worker' });
   assert.equal(worker.status, 1); assert.match(worker.stderr, /role_denied/);
   assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
 });
 
-test('task add files create idempotent batch children with inherited long fields; show and ready read them', (t) => {
-  const f = intakeFixture(t), description = 'Body\n'.repeat(10000);
+test('task add files create idempotent batch children with inherited long fields; show and ready read them', async () => {
+  const ctx = testContext();
+  const f = intakeFixture(ctx), description = 'Body\n'.repeat(10000);
   f.write('task.md', `# Audit\n## Description\n${description}\n## Acceptance\nName owner\n## Design\nDo not deploy\n## Targets\n- eu\n- us`);
   const args = ['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`];
-  const first: unknown = JSON.parse(f.ok(f.run(args))); assert.ok(object(first));
-  assert.deepEqual(JSON.parse(f.ok(f.run(args))), first);
+  const first: unknown = JSON.parse(f.ok(await f.run(args))); assert.ok(object(first));
+  assert.deepEqual(JSON.parse(f.ok(await f.run(args))), first);
   const targets = first['targets']; assert.ok(Array.isArray(targets)); assert.equal(targets.length, 2);
   for (const target of targets) {
     assert.equal(typeof target, 'string');
     const row = f.show(target); assert.equal(row['description'], description.trim());
     assert.equal(row['acceptance_criteria'], 'Name owner');
-    assert.equal(f.run(['task', 'show', target]).status, 0);
+    assert.equal((await f.run(['task', 'show', target])).status, 0);
   }
-  assert.equal(f.run(['task', 'ready', '--epic', f.epic]).status, 0);
+  assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).status, 0);
 });
 
 const addArgs = (dir: string | undefined) => ['task', 'add', '--file', `${dir}/task.md`];
@@ -39,61 +42,67 @@ for (const [title, key, override] of [
   ['abcdefghijklmnopqrstuvwxyzabcdefgh end', 'abcdefghijklmnopqrstuvwxyzabcd', []],
   ['Unrelated title', '012345678901234567890123456789', ['--key', '012345678901234567890123456789']],
 ] as const) {
-  test(`task add stores dispatchable key ${key}`, (t) => {
-    const f = intakeFixture(t);
+  test(`task add stores dispatchable key ${key}`, async () => {
+    const ctx = testContext();
+    const f = intakeFixture(ctx);
     f.write('task.md', `# ${title}\n## Acceptance\nWorks`);
-    const value: unknown = JSON.parse(f.ok(f.run([...addArgs(f.env['INTAKE_FIXTURE']), ...override])));
+    const value: unknown = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), ...override])));
     assert.ok(object(value) && typeof value['bead'] === 'string');
     assert.deepEqual(f.show(value['bead'])['metadata'], { key });
   });
 }
 
-test('task add normalizes a mixed-case dispatch key', t => {
-  const f = intakeFixture(t);
+test('task add normalizes a mixed-case dispatch key', async () => {
+  const ctx = testContext();
+  const f = intakeFixture(ctx);
   f.write('task.md', '# Audit\n## Acceptance\nWorks');
-  const { bead } = JSON.parse(f.ok(f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'A2A-911'])));
+  const { bead } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'A2A-911'])));
   assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911' });
 });
 
-test('task add rejects an invalid or oversized explicit key before creating a bead', (t) => {
-  const f = intakeFixture(t);
+test('task add rejects an invalid or oversized explicit key before creating a bead', async () => {
+  const ctx = testContext();
+  const f = intakeFixture(ctx);
   f.write('task.md', '# Audit\n## Acceptance\nWorks');
   for (const key of ['Bad key', 'a'.repeat(31)]) {
-    const out = f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', key]);
+    const out = await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', key]);
     assert.equal(out.status, 2, out.stderr);
     assert.match(out.stderr, /--key.*30/);
   }
   assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
 });
 
-test('task add refuses a derived key collision without redefining the existing bead', (t) => {
-  const f = intakeFixture(t);
+test('task add refuses a derived key collision without redefining the existing bead', async () => {
+  const ctx = testContext();
+  const f = intakeFixture(ctx);
   const title = 'Slugkit: strip diacritics in slugify';
   const conflicting = 'Slugkit: strip diacritics in normalization';
   const id = f.create(title, '--parent', f.epic, '--metadata', '{"key":"slugkit-strip-diacritics-in"}');
   f.write('task.md', `# ${conflicting}\n## Acceptance\nWorks`);
-  const out = f.run(addArgs(f.env['INTAKE_FIXTURE']));
+  const out = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
   assert.equal(out.status, 1, out.stderr);
   for (const value of [id, title, conflicting]) assert.ok(out.stderr.includes(value), out.stderr);
   assert.equal(f.show(id)['title'], title);
 });
 
-test('task add rejects an oversized combined batch key before creating any beads', (t) => {
-  const f = intakeFixture(t);
+test('task add rejects an oversized combined batch key before creating any beads', async () => {
+  const ctx = testContext();
+  const f = intakeFixture(ctx);
   f.write('task.md', '# Audit\n## Acceptance\nWorks\n## Targets\n- production');
-  const out = f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'abcdefghijklmnopqrst']);
+  const out = await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'abcdefghijklmnopqrst']);
   assert.equal(out.status, 2, out.stderr);
   assert.match(out.stderr, /target "production".*30/);
   assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
 });
 
-test('task follow-up requires a worker and assigned actor then creates one deferred parentless bead', (t) => {
-  const f = intakeFixture(t); f.write('follow.md', '# Discovered issue\n## Description\nInvestigate');
+test('task follow-up requires a worker and assigned actor then creates one deferred parentless bead', async () => {
+  const ctx = testContext();
+  const f = intakeFixture(ctx); f.write('follow.md', '# Discovered issue\n## Description\nInvestigate');
   const args = ['task', 'follow-up', '--file', `${f.env['INTAKE_FIXTURE']}/follow.md`];
-  assert.equal(f.run(args).status, 1);
-  assert.equal(f.run(args, { INTAKE_MODE: 'worker' }).status, 1);
+  assert.equal((await f.run(args)).status, 1);
+  assert.equal((await f.run(args, { INTAKE_MODE: 'worker' })).status, 1);
   const source = f.create('Assigned', '--assignee', 'w-assigned', '--status', 'in_progress');
-  const id = f.ok(f.run(args, { INTAKE_MODE: 'worker', BEADS_ACTOR: 'w-assigned', ORCH_BEAD: source }));
+  const id = f.ok(await f.run(args, { INTAKE_MODE: 'worker', BEADS_ACTOR: 'w-assigned', ORCH_BEAD: source }));
   const row = f.show(id); assert.equal(row['status'], 'deferred'); assert.equal(row['parent'] ?? null, null);
   assert.ok(Array.isArray(row['labels']) && row['labels'].includes('follow-up'));
   assert.ok(Array.isArray(row['dependencies']) && row['dependencies'].some((dep: unknown) => object(dep) && dep['id'] === source));

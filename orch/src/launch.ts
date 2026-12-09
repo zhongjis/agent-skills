@@ -1,12 +1,9 @@
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { delimiter, resolve } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
-import { parseArgs } from 'node:util';
-import type { ParseArgsConfig } from 'node:util';
-import { activeEpics, addComment, beads, comments, isBeadId, object } from './bd.ts';
+import timers from 'node:timers/promises';
+import { activeEpics, addComment, beads, comments, isBeadId, object, show } from './bd.ts';
 import type { BeadId } from './bd.ts';
-import { CommandError, executable, run, exit, uncertain, usage } from './exec.ts';
+import { CommandError, executable, home, run, exit, uncertain, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
@@ -26,18 +23,6 @@ export { familyOfModel, isFamily, isKind };
 export type { Family, Kind };
 
 export function refused(message: string): never { throw new CommandError(message, exit.refused); }
-
-/** `parseArgs` with unknown options and missing values reported as usage errors (exit 2). */
-export function parse<T extends NonNullable<ParseArgsConfig['options']>>(args: readonly string[], options: T, positionals = 0) {
-  try {
-    const parsed = parseArgs({ args: [...args], options, allowPositionals: positionals > 0, strict: true });
-    if (parsed.positionals.length > positionals) usage(`unexpected argument: ${parsed.positionals[positionals]}`);
-    return parsed;
-  } catch (error) {
-    if (error instanceof TypeError) usage(error.message);
-    throw error;
-  }
-}
 
 export function agentName(value: unknown): string {
   return typeof value === 'string' && /^[wr]-[a-z0-9][a-z0-9_-]{0,29}$/.test(value) ? value
@@ -71,7 +56,7 @@ export async function familyOf(term: Terminal): Promise<Family | undefined> {
   let model = str(term.labels['model']);
   const session = /(?:^|\s)--session[= ]([a-zA-Z0-9_-]+)(?=\s|$)/.exec(str(term.labels['resume']))?.[1];
   if (!model && kind === 'pi' && session) {
-    for await (const path of glob(resolve(homedir(), `.pi/agent/sessions/*/*_${session}.jsonl`))) {
+    for await (const path of glob(resolve(home(), `.pi/agent/sessions/*/*_${session}.jsonl`))) {
       await using file = await open(path);
       for await (const row of file.readLines()) {
         if (!row.trim()) continue;
@@ -171,7 +156,7 @@ export async function requireAgyExclusive(kind: string, terminals?: readonly Ter
 
 /** Launch guards shared by `worker start`, `reviewer start|round`, `agent steer` revival and `agent revive`. */
 export async function launchGuards(l: Launch, owner: TerminalId): Promise<void> {
-  const [row] = await beads(['show', '--json', '--', l.bead]);
+  const row = await show(l.bead, 'optional');
   const reviewer = l.name.startsWith('r-');
   if (row?.assignee !== l.name || (reviewer && row.status !== 'in_progress')) {
     refused(`not_assigned: bead ${l.bead} is not assigned${reviewer ? ' in progress' : ''} to ${l.name}`);
@@ -273,7 +258,7 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
         answered = true;
       } else return 'blocked';
     } else if (t.turn > (previous?.turn ?? 0) || (t.status === 'working' && previous?.status !== 'working')) return 'working';
-    if (n < 29) await delay(2000);
+    if (n < 29) await timers.setTimeout(2000);
   }
   return 'unconfirmed';
 }

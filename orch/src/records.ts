@@ -1,36 +1,40 @@
 import { randomUUID } from 'node:crypto';
-import { parseArgs } from 'node:util';
-import { addComment, bd, comments, createBead, databaseLock, field, isBeadId, readBeads, show } from './bd.ts';
-import { CommandError, hostTerminal, readInput, requireOrchestrator, textOption, usage } from './exec.ts';
+import { buildCommand } from '@stricli/core';
+import { addComment, comments, create, databaseLock, field, isBeadId, readBeads, show, update } from './bd.ts';
+import { CommandError, hostTerminal, readInput, requireOrchestrator, usage } from './exec.ts';
 import { encode } from './activity.ts';
 import { hasReport, parseEvent } from './events.ts';
 import { withLocks } from './exec.ts';
-import { isWorkerTerminal } from './hc.ts';
+import { callerTerminal } from './hc.ts';
+import { readTextFlag, stringFlag, textFlags } from './flags.ts';
 
 export async function followUp(title: string, body: string): Promise<void> {
   const terminal = hostTerminal();
-  if (!await isWorkerTerminal(terminal)) throw new CommandError('role_denied: follow-up requires a worker terminal');
+  if (!(await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: follow-up requires a worker terminal');
   const actor = process.env['BEADS_ACTOR'];
   if (!actor) throw new CommandError('follow-up requires BEADS_ACTOR');
   const assigned = (await readBeads(['list', '--status', 'in_progress', '--assignee', actor, '--limit', '0']))
     .toSorted((a, b) => a.updated.localeCompare(b.updated)).at(-1);
   const id = assigned?.id ?? process.env['ORCH_BEAD'];
   if (!isBeadId(id) || (await show(id)).assignee !== actor) throw new CommandError('follow-up requires an assigned bead');
-  console.log(await createBead(['--title', title, '--type', 'task', '--status', 'deferred', '--labels', 'follow-up',
-    '--deps', `discovered-from:${id}`, '--actor', actor], body)); return;
+  console.log(await create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
+    deps: `discovered-from:${id}`, actor, body })); return;
 }
 
-export async function taskRecord(verb: string | undefined, rest: readonly string[]): Promise<void> {
-  if (verb !== 'note' && verb !== 'ask' && verb !== 'answer') usage('orch task import|add|show|ready|note|ask|answer|settle|follow-up|handoff');
-  const { values, positionals } = parseArgs({ args: rest, allowPositionals: true, options: {
-    file: { type: 'string' }, body: { type: 'string' }, 'body-file': { type: 'string' },
-    question: { type: 'string' }, by: { type: 'string' },
-  } });
-  const [id, name, ...inputs] = positionals;
+type RecordFlags = {
+  readonly file?: string;
+  readonly body?: string;
+  readonly bodyFile?: string;
+  readonly question?: string;
+  readonly by?: string;
+};
+
+async function taskRecord(verb: 'note' | 'ask' | 'answer', flags: RecordFlags, [id, name, ...inputs]: readonly string[]): Promise<void> {
   if (!isBeadId(id)) usage(`orch task ${verb} <task>`);
-  const text = await textOption(values, 'body');
-  if (values.file && text !== undefined) usage('give --file or --body/--body-file, not both');
-  const body = values.file ? await readInput(values.file) : text ?? '';
+  const file = flags.file;
+  const text = await readTextFlag('body', flags.body, flags.bodyFile);
+  if (file && text !== undefined) usage('give --file or --body/--body-file, not both');
+  const body = file ? await readInput(file) : text ?? '';
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   const fields = new Map<string, string>();
@@ -52,7 +56,7 @@ export async function taskRecord(verb: string | undefined, rest: readonly string
     if (name === 'decided' && (fields.get('by') !== 'orchestrator' || !fields.get('q')?.trim() || !fields.get('a')?.trim() || fields.has('question'))) {
       throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer');
     }
-  } else if (positionals.length !== 1 || !values.file || !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
+  } else if (name !== undefined || !file || !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   let owner = await show(id);
   while (owner.parents[0]) owner = await show(owner.parents[0]);
   const group = { kind: 'epic', id: owner.id } as const;
@@ -72,19 +76,52 @@ export async function taskRecord(verb: string | undefined, rest: readonly string
       event = 'blocked'; fields.set('reason', 'needs-user'); fields.set('question', randomUUID());
     }
     if (verb === 'answer') {
-      if (!values.question || !open || values.question !== question) throw new CommandError('stale answer: question is not open');
-      const by = values.by ?? 'user';
+      const requested = flags.question;
+      if (!requested || !open || requested !== question) throw new CommandError('stale answer: question is not open');
+      const by = flags.by ?? 'user';
       if (by !== 'user' && by !== 'orchestrator') usage('--by user|orchestrator');
-      event = 'decided'; fields.set('question', values.question); fields.set('by', by);
+      event = 'decided'; fields.set('question', requested); fields.set('by', by);
       fields.set('q', latest ? parseEvent(latest)?.body ?? '' : ''); fields.set('a', body);
       if (history.some((comment) => comment.author === actor && parseEvent(comment)?.name === 'decided' && parseEvent(comment)?.fields.get('question') === question)) throw new CommandError('stale answer: already answered');
     }
     await addComment(id, actor, [`event=${event}`, ...[...fields].map(([key, value]) => `${key}=${encode(value)}`)].join(' ') + (body ? `\n\n${body}` : ''));
     if (verb === 'ask') {
-      await bd(['update', id, '--set-metadata', 'blocked_reason=needs-user', '--set-metadata', `blocked_question=${fields.get('question')}`, '--actor', actor]);
+      await update(id, { actor, set: { blocked_reason: 'needs-user', blocked_question: String(fields.get('question')) } });
       console.log(`question=${fields.get('question')}`);
     }
-    if (verb === 'answer') await bd(['update', id, '--unset-metadata', 'blocked_reason', '--unset-metadata', 'blocked_question', '--actor', actor]);
-    if (name === 'ready') await bd(['update', id, '--set-metadata', `head_sha=${fields.get('head')}`, '--actor', actor]);
+    if (verb === 'answer') await update(id, { actor, unset: ['blocked_reason', 'blocked_question'] });
+    if (name === 'ready') await update(id, { actor, set: { head_sha: String(fields.get('head')) } });
   });
 }
+
+const bodyText = textFlags('body', 'Short event body.');
+const recordFlags = {
+  file: stringFlag('Read the body from a file or stdin (-).', 'path|-'),
+  body: bodyText.inline,
+  bodyFile: bodyText.file,
+  question: stringFlag('ID of the question to answer.', 'id'),
+  by: stringFlag('Answer author: user or orchestrator (default = user).', 'author'),
+} as const;
+
+const taskArgument = { placeholder: 'task', brief: 'Task bead ID.', parse: String } as const;
+
+export const note = buildCommand({
+  func: (flags: RecordFlags, ...args: readonly string[]) => taskRecord('note', flags, args),
+  parameters: {
+    flags: recordFlags,
+    positional: { kind: 'array', minimum: 2, parameter: { placeholder: 'task/event/k=v', brief: 'Task bead ID, event name, then optional key=value fields.', parse: String } },
+  },
+  docs: { brief: 'Record an event on a task.' },
+});
+
+export const ask = buildCommand({
+  func: (flags: RecordFlags, task: string) => taskRecord('ask', flags, [task]),
+  parameters: { flags: recordFlags, positional: { kind: 'tuple', parameters: [taskArgument] } },
+  docs: { brief: 'Block a task on a question for the user.' },
+});
+
+export const answer = buildCommand({
+  func: (flags: RecordFlags, task: string) => taskRecord('answer', flags, [task]),
+  parameters: { flags: recordFlags, positional: { kind: 'tuple', parameters: [taskArgument] } },
+  docs: { brief: 'Record an answer to a task’s open question.' },
+});

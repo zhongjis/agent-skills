@@ -1,0 +1,7 @@
+{
+  "nodeModules": {
+    "aarch64-darwin": "sha256-VN0krwrNAc1YWOlI2XSq0AVkdMxrZhmevYUBI0LJ6vI=",
+    "aarch64-linux": "sha256-VN0krwrNAc1YWOlI2XSq0AVkdMxrZhmevYUBI0LJ6vI=",
+    "x86_64-linux": "sha256-VN0krwrNAc1YWOlI2XSq0AVkdMxrZhmevYUBI0LJ6vI="
+  }
+}

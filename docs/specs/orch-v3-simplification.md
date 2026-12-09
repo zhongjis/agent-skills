@@ -41,7 +41,7 @@ These decisions are settled with the user and govern every slice below:
 ## 3. Hard Constraints, Compatibility & Cutover Contracts
 
 1. **Runtime & packaging (`flake.nix`, `orch/AGENTS.md`):**
-   - Node 24 TypeScript type stripping (`node src/cli.ts`), zero runtime npm dependencies, zero build step; argv-only subprocess invocation (never through a shell); Linux + macOS support.
+   - Bun runtime with `@stricli/core`, shipped as a `bun build --compile` binary; argv-only subprocess invocation (never through a shell); Linux and Apple-silicon macOS support.
    - Full flake gate (`nix flake check path:.` + `nix build path:.#orch`) must pass at **every** slice boundary.
    - `orch/test/parity.test.ts` enforces that every `orch`-owned row in `orch/RULES.md` links to a literal top-level `test('...', ...)` title in `orch/test/**/*.test.ts`. Every slice updates `orch/RULES.md` in lockstep.
 2. **`herdr-app` consumer wire compatibility & cross-repo cutover (`ORCH_REQUIRE_MODS=1`):**
@@ -290,9 +290,9 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
 - Update `orch/RULES.md`, `orch/AGENTS.md`, and `orch/test/**` in lockstep.
 
 **Slice 1 acceptance criteria (all runnable from uncommitted working tree without a human):**
-- `nix flake check path:.` and `nix build path:.#orch` both exit 0 (covers `tsc --noEmit -p orch`, `parity.test.ts`, and all integration tests including existing PR/release wakes in `watch.test.ts`).
-- `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" node --test 'orch/test/contracts/*.test.ts'` exits 0.
-- New real-`bd` / real-Git tests in `orch/test/integration/{lifecycle,worker,reviewer,watch,session,agent}.test.ts` prove:
+- `nix flake check path:.` and `nix build path:.#orch` both exit 0 (covers `tsc --noEmit`, `parity.test.ts`, and all integration tests including existing PR/release wakes in `watch.test.ts`).
+- `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" bun test orch/test/contracts/herdr-compat.test.ts orch/test/acceptance/herdr-compat.test.ts` exits 0.
+- New tests in `orch/test/integration/{lifecycle,worker,reviewer,watch,session,agent}.test.ts` (tier 1: in-process orch, `FakeBd`, real Git) and `orch/test/acceptance/` (real `bd`) prove:
   - **Eligibility & resume:** Imported Linear `issue_type=bug` appears in `task ready` and succeeds in `worker start`; batch child succeeds; same-claimant `in_progress` resume succeeds without re-pull; `epic`, `closed`, `deferred`, `batch: true` parent, held (`blocked_reason`), foreign/multiply-parented bead, or open `blocks` prerequisite is refused by both. `--key A2A-911` normalizes to `a2a-911`; oversized/invalid key exits 2.
   - **Review findings, per-round `model_verified` & repin:** Archived `global-n1j5` layout (`## Findings\n## Code Review Summary\n...7 blockers`) returns all 7 blockers verbatim (exit 0); working exits 6; finished without report exits 1; empty notes + empty report refuses (exit 1); `any`-family review with `model_verified=false` OR unset/missing `model_verified` (including an interrupted round creation before verification) refuses (exit 1 `model_unverified`). Rebase onto newer remote `main` followed by `reviewer round --repin` computes `from=<new-merge-base>` without moving local `main`; explicit `--repin` on descendant head re-pins full range; legacy review recovers with `--base <ref>`; missing/invalid ref refuses; incremental round without `--repin` uses `prev.head..head`.
   - **Models, Pi verified-default & Copilot baseline refusal:** `orch agent models pi` reports `defaultFamily: "unknown"` and lists filtered models (excluding `opencode`/`opencode-go`/`llama-swap`); `orch agent models copilot` reports `modelLabelSupported: false` and `reviewer start --kind copilot` exits 1 (`model_unverified`) before claiming/worktree creation (and never auto-selects Copilot); `worker start` never passes `--model`; Pi reviewer with `--model` omitted launches default with NO `--model` flag and NO brief in `argv`, verifies live `model` label, and (a) sends brief directly when default family is allowed, or (b) stops without sending brief and relaunches with explicit `--model` when default family is excluded; missing label stops cleanly, rolls back scoped `[o]`, and exits 1 (exit 3 only on uncertain teardown without rollback); `reviewer round` initializes `model_verified: false` on the new round bead and detects a resumed profile override changing family, refusing reuse and falling back to verified fresh launch.
@@ -331,7 +331,7 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
   - **All 4 settle outcomes + 5-step retry:** `succeeded` (merged) closes + full reap; `succeeded` (local-only) closes + retains branch/worktree; `failed`, `blocked`, and `uncertain` preserve claim, open status, and worktree; failure after child close still closes batch parent on retry; failure after `settled` receipt retries cleanup idempotently; concurrent retries under lock succeed cleanly.
   - **Checkout-safe + atomic OID-safe reap:** Late linked-worktree checkout of target or sibling branch refuses deletion; **intervening ordinary Git ref move** between verification and deletion refuses deletion (branch stays intact); clean branch with newer unmerged commits refuses; replacement worktree/ref/terminal refuses; mismatched push URL refuses; externally deleted remote ref succeeds; dirty worktree closes task and returns `cleanup pending` without deleting files; `--keep-remote` & `--ported` work; real v2 `reap/<sha256([owner,bead,root,name])>.json` journal drains/refuses safely; interruptions across resource and ref teardown resume cleanly.
 - `python3 skills/productivity/babysit-pr/tests/check.py` exits 0.
-- `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" node --test 'orch/test/contracts/*.test.ts'` exits 0.
+- `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" bun test orch/test/contracts/herdr-compat.test.ts orch/test/acceptance/herdr-compat.test.ts` exits 0.
 
 ---
 
@@ -363,10 +363,10 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
 - `./result/bin/orch --skill` exits 0, performs no mutations, and prints all 6 nouns (`session`, `task`, `worker`, `reviewer`, `agent`, `pr`) plus residual agent quirks.
 - `test ! -e skills/productivity/orchestrate-host` exits 0; `rg -n 'orchestrate-host' flake.nix orch/src/ skills/ README.md` returns zero matches (`orch/test/fixtures/orch-labels.golden.ts` stays intact).
 - `nix eval --file tests/selector.nix` returns `true` and all checks in `tests/AGENTS.md` pass.
-- **Gate A (`agent-skills` boundary vs pinned `nix-config` `d1b057c`):** `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR=<pinned-d1b057c-mods> node --test 'orch/test/contracts/*.test.ts'` exits 0.
-- **Gate B (`nix-config` staged boundary before switch):** `ORCH_REQUIRE_MODS=1 HERDR_MODS_STAGE=v3 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" node --test 'orch/test/contracts/*.test.ts'` exits 0.
+- **Gate A (`agent-skills` boundary vs pinned `nix-config` `d1b057c`):** `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR=<pinned-d1b057c-mods> bun test orch/test/contracts/herdr-compat.test.ts orch/test/acceptance/herdr-compat.test.ts` exits 0.
+- **Gate B (`nix-config` staged boundary before switch):** `ORCH_REQUIRE_MODS=1 HERDR_MODS_STAGE=v3 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" bun test orch/test/contracts/herdr-compat.test.ts orch/test/acceptance/herdr-compat.test.ts` exits 0.
 - `bash skills/productivity/swarm-mind/tests/check.sh` and `python3 skills/productivity/babysit-pr/tests/check.py` both exit 0.
-- Pinned offline end-to-end acceptance test in `orch/test/integration/lifecycle.test.ts` exercises the full v3 flow (local-only task, Linear `bug` task → review → `orch pr wait` → merge → `settle`, and standalone scoped review open → auto-close) with zero network or live-tracker access.
+- Pinned offline end-to-end acceptance test in `orch/test/acceptance/lifecycle.test.ts` exercises the full v3 flow (local-only task, Linear `bug` task → review → `orch pr wait` → merge → `settle`, and standalone scoped review open → auto-close) with zero network or live-tracker access.
 
 **Cutover & optional post-switch verification (separately authorized during `land-env-change`):**
 1. Audit `hc ls --all` + `hc get` to drain live legacy terminals and strip/remove finished resumable legacy terminals (`orch-context` not starting with `orch:`).

@@ -1,0 +1,149 @@
+import { randomUUID } from 'node:crypto';
+import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ToolFake, ToolResult } from '../../src/exec.ts';
+import type { Snapshot } from './agent.ts';
+
+// Both tiers share the terminals.json state, agent.log call log and AGENT_* switches.
+
+type Terminal = Omit<Snapshot, 'parent'> & { parent?: string | null; delivered?: boolean; gets?: number; exit_code?: number };
+
+const ok = (stdout = ''): ToolResult => ({ code: 0, stdout, stderr: '' });
+const fail = (message: string, code = 1): ToolResult => ({ code, stdout: '', stderr: `${message}\n` });
+const print = (value: unknown) => ok(`${JSON.stringify(value)}\n`);
+const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex'] as const;
+
+export const agentPrograms = ['hc', ...launchedAgents, 'agent-browser', 'ss', 'docker', 'lsof', 'pgrep', 'herdr-app'] as const;
+
+export function agentTools(dir: string): ReadonlyMap<string, ToolFake> {
+  const file = join(dir, 'terminals.json');
+  const logged = (program: string, body: (args: readonly string[], env: NodeJS.ProcessEnv) => ToolResult): [string, ToolFake] =>
+    [program, (args, { env }) => {
+      appendFileSync(join(dir, 'agent.log'), `${JSON.stringify([program, ...args])}\n`);
+      return body(args, env);
+    }];
+  const tools: [string, ToolFake][] = [
+    logged('herdr-app', () => ok('{"spaces":[]}\n')),
+    logged('agent-browser', (_args, env) => {
+      appendFileSync(join(dir, 'agent.log'), `${JSON.stringify(['namespace', env['AGENT_BROWSER_NAMESPACE']])}\n`);
+      return ok();
+    }),
+    logged('docker', (args, env) => {
+      const root = env['AGENT_COMPOSE'];
+      const [cmd, target] = args;
+      if (root && cmd === 'ps' && target === '-a') return ok(`mine\t${root}/app\nforeign\t${root}-other\n`);
+      if (root && args.includes('--filter')) return ok(`${cmd}-${args.at(-1)?.split('=').at(-1)}\n`);
+      return ok();
+    }),
+    logged('ss', (_args, env) => ok(`${env['AGENT_LISTENER'] ?? ''}\n`)),
+    logged('lsof', (args, env) => args.includes('-iTCP')
+      ? ok(`${[...(env['AGENT_LISTENER'] ?? '').matchAll(/pid=(\d+)/g)].map((match) => match[1]).join('\n')}\n`) : ok()),
+    logged('pgrep', (args, env) => {
+      if (env['AGENT_PGREP_AGY'] === 'error') return fail('cannot inspect processes', 2);
+      return env['AGENT_PGREP_AGY'] === '1' && args.includes('agy') ? ok('4242\n') : { code: 1, stdout: '', stderr: '' };
+    }),
+    ...launchedAgents.map((program) => logged(program, ([cmd]) =>
+      program === 'pi' && cmd === '--list-models' ? ok('provider model context\nopenai gpt-6 16K\nanthropic claude-x 16K\n') : ok())),
+    logged('hc', (args, env) => hc(file, args, env)),
+  ];
+  return new Map(tools);
+}
+
+function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): ToolResult {
+  const [cmd, target, ...rest] = args;
+  const val = (arg: string) => args[args.indexOf(arg) + 1] ?? '';
+  const state: Terminal[] = JSON.parse(readFileSync(file, 'utf8'));
+  const save = () => { writeFileSync(`${file}.tmp`, JSON.stringify(state)); renameSync(`${file}.tmp`, file); };
+  const term = state.find((t) => t.address === target) ?? state.find((t) => t.name === target && t.state === 'live') ?? state.find((t) => t.name === target);
+  const fault = env['AGENT_FAULT'];
+  const context = env['AGENT_CONTEXT'];
+  switch (cmd) {
+    case 'ls': {
+      const pair = args.includes('--label') ? val('--label') : undefined;
+      // Real hc 0.1.23 ls: filters on labels but omits labels, argv, the status object and exit_code; hc get has them.
+      return print({ terminals: state.filter((t) => !pair || Object.entries(t.labels).some(([k, v]) => `${k}=${v}` === pair))
+        .map(({ address, name, cwd, parent, state: life, status, turn }) => ({ address, name, cwd, parent, state: life, status: status.state, turn })) });
+    }
+    case 'get': {
+      if (!term) return fail('no such terminal', 3);
+      if (fault === 'vanish' && term.delivered) return fail('vanished', 3);
+      if (fault === 'start-turn' && term.address.startsWith('new-') && !term.turn) {
+        term.gets = (term.gets ?? 0) + 1;
+        if (term.gets >= 2) term.turn = 1;
+        save();
+      }
+      return print(term);
+    }
+    case 'run': {
+      if (fault === 'before-launch') return fail('launch failed before effect');
+      if (state.some((t) => t.state === 'live' && t.name === val('--name'))) return fail('name_taken');
+      const labels = Object.fromEntries(args.flatMap((v, i) => v === '--label' ? [(args[i + 1] ?? '').split(/=(.*)/s).slice(0, 2)] : []));
+      const address = `new-${randomUUID()}`;
+      const blocked = ['trust', 'other-trust', 'hook', 'blocked'].includes(fault ?? '');
+      const t: Terminal = {
+        address, name: val('--name'), cwd: val('--cwd'), parent: args.includes('--parent') ? val('--parent') : null, labels,
+        state: ['finished-launch', 'missing-program'].includes(fault ?? '') ? 'finished' : 'live',
+        ...(fault === 'missing-program' ? { exit_code: 127 } : fault === 'finished-launch' ? { exit_code: 1 } : {}),
+        argv: args.slice(args.indexOf('--') + 1), turn: ['start-turn', 'idle', ...['trust', 'other-trust', 'hook', 'blocked']].includes(fault ?? '') ? 0 : 1,
+        status: { state: blocked ? 'blocked' : ['idle', 'start-turn'].includes(fault ?? '') ? 'idle' : 'working' }, screen: '',
+      };
+      if (t.name.startsWith('r-pi-') && t.argv.includes('pi') && !t.argv.some((arg) => arg.includes('Load the orchestrate-worker'))) {
+        t.status.state = 'idle'; t.turn = 0;
+        if (fault !== 'no-model-label') t.labels['model'] = t.argv.includes('--model') ? val('--model') : env['AGENT_PI_DEFAULT'] ?? 'openai/gpt-6';
+      }
+      state.push(t); save();
+      return fault === 'after-launch' ? fail('lost launch response') : print({ address });
+    }
+    case 'send': {
+      if (!term || fault === 'send-gone') return fail('gone', 3);
+      term.delivered = true;
+      if (fault !== 'stuck') { term.turn++; term.status.state = 'working'; }
+      save();
+      return fault === 'after-send' ? fail('lost send response') : ok();
+    }
+    case 'keys': {
+      if (!term || fault === 'keys-fail') return fail('invalid_params');
+      const typed = rest.slice(0, -1).map((key) => key === 'space' ? ' ' : key.startsWith('shift+') ? key.slice(6).toUpperCase() : key).join('');
+      if (context && typed.startsWith('/compact')) term.screen = context === 'compact-stuck' ? 'Compacting context...' : 'Compacted 8 messages\nctx: 30%';
+      else if (context && typed === '/new') {
+        if (context === 'pi-exit') term.state = 'finished';
+        else if (context === 'claude') term.screen = 'Conversation cleared';
+        else term.screen = 'New session started\nctx: 2%';
+      } else if (context && typed.startsWith('/handoff ')) {
+        term.screen = context === 'claude' ? 'Handoff document written to `/tmp/fixture-handoff.md`' : `Handoff ready. Press Enter to start.\n${typed.slice('/handoff '.length)}`;
+      } else { term.status.state = 'working'; term.turn++; }
+      save();
+      return context === 'lost-enter' && rest.length === 1 ? fail('lost context submit response') : ok();
+    }
+    case 'read': {
+      if (context) return ok(`${term?.screen ?? ''}\n`);
+      // Reading a trust prompt requires the terminal's cwd.
+      if (!term) return fail(`TypeError: cannot read cwd of unknown terminal ${target}`);
+      return ok(`${[fault === 'hook' ? 'Trust startup hooks?' : 'Do you trust this folder?', fault === 'other-trust' ? `${term.cwd}-foreign` : term.cwd, '❯ 1. Yes, I trust this folder'].join('\n')}\n`);
+    }
+    case 'label': {
+      if (!term) return fail('gone', 3);
+      const [key = '', value = ''] = (rest[0] ?? '').split(/=(.*)/s);
+      term.labels[key] = value; save();
+      return ok();
+    }
+    case 'rm': {
+      if (!term) return fail('gone', 3);
+      if (fault === 'rm-fail') return fail('rm failed');
+      state.splice(state.indexOf(term), 1); save();
+      return ok();
+    }
+    case 'interrupt': {
+      if (!term) return fail('gone', 3);
+      term.status.state = 'idle'; save();
+      return ok();
+    }
+    case 'kill': {
+      if (!term) return fail('gone', 3);
+      if (fault !== 'kill-ignored') term.state = 'finished';
+      save();
+      return ok();
+    }
+    default: return fail(`unexpected hc ${args.join(',')}`);
+  }
+}

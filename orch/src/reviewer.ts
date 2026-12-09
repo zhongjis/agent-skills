@@ -2,12 +2,14 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
+import timers from 'node:timers/promises';
+import { buildCommand, buildRouteMap } from '@stricli/core';
+import { stringFlag } from './flags.ts';
 import { fixedFamily, piModels } from './models.ts';
 import type { Kind } from './models.ts';
 import { closeScopedSessionUnlocked } from './session.ts';
-import { activeEpics, bd, comments, isBeadId, createBead, field, json, object, readBeads, show } from './bd.ts';
-import type { BeadId, Bead } from './bd.ts';
+import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
+import type { BeadId, Bead, MetaKey } from './bd.ts';
 import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
@@ -15,7 +17,7 @@ import type { TerminalId } from './hc.ts';
 import { fleet, maybeTerminal, snapshot, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { parseEvent } from './events.ts';
-import { agyActive, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, parse, record, refused, requireAgyExclusive, resumeOf, slot, stamp, effectiveStatus, refuseMissingProgram } from './launch.ts';
+import { agyActive, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, record, refused, requireAgyExclusive, resumeOf, slot, stamp, effectiveStatus, refuseMissingProgram } from './launch.ts';
 import type { Family, Launch, Terminal } from './launch.ts';
 
 // orch reviewer start|round|findings|close (docs/specs/orch-cli.md). Review beads are parentless with
@@ -93,7 +95,7 @@ async function detachedCheckout(repo: string, path: string): Promise<boolean> {
   const entry = entries.find(([line]) => line === `worktree ${path}` || line === `worktree ${canonical}`);
   if (!entry) return false;
   if (!entry.includes('detached') || entry.some((line) => line.startsWith('branch '))) refused(`shared_checkout: ${path} is on a branch, not a detached review checkout`);
-  const recorded = await Promise.all([...new Set([path, canonical])].map((value) => readBeads(['list', '--all', '--limit', '0', '--brief', '--metadata-field', `worktree=${value}`])));
+  const recorded = await Promise.all([...new Set([path, canonical])].map((value) => readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('worktree', value)])));
   const owners = recorded.flat().filter((b) => !b.metadata['review_head']);
   if (owners.length) refused(`shared_checkout: ${path} is the worktree of ${owners.map((b) => b.id).join(', ')}`);
   return true;
@@ -125,7 +127,7 @@ async function pick(input: { readonly kind?: string; readonly model?: string; re
 async function nextName(owner: TerminalId, slot: { readonly kind: string; readonly stem: string; readonly root: string }): Promise<string> {
   const { kind, stem, root } = slot;
   const used = new Set([
-    ...(await readBeads(['list', '--all', '--limit', '0', '--brief', '--metadata-field', `session=${owner}`])).map((b) => b.assignee || field(b.metadata, 'review_agent')),
+    ...(await readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('session', owner)])).map((b) => b.assignee || field(b.metadata, 'review_agent')),
     ...(await fleet()).map((t) => t.name),
   ]);
   for (let n = 1; n < 1000; n++) {
@@ -142,7 +144,7 @@ function liveModel(term: Terminal) {
 }
 
 async function verifiedModel(bead: BeadId, owner: TerminalId, model: NonNullable<ReturnType<typeof liveModel>>): Promise<void> {
-  await bd(['update', bead, '--actor', `o-${owner}`, '--set-metadata', `model=${model.family}`, '--set-metadata', `model_id=${model.id}`, '--set-metadata', 'model_verified=true']);
+  await update(bead, { actor: `o-${owner}`, set: { model: model.family, model_id: model.id, model_verified: 'true' } });
 }
 
 async function removeUnbriefed(term: Terminal): Promise<void> {
@@ -172,7 +174,7 @@ async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly pr
     if (pi) {
       let term = await maybeTerminal(address) ?? uncertain(`reviewer ${address} disappeared before model verification`);
       for (let n = 0; n < 120 && term.state === 'live' && !liveModel(term) && !['blocked', 'error'].includes(term.status); n++) {
-        await delay(250);
+        await timers.setTimeout(250);
         term = await maybeTerminal(address) ?? uncertain(`reviewer ${address} disappeared before model verification`);
       }
       await refuseMissingProgram(term, l.kind);
@@ -209,19 +211,20 @@ function taskBrief(task: Bead): string {
 }
 
 /** Creates a review bead with its design passed by file, never as a long argument. */
-async function createReview(input: { readonly title: string; readonly design: string; readonly owner: TerminalId; readonly scoped?: BeadId; readonly metadata: object }): Promise<BeadId> {
+async function createReview(input: { readonly title: string; readonly design: string; readonly owner: TerminalId; readonly scoped?: BeadId; readonly metadata: Readonly<Partial<Record<MetaKey, unknown>>> }): Promise<BeadId> {
   const dir = await mkdtemp(join(tmpdir(), 'orch-review-'));
   try {
     const file = join(dir, 'design');
     await writeFile(file, input.design, { mode: 0o600 });
-    return await createBead(['--title', input.title, '--design-file', file, '--actor', `o-${input.owner}`, '--metadata', JSON.stringify(input.metadata), ...(input.scoped ? ['--deps', `discovered-from:${input.scoped}`] : [])], input.title);
+    return await create({ title: input.title, designFile: file, actor: `o-${input.owner}`, metadata: input.metadata,
+      ...(input.scoped ? { deps: `discovered-from:${input.scoped}` } : {}), body: input.title });
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
 async function bumpReviewRound(taskId: BeadId, owner: TerminalId): Promise<void> {
   const task = await show(taskId);
   const next = Number(task.metadata['review_round'] ?? 0) + 1;
-  await bd(['update', task.id, '--actor', `o-${owner}`, '--set-metadata', `review_round=${next}`]);
+  await update(task.id, { actor: `o-${owner}`, set: { review_round: String(next) } });
 }
 
 async function rollbackReview(input: {
@@ -241,12 +244,11 @@ async function rollbackReview(input: {
     const row = await show(bead);
     if (row.status !== 'closed') {
       if (error.code === exit.notInstalled && row.assignee === name) {
-        await bd([
-          'update', bead, '--status', 'closed', '--assignee', '',
-          '--if-status', 'in_progress', '--if-assignee', row.assignee, '--actor', row.assignee,
-        ]);
+        await update(bead, { status: 'closed', assignee: '',
+          ifStatus: 'in_progress', ifAssignee: row.assignee, actor: row.assignee,
+        });
       } else {
-        await bd(['close', bead, '--actor', row.assignee || `o-${owner}`]);
+        await closeBead(bead, { actor: row.assignee || `o-${owner}` });
       }
     }
   }
@@ -256,11 +258,15 @@ async function rollbackReview(input: {
 
 const footer = (head: string) => `Report done at ${head} with orch worker report --kind done --head ${head} (blocked only if the review cannot proceed), then end your turn.`;
 
-async function start(args: readonly string[]): Promise<void> {
-  const { values: v } = parse(args, { task: { type: 'string' }, target: { type: 'string' }, 'brief-file': { type: 'string' }, kind: { type: 'string' },
-    not: { type: 'string' }, visual: { type: 'boolean' }, model: { type: 'string' }, base: { type: 'string' } });
+type StartFlags = {
+  readonly task?: string; readonly target?: string; readonly briefFile?: string;
+  readonly kind?: string; readonly not?: string; readonly visual: boolean;
+  readonly model?: string; readonly base?: string;
+};
+
+async function start(v: StartFlags): Promise<void> {
   const shape = 'usage: orch reviewer start (--task <task> | --target <commit> --brief-file <b.md> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]';
-  if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v['brief-file']) || (v.task !== undefined && v.base !== undefined)) usage(shape);
+  if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v.briefFile) || (v.task !== undefined && v.base !== undefined)) usage(shape);
   if (v.not !== undefined && !isFamily(v.not)) usage('--not takes claude, gpt or gemini');
   const owner = await requireOrchestrator();
   const [active] = await activeEpics(owner);
@@ -272,7 +278,7 @@ async function start(args: readonly string[]): Promise<void> {
     let bead: BeadId | undefined;
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
     try {
-      const brief = v['brief-file'] ? (await readInput(v['brief-file'])).trim() : '';
+      const brief = v.briefFile ? (await readInput(v.briefFile)).trim() : '';
       const task = v.task === undefined ? undefined : await show(beadId(v.task));
       const source = task ? field(task.metadata, 'worktree') || refused(`${task.id} records no worktree`) : process.cwd();
       const repo = await sourceCheckout(source);
@@ -284,7 +290,7 @@ async function start(args: readonly string[]): Promise<void> {
       } else if (!excluded) excluded = await familyOf(await snapshot(owner));
       if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>');
       await slot(owner);
-      const chosen = await pick({ ...(v.kind === undefined ? {} : { kind: v.kind }), ...(v.model === undefined ? {} : { model: v.model }), excluded, visual: Boolean(v.visual) });
+      const chosen = await pick({ ...(v.kind === undefined ? {} : { kind: v.kind }), ...(v.model === undefined ? {} : { model: v.model }), excluded, visual: v.visual });
       let baseRef = v.base;
       const standaloneFrom = baseRef === undefined ? '' : await reviewBase(repo, await sourceRef(repo, baseRef), head);
       if (chosen.kind === 'agy') await requireAgyExclusive('agy');
@@ -317,7 +323,7 @@ async function start(args: readonly string[]): Promise<void> {
         ...(scoped === undefined ? {} : { scoped_epic: scoped }),
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
-      await bd(['update', bead, '--claim', '--actor', name]);
+      await update(bead, { claim: true, actor: name });
       if (task) await bumpReviewRound(task.id, owner);
       const l: Launch = { name, cwd: worktree, kind: chosen.kind, bead };
       const prompt = bootstrap(
@@ -345,12 +351,13 @@ async function start(args: readonly string[]): Promise<void> {
 
 const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Read its design with bd show ${bead}, then read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
-async function round(args: readonly string[]): Promise<void> {
-  const { values, positionals } = parse(args, { target: { type: 'string' }, repin: { type: 'boolean' }, base: { type: 'string' } }, 1);
-  const target = values.target;
-  if (!positionals[0] || !target) usage('usage: orch reviewer round <review> --target <commit> [--repin] [--base <ref>]');
+type RoundFlags = { readonly target?: string; readonly repin: boolean; readonly base?: string };
+
+async function round(flags: RoundFlags, subject: string): Promise<void> {
+  const target = flags.target;
+  if (!target) usage('usage: orch reviewer round <review> --target <commit> [--repin] [--base <ref>]');
   const owner = await requireOrchestrator();
-  const id = beadId(positionals[0]);
+  const id = beadId(subject);
   const initial = await review(id, owner);
   const pinnedEpic = initial.bead.metadata['scoped_epic'];
   const group = isBeadId(pinnedEpic) ? pinnedEpic : (await activeEpics(owner))[0]?.id;
@@ -369,9 +376,9 @@ async function round(args: readonly string[]): Promise<void> {
     if (kind === 'copilot' || (kind === 'pi' && !isFamily(excluded))) refused('model_unverified: start a fresh review with an excluded family');
     if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`);
     const head = await commit(prev.worktree, target);
-    const baseRef = values.base ?? field(prev.bead.metadata, 'review_base_ref');
+    const baseRef = flags.base ?? field(prev.bead.metadata, 'review_base_ref');
     let base = prev.head;
-    if (values.repin) {
+    if (flags.repin) {
       if (!baseRef) refused(`${prev.bead.id} records no review base ref; pass --base <ref>`);
       base = await reviewBase(prev.repo, await sourceRef(prev.repo, baseRef), head);
     } else {
@@ -388,9 +395,9 @@ async function round(args: readonly string[]): Promise<void> {
     if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`);
     if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`);
     await slot(owner);
-    if (prev.bead.status !== 'closed') await bd(['close', prev.bead.id, '--actor', prev.name]);
+    if (prev.bead.status !== 'closed') await closeBead(prev.bead.id, { actor: prev.name });
     const n = prev.round + 1;
-    const lead = values.repin
+    const lead = flags.repin
       ? `Review round ${n}: review the full range again. If the branch was rewritten, compare with git range-diff ${prev.head}...${head}.`
       : `Incremental review round ${n}: review only ${base}..${head}; earlier rounds covered up to ${prev.head}.`;
     const design = [lead, prev.brief, `Pinned range: ${base}..${head} in ${prev.worktree}.`, footer(head)].filter(Boolean).join('\n\n');
@@ -409,7 +416,7 @@ async function round(args: readonly string[]): Promise<void> {
         ...(baseRef ? { review_base_ref: baseRef } : {}),
       },
     });
-    await bd(['update', bead, '--claim', '--actor', prev.name]);
+    await update(bead, { claim: true, actor: prev.name });
     try {
       await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
       await prepareDirenv(prev.repo, prev.worktree);
@@ -457,9 +464,8 @@ async function round(args: readonly string[]): Promise<void> {
   });
 }
 
-async function findings(args: readonly string[]): Promise<void> {
-  const { positionals } = parse(args, {}, 1);
-  const r = await review(beadId(positionals[0] ?? usage('usage: orch reviewer findings <review>')));
+async function findings(_flags: Record<never, never>, subject: string): Promise<void> {
+  const r = await review(beadId(subject));
   const reports = (await comments(r.bead.id)).flatMap((c) => {
     if (c.author !== r.name) return [];
     const event = parseEvent(c);
@@ -484,10 +490,9 @@ async function findings(args: readonly string[]): Promise<void> {
   process.stdout.write(text);
 }
 
-async function close(args: readonly string[]): Promise<void> {
-  const { positionals } = parse(args, {}, 1);
+async function close(_flags: Record<never, never>, subject: string): Promise<void> {
   const owner = await requireOrchestrator();
-  const id = beadId(positionals[0] ?? usage('usage: orch reviewer close <review>'));
+  const id = beadId(subject);
   const initial = await review(id, owner);
   const scoped = initial.bead.metadata['scoped_epic'];
   const group = isBeadId(scoped) ? scoped : (await activeEpics(owner))[0]?.id;
@@ -515,19 +520,55 @@ export async function closeReviewUnlocked(owner: TerminalId, id: BeadId, signal:
     await git(['worktree', 'remove', '--force', '--', r.worktree], { cwd: r.repo });
     stopped.push('worktree');
   }
-  if (r.bead.status !== 'closed') await bd(['close', r.bead.id, '--actor', r.name]);
+  if (r.bead.status !== 'closed') await closeBead(r.bead.id, { actor: r.name });
   await record(r.bead.id, owner, `event=reaped stopped=${stopped.join(',') || 'none'}`);
   console.log(`review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
   if (isBeadId(scoped)) await closeScopedSessionUnlocked(owner, scoped, signal);
 }
 
-export async function reviewer(args: readonly string[]): Promise<void> {
-  const [verb, ...rest] = args;
-  switch (verb) {
-    case 'start': return start(rest);
-    case 'round': return round(rest);
-    case 'findings': return findings(rest);
-    case 'close': return close(rest);
-    default: usage(`usage: orch reviewer start|round|findings|close (got ${verb ?? 'nothing'})`);
-  }
-}
+const reviewArgument = { placeholder: 'review', brief: 'Review bead ID.', parse: String } as const;
+const reviewPositionals = { kind: 'tuple', parameters: [reviewArgument] } as const;
+
+export const routes = buildRouteMap({
+  docs: { brief: 'Dispatch and manage reviewers.' },
+  routes: {
+    start: buildCommand({
+      func: start,
+      parameters: {
+        flags: {
+          task: stringFlag('Review the head of this task checkout instead of --target.', 'task'),
+          target: stringFlag('Review a commit directly; requires --brief-file.', 'commit'),
+          briefFile: stringFlag('Read the review brief from a file or stdin (-).', 'path|-'),
+          base: stringFlag('Base ref for a standalone review.', 'ref'),
+          kind: stringFlag('Choose the reviewer agent kind.', 'kind'),
+          not: stringFlag('Exclude the author family (claude, gpt or gemini).', 'family'),
+          model: stringFlag('Choose a model for the selected agent kind.', 'id'),
+          visual: { kind: 'boolean', default: false, brief: 'Prefer a reviewer suited to visual work.' },
+        },
+      },
+      docs: { brief: 'Start a review in a detached checkout.' },
+    }),
+    round: buildCommand({
+      func: round,
+      parameters: {
+        positional: reviewPositionals,
+        flags: {
+          target: stringFlag('Commit to review next (required).', 'commit'),
+          repin: { kind: 'boolean', default: false, brief: 'Review the full range again after a rewrite.' },
+          base: stringFlag('Override the saved base ref when repinning.', 'ref'),
+        },
+      },
+      docs: { brief: 'Review a new commit in the same checkout.' },
+    }),
+    findings: buildCommand({
+      func: findings,
+      parameters: { positional: reviewPositionals },
+      docs: { brief: 'Print the completed review findings.' },
+    }),
+    close: buildCommand({
+      func: close,
+      parameters: { positional: reviewPositionals },
+      docs: { brief: 'Close the review and remove its detached checkout.' },
+    }),
+  },
+});

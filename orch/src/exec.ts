@@ -6,8 +6,9 @@ import { accessSync, constants, statSync } from 'node:fs';
 import { mkdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
-import { isTerminalId, isWorkerTerminal } from './hc.ts';
+import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
+import { spawnHoldHelper } from './lock.ts';
 
 export class CommandError extends Error {
   readonly code: number;
@@ -29,10 +30,31 @@ export type RunOptions = {
 
 const lockScope = new AsyncLocalStorage<{ readonly signal: AbortSignal; readonly children: Set<ChildProcess> }>();
 
+export type ToolResult = { readonly code: number; readonly stdout: string; readonly stderr: string };
+export type ToolFake = (args: readonly string[], options: {
+  readonly cwd: string; readonly env: NodeJS.ProcessEnv; readonly input: string | undefined; readonly signal: AbortSignal | undefined;
+}) => ToolResult | Promise<ToolResult>;
+
+let toolFakes: ReadonlyMap<string, ToolFake> | undefined;
+
+/** Test seam: route `run(command)` to an in-process fake by command name; `undefined` restores real processes. */
+export function setToolFakes(fakes: ReadonlyMap<string, ToolFake> | undefined): void {
+  toolFakes = fakes;
+}
+
+async function runFake(command: string, fake: ToolFake, args: readonly string[], options: RunOptions, signal: AbortSignal | undefined): Promise<string> {
+  const { code, stdout, stderr } = await fake(args, { cwd: options.cwd ?? process.cwd(), env: options.env ?? process.env, input: options.input, signal });
+  signal?.throwIfAborted();
+  if (code === 0) return stdout;
+  throw new CommandError(stderr.trim() || stdout.trim() || `${command} exited with ${code}`, code, stdout);
+}
+
 export function run(command: string, args: readonly string[], options: RunOptions = {}): Promise<string> {
   const scope = lockScope.getStore();
   const signal = scope && options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope?.signal ?? options.signal;
   signal?.throwIfAborted();
+  const fake = toolFakes?.get(command);
+  if (fake) return runFake(command, fake, args, options, signal);
   return new Promise((done, fail) => {
     // A cancellable command leads its own process group, including foreground script children.
     const child = spawn(command, args, { cwd: options.cwd, env: options.env, detached: signal !== undefined });
@@ -68,6 +90,7 @@ export function run(command: string, args: readonly string[], options: RunOption
 }
 
 export function executable(command: string): boolean {
+  if (toolFakes?.has(command)) return true;
   return (process.env['PATH'] ?? '/usr/bin:/bin').split(delimiter).some((dir) => {
     const path = resolve(dir, command);
     try {
@@ -80,32 +103,18 @@ export function executable(command: string): boolean {
   });
 }
 
+/** `$HOME` when the call runs, as Node's `os.homedir()` reads it; Bun's `homedir()` keeps the value from startup. */
+export function home(): string {
+  return process.env['HOME'] || homedir();
+}
+
 export function stateDir(): string {
-  return process.env['ORCH_STATE_DIR'] || join(homedir(), '.local', 'state', 'orch');
+  return process.env['ORCH_STATE_DIR'] || join(home(), '.local', 'state', 'orch');
 }
 
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
-
-// One helper owns the ordered file descriptors. Never unlink a lock file: another
-// caller may already have opened the same inode and be waiting on it.
-const flock = String.raw`
-import fcntl, os, sys, threading
-
-def watch_parent():
-    while os.read(0, 4096):
-        pass
-    os._exit(0)
-
-watcher = threading.Thread(target=watch_parent, daemon=True)
-watcher.start()
-locks = [os.open(path, os.O_CREAT | os.O_RDWR, 0o600) for path in sys.argv[1:]]
-for lock in locks:
-    fcntl.flock(lock, fcntl.LOCK_EX)
-print('ready', flush=True)
-watcher.join()
-`;
 
 type LockScopes = {
   readonly session?: string;
@@ -128,7 +137,7 @@ export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSig
   const dir = join(stateDir(), 'locks');
   await mkdir(dir, { recursive: true, mode: 0o700 });
   // Terminal signals target the CLI, not the helper: release only after cancellation drains.
-  const helper = spawn('python3', ['-I', '-c', flock, ...names.map((name) => join(dir, name))], { detached: true });
+  const helper = spawnHoldHelper(names.map((name) => join(dir, name)));
   const controller = new AbortController();
   const children = new Set<ChildProcess>();
   const terminationCodes = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as const;
@@ -197,7 +206,7 @@ export function hostTerminal(): TerminalId {
 /** Orchestrator-only commands refuse worker and reviewer terminals (labelled `orch=<owner>`). */
 export async function requireOrchestrator(): Promise<TerminalId> {
   const terminal = hostTerminal();
-  if (await isWorkerTerminal(terminal)) throw new CommandError('role_denied: a worker or reviewer terminal cannot run this command');
+  if ((await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: a worker or reviewer terminal cannot run this command');
   return terminal;
 }
 

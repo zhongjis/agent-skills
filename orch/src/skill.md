@@ -6,7 +6,7 @@
 
 Run `orch session doctor`. Mutable orchestration needs `hc`, a Herdr terminal (`HC_TERMINAL_ID`), and the configured local beads service. T3 Code (`T3_MCP_URL`) is refused. Doctor and context recovery do not require an active orchestration session.
 
-`orch --skill` and `orch <noun> [<verb>] --help` do not mutate state. `orch agent <name> <verb> --help` includes the terminal subject. Use `--file <path|->` for long or multiline input.
+`orch --skill` and `orch <noun> [<verb>] --help` do not mutate state. `orch agent <name> <verb> --help` includes the terminal subject. A parse error (unknown command or flag, missing or repeated argument) exits 2 and ends with `run: orch <route> --help`. Use `--file <path|->` for long or multiline input.
 
 ## session: own the work and watch local changes
 

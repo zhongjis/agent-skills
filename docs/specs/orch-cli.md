@@ -23,13 +23,13 @@ The previous `orch` revision made the whole workflow deterministic with a step s
 - Code refuses only mistakes that are costly or cannot be undone, or that caused a past failure. Cheap ordering mistakes become visible in `orch session status`.
 - **Advisory for anything other people see.** `orch` writes only to its own records: beads, worktrees and agent terminals. It never merges or comments, and pushes only to delete a settled task's own merged branches during cleanup. `orch pr ready` advises; the agent runs `gh`/`git`.
 - **Long input goes through files.** No command needs a long or multiline shell argument.
-- Platforms: Linux and macOS. `bd` (≥ 1.3.4) and `hc` come from `PATH`; the flake wrapper bundles `nodejs_24`, `git`, `gh`, `jq`, `python3`, `bash`, `coreutils`.
+- Platforms: Linux (aarch64, x86_64) and Apple-silicon macOS. `bd` (≥ 1.3.4) and `hc` come from `PATH`; the flake wrapper bundles `git`, `gh`, `jq`, `python3`, `bash`, `coreutils`.
 - Never invoke subprocesses through a shell (argv arrays only).
 - `herdr-app` mods keep parsing existing event comments and labels.
 
 ## Solution
 
-A standalone TypeScript CLI in `orch/`, run by Node 24 type stripping with no build step and no runtime npm dependencies, exported as `packages.<system>.orch` with `checks.<system>.orch`. Five nouns plus a shared `agent` noun, each with verb subcommands:
+A standalone TypeScript CLI in `orch/`, run on Bun with `@stricli/core` and shipped as a `bun build --compile` binary, exported as `packages.<system>.orch` with `checks.<system>.orch`. Five nouns plus a shared `agent` noun, each with verb subcommands:
 
 ```text
 orch session  init|off|status|watch|context|doctor
@@ -48,7 +48,7 @@ Roles: **O** orchestrator terminal, **W** worker or reviewer terminal (labelled 
 
 **Host check** (ports `detect-host.sh`): refuse when `T3_MCP_URL` is set; require `HC_TERMINAL_ID` and `hc` on `PATH`. Runs first in `session init`, `worker start`, `reviewer start`, and `task handoff`. `session context`, `agent revive`, and `session doctor` need only `hc` on `PATH`.
 
-Exit codes: `0` success; `1` refused (message names the guard); `2` usage error; `3` uncertain (an effect may or may not have happened; never retried automatically); `4` no free slot under `--max`; `6` pending (`reviewer findings` before the reviewer reported; keep watching); `7` not installed (a launched agent exited 127 before confirming; its terminal is removed and a review claim released). Every `<noun> <verb> --help` prints that verb's usage and runs nothing. Intake keeps `5` (duplicate `external_ref`) and `13` (bead changed identity or was claimed during the pull).
+Exit codes: `0` success; `1` refused (message names the guard); `2` usage error (any invalid argument, including a repeated scalar flag; parse errors end with `run: orch <route> --help`); `3` uncertain (an effect may or may not have happened; never retried automatically); `4` no free slot under `--max`; `6` pending (`reviewer findings` before the reviewer reported; keep watching); `7` not installed (a launched agent exited 127 before confirming; its terminal is removed and a review claim released). Every `<noun> <verb> --help` prints that verb's usage and runs nothing. Intake keeps `5` (duplicate `external_ref`) and `13` (bead changed identity or was claimed during the pull).
 
 ### `orch session`
 
@@ -166,7 +166,7 @@ Release: with a task `deploy_check` command, run it with `ORCH_MERGE_SHA`; other
 
 ## Testing and Verification
 
-- `nix flake check path:.` runs `tsc --noEmit -p orch` and `node --test --test-concurrency=1 'orch/test/**/*.test.ts'`.
+- `nix flake check path:.` runs `tsc --noEmit` and `bun test` in `orch/`, then smoke-tests the compiled binary.
 - Tests drive commands through the CLI with a throwaway embedded `bd` (`BEADS_DIR` in a temp folder), a fake `hc`, fake `gh` and a fake `pr-wait`; they assert bead fields, comments, metadata, exit codes and printed output. Subprocess timeouts in fixtures scale with `ORCH_TEST_TIMEOUT_MS` (default 180 s) so a loaded host does not fail them.
 - Pure tests cover G1–G11; CLI tests cover release evaluation.
 - Every guard named in the Command Contracts tables has a refusal test.
