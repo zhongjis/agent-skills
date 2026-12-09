@@ -13,7 +13,7 @@ const documentation = {
 } as const;
 
 const root = buildRouteMap({
-  docs: { brief: 'Orchestrate Herdr terminals, Git worktrees and beads. Run orch --skill for the command guide.' },
+  docs: { brief: 'Orchestrate agent workers across Git worktrees and beads tasks. Run orch --skill for the command guide.' },
   routes: {
     session: sessionRoutes,
     task: taskRoutes,
