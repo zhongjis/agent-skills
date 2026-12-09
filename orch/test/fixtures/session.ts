@@ -1,9 +1,10 @@
 import { commandTimeout } from './timeout.ts';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { afterAll } from 'bun:test';
 import type { Context } from './context.ts';
 import { fileURLToPath } from 'node:url';
 
@@ -65,6 +66,12 @@ type WatchTerminal = {
   readonly turn?: number;
 };
 
+let sessionGitTemplate: string | undefined;
+afterAll(() => {
+  if (sessionGitTemplate) rmSync(sessionGitTemplate, { recursive: true, force: true });
+  sessionGitTemplate = undefined;
+});
+
 function workspace(ctx: Context) {
   const dir = mkdtempSync(join(tmpdir(), 'orch-session-'));
   ctx.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -81,8 +88,13 @@ function workspace(ctx: Context) {
   };
   const repo = realpathSync(dir);
   const git = (...args: readonly string[]) => execFileSync('git', args, { cwd: repo, env, encoding: 'utf8' });
-  git('init', '-q');
-  git('remote', 'add', 'origin', 'git@github.com:fixture/repo.git');
+  if (!sessionGitTemplate) {
+    sessionGitTemplate = mkdtempSync(join(tmpdir(), 'orch-session-git-'));
+    execFileSync('git', ['init', '-q'], { cwd: sessionGitTemplate, env, encoding: 'utf8' });
+    execFileSync('git', ['config', 'core.fsync', 'none'], { cwd: sessionGitTemplate, env, encoding: 'utf8' });
+    execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:fixture/repo.git'], { cwd: sessionGitTemplate, env, encoding: 'utf8' });
+  }
+  cpSync(join(sessionGitTemplate, '.git'), join(repo, '.git'), { recursive: true });
   for (const key of helperKeys) {
     const path = join(dir, key);
     writeFileSync(path, `${key} fixture\n`, { mode: 0o755 });
@@ -123,6 +135,14 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
   const { dir, env, bin, repo, git } = workspace(ctx);
   let state = structuredClone(initial(seed));
   const save = (next: FixtureState) => { state = structuredClone(next); };
+  let subscriptions = 0;
+  let initialReadSeen = false;
+  let onInitialRead: (() => void) | undefined;
+  const waitForInitialRead = (signal?: AbortSignal) => initialReadSeen ? Promise.resolve() : new Promise<void>((resolve) => {
+    const done = () => { onInitialRead = undefined; signal?.removeEventListener('abort', done); resolve(); };
+    onInitialRead = done;
+    signal?.addEventListener('abort', done, { once: true });
+  });
   const find = (id: string | undefined) => state.beads.find((entry) => entry.id === id);
   const bd: ToolFake = (args, call) => {
     const [command, sub] = args;
@@ -214,9 +234,27 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
       default: throw new Error(`unexpected bd ${args.join(' ')}`);
     }
   };
-  const hc: ToolFake = (args, { env: callEnv, input }) => {
+  const hc: ToolFake = async (args, { env: callEnv, input, signal }) => {
     const [command, target, ...rest] = args;
     switch (command) {
+      case 'events': {
+        const stream = callEnv['ORCH_FIXTURE_STREAM'];
+        const first = subscriptions++ === 0;
+        if (stream === 'fail') return fail('fixture event transport failed\n', 2);
+        if (stream === 'event' || stream === 'eof') {
+          await waitForInitialRead(signal);
+          if (signal?.aborted) return ok();
+          if (stream === 'eof' && first) return ok();
+          const changed = (state.terminals ?? []).map((entry) => ({ ...entry, state: 'finished' }));
+          state = { ...state, terminals: changed };
+          return json({ type: 'terminal.finished', address: changed[0]?.address });
+        }
+        await new Promise<void>((resolve) => {
+          if (signal?.aborted) resolve();
+          else signal?.addEventListener('abort', () => resolve(), { once: true });
+        });
+        return ok();
+      }
       case 'label': {
         if (state.failLabel) return fail('label write failed', 4);
         assert.ok(rest[0]);
@@ -236,6 +274,7 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
           const entry = state.terminals.find(({ address, name }) => address === target || name === target);
           if (command === 'get' && target === callEnv['HC_TERMINAL_ID']) return json({ address: target, state: 'live', labels: {} });
           if (!entry) return fail('unknown terminal', 3);
+          if (command === 'read') { initialReadSeen = true; onInitialRead?.(); }
           return command === 'get' ? json(entry) : ok(`${entry.screen ?? ''}\n`);
         }
         if (command === 'read') return ok(`${state.terminalScreens?.[target] ?? ''}\n`);
@@ -265,6 +304,7 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
   const fakes = new Map<string, ToolFake>([['bd', bd], ['hc', hc], ['herdr-app', app]]);
   return {
     dir, env, bin, repo, git, save, fakes,
+    subscriptions: () => subscriptions,
     interceptBd(interceptor: BdInterceptor | undefined) {
       fakes.set('bd', interceptor ? (args, call) => interceptor(args, async (rewritten = args) => bd(rewritten, call)) : bd);
     },

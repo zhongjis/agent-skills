@@ -95,4 +95,4 @@ Maps each rule from the orchestration skills and each behavior fix to its owner 
 
 | Source | Rule | Owner | Evidence |
 | --- | --- | --- | --- |
-| Concurrency | Kernel locks release on process death; a lost helper aborts the effect | `orch` locks | [kernel locks exclude other processes and release after the owner is killed](test/integration/session.test.ts); [losing the lock helper aborts a subprocess before its effect completes](test/integration/session.test.ts); [a dead waiter releases its earlier lock while the later lock remains held](test/integration/locks.test.ts) |
+| Concurrency | Kernel locks release on process death; termination aborts locked effects before cleanup | `orch` locks | [kernel locks exclude other processes and release after the owner is killed](test/integration/session.test.ts); [termination aborts an active subprocess and blocks further locked commands during cleanup](test/integration/session.test.ts); [a dead waiter releases its earlier lock while the later lock remains held](test/integration/locks.test.ts) |

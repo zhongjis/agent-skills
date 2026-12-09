@@ -151,10 +151,15 @@ export async function cleanResources(root:string, name:string, options: {
     const pid=Number(entry);
     if(Number.isSafeInteger(pid) && pid>1 && (!listeners || listeners.has(entry))) { cancellation.throwIfAborted(); signal(pid,'SIGTERM'); victims.push(pid); }
   }
-  let alive=victims;
+  let alive = victims;
   const noteProcess = () => { if (!stopped.includes('processes')) stopped.push('processes'); };
-  for(let i=0;alive.length && i<5;i++) {
-    await delay(1000, undefined, { signal: cancellation });
+  const deadline = performance.now() + 5_000;
+  let wait = 25;
+  while (alive.length > 0) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) break;
+    await delay(Math.min(wait, remaining), undefined, { signal: cancellation });
+    wait = Math.min(wait * 2, 250);
     const pending: number[] = [];
     for (const pid of alive) {
       if (signal(pid, 0)) pending.push(pid);

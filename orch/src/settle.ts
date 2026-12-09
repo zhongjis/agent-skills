@@ -1,12 +1,12 @@
 import { buildCommand } from '@stricli/core';
-import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { agentName, beadId } from './launch.ts';
 import { addComment, close, field, json, metadataField, object, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
 import { CommandError, exit, gh, home, sha256, stateDir, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
+import { assertValidRef, checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, refuse, repoOf, str } from './activity.ts';
@@ -24,17 +24,22 @@ const oid = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{40}
 async function fetchOid(repo: string, sha: string) {
   await gitAt(repo, '--no-replace-objects', 'fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', sha);
 }
+async function ensureCommit(repo: string, sha: string) {
+  if (!await succeeds(gitAt(repo, '--no-replace-objects', 'cat-file', '-e', `${sha}^{commit}`), 128)) {
+    await fetchOid(repo, sha);
+  }
+}
 async function githubTip(repo: string, target: string, authorized?: string) {
-  await gitAt(repo, 'check-ref-format', `refs/heads/${target}`);
+  assertValidRef(`refs/heads/${target}`);
   const authority = authorized ?? githubRepoOf(await sourceOrigins(repo)) ?? refuse('source origin must identify one GitHub repository');
   const refPath = target.split('/').map(encodeURIComponent).join('/');
   const tip = (await gh(['api', `repos/${authority}/git/ref/heads/${refPath}`, '--jq', '.object.sha'], {cwd:repo})).trim();
   if (!oid(tip)) refuse('invalid GitHub target tip');
-  await fetchOid(repo, tip);
+  await ensureCommit(repo, tip);
   return tip;
 }
 async function port(root:string,dest:string,tip:string) {
-  const checkout=await realpath(dest);
+  const checkout=await realpath(resolve(process.cwd(), dest));
   if(inside(root,checkout)) refuse('ported checkout cannot be inside the removed worktree');
   if(await realpath(await gitAt(checkout,'rev-parse','--show-toplevel'))!==checkout) refuse('ported destination must be a checkout root');
   if (!await succeeds(gitAt(checkout,'--no-replace-objects','merge-base','--is-ancestor',tip,'HEAD')) &&
@@ -50,7 +55,7 @@ async function port(root:string,dest:string,tip:string) {
   } finally { await rm(dir,{recursive:true,force:true}); }
 }
 const matchesHead = (tip: string, head: string) => head.length === 40 ? tip === head : tip.startsWith(head);
-async function mergedProof(repo:string,tip:string,{ t, events }: { readonly t: Bead; readonly events: History }) {
+async function mergedProof(repo:string,tip:string,{ t, events }: { readonly t: Bead; readonly events: History }, authorized?: string) {
   // Settlement writes one merge record per PR; task-wide merged_sha metadata is a legacy hint only.
   const merged = str(t.metadata['merged_sha']);
   const base = str(t.metadata['base']).split('@')[0]?.replace(/^origin\//, '') ?? '';
@@ -77,7 +82,7 @@ async function mergedProof(repo:string,tip:string,{ t, events }: { readonly t: B
   async function targetTip(target: string) {
     const cached = targets.get(target);
     if (cached) return cached;
-    const fetched = await githubTip(repo, target);
+    const fetched = await githubTip(repo, target, authorized);
     targets.set(target, fetched);
     return fetched;
   }
@@ -102,19 +107,24 @@ async function mergedProof(repo:string,tip:string,{ t, events }: { readonly t: B
   return heads;
 }
 type Branch = { readonly name: string; readonly tip: string };
+async function localRef(repo: string, ref: string): Promise<string | undefined> {
+  try { return await gitAt(repo, 'rev-parse', '--verify', '--quiet', ref); }
+  catch (error) { if (error instanceof CommandError && error.code === 1) return undefined; throw error; }
+}
 async function checkedOut(repo: string, ref: string): Promise<boolean> {
   return (await gitAt(repo, 'worktree', 'list', '--porcelain', '-z')).split('\0').includes(`branch ${ref}`);
 }
-async function branches(root:string,primary:Branch,heads:ReadonlySet<string>) {
+async function branches(root:string,primary:Branch,heads:ReadonlySet<string>,trees:Awaited<ReturnType<typeof worktrees>>) {
   const remove=[primary];
   if(!heads.size) return remove;
   const log=await gitAt(root,'reflog','show','--format=%gs','HEAD');
   const names=new Set(log.split('\n').flatMap(l=>/^checkout: moving from (\S+) to (\S+)$/.exec(l)?.slice(1) ?? []));
-  const checkedOut=await gitAt(root,'worktree','list','--porcelain','-z');
+  const checkedOutRefs=new Set(trees.flatMap((tree)=>tree.branch ? [tree.branch] : []));
   for(const name of names) {
-    if(name===primary.name || !await succeeds(gitAt(root,'show-ref','--verify','--quiet',`refs/heads/${name}`))) continue;
-    const checked=checkedOut.split('\0').includes(`branch refs/heads/${name}`);
-    const tip=await gitAt(root,'rev-parse',`refs/heads/${name}`);
+    if(name===primary.name) continue;
+    const tip=await localRef(root,`refs/heads/${name}`);
+    if(!tip) continue;
+    const checked=checkedOutRefs.has(`refs/heads/${name}`);
     if(checked || ![...heads].some(h=>matchesHead(tip,h))) console.log(`kept branch ${name}: ${checked?'checked out elsewhere':`tip ${tip} is no merged ready head`}`);
     else remove.push({name, tip});
   }
@@ -122,53 +132,73 @@ async function branches(root:string,primary:Branch,heads:ReadonlySet<string>) {
 }
 async function localTipMatches(repo: string, branch: Branch): Promise<boolean> {
   const ref = `refs/heads/${branch.name}`;
-  if (!await succeeds(gitAt(repo, 'show-ref', '--verify', '--quiet', ref))) return false;
-  if (await gitAt(repo, 'rev-parse', '--verify', ref) !== branch.tip) refuse(`local tip changed: ${ref}`);
+  const current = await localRef(repo, ref);
+  if (!current) return false;
+  if (current !== branch.tip) refuse(`local tip changed: ${ref}`);
   return true;
+}
+
+const refTransactionHook = `#!/bin/sh
+set -eu
+GIT_CONFIG_COUNT="$ORCH_REAP_CONFIG_COUNT"
+export GIT_CONFIG_COUNT
+unset ORCH_REAP_CONFIG_COUNT
+phase="$1"
+check_prepared() {
+  while IFS=' ' read -r _old _new line_ref _rest || [ -n "\${line_ref:-}" ]; do
+    if [ "\${line_ref:-}" = "$ORCH_REAP_REF" ]; then
+      current=$(git rev-parse --verify "$ORCH_REAP_REF" 2>/dev/null || true)
+      if [ "$current" != "$ORCH_REAP_TIP" ]; then
+        printf 'local tip changed: %s\\n' "$ORCH_REAP_REF" >&2
+        exit 1
+      fi
+      break
+    fi
+  done
+}
+if [ -f "$ORCH_REAP_ORIG" ] && [ -x "$ORCH_REAP_ORIG" ]; then
+  input_file=$(mktemp)
+  trap 'rm -f "$input_file"' EXIT
+  cat > "$input_file"
+  if [ "$phase" = "prepared" ]; then check_prepared < "$input_file"; fi
+  "$ORCH_REAP_ORIG" "$phase" < "$input_file"
+  exit $?
+fi
+if [ "$phase" = "prepared" ]; then check_prepared; fi
+`;
+
+let cachedHookDir: string | undefined;
+async function ensureRefTransactionHook(): Promise<string> {
+  const uid = process.getuid?.() ?? 0;
+  const dir = join(tmpdir(), `orch-reap-hook-${uid}-${sha256(refTransactionHook).slice(0, 12)}`);
+  const hook = join(dir, 'reference-transaction');
+  if (cachedHookDir === dir && await present(hook)) return dir;
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const dirStat = await lstat(dir);
+  if (!dirStat.isDirectory() || dirStat.uid !== uid) refuse('cannot prepare reference-transaction hook directory');
+  const existing = await present(hook);
+  if (!existing || !existing.isFile() || existing.uid !== uid) {
+    const tmp = join(dir, `.tmp-${process.pid}-${Math.random().toString(36).slice(2)}`);
+    await writeFile(tmp, refTransactionHook, { mode: 0o700 });
+    await rename(tmp, hook);
+  }
+  cachedHookDir = dir;
+  return dir;
 }
 
 async function removeLocalBranch(repo: string, branch: Branch): Promise<boolean> {
   const ref = `refs/heads/${branch.name}`;
   if (!await localTipMatches(repo, branch)) return true;
   // Keep Git's checkout guard, and check the pinned OID again while Git holds the ref lock.
-  const original = await gitAt(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/reference-transaction');
-  const python = Bun.which('python3') ?? refuse('python3 not found on PATH');
-  const hooks = await mkdtemp(join(tmpdir(), 'orch-reap-hooks-'));
+  const [original, hooks] = await Promise.all([
+    gitAt(repo, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks/reference-transaction'),
+    ensureRefTransactionHook(),
+  ]);
   try {
-    await writeFile(join(hooks, 'reference-transaction'), `#!${python} -I
-import os
-import subprocess
-import sys
-
-env = os.environ.copy()
-env['GIT_CONFIG_COUNT'] = env.pop('ORCH_REAP_CONFIG_COUNT')
-phase = sys.argv[1]
-input_rows = sys.stdin.buffer.read()
-ref = ${JSON.stringify(ref)}
-tip = ${JSON.stringify(branch.tip)}
-if phase == 'prepared' and any(row.split(b' ')[2:3] == [ref.encode()] for row in input_rows.split(b'\\n')):
-    try:
-        current = subprocess.run(['git', 'rev-parse', '--verify', ref], env=env,
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        matches = current.returncode == 0 and current.stdout.strip() == tip.encode()
-    except OSError:
-        matches = False
-    if not matches:
-        print('local tip changed: ' + ref, file=sys.stderr)
-        sys.exit(1)
-
-original = ${JSON.stringify(original)}
-try:
-    os.stat(original)
-except (FileNotFoundError, NotADirectoryError, PermissionError):
-    sys.exit(0)
-if os.access(original, os.X_OK):
-    result = subprocess.run([original, phase], env=env, input=input_rows)
-    sys.exit(result.returncode if result.returncode >= 0 else 1)
-`, { mode: 0o700 });
     const count = Number(process.env['GIT_CONFIG_COUNT'] ?? '0');
     await git(['branch', '-D', '--', branch.name], { cwd: repo, env: { ...process.env,
       GIT_CONFIG_COUNT: String(count + 1), ORCH_REAP_CONFIG_COUNT: String(count),
+      ORCH_REAP_REF: ref, ORCH_REAP_TIP: branch.tip, ORCH_REAP_ORIG: original,
       [`GIT_CONFIG_KEY_${count}`]: 'core.hooksPath', [`GIT_CONFIG_VALUE_${count}`]: hooks,
     } });
     return true;
@@ -178,7 +208,7 @@ if os.access(original, os.X_OK):
     if (!await checkedOut(repo, ref)) throw error;
     console.log(`kept branch ${branch.name}: checked out elsewhere`);
     return false;
-  } finally { await rm(hooks, { recursive: true, force: true }); }
+  }
 }
 
 type Facts = Awaited<ReturnType<typeof taskFacts>>;
@@ -193,7 +223,8 @@ async function locked(key: string, action: (scope: Scope, facts: Facts) => Promi
   let wrote = false;
   const writing = () => { wrote = true; };
   try {
-    const owner = await requireOrchestrator(), initial = await show(id), epic = await rootEpic(initial);
+    const [owner, initial] = await Promise.all([requireOrchestrator(), show(id)]);
+    const epic = await rootEpic(initial);
     const source = (t: Bead, e: Bead) => field(t.metadata, 'repo') || field(e.metadata, 'repo') || process.cwd();
     const repo = await repoOf(source(initial, epic));
     await withLocks({session:owner, group:{kind:'epic', id:epic.id}, repo}, async signal => {
@@ -250,7 +281,7 @@ async function reapUnlocked({ owner, repo, signal, writing }: Scope, { task, eve
   if (root === '/' || root === await realpath(home()) || repo === root) refuse(`refusing to reap ${root}`);
   const trees = await worktrees(repo);
   const ref = `refs/heads/${branch}`;
-  await gitAt(repo, 'check-ref-format', ref);
+  assertValidRef(ref);
   const checkout = trees.find((tree) => tree.path === root);
   if (entry
     ? checkout?.branch !== ref || await repoOf(root) !== repo || await gitAt(root, 'symbolic-ref', 'HEAD') !== ref
@@ -301,36 +332,43 @@ async function reapUnlocked({ owner, repo, signal, writing }: Scope, { task, eve
     return (await gitAt(repo, 'ls-remote', '--heads', 'origin', branchRef))
       .split('\n').find((line) => line.endsWith(`\t${branchRef}`))?.split('\t')[0] ?? '';
   };
+  let authorized: string | undefined;
   if (removeRemote || keepRemote) {
-    const pushes = (await gitAt(repo, 'remote', 'get-url', '--push', '--all', 'origin')).split('\n');
+    const [pushOut, fetchOut, origins] = await Promise.all([
+      gitAt(repo, 'remote', 'get-url', '--push', '--all', 'origin'),
+      gitAt(repo, 'remote', 'get-url', '--all', 'origin'),
+      removeRemote ? sourceOrigins(repo) : Promise.resolve(undefined),
+    ]);
+    const pushes = pushOut.split('\n');
     if (removeRemote) {
-      const authorized = githubRepoOf(await sourceOrigins(repo));
+      authorized = githubRepoOf(origins ?? []);
       if (!authorized || githubRepoOf(pushes) !== authorized) {
         refuse('origin push destination is not the authorized GitHub repository');
       }
     }
-    const fetches = (await gitAt(repo, 'remote', 'get-url', '--all', 'origin')).split('\n');
+    const fetches = fetchOut.split('\n');
     const fetchIdentity = githubRepoOf(fetches);
     const sameGitHub = fetchIdentity && fetchIdentity === githubRepoOf(pushes);
     if (pushes.length !== 1 || fetches.length !== 1 || (pushes[0] !== fetches[0] && !sameGitHub)) {
       refuse('cannot verify remote refs: origin fetch and push destinations differ');
     }
   }
-  const existsRef = await succeeds(gitAt(repo, 'show-ref', '--verify', '--quiet', ref));
+  const localTip = await localRef(repo, ref);
+  const existsRef = localTip !== undefined;
   if (entry && !existsRef) refuse('cannot verify HEAD of the registered worktree');
   if (!entry && !existsRef && trusted.some((e) => e.name === 'reaped' && e.fields.get('stopped')?.split(',').includes('worktree'))) return;
   if (!entry && (trees.some((tree) => tree.branch === ref) || ported)) {
     refuse('cleanup pending: missing worktree; cannot prove ownership of remaining ref');
   }
   const receipts = trusted.filter((e) => e.name === 'merged' && oid(e.fields.get('head')) && e.fields.get('target'));
-  const tip = existsRef ? await gitAt(repo, 'rev-parse', ref) : receipts.at(-1)?.fields.get('head') ?? '';
+  const tip = localTip ?? receipts.at(-1)?.fields.get('head') ?? '';
   if (!entry && !receipts.some((e) => e.fields.get('head') === tip)) {
     refuse('cleanup pending: missing worktree without a matching merged head and target');
   }
   if (!entry && !existsRef && removeRemote && await remoteTip(branch)) {
     refuse('cleanup pending: cannot attribute remote branch without its local ref');
   }
-  const heads = removeRemote || !entry ? await mergedProof(repo, tip, { t: task, events: trusted }) : new Set<string>();
+  const heads = removeRemote || !entry ? await mergedProof(repo, tip, { t: task, events: trusted }, authorized) : new Set<string>();
   const targets = new Set([
     field(task.metadata, 'base').split('@')[0]?.replace(/^origin\//, ''),
     ...trusted.filter((e) => e.name === 'merged').map((e) => e.fields.get('target')),
@@ -345,7 +383,7 @@ async function reapUnlocked({ owner, repo, signal, writing }: Scope, { task, eve
   if (keepRemote) {
     const upstream = await remoteTip(branch);
     if (!oid(upstream)) refuse('branch is not published');
-    await fetchOid(repo, upstream);
+    await ensureCommit(repo, upstream);
     if (!await succeeds(gitAt(repo, '--no-replace-objects', 'merge-base', '--is-ancestor', tip, upstream))) {
       refuse('branch head not on origin');
     }
@@ -353,10 +391,7 @@ async function reapUnlocked({ owner, repo, signal, writing }: Scope, { task, eve
   const primary = { name: branch, tip };
   const primaryRemote = removeRemote ? await remoteTip(branch) : '';
   if (primaryRemote && primaryRemote !== tip) refuse(`remote tip changed: ${ref}`);
-  if ((await worktrees(repo)).some((tree) => tree.branch === ref && tree.path !== root)) {
-    refuse(`primary branch ${branch} checked out elsewhere`);
-  }
-  const refs = entry ? await branches(root, primary, heads) : [primary];
+  const refs = entry ? await branches(root, primary, heads, trees) : [primary];
   const stopped: string[] = [];
   // Finish siblings while the task's worktree reflog still identifies them on retry.
   for (const b of [...refs.slice(1), primary]) {
@@ -445,7 +480,7 @@ async function verifyPr(scope: Scope, task: Bead, url: string) {
   const target = pr['baseRefName'];
   if (typeof target !== 'string' || !target || (expected !== undefined && target !== expected)) refuse(`PR target mismatch: ${url}`);
   const sha = pr['mergeCommit']['oid'], tip = await githubTip(repo,target,authorized);
-  if (!await succeeds(gitAt(repo,'--no-replace-objects','cat-file','-e',`${sha}^{commit}`),128)) await fetchOid(repo,sha);
+  await ensureCommit(repo, sha);
   if (!await succeeds(gitAt(repo,'--no-replace-objects','merge-base','--is-ancestor',sha,tip))) refuse(`merge ${sha} is not on GitHub's ${target}`);
   return {url, sha, head:pr['headRefOid'], target};
 }
@@ -474,7 +509,7 @@ async function settleTask(flags: { readonly result?: string; readonly file?: str
         await close(task.id,{ actor: claimant });
       }
       for (const parent of task.parents) {
-        const batch = await show(parent);
+        const batch = parent === scope.epic.id ? scope.epic : await show(parent);
         if (batch.metadata['batch'] === true && batch.status !== 'closed') {
           const children = await readBeads(['list','--parent',parent,'--all','--limit','0']);
           if (children.length && children.every(c=>c.status==='closed')) {

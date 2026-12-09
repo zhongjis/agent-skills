@@ -1,4 +1,4 @@
-import { textOption } from './exec.ts';
+import { inline, readInput, usage } from './exec.ts';
 
 export function stringFlag(brief: string, placeholder = 'value') {
   return { kind: 'parsed', optional: true, parse: String, brief, placeholder } as const;
@@ -12,6 +12,10 @@ export function textFlags(name: string, brief: string) {
   } as const;
 }
 
-export function readTextFlag(name: string, value: string | undefined, file: string | undefined): Promise<string | undefined> {
-  return textOption({ [name]: value, [`${name}-file`]: file }, name);
+/** `--<name> <text>` or `--<name>-file <path|->`, never both. */
+export async function readTextFlag(name: string, value: string | undefined, file: string | undefined): Promise<string | undefined> {
+  if (value !== undefined && file !== undefined) usage(`give --${name} or --${name}-file, not both`);
+  if (value !== undefined) return inline(name, value);
+  if (file !== undefined) return readInput(file);
+  return undefined;
 }

@@ -69,21 +69,26 @@ export async function familyOf(term: Terminal): Promise<Family | undefined> {
   return model ? familyOfModel(model) : undefined;
 }
 
+/** The latest `event=mode` of an open session epic. */
+export async function modeOfEpic(epicId: BeadId, owner: TerminalId): Promise<{ readonly epic: BeadId; readonly flags: string; readonly max: string | undefined }> {
+  const mode = (await comments(epicId)).findLast((c) => c.author === `o-${owner}` && /^event=mode /.test(c.text));
+  const header = mode?.text.split('\n')[0] ?? '';
+  return { epic: epicId, flags: eventField(header, 'flags') ?? '', max: eventField(header, 'max') };
+}
+
 /** The latest `event=mode` of the caller's open session epic, if any. */
 export async function sessionMode(owner: TerminalId): Promise<{ readonly epic: BeadId; readonly flags: string; readonly max: string | undefined } | undefined> {
   const [epic] = await activeEpics(owner);
-  if (!epic) return undefined;
-  const mode = (await comments(epic.id)).findLast((c) => c.author === `o-${owner}` && /^event=mode /.test(c.text));
-  const header = mode?.text.split('\n')[0] ?? '';
-  return { epic: epic.id, flags: eventField(header, 'flags') ?? '', max: eventField(header, 'max') };
+  return epic ? modeOfEpic(epic.id, owner) : undefined;
 }
 
 /** Exit 4 when `--max` agents of this owner are already working (`name` itself does not need a new slot). */
-export async function slot(owner: TerminalId, name?: string): Promise<void> {
-  const max = (await sessionMode(owner))?.max ?? process.env['ORCH_MAX'];
+export async function slot(owner: TerminalId, name?: string, options?: { readonly max?: string | undefined; readonly terminals?: readonly Terminal[] }): Promise<void> {
+  const max = (options && 'max' in options ? options.max : (await sessionMode(owner))?.max) ?? process.env['ORCH_MAX'];
   if (!max || max === 'none') return;
   if (!/^[1-9][0-9]*$/.test(max)) refused(`invalid max ${max}`);
-  const agents = (await fleet(`orch=${owner}`)).filter((t) => t.state === 'live' && /^[wr]-/.test(t.name));
+  const listed = options?.terminals ? options.terminals.filter((t) => t.labels['orch'] === owner) : await fleet(`orch=${owner}`);
+  const agents = listed.filter((t) => t.state === 'live' && /^[wr]-/.test(t.name));
   const held = new Set((await Promise.all(agents.map(async (t) => ({ t, ...await effectiveStatus(t) })))).filter((a) => a.status === 'working').map((a) => a.t.name));
   if (held.size >= Number(max) && !(name && held.has(name))) {
     throw new CommandError(`no free slot: ${held.size} of max ${max} working: ${[...held].join(' ')}`, exit.noSlot);
@@ -155,7 +160,7 @@ export async function requireAgyExclusive(kind: string, terminals?: readonly Ter
 }
 
 /** Launch guards shared by `worker start`, `reviewer start|round`, `agent steer` revival and `agent revive`. */
-export async function launchGuards(l: Launch, owner: TerminalId): Promise<void> {
+export async function launchGuards(l: Launch, owner: TerminalId, options?: { readonly max?: string | undefined }): Promise<void> {
   const row = await show(l.bead, 'optional');
   const reviewer = l.name.startsWith('r-');
   if (row?.assignee !== l.name || (reviewer && row.status !== 'in_progress')) {
@@ -184,7 +189,7 @@ export async function launchGuards(l: Launch, owner: TerminalId): Promise<void> 
     }
     if (!found) refused(`agent program ${program} not found on saved PATH`);
   } else if (!executable(program)) refused(`agent program ${program} not found on PATH`);
-  await slot(owner, l.name);
+  await slot(owner, l.name, { terminals, ...(options && 'max' in options ? { max: options.max } : {}) });
 }
 
 async function runTerminal(name: string, args: readonly string[]): Promise<TerminalId> {

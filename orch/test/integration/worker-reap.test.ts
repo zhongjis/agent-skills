@@ -5,6 +5,8 @@ import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { caller } from '../fixtures/agent.ts';
 import { setup } from '../fixtures/worker-reap.ts';
+import { CommandError, run as execRun } from '../../src/exec.ts';
+import type { ToolFake, ToolResult } from '../../src/exec.ts';
 
 import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync, statSync, symlinkSync } from 'node:fs';
@@ -78,8 +80,37 @@ test('full reap uses ordered legacy ready for a scoped merge without borrowing a
 });
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-const shell = Bun.which('bash');
-assert.ok(shell);
+const shell = '/bin/sh';
+const realGitBin = process.env['PATH']?.split(':').map((p) => join(p, 'git')).find(existsSync);
+assert.ok(realGitBin);
+
+async function passthroughGit(args: readonly string[], options: Parameters<ToolFake>[1]): Promise<ToolResult> {
+  try {
+    const stdout = await execRun(realGitBin!, args, {
+      cwd: options.cwd, env: options.env,
+      ...(options.input !== undefined ? { input: options.input } : {}),
+      ...(options.signal !== undefined ? { signal: options.signal } : {}),
+    });
+    return { code: 0, stdout, stderr: '' };
+  } catch (error) {
+    if (error instanceof CommandError) return { code: error.code, stdout: error.stdout, stderr: error.message };
+    throw error;
+  }
+}
+
+function interceptGit(
+  f: ReturnType<typeof setup>,
+  inProcess: (args: readonly string[], options: Parameters<ToolFake>[1], next: () => Promise<ToolResult>) => Promise<ToolResult>,
+  shellBody: (realGit: string) => string,
+): () => void {
+  if (!process.env['ORCH_TEST_BIN']) {
+    f.tools.set('git', (args, options) => inProcess(args, options, () => passthroughGit(args, options)));
+    return () => { f.tools.delete('git'); };
+  }
+  f.tools.delete('git');
+  writeFileSync(join(f.bin, 'git'), `#!${shell}\n${shellBody(realGitBin!)}\nexec ${quote(realGitBin!)} "$@"\n`, { mode: 0o755 });
+  return () => { rmSync(join(f.bin, 'git')); };
+}
 
 for (const late of [false, true]) test(`reap keeps a proven sibling checked out ${late ? 'at branch deletion' : 'after planning'}`, async () => {
   const ctx = testContext();
@@ -89,18 +120,17 @@ for (const late of [false, true]) test(`reap keeps a proven sibling checked out 
   f.git(f.wt, 'push', '-q', 'origin', 'sibling');
   f.close(); f.set('merged_sha', tip);
   f.comment(`event=ready head=${tip}`); f.comment(`event=merged merged_sha=${tip}`);
-  const realGit = process.env['PATH']?.split(':').map((p) => join(p, 'git')).find(existsSync);
-  assert.ok(realGit);
   const sibling = join(f.dir, 'other-worktree');
-  f.tools.delete('git');
   const trigger = late ? 'branch:-D:sibling' : 'ls-remote:*:refs/heads/sibling';
-  writeFileSync(join(f.bin, 'git'), `#!${shell}
-for last do :; done
-case "$1:$2:$last" in
-  ${trigger}) ${quote(realGit)} -C ${quote(f.repo)} worktree add ${quote(sibling)} sibling >/dev/null 2>&1 || exit $? ;;
-esac
-exec ${quote(realGit)} "$@"
-`, { mode: 0o755 });
+  interceptGit(f, async (args, _opts, next) => {
+    const last = args.at(-1);
+    if ((late && args[0] === 'branch' && args[1] === '-D' && last === 'sibling')
+      || (!late && args[0] === 'ls-remote' && last === 'refs/heads/sibling')) {
+      const add = await passthroughGit(['-C', f.repo, 'worktree', 'add', sibling, 'sibling'], { cwd: f.repo, env: { ...process.env }, input: undefined, signal: undefined });
+      if (add.code !== 0) return add;
+    }
+    return next();
+  }, (realGit) => `for last do :; done\ncase "$1:$2:$last" in\n  ${trigger}) ${quote(realGit)} -C ${quote(f.repo)} worktree add ${quote(sibling)} sibling >/dev/null 2>&1 || exit $? ;;\nesac`);
   const out = await f.run(f.args);
   assert.match(out.stdout, /kept branch sibling: checked out elsewhere/);
   assert.ok(f.local('sibling') && existsSync(sibling));
@@ -110,12 +140,13 @@ exec ${quote(realGit)} "$@"
 test('reap never deletes a primary branch checked out elsewhere at deletion',async () =>{
   const ctx = testContext();
   const f=setup(ctx); f.close(); const other=join(f.dir,'replacement');
-  const real=process.env['PATH']?.split(':').map(p=>join(p,'git')).find(existsSync); assert.ok(real);
-  f.tools.delete('git');
-  writeFileSync(join(f.bin,'git'),`#!${shell}
-if [ "$1:$2" = 'branch:-D' ]; then ${quote(real)} worktree add ${quote(other)} feature >/dev/null || exit $?; fi
-exec ${quote(real)} "$@"
-`,{mode:0o755});
+  interceptGit(f, async (args, opts, next) => {
+    if (args[0] === 'branch' && args[1] === '-D') {
+      const add = await passthroughGit(['worktree', 'add', other, 'feature'], opts);
+      if (add.code !== 0) return add;
+    }
+    return next();
+  }, (real) => `if [ "$1:$2" = 'branch:-D' ]; then ${quote(real)} worktree add ${quote(other)} feature >/dev/null || exit $?; fi`);
   assert.match((await f.run([...f.args,'--keep-remote'],{},3)).stderr,/primary branch checked out elsewhere/);
   assert.ok(existsSync(other) && f.local('feature') && f.upstream('feature'));
 });
@@ -125,15 +156,13 @@ test('reap refuses a ref changed immediately before Git starts branch deletion',
   const f = setup(ctx); f.close();
   f.git(f.repo, 'commit', '--allow-empty', '-qm', 'updated tip');
   const tip = f.git(f.repo, 'rev-parse', 'main');
-  const realGit = process.env['PATH']?.split(':').map((p) => join(p, 'git')).find(existsSync);
-  assert.ok(realGit);
-  f.tools.delete('git');
-  writeFileSync(join(f.bin, 'git'), `#!${shell}
-if [ "$1:$2" = 'branch:-D' ]; then
-  GIT_CONFIG_COUNT=0 ${quote(realGit)} update-ref refs/heads/feature ${quote(tip)} || exit $?
-fi
-exec ${quote(realGit)} "$@"
-`, {mode:0o755});
+  interceptGit(f, async (args, opts, next) => {
+    if (args[0] === 'branch' && args[1] === '-D') {
+      const upd = await passthroughGit(['update-ref', 'refs/heads/feature', tip], { ...opts, env: { ...opts.env, GIT_CONFIG_COUNT: '0' } });
+      if (upd.code !== 0) return upd;
+    }
+    return next();
+  }, (realGit) => `if [ "$1:$2" = 'branch:-D' ]; then\n  GIT_CONFIG_COUNT=0 ${quote(realGit)} update-ref refs/heads/feature ${quote(tip)} || exit $?\nfi`);
   assert.match((await f.run([...f.args, '--keep-remote'], {}, 3)).stderr, /local tip changed/);
   assert.equal(f.git(f.repo, 'rev-parse', 'feature'), tip);
 });
@@ -164,39 +193,53 @@ test('ported patch alone does not authorize deleting unpublished commits',async 
 });
 
 export function breakReap(f: ReturnType<typeof setup>) {
-  const realGit = process.env['PATH']?.split(':').map((p) => join(p,'git')).find(existsSync);
-  assert.ok(realGit);
-  f.tools.delete('git');
-  const git = quote(realGit);
-  const marker = quote(join(f.dir, 'deleted'));
-  writeFileSync(join(f.bin,'git'), `#!${shell}
-case "$REAP_BREAK:$1:$2" in
+  const markerPath = join(f.dir, 'deleted');
+  const marker = quote(markerPath);
+  interceptGit(f, async (args, opts, next) => {
+    const mode = opts.env['REAP_BREAK'];
+    if ((mode === 'push' && args[0] === 'push')
+      || (mode === 'worktree' && args[0] === 'worktree' && args[1] === 'remove')
+      || (mode === 'branch' && args[0] === 'branch' && args[1] === '-D')) {
+      return { code: 65, stdout: '', stderr: '' };
+    }
+    if (mode === 'readback' && args[0] === 'ls-remote' && existsSync(markerPath)) {
+      return { code: 65, stdout: '', stderr: '' };
+    }
+    if (mode === 'readback' && args[0] === 'push') {
+      const res = await next();
+      if (res.code === 0) writeFileSync(markerPath, '');
+      return { code: 65, stdout: res.stdout, stderr: res.stderr };
+    }
+    return next();
+  }, (realGit) => {
+    const git = quote(realGit);
+    return `case "$REAP_BREAK:$1:$2" in
   push:push:*|worktree:worktree:remove|branch:branch:-D) exit 65 ;;
   readback:ls-remote:*) if [ -e ${marker} ]; then exit 65; fi ;;
   readback:push:*) ${git} "$@" && : > ${marker}; exit 65 ;;
-esac
-exec ${git} "$@"
-`,{mode:0o755});
-
+esac`;
+  });
 }
 
 async function interruptedLease(f: ReturnType<typeof setup>) {
  f.close(); const tip=f.git(f.repo,'rev-parse','feature'); f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
  const before=f.git(f.repo,'rev-parse','feature');f.git(f.repo,'commit','--allow-empty','-qm','interloper');const after=f.git(f.repo,'rev-parse','main');
- const realGit=process.env['PATH']?.split(':').map(p=>join(p,'git')).find(existsSync);assert.ok(realGit);
- f.tools.delete('git');
- writeFileSync(join(f.bin,'git'),`#!${shell}
-if [ "$1" = push ]; then
+ const clear = interceptGit(f, async (args, opts, next) => {
+   if (args[0] === 'push') {
+     const lease = args.find((arg) => arg.startsWith('--force-with-lease='));
+     if (lease !== `--force-with-lease=refs/heads/feature:${before}`) return { code: 52, stdout: '', stderr: '' };
+     await passthroughGit(['--git-dir', f.remote, 'fetch', f.repo, 'main:refs/heads/feature'], opts);
+   }
+   return next();
+ }, (realGit) => `if [ "$1" = push ]; then
   for arg do
     case "$arg" in --force-with-lease=*) lease=$arg; break ;; esac
   done
   [ "$lease" = ${quote(`--force-with-lease=refs/heads/feature:${before}`)} ] || exit 52
   ${quote(realGit)} --git-dir ${quote(f.remote)} fetch ${quote(f.repo)} main:refs/heads/feature
-fi
-exec ${quote(realGit)} "$@"
-`,{mode:0o755});
+fi`);
  await f.run(f.args,{},1);assert.equal(f.git(f.remote,'rev-parse','feature'),after);assert.ok(existsSync(f.wt)&&f.local('feature'));assert.equal(f.calls('close','agent-browser').length,0);
- rmSync(join(f.bin,'git'));
+ clear();
  return { before, after };
 }
 
@@ -335,7 +378,7 @@ test('reap refuses absence proved on a fetch mirror instead of the push reposito
   f.git(f.repo,'config',`url.${mirror}.insteadOf`,source);
   f.git(f.repo,'config',`url.${push}.pushInsteadOf`,source);
   assert.equal(f.git(f.repo,'remote','get-url','--push','origin'),push);
-  assert.equal(f.upstream('feature'),false);
+  assert.equal(f.git(f.repo,'ls-remote','--heads','origin','refs/heads/feature').length>0,false);
   assert.match((await f.run(f.args,{},1)).stderr,/fetch and push destinations differ/);
   assert.equal(f.git(f.remote,'rev-parse','feature'),advanced);
   assert.ok(f.local('feature') && existsSync(f.wt));

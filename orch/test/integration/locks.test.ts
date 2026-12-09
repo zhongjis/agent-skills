@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { sha256 } from '../../src/exec.ts';
+import { flockNonBlocking } from '../../src/lock.ts';
 import { fixture } from '../fixtures/session.ts';
 
 const adapter = new URL('../../src/exec.ts', import.meta.url).href;
@@ -24,12 +25,15 @@ function launch(ctx: Context, f: ReturnType<typeof fixture>, source: string) {
 }
 
 function busy(path: string): boolean {
-  const probe = spawnSync(python, ['-I', '-c', `import fcntl, sys
-with open(sys.argv[1]) as lock:
-    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError: print('busy')`, path], { encoding: 'utf8' });
-  assert.equal(probe.status, 0, probe.stderr);
-  return probe.stdout.trim() === 'busy';
+  if (!existsSync(path)) return false;
+  const fd = openSync(path, constants.O_RDWR);
+  try {
+    const result = flockNonBlocking(fd);
+    assert.ok(result === 'acquired' || result === 'held', `unexpected flock errno: ${result}`);
+    return result === 'held';
+  } finally {
+    closeSync(fd);
+  }
 }
 
 test('lock acquisition ignores Python modules supplied by the checkout', () => {
@@ -60,13 +64,11 @@ test('a dead waiter releases its earlier lock while the later lock remains held'
   assert.deepEqual(await holder.exit, [0, null]);
 }, 10_000);
 
-const shutdownCodes = { 'helper loss': 1, SIGTERM: 143, SIGINT: 130, SIGHUP: 129, SIGQUIT: 131 } as const;
-for (const cause of ['helper loss', 'SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT'] as const) {
+const shutdownCodes = { SIGTERM: 143, SIGINT: 130, SIGHUP: 129, SIGQUIT: 131 } as const;
+for (const cause of ['SIGTERM', 'SIGINT', 'SIGHUP', 'SIGQUIT'] as const) {
   test(`${cause} cancels a resistant command and its foreground descendant before action cleanup`, async () => {
     const ctx = testContext();
     const f = fixture(ctx);
-    // Record the real helper PID without replacing its flock or EOF behavior.
-    if (cause === 'helper loss') writeFileSync(join(f.bin, 'python3'), `#!/bin/sh\necho $$ > helper\nexec "${python}" "$@"\n`, { mode: 0o755 });
     const effect = `import os, signal
 from pathlib import Path
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -95,21 +97,15 @@ try {
       try { process.kill(-active, 'SIGKILL'); }
       catch (error) { if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) throw error; }
     });
-    if (cause === 'helper loss') {
-      const helper = Number(readFileSync(join(f.dir, 'helper'), 'utf8'));
-      assert.ok(helper > 1);
-      process.kill(helper, 'SIGKILL');
-    } else {
-      // Exercise terminal group delivery, not just a signal directed at Node.
-      const pid = owner.child.pid;
-      assert.ok(pid && pid > 1);
-      process.kill(-pid, cause);
-    }
+    // Exercise terminal group delivery, not just a signal directed at the runtime.
+    const pid = owner.child.pid;
+    assert.ok(pid && pid > 1);
+    process.kill(-pid, cause);
     await ctx.waitFor(() => assert.ok(existsSync(join(f.dir, 'cleanup'))), poll);
     assert.throws(() => process.kill(active, 0), { code: 'ESRCH' });
     // Cleanup can run only after the descendant closes its inherited stdout pipe.
     const lock = join(f.dir, 'state', 'locks', `repo-${sha256('r')}`);
-    assert.equal(busy(lock), cause !== 'helper loss');
+    assert.equal(busy(lock), true);
     owner.child.stdin.end();
     assert.deepEqual(await owner.exit, [shutdownCodes[cause], null]);
     assert.equal(busy(lock), false);

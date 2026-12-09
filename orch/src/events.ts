@@ -73,7 +73,7 @@ export async function owningSession(owner: TerminalId) {
   const actor = `o-${owner}`;
   const explicit = process.env['ORCH_EPIC'];
   if (explicit !== undefined && !isBeadId(explicit)) throw new CommandError('invalid ORCH_EPIC');
-  const candidates = explicit ? [await show(explicit)] : await Promise.all((await activeEpics(owner)).map(({ id }) => show(id)));
+  const candidates = explicit ? [await show(explicit)] : await activeEpics(owner);
   if (candidates.some((candidate) => candidate.issueType !== 'epic' || candidate.metadata['session'] !== owner)) {
     throw new CommandError('orch requires an epic owned by the calling terminal');
   }
@@ -94,8 +94,7 @@ export type Session = NonNullable<Awaited<ReturnType<typeof owningSession>>>;
 
 export async function taskFacts(id: string) {
   if (!isBeadId(id)) throw new CommandError('invalid task ID', 2);
-  const task = await show(id);
-  const events = await history(id);
+  const [task, events] = await Promise.all([show(id), history(id)]);
   const urls = new Set<string>();
   const raw: unknown = typeof task.metadata['prs'] === 'string' ? JSON.parse(task.metadata['prs']) : task.metadata['prs'] ?? [];
   if (!Array.isArray(raw)) throw new CommandError('invalid prs');

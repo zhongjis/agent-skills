@@ -1,6 +1,6 @@
 import { children, comments, isBeadId, json, metadataField, object, readBeads } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { CommandError, sha256, usage } from './exec.ts';
+import { activeFake, CommandError, setExitCode, sha256, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, screenActivity, str, maybeTerminal } from './activity.ts';
@@ -196,15 +196,21 @@ async function follow(args: readonly string[], notify: () => void, signal: Abort
   for (;;) {
     signal.throwIfAborted();
     const started = performance.now();
-    await new Promise<{ readonly code: number | null; readonly termination: NodeJS.Signals | null; readonly stderr: string }>((resolve, reject) => {
-      const child = spawn('hc', ['events', ...args, '--json'], { stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
-      let stderr = '';
-      child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
-      // Events are hints, not facts. A fresh snapshot handles both missed events and EOF.
-      child.stdout.on('data', notify);
-      child.once('error', (error) => { if (!signal.aborted) reject(new CommandError(`hc events: ${error.message}`)); });
-      child.once('close', (code, termination) => resolve({ code, termination, stderr }));
-    });
+    const fake = activeFake('hc');
+    if (fake) {
+      const result = await fake(['events', ...args, '--json'], { cwd: process.cwd(), env: { ...process.env }, input: undefined, signal });
+      if (!signal.aborted && result.stdout) notify();
+    } else {
+      await new Promise<{ readonly code: number | null; readonly termination: NodeJS.Signals | null; readonly stderr: string }>((resolve, reject) => {
+        const child = spawn('hc', ['events', ...args, '--json'], { stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
+        let stderr = '';
+        child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
+        // Events are hints, not facts. A fresh snapshot handles both missed events and EOF.
+        child.stdout.on('data', notify);
+        child.once('error', (error) => { if (!signal.aborted) reject(new CommandError(`hc events: ${error.message}`)); });
+        child.once('close', (code, termination) => resolve({ code, termination, stderr }));
+      });
+    }
     signal.throwIfAborted();
     if (performance.now() - started > 10_000) backoff = 250;
     await timers.setTimeout(backoff, undefined, { signal });
@@ -419,7 +425,7 @@ export async function watch(flags: WatchFlags): Promise<void> {
     if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead');
     return watchFacts({ caller, session, terminals, beads, after, once: flags.once }, signal);
   });
-  if (!wake) { process.exitCode = 4; return; }
+  if (!wake) { setExitCode(4); return; }
   console.log(`wake ${wake.reason} ${wake.target}${wake.detail ? ` ${wake.detail}` : ''}`);
   for (const line of wake.screen ?? []) console.log(line);
 }

@@ -1,5 +1,5 @@
 import { setTimeout } from 'node:timers/promises';
-import { onTestFinished } from 'bun:test';
+import { afterAll, onTestFinished } from 'bun:test';
 
 type PollOptions = { readonly timeout?: number; readonly interval?: number };
 type Cleanup = () => void | Promise<void>;
@@ -10,11 +10,24 @@ export type Context = {
   readonly waitFor: <T>(fn: () => T, options?: PollOptions) => Promise<Awaited<T>>;
 };
 
+const deferred: Cleanup[] = [];
+afterAll(async () => {
+  for (const fn of deferred.splice(0).reverse()) await fn();
+});
+
+function registerCleanup(fn: Cleanup): void {
+  try {
+    onTestFinished(fn);
+  } catch {
+    deferred.push(fn);
+  }
+}
+
 export function testContext(): Context {
   const controller = new AbortController();
-  onTestFinished(() => controller.abort());
+  registerCleanup(() => controller.abort());
   return {
-    after: (fn) => onTestFinished(fn),
+    after: registerCleanup,
     signal: controller.signal,
     async waitFor<T>(fn: () => T, { timeout = 1_000, interval = 50 }: PollOptions = {}): Promise<Awaited<T>> {
       const deadline = performance.now() + timeout;

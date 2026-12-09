@@ -11,13 +11,13 @@ import { closeScopedSessionUnlocked } from './session.ts';
 import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, MetaKey } from './bd.ts';
 import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
+import { assertValidRef, git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { fleet, maybeTerminal, snapshot, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { parseEvent } from './events.ts';
-import { agyActive, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, record, refused, requireAgyExclusive, resumeOf, slot, stamp, effectiveStatus, refuseMissingProgram } from './launch.ts';
+import { agyActive, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus, refuseMissingProgram } from './launch.ts';
 import type { Family, Launch, Terminal } from './launch.ts';
 
 // orch reviewer start|round|findings|close (docs/specs/orch-cli.md). Review beads are parentless with
@@ -52,7 +52,7 @@ async function reviewBase(cwd: string, ref: string, head: string): Promise<strin
     const branch = `refs/heads/${tracking.slice(remote.length + 1)}`;
     try {
       // Validate a source ref, not a refspec: a colon could supply a destination.
-      await git(['check-ref-format', branch], { cwd });
+      assertValidRef(branch);
       await git(['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-recurse-submodules', '--refmap=', '--', remote, branch], { cwd });
     } catch (error) {
       if (error instanceof CommandError) refused(`cannot fetch review base ${ref}: ${error.message}`);
@@ -162,8 +162,8 @@ async function removeUnbriefed(term: Terminal): Promise<void> {
   }
 }
 
-async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly prompt: string; readonly excluded: Family; readonly model?: string }) {
-  await launchGuards(l, owner);
+async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly prompt: string; readonly excluded: Family; readonly model?: string; readonly max?: string | undefined }) {
+  await launchGuards(l, owner, 'max' in input ? { max: input.max } : undefined);
   let model = input.model;
   for (;;) {
     const flags = model ? [l.kind === 'codex' ? '-m' : '--model', model] : [];
@@ -221,8 +221,8 @@ async function createReview(input: { readonly title: string; readonly design: st
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
-async function bumpReviewRound(taskId: BeadId, owner: TerminalId): Promise<void> {
-  const task = await show(taskId);
+async function bumpReviewRound(taskOrId: BeadId | Bead, owner: TerminalId): Promise<void> {
+  const task = typeof taskOrId === 'string' ? await show(taskOrId) : taskOrId;
   const next = Number(task.metadata['review_round'] ?? 0) + 1;
   await update(task.id, { actor: `o-${owner}`, set: { review_round: String(next) } });
 }
@@ -273,7 +273,9 @@ async function start(v: StartFlags): Promise<void> {
   await withLocks({ session: owner, ...(active ? { group: { kind: 'epic', id: active.id } } : {}),
     ...(v.kind === undefined || v.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const [current] = await activeEpics(owner);
-    const scoped = current && (await show(current.id)).metadata['scoped'] === true ? current.id : undefined;
+    const [scopedEpic, mode] = current ? await Promise.all([show(current.id), modeOfEpic(current.id, owner)]) : [undefined, undefined];
+    const scoped = scopedEpic?.metadata['scoped'] === true ? current?.id : undefined;
+    const max = mode?.max;
     let name: string | undefined;
     let bead: BeadId | undefined;
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
@@ -289,7 +291,7 @@ async function start(v: StartFlags): Promise<void> {
         excluded = author && author.labels['orch'] === owner ? await familyOf(author) : undefined;
       } else if (!excluded) excluded = await familyOf(await snapshot(owner));
       if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>');
-      await slot(owner);
+      await slot(owner, undefined, { max });
       const chosen = await pick({ ...(v.kind === undefined ? {} : { kind: v.kind }), ...(v.model === undefined ? {} : { model: v.model }), excluded, visual: v.visual });
       let baseRef = v.base;
       const standaloneFrom = baseRef === undefined ? '' : await reviewBase(repo, await sourceRef(repo, baseRef), head);
@@ -324,7 +326,7 @@ async function start(v: StartFlags): Promise<void> {
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
       await update(bead, { claim: true, actor: name });
-      if (task) await bumpReviewRound(task.id, owner);
+      if (task) await bumpReviewRound(task, owner);
       const l: Launch = { name, cwd: worktree, kind: chosen.kind, bead };
       const prompt = bootstrap(
         `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, and review per its design. `
@@ -332,7 +334,7 @@ async function start(v: StartFlags): Promise<void> {
         design,
         l,
       );
-      const { address, family } = await launchReviewer(l, owner, { prompt, excluded, ...(chosen.model ? { model: chosen.model } : {}) });
+      const { address, family } = await launchReviewer(l, owner, { prompt, excluded, max, ...(chosen.model ? { model: chosen.model } : {}) });
       console.log(JSON.stringify({ review: bead, name, address, worktree, head, kind: chosen.kind, family }));
     } catch (error) {
       if (error instanceof CommandError && error.code !== exit.uncertain) {
@@ -394,7 +396,8 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`);
     if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`);
     if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`);
-    await slot(owner);
+    const max = (await sessionMode(owner))?.max;
+    await slot(owner, undefined, { max });
     if (prev.bead.status !== 'closed') await closeBead(prev.bead.id, { actor: prev.name });
     const n = prev.round + 1;
     const lead = flags.repin
@@ -446,13 +449,13 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         if (resumed) {
           await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
           try {
-            ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, excluded: deny }));
+            ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, excluded: deny, max }));
           } catch (error) {
             if (!(error instanceof CommandError) || !/^model_(?:unverified|family_mismatch):/.test(error.message)) throw error;
           }
         }
       }
-      if (address === undefined) ({ address } = await launchReviewer(l, owner, { prompt, excluded: deny, ...(model ? { model } : {}) }));
+      if (address === undefined) ({ address } = await launchReviewer(l, owner, { prompt, excluded: deny, max, ...(model ? { model } : {}) }));
       await stamp(address, 're-instructed');
       console.log(JSON.stringify({ review: bead, name: prev.name, address, head, from: base }));
     } catch (error) {

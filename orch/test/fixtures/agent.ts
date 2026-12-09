@@ -1,22 +1,20 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterAll } from 'bun:test';
 import type { Context } from './context.ts';
 import type { OrchResult } from './orch-driver.ts';
-import { fileURLToPath } from 'node:url';
-import { commandTimeout } from './timeout.ts';
 import { actor, caller, decisionDb, decisionFixture } from './decision-db.ts';
 import { agentPrograms, agentTools } from './agent-tools.ts';
 
 export { actor, caller };
 export type Snapshot = {address:string;name:string;cwd:string;state:string;status:{state:string;app?:string};labels:Record<string,string>;argv:string[];turn:number;parent?:string;screen?:string};
-let baseRepo: string | undefined;
+let baseTemplate: { readonly dir: string; readonly repo: string; readonly wt: string; readonly wtName: string } | undefined;
 afterAll(() => {
-  if (baseRepo) rmSync(baseRepo, { recursive: true, force: true });
-  baseRepo = undefined;
+  if (baseTemplate) rmSync(baseTemplate.dir, { recursive: true, force: true });
+  baseTemplate = undefined;
 });
 
 // Shared by both tiers: tool scripts on disk (subprocess callers and launch checks look for the program file),
@@ -32,12 +30,24 @@ process.exitCode = code;
 `,{mode:0o755});
   const repo=join(dir,'repo'), wt=join(dir,'checkout with spaces');
   const git=(cwd:string,...args:string[])=>execFileSync('git',['-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-C',cwd,...args],{encoding:'utf8',env:{PATH:process.env['PATH'],HOME:dir,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1'}}).trim();
-  if (!baseRepo) {
-    baseRepo = mkdtempSync(join(tmpdir(), 'orch-agent-repo-'));
-    git(baseRepo,'init','-qb','main');git(baseRepo,'commit','-qm','base','--allow-empty');
+  if (!baseTemplate) {
+    const tdir = mkdtempSync(join(tmpdir(), 'orch-agent-repo-'));
+    const trepo = join(tdir, 'repo'), twt = join(tdir, 'checkout with spaces');
+    mkdirSync(trepo);
+    git(trepo,'init','-qb','main');
+    git(trepo,'config','core.fsync','none');
+    git(trepo,'config','gc.auto','0');
+    git(trepo,'commit','-qm','base','--allow-empty');
+    git(trepo,'worktree','add','-qb','feature',twt);
+    const wtName = basename(git(twt, 'rev-parse', '--absolute-git-dir'));
+    baseTemplate = { dir: tdir, repo: trepo, wt: twt, wtName };
   }
-  cpSync(baseRepo, repo, { recursive: true });
-  git(repo,'worktree','add','-qb','feature',wt);
+  cpSync(baseTemplate.repo, repo, { recursive: true });
+  cpSync(baseTemplate.wt, wt, { recursive: true });
+  const realRepo = realpathSync(repo), realWt = realpathSync(wt);
+  const admin = join(realRepo, '.git', 'worktrees', baseTemplate.wtName);
+  writeFileSync(join(realWt, '.git'), `gitdir: ${admin}\n`);
+  writeFileSync(join(admin, 'gitdir'), `${join(realWt, '.git')}\n`);
   const epic=db.create('Session',['--type','epic','--metadata',JSON.stringify({session:caller})]);
   const create=(name:string,design='Use $skill:review-a and $skill:verify and $skill:review-a')=>{
     const b=db.create(name,['--parent',epic,'--design',design,'--metadata',JSON.stringify({repo,worktree:wt,branch:'feature',base:'main@base'})]);
@@ -59,24 +69,17 @@ function composeEnv(env:NodeJS.ProcessEnv):NodeJS.ProcessEnv {
   return compose ? { ...env, AGENT_COMPOSE: realpathSync(compose) } : env;
 }
 
-/** Tier 2: synchronous subprocess CLI with agent tools on PATH and a real embedded bd. */
+/** Tier 2: subprocess CLI with agent tools on PATH and a real embedded bd. */
 export function agentFixture(ctx: Context, options?: { readonly commandTimeout?: number }) {
-  const db=decisionDb(ctx, options), {dir,bin}=db, world=scene(db);
-  const run=(args:readonly string[],env:NodeJS.ProcessEnv={},status=0)=>{
-    const out=db.run(args,composeEnv(env));
+  const db=decisionDb(ctx, options), {dir}=db, world=scene(db);
+  const check=async(pending:Promise<OrchResult>,args:readonly string[],status:number)=>{
+    const out=await pending;
     assert.equal(out.status,status,`${args.join(' ')}: ${out.stderr || out.stdout}`);
     return out;
   };
+  const run=(args:readonly string[],env:NodeJS.ProcessEnv={},status=0)=>check(db.run(args,composeEnv(env)),args,status);
   // Same environment as decisionDb, from another working directory (a standalone caller's checkout).
-  const runIn=(cwd:string,args:readonly string[],extra:NodeJS.ProcessEnv={},status=0)=>{
-    const home=join(dir,'home');
-    const env={HOME:home,PATH:`${bin}:${process.env['PATH'] ?? ''}`,TMPDIR:dir,XDG_CONFIG_HOME:home,XDG_DATA_HOME:home,BEADS_DIR:join(dir,'.beads'),BEADS_ACTOR:'fixture',
-      BEADS_DOLT_AUTO_COMMIT:'off',HC_TERMINAL_ID:caller,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',ORCH_STATE_DIR:join(dir,'state'),AGENT_FIXTURE_DIR:dir,...extra};
-    const out=spawnSync(process.execPath,[fileURLToPath(new URL('../../src/cli.ts',import.meta.url)),...args],{cwd,env,encoding:'utf8',timeout:commandTimeout});
-    assert.ifError(out.error);
-    assert.equal(out.status,status,`${args.join(' ')}: ${out.stderr || out.stdout}`);
-    return out;
-  };
+  const runIn=(cwd:string,args:readonly string[],extra:NodeJS.ProcessEnv={},status=0)=>check(db.runIn(cwd,args,{AGENT_FIXTURE_DIR:dir,...extra}),args,status);
   return {...db,...world,run,runIn};
 }
 

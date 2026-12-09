@@ -38,7 +38,7 @@ function assertEvidence(markdown: string): void {
     for (const [, title, path] of links) {
       assert.ok(path && /^test\/(?:[\w-]+\/)*[\w-]+\.test\.ts$/.test(path), `${location}: invalid test path ${path}`);
       const source = readFileSync(new URL(path, orch), 'utf8');
-      const names = source.matchAll(/^test\(\s*(['"])(.*?)\1\s*,/gm);
+      const names = source.matchAll(/^test(?:\.(?:concurrent|serial))?\(\s*(['"])(.*?)\1\s*,/gm);
       assert.ok([...names].some(([, , name]) => name === title), `${location}: no test named ${title} in ${path}`);
     }
   }

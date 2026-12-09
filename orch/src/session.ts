@@ -1,10 +1,10 @@
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { isBeadId, activeEpics, addComment, bd, beads, children, close, create, dep, field, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField, update } from './bd.ts';
+import { isBeadId, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
-import { CommandError, sha256, stateDir, executable, run, withLocks, hostTerminal, requireOrchestrator as sessionRequireOrchestrator, usage } from './exec.ts';
-import { callerTerminal, hc, isTerminalId } from './hc.ts';
+import { CommandError, sha256, stateDir, executable, run, withLocks, hostTerminal, requireOrchestrator, usage } from './exec.ts';
+import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
 import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
@@ -132,10 +132,6 @@ async function pingBeads(): Promise<void> {
   }
 }
 
-async function requireOrchestrator(terminal: TerminalId): Promise<void> {
-  if ((await callerTerminal(terminal)).isWorker) throw new CommandError('orch cannot change sessions from a worker or reviewer terminal');
-}
-
 async function setContextLabel(terminal: TerminalId, label: string, signal: AbortSignal): Promise<void> {
   try {
     await hc(['label', terminal, `orch-context=${label}`]);
@@ -146,16 +142,47 @@ async function setContextLabel(terminal: TerminalId, label: string, signal: Abor
   }
 }
 
+function findPane(raw: string, terminal: TerminalId): string | undefined {
+  const data = json(raw, 'herdr-app ls');
+  if (!object(data) || !Array.isArray(data['spaces'])) return undefined;
+  for (const space of data['spaces']) {
+    if (!object(space) || !Array.isArray(space['tabs'])) continue;
+    for (const tab of space['tabs']) {
+      if (!object(tab) || !Array.isArray(tab['terminals'])) continue;
+      for (const entry of tab['terminals']) {
+        if (object(entry) && entry['terminal'] === terminal && typeof entry['pane'] === 'string') return entry['pane'];
+      }
+    }
+  }
+  return undefined;
+}
+
+function findPaneTitle(value: unknown, pane: string): string | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findPaneTitle(item, pane);
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  }
+  const rec = value as Record<string, unknown>;
+  if (rec['id'] === pane) return typeof rec['title'] === 'string' ? rec['title'] : '';
+  for (const child of Object.values(rec)) {
+    const found = findPaneTitle(child, pane);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 async function markPane(terminal: TerminalId, slug: string | undefined): Promise<void> {
   if (!executable('herdr-app')) return;
   try {
-    const panes = await run('herdr-app', ['ls']);
-    const pane = (await run('jq', ['-r', '--arg', 't', terminal,
-      '.spaces[].tabs[].terminals[] | select(.terminal == $t) | .pane'], { input: panes })).trim();
+    const pane = findPane(await run('herdr-app', ['ls']), terminal);
     if (!pane) return;
-    const document = await hc(['connect'], { input: '{"jsonrpc":"2.0","id":1,"method":"doc.get","params":{"name":"herdr-app"}}\n' });
-    const name = await run('jq', ['-r', '--arg', 'p', pane,
-      'first(.result.value | .. | objects | select(.id? == $p) | .title // "")'], { input: document });
+    const document = json(await hc(['connect'], { input: '{"jsonrpc":"2.0","id":1,"method":"doc.get","params":{"name":"herdr-app"}}\n' }), 'hc connect');
+    const result = object(document) ? document['result'] : undefined;
+    const name = object(result) ? findPaneTitle(result['value'], pane) ?? '' : '';
     const marked = name.startsWith('[o] ');
     if (slug === undefined ? !marked : marked) return;
     const title = slug === undefined ? '' : `[o] ${slug.replace(/[-_]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 4).join(' ')}`;
@@ -183,11 +210,9 @@ function handoffActor(bead: Bead): string | undefined {
 }
 
 async function init(flags: InitFlags, slug: string): Promise<void> {
-  await sessionRequireOrchestrator();
+  const terminal = await requireOrchestrator();
   const options = await initOptions(flags, slug);
-  const terminal = hostTerminal();
   const actor = `o-${terminal}`;
-  await requireOrchestrator(terminal);
   await pingBeads();
   const [pinned] = await activeEpics(terminal);
   await withLocks({ session: terminal, ...(pinned ? { group: { kind: 'epic', id: pinned.id } } : {}) }, async (signal) => {
@@ -206,7 +231,7 @@ async function init(flags: InitFlags, slug: string): Promise<void> {
     const modeFlags = options.mode.split(/\s+/);
     const repo = await repoRoot();
     if (modeFlags.includes('--watch') || modeFlags.includes('--auto')) {
-      const source = (existing && field((await show(existing.id)).metadata, 'repo')) || repo;
+      const source = (existing && field(existing.metadata, 'repo')) || repo;
       const origins = await sourceOrigins(source);
       if (!githubRepoOf(origins)) {
         throw new CommandError(`no_pr_host: ${source} origin ${origins.join(', ') || 'none'} is not a supported PR host; --watch/--auto need GitHub PRs`);
@@ -216,7 +241,7 @@ async function init(flags: InitFlags, slug: string): Promise<void> {
       repo, session: terminal, source: process.env['ORCH_SOURCE'] ?? '', ...(options.scoped ? { scoped: true } : {}),
     } });
     if (existing) {
-      const scoped = (await show(existing.id)).metadata['scoped'] === true;
+      const scoped = existing.metadata['scoped'] === true;
       if (options.scoped && !scoped) await update(epic, { actor, set: { scoped: 'true' } });
       if (!options.scoped && scoped) await update(epic, { actor, unset: ['scoped'] });
     }
@@ -272,10 +297,8 @@ export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: Bea
 }
 
 async function off(): Promise<void> {
-  await sessionRequireOrchestrator();
-  const terminal = hostTerminal();
+  const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
-  await requireOrchestrator(terminal);
   const known = await activeEpics(terminal).catch((error: unknown) => {
     if (!(error instanceof CommandError)) throw error;
     return undefined;

@@ -6,7 +6,7 @@ import timers from 'node:timers/promises';
 import { buildCommand } from '@stricli/core';
 import { isBeadId, object } from './bd.ts';
 import { taskFacts } from './events.ts';
-import { CommandError, gh, home, sha256, usage } from './exec.ts';
+import { CommandError, gh, home, setExitCode, sha256, usage } from './exec.ts';
 import { stringFlag } from './flags.ts';
 import { tryLockFd } from './lock.ts';
 
@@ -818,7 +818,7 @@ async function prWait({ once, json, repo, until, interval }: WaitFlags, raw: str
     if (mode.once) {
       const snapshot = await evaluateOnce(target);
       console.log(JSON.stringify(snapshot));
-      process.exitCode = snapshot.exit_code;
+      setExitCode(snapshot.exit_code);
     } else {
       await withWatcherLock(target, async () => {
         try {
@@ -827,7 +827,7 @@ async function prWait({ once, json, repo, until, interval }: WaitFlags, raw: str
           if (!(error instanceof WaitError)) throw error;
           if (!error.transient) throw new WaitError(`cannot read ${targetLabel(target)}: ${error.message}`);
         }
-        process.exitCode = await new Watcher(target, mode.until, await loadCache(target)).run(mode.interval);
+        setExitCode(await new Watcher(target, mode.until, await loadCache(target)).run(mode.interval));
       });
     }
   } catch (error) {
@@ -838,7 +838,7 @@ async function prWait({ once, json, repo, until, interval }: WaitFlags, raw: str
       log(message);
       console.log(JSON.stringify({ status: 'error', exit_code: 2, error: message }));
     } else console.log(`pr-wait: ${message}`);
-    process.exitCode = 2;
+    setExitCode(2);
   }
 }
 

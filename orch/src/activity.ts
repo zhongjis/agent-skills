@@ -1,5 +1,5 @@
 import { realpath } from 'node:fs/promises';
-import { dirname, basename } from 'node:path';
+import { dirname, basename, resolve } from 'node:path';
 import { object } from './bd.ts';
 import { CommandError } from './exec.ts';
 import type { RunOptions } from './exec.ts';
@@ -78,7 +78,7 @@ export async function effectiveStatus(
   return { status: bg > 0 ? 'working' : term.status, bg };
 }
 export async function repoOf(cwd: string): Promise<string> {
-  const root = await realpath(cwd);
+  const root = await realpath(resolve(process.cwd(), cwd));
   try { return dirname((await git(['rev-parse','--path-format=absolute','--git-common-dir'], {cwd:root})).trim()); }
   catch (error) { if (error instanceof CommandError && error.code === 128 && /not a git repository/i.test(error.message)) return root; throw error; }
 }

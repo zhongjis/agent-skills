@@ -42,12 +42,13 @@ function writeHc(bin: string): void {
   writeFileSync(join(bin, 'hc'), `#!${process.execPath}\nconst [cmd, id] = process.argv.slice(2);\nif (cmd !== 'get') process.exit(4);\nconsole.log(JSON.stringify({labels: id === 't-worker' ? {orch: '${caller}'} : {}, status: {state: 'working'}}));\n`, { mode: 0o755 });
 }
 
-/** Tier 2: synchronous subprocess CLI over a real embedded bd. */
+/** Tier 2: subprocess CLI over a real embedded bd (async run/runIn so concurrent tests run in parallel). */
 export function decisionDb(ctx: Context, options?: { readonly commandTimeout?: number }) {
   const { dir, bin, env } = workspace(ctx);
   writeHc(bin);
+  const timeout = options?.commandTimeout ?? commandTimeout;
   const sync = (cmd: string, args: readonly string[], extra: NodeJS.ProcessEnv = {}, input?: string) => {
-    const out = spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: cmd === process.execPath || cmd === compiled ? options?.commandTimeout ?? commandTimeout : commandTimeout });
+    const out = spawnSync(cmd, args, { cwd: dir, env: { ...env, ...extra }, input, encoding: 'utf8', timeout: commandTimeout });
     assert.ifError(out.error);
     return out;
   };
@@ -57,8 +58,12 @@ export function decisionDb(ctx: Context, options?: { readonly commandTimeout?: n
     return out.stdout.trim();
   };
   copyBeadsTemplate('decision', { bd: 'bd', cwd: dir, env });
-  const run = (args: readonly string[], extra?: NodeJS.ProcessEnv, input?: string) =>
-    compiled ? sync(compiled, args, extra, input) : sync(process.execPath, [cli, ...args], extra, input);
+  const runIn = async (cwd: string, args: readonly string[], extra?: NodeJS.ProcessEnv, input?: string): Promise<OrchResult> => {
+    const { code, stdout, stderr } = await spawnTool(compiled ?? process.execPath, compiled ? args : [cli, ...args],
+      { cwd, env: { ...env, ...extra }, input }, timeout);
+    return { status: code, stdout, stderr };
+  };
+  const run = (args: readonly string[], extra?: NodeJS.ProcessEnv, input?: string) => runIn(dir, args, extra, input);
   const create = (title: string, flags: readonly string[] = []) => bd(['create', title, '--silent', ...flags]);
   const interposeBd = (source: string) => writeFileSync(join(bin, 'bd'), `#!${process.execPath}
 const { spawnSync } = require('node:child_process');
@@ -75,9 +80,9 @@ ${source}
   const history = (id: string): readonly { readonly id: string | number; readonly text: string; readonly author: string }[] => JSON.parse(bd(['comments', id, '--json']));
   const metadata = (id: string): Readonly<Record<string, unknown>> => JSON.parse(bd(['show', id, '--json']))[0].metadata ?? {};
   return {
-    dir, bin, bd, run, create, history, metadata, interposeBd,
+    dir, bin, bd, run, runIn, create, history, metadata, interposeBd,
     concurrent: (args: readonly string[], extra: NodeJS.ProcessEnv) => new Promise<number | null>((resolve, reject) => {
-      const child = spawn(process.execPath, [cli, ...args], { cwd: dir, env: { ...env, ...extra }, stdio: 'ignore', signal: ctx.signal });
+      const child = spawn(compiled ?? process.execPath, compiled ? args : [cli, ...args], { cwd: dir, env: { ...env, ...extra }, stdio: 'ignore', signal: ctx.signal });
       child.once('error', reject).once('close', resolve);
     }),
   };
@@ -86,9 +91,9 @@ ${source}
 /** Rewrites a bd call; `next` runs it on the fixture's beads, optionally with different argv. */
 export type BdInterceptor = (args: readonly string[], next: (args?: readonly string[]) => Promise<ToolResult>) => ToolResult | Promise<ToolResult>;
 
-function spawnTool(command: string, args: readonly string[], options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv; readonly input?: string | undefined }): Promise<ToolResult> {
+function spawnTool(command: string, args: readonly string[], options: { readonly cwd: string; readonly env: NodeJS.ProcessEnv; readonly input?: string | undefined }, timeout = commandTimeout): Promise<ToolResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd: options.cwd, env: options.env, timeout: commandTimeout });
+    const child = spawn(command, args, { cwd: options.cwd, env: options.env, timeout });
     let stdout = '', stderr = '';
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });

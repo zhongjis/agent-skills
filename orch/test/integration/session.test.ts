@@ -411,15 +411,13 @@ for path in sys.argv[1:]:
   assert.deepEqual(await waiterExit, [0, null]);
 }, 10_000);
 
-test('losing the lock helper aborts a subprocess before its effect completes', () => {
+test('termination aborts an active subprocess and blocks further locked commands during cleanup', () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
-  const pid = join(f.dir, 'helper-pid');
   const child = join(f.dir, 'child-pid');
   const late = join(f.dir, 'late');
   const cleanup = join(f.dir, 'cleanup');
-  writeFileSync(join(f.bin, 'python3'), `#!${process.execPath}\nimport {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(pid)}, String(process.pid)); console.log('ready'); process.stdin.resume();`, { mode: 0o755 });
-  const effect = `import {readFileSync, writeFileSync} from 'node:fs'; process.on('SIGTERM', () => {}); writeFileSync(${JSON.stringify(child)}, String(process.pid)); process.kill(Number(readFileSync(${JSON.stringify(pid)})), 'SIGKILL'); setTimeout(() => writeFileSync(${JSON.stringify(late)}, 'child'), 3_000);`;
+  const effect = `import {writeFileSync} from 'node:fs'; process.on('SIGTERM', () => {}); writeFileSync(${JSON.stringify(child)}, String(process.pid)); process.kill(process.ppid, 'SIGTERM'); setTimeout(() => writeFileSync(${JSON.stringify(late)}, 'child'), 3_000);`;
   const url = new URL('../../src/exec.ts', import.meta.url).href;
   const after = `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(late)}, 'next command');`;
   const source = `import {writeFile} from 'node:fs/promises'; import {run, withLocks} from ${JSON.stringify(url)};
@@ -430,7 +428,7 @@ await withLocks({repo: 'repo'}, async () => {
   const result = spawnSync(process.execPath, ['-e', source], { env: f.env, encoding: 'utf8', timeout: 5_000 });
   assert.ifError(result.error);
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /lock helper exited \(SIGKILL\)/);
+  assert.match(result.stderr, /interrupted by SIGTERM/);
   assert.throws(() => process.kill(Number(readFileSync(child, 'utf8')), 0), { code: 'ESRCH' });
   assert.equal(readFileSync(cleanup, 'utf8'), 'settled');
   assert.throws(() => readFileSync(late), { code: 'ENOENT' });

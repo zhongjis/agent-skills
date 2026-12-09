@@ -8,7 +8,7 @@ import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
 import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { spawnHoldHelper } from './lock.ts';
+import { acquireLocks } from './lock.ts';
 
 export class CommandError extends Error {
   readonly code: number;
@@ -29,6 +29,8 @@ export type RunOptions = {
 };
 
 const lockScope = new AsyncLocalStorage<{ readonly signal: AbortSignal; readonly children: Set<ChildProcess> }>();
+const fakeScope = new AsyncLocalStorage<ReadonlyMap<string, ToolFake> | undefined>();
+const exitScope = new AsyncLocalStorage<{ code: number }>();
 
 export type ToolResult = { readonly code: number; readonly stdout: string; readonly stderr: string };
 export type ToolFake = (args: readonly string[], options: {
@@ -42,8 +44,33 @@ export function setToolFakes(fakes: ReadonlyMap<string, ToolFake> | undefined): 
   toolFakes = fakes;
 }
 
+/** Async-scoped test seam so concurrent in-process CLI runs can hold isolated tool fakes. */
+export function withToolFakes<T>(fakes: ReadonlyMap<string, ToolFake> | undefined, action: () => Promise<T>): Promise<T> {
+  return fakeScope.run(fakes, action);
+}
+
+/** Async-scoped exit code capture for concurrent in-process CLI runs. */
+export function withExitCode<T>(action: () => Promise<T>): Promise<{ readonly value: T; readonly code: number }> {
+  const box = { code: 0 };
+  return exitScope.run(box, async () => ({ value: await action(), code: box.code }));
+}
+
+export function setExitCode(code: number): void {
+  const box = exitScope.getStore();
+  if (box) box.code = code;
+  else process.exitCode = code;
+}
+
+function activeFakes(): ReadonlyMap<string, ToolFake> | undefined {
+  return fakeScope.getStore() ?? toolFakes;
+}
+
+export function activeFake(command: string): ToolFake | undefined {
+  return activeFakes()?.get(command);
+}
+
 async function runFake(command: string, fake: ToolFake, args: readonly string[], options: RunOptions, signal: AbortSignal | undefined): Promise<string> {
-  const { code, stdout, stderr } = await fake(args, { cwd: options.cwd ?? process.cwd(), env: options.env ?? process.env, input: options.input, signal });
+  const { code, stdout, stderr } = await fake(args, { cwd: options.cwd ?? process.cwd(), env: options.env ?? { ...process.env }, input: options.input, signal });
   signal?.throwIfAborted();
   if (code === 0) return stdout;
   throw new CommandError(stderr.trim() || stdout.trim() || `${command} exited with ${code}`, code, stdout);
@@ -53,11 +80,11 @@ export function run(command: string, args: readonly string[], options: RunOption
   const scope = lockScope.getStore();
   const signal = scope && options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope?.signal ?? options.signal;
   signal?.throwIfAborted();
-  const fake = toolFakes?.get(command);
+  const fake = activeFakes()?.get(command);
   if (fake) return runFake(command, fake, args, options, signal);
   return new Promise((done, fail) => {
     // A cancellable command leads its own process group, including foreground script children.
-    const child = spawn(command, args, { cwd: options.cwd, env: options.env, detached: signal !== undefined });
+    const child = spawn(command, args, { cwd: options.cwd ?? process.cwd(), env: options.env ?? { ...process.env }, detached: signal !== undefined });
     const terminate = () => {
       if (child.pid === undefined || child.pid <= 1) return;
       try {
@@ -90,9 +117,9 @@ export function run(command: string, args: readonly string[], options: RunOption
 }
 
 export function executable(command: string): boolean {
-  if (toolFakes?.has(command)) return true;
+  if (activeFakes()?.has(command)) return true;
   return (process.env['PATH'] ?? '/usr/bin:/bin').split(delimiter).some((dir) => {
-    const path = resolve(dir, command);
+    const path = resolve(process.cwd(), dir, command);
     try {
       accessSync(path, constants.X_OK);
       return statSync(path).isFile();
@@ -136,8 +163,6 @@ export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSig
   if (names.length === 0 || lockScope.getStore()) throw new CommandError('Specify all lock scopes in a single acquisition');
   const dir = join(stateDir(), 'locks');
   await mkdir(dir, { recursive: true, mode: 0o700 });
-  // Terminal signals target the CLI, not the helper: release only after cancellation drains.
-  const helper = spawnHoldHelper(names.map((name) => join(dir, name)));
   const controller = new AbortController();
   const children = new Set<ChildProcess>();
   const terminationCodes = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as const;
@@ -146,32 +171,16 @@ export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSig
     controller.abort(new CommandError(`interrupted by ${signal}`, terminationCodes[signal]));
   };
   for (const signal of signals) process.on(signal, onTermination);
-  let stderr = '';
-  let releasing = false;
-  helper.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
-  helper.stdin.on('error', (error) => {
-    if (!releasing) controller.abort(new CommandError(`lock helper stdin: ${error.message}`));
-  });
-  helper.once('error', (error) => controller.abort(new CommandError(`lock helper: ${error.message}`)));
-  helper.once('exit', (code, signal) => {
-    if (!releasing || code !== 0) controller.abort(new CommandError(`lock helper exited (${signal ?? code})${stderr ? `: ${stderr.trim()}` : ''}`));
-  });
-  const closed = new Promise<void>((done) => helper.once('close', () => done()));
-  const lost = new Promise<never>((_, fail) => {
-    controller.signal.addEventListener('abort', () => fail(controller.signal.reason), { once: true });
-  });
-  const ready = new Promise<void>((done) => helper.stdout.once('data', () => done()));
+  let release: (() => void) | undefined;
   try {
-    await Promise.race([ready, lost]);
+    release = await acquireLocks(names.map((name) => join(dir, name)), controller.signal);
     controller.signal.throwIfAborted();
     const result = await lockScope.run({ signal: controller.signal, children }, () => action(controller.signal));
     controller.signal.throwIfAborted();
     return result;
   } finally {
     await Promise.all(Array.from(children, (child) => new Promise<void>((done) => child.once('close', () => done()))));
-    releasing = true;
-    helper.stdin.end();
-    await closed;
+    release?.();
     for (const signal of signals) process.off(signal, onTermination);
     controller.signal.throwIfAborted();
   }
@@ -220,7 +229,7 @@ export async function readInput(path: string): Promise<string> {
     return Buffer.concat(chunks).toString('utf8');
   }
   try {
-    return await readFile(path, 'utf8');
+    return await readFile(resolve(process.cwd(), path), 'utf8');
   } catch (error) {
     throw new CommandError(`cannot read ${path}: ${error instanceof Error ? error.message : String(error)}`, exit.usage);
   }
@@ -233,16 +242,6 @@ export function inline(name: string, value: string, fix = `write it to a file an
     throw new CommandError(`refused: --${name} is longer than ${inlineLimit} characters; ${fix}`, exit.usage);
   }
   return value;
-}
-
-/** `--<name> <text>` or `--<name>-file <path|->`, never both. */
-export async function textOption(values: Readonly<Record<string, unknown>>, name: string): Promise<string | undefined> {
-  const text = values[name];
-  const file = values[`${name}-file`];
-  if (text !== undefined && file !== undefined) usage(`give --${name} or --${name}-file, not both`);
-  if (typeof text === 'string') return inline(name, text);
-  if (typeof file === 'string') return readInput(file);
-  return undefined;
 }
 
 export type Sections = { readonly title: string; readonly sections: ReadonlyMap<string, string> };

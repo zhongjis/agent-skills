@@ -20,10 +20,22 @@ export async function present(path: string) {
   }
 }
 
+/** Pure JS equivalent of `git check-ref-format <ref>` (git-check-ref-format(1)). */
+export function assertValidRef(ref: string): void {
+  if (!ref || ref.startsWith('/') || ref.endsWith('/') || ref.endsWith('.') || ref === '@'
+    || /[\x00-\x1f\x7f ~^:?*[\\]|\/\/|\.\.|@\{/.test(ref)) refused(`invalid ref format: ${ref}`);
+  const parts = ref.split('/');
+  if (parts.length < 2 || parts.some((p) => !p || p.startsWith('.') || p.endsWith('.lock'))) {
+    refused(`invalid ref format: ${ref}`);
+  }
+}
+
 /** The main checkout behind any linked worktree. */
 export async function sourceCheckout(cwd: string): Promise<string> {
-  const common = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd })).trimEnd();
+  const [common, top] = (await git(['rev-parse', '--path-format=absolute', '--git-common-dir', '--show-toplevel'], { cwd })).trimEnd().split('\n');
+  if (!common || !top) refused('cannot resolve source checkout');
   const repo = await realpath(dirname(common));
+  if (await realpath(top) === repo) return repo;
   if (await realpath((await git(['rev-parse', '--show-toplevel'], { cwd: repo })).trimEnd()) !== repo) refused('cannot resolve source checkout');
   return repo;
 }
@@ -111,7 +123,7 @@ export async function prepareDirenv(repo: string, worktree: string): Promise<voi
 export async function provision(repo: string, path: string, plan: { readonly branch: string; readonly base: string }): Promise<void> {
   const { branch, base } = plan, ref = `refs/heads/${branch}`;
   if (!branch || branch.startsWith('-') || branch === 'HEAD' || !base || base.startsWith('-')) refused('worktree needs a branch and base');
-  await git(['check-ref-format', ref], { cwd: repo });
+  assertValidRef(ref);
   const registered = (await worktrees(repo)).find(({ path: existing }) => existing === path);
   if (registered) return checkCheckout(repo, path, branch);
   if (await present(path)) refused(`unregistered path already exists: ${path}`);

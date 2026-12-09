@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import timers from 'node:timers/promises';
-import { testContext } from '../fixtures/context.ts';
+import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { TerminalWatch } from '../../src/watch.ts';
 import { isTerminalId } from '../../src/hc.ts';
-import { bead, comment, fixture, sessionFixture, terminal } from '../fixtures/session.ts';
+import { bead, comment, sessionFixture, terminal } from '../fixtures/session.ts';
 
 const address = 't-worker';
 if (!isTerminalId(address)) throw new Error('invalid fixture address');
@@ -60,67 +60,63 @@ test('watch wakes after fifteen quiet minutes and resets on activity', () => {
   assert.notEqual(typeof result, 'number'); if (typeof result !== 'number') assert.equal(result.reason, 'quiet');
   assert.equal(typeof w.check(observation('working', 'new screen'), 900001), 'number');
 });
-for (const stream of ['event', 'eof']) test(`watch standalone hc ${stream} wakes without epic or cursor`, () => {
+function fastClock(ctx: Context, fastSettle = false) {
+  const sleep = timers.setTimeout;
+  const now = performance.now.bind(performance);
+  let elapsed = 0;
+  if (fastSettle) performance.now = () => now() + elapsed;
+  timers.setTimeout = async (ms = 0, ...args) => {
+    if (fastSettle && (ms === 250 || ms === 4750)) {
+      const result = await sleep(1, ...args);
+      elapsed += ms;
+      return result;
+    }
+    return sleep(ms === 10_000 || ms === 60_000 ? 1 : ms, ...args);
+  };
+  ctx.after(() => {
+    timers.setTimeout = sleep;
+    if (fastSettle) performance.now = now;
+  });
+}
+
+for (const stream of ['event', 'eof']) test.serial(`watch standalone hc ${stream} wakes without epic or cursor`, async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
-  writeFileSync(join(f.bin, 'hc'), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
+  const sleep = timers.setTimeout;
+  timers.setTimeout = (ms = 0, ...args) => sleep(ms === 250 ? 1 : ms, ...args);
+  ctx.after(() => { timers.setTimeout = sleep; });
   const worker = { address, name: 'worker', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: {}, screen: 'working' };
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [worker] }));
-  f.env['ORCH_FIXTURE_STREAM'] = stream;
-  const out = f.run(['session', 'watch', '--terminal', address, '--timeout', '10s']);
+  const f = sessionFixture(ctx, { terminals: [worker] });
+  const out = await f.run(['session', 'watch', '--terminal', address, '--timeout', '10s'], { ORCH_FIXTURE_STREAM: stream });
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake finished t-worker/);
   assert.equal(existsSync(join(f.dir, 'state', 't-orch', 'cursor.json')), false);
 });
 
-test('watch ignores a review note and wakes on the next report comment', () => {
+test.serial('watch ignores a review note and wakes on the next report comment', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  const env = bdHcTools(f);
+  fastClock(ctx);
   const review = bead('review', { assignee: 'r-review', status: 'in_progress', metadata: { session: terminal, review_head: head } });
-  const state = f.env['ORCH_FIXTURE'] ?? '';
-  writeFileSync(state, JSON.stringify({ terminals: [], beads: [sessionEpic, review], comments: { epic: [watchMode] },
+  const f = sessionFixture(ctx, {
+    terminals: [], beads: [sessionEpic, review], comments: { epic: [watchMode] },
     beadUpdates: [null, { id: review.id, updated_at: '2026-01-01T00:01:00Z', comment: comment('note', 'event=note text=working') },
       { id: review.id, updated_at: '2026-01-01T00:02:00Z', comment: report('report', 'r-review') }],
-  }));
-  const out = f.run(['session', 'watch', '--timeout', '15s'], env);
+  });
+  const out = await f.run(['session', 'watch', '--timeout', '15s']);
   assert.deepEqual(out, { status: 0, stdout: `wake report review comment=report kind=done head=${head}\n`, stderr: '' });
-  assert.equal(JSON.parse(readFileSync(state, 'utf8')).comments.review.at(-1).id, 'report');
+  assert.equal(f.read().comments['review']?.at(-1)?.id, 'report');
 });
 
-function bdHcTools(f: ReturnType<typeof fixture>, fastSettle = false) {
-  const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
-  for (const program of ['hc', 'bd']) writeFileSync(join(f.bin, program), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
-  const clock = join(f.dir, 'watch-clock.mjs');
-  writeFileSync(clock, `import timers from 'node:timers/promises';
-const sleep = timers.setTimeout;
-const now = performance.now.bind(performance);
-let elapsed = 0;
-if (${fastSettle}) performance.now = () => now() + elapsed;
-timers.setTimeout = async (ms, ...args) => {
-  if (${fastSettle} && (ms === 250 || ms === 4750)) {
-    const result = await sleep(1, ...args);
-    elapsed += ms;
-    return result;
-  }
-  return sleep(ms === 10000 || ms === 60000 ? 1 : ms, ...args);
-};`);
-  return { BUN_OPTIONS: `--preload=${clock}` };
-}
-
-test('watch ignores a task note and wakes on the next report comment', () => {
+test.serial('watch ignores a task note and wakes on the next report comment', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  const env = bdHcTools(f);
+  fastClock(ctx);
   const task = bead('task', { parent: 'epic', assignee: 'w-task', status: 'in_progress' });
-  const state = f.env['ORCH_FIXTURE'] ?? '';
-  writeFileSync(state, JSON.stringify({ terminals: [], beads: [sessionEpic, task], comments: { epic: [watchMode] },
+  const f = sessionFixture(ctx, {
+    terminals: [], beads: [sessionEpic, task], comments: { epic: [watchMode] },
     beadUpdates: [null, { id: task.id, updated_at: '2026-01-01T00:01:00Z', comment: comment('note', 'event=note text=working') },
       { id: task.id, updated_at: '2026-01-01T00:02:00Z', comment: report('report', 'w-task') }],
-  }));
-  const out = f.run(['session', 'watch', '--timeout', '15s'], env);
+  });
+  const out = await f.run(['session', 'watch', '--timeout', '15s']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=report kind=done head=${head}\n`, stderr: '' });
-  assert.equal(JSON.parse(readFileSync(state, 'utf8')).comments.task.at(-1).id, 'report');
+  assert.equal(f.read().comments['task']?.at(-1)?.id, 'report');
 });
 
 test('watch reports unread assigned-actor IDs before taking the terminal baseline', async () => {
@@ -203,19 +199,17 @@ for (const resolution of ['current assignee', 'launch ORCH_BEAD']) test(`watch -
   assert.deepEqual(out, { status: 0, stdout: `wake report ${expected} kind=done head=${head}\n`, stderr: '' });
 });
 
-test('watch --once exits quiet when only closed or acknowledged beads have reports', () => {
+test('watch --once exits quiet when only closed or acknowledged beads have reports', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  const env = bdHcTools(f);
   const closed = bead('closed', { assignee: 'w-closed', status: 'closed' });
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
   const worker = { address, name: 'w-task', state: 'live', status: 'working', screen: 'working' };
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [worker], beads: [closed, task], comments: {
+  const f = sessionFixture(ctx, { terminals: [worker], beads: [closed, task], comments: {
     closed: [report('1', 'w-closed')], task: [report('2', 'w-task'), comment('3', 'event=acked report=2')],
-  } }));
-  const out = f.run(['session', 'watch', '--bead', closed.id, '--bead', task.id, '--once'], { ...env, ORCH_FIXTURE_STREAM: 'fail' });
+  } });
+  const out = await f.run(['session', 'watch', '--bead', closed.id, '--bead', task.id, '--once'], { ORCH_FIXTURE_STREAM: 'fail' });
   assert.deepEqual(out, { status: 4, stdout: '', stderr: '' });
-  assert.equal(existsSync(`${f.env['ORCH_FIXTURE']}.subscriptions`), false);
+  assert.equal(f.subscriptions(), 0);
 });
 
 test('watch --once immediately wakes on a finished standalone terminal', async () => {
@@ -244,14 +238,13 @@ test('watch --once immediately wakes on a blocked or error terminal and stays qu
   assert.deepEqual(await f.run(['session', 'watch', '--once']), { status: 4, stdout: '', stderr: '' });
 });
 
-test('watch --bead also watches the assigned worker terminal and wakes when it settles', () => {
+test.serial('watch --bead also watches the assigned worker terminal and wakes when it settles', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  const env = bdHcTools(f, true);
+  fastClock(ctx, true);
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
   const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: {}, screen: 'boom' };
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [worker], beads: [task], comments: {} }));
-  const out = f.run(['session', 'watch', '--bead', 'task', '--timeout', '15s'], env);
+  const f = sessionFixture(ctx, { terminals: [worker], beads: [task], comments: {} });
+  const out = await f.run(['session', 'watch', '--bead', 'task', '--timeout', '15s']);
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake settled t-worker status=error/);
 });
 
@@ -267,26 +260,25 @@ test('watch session baseline ignores already-settled idle terminals but wakes wh
   if (typeof wake !== 'number') assert.equal(wake.reason, 'settled');
 });
 
-test('watch with explicit --terminal excludes other --bead assignee terminals while still waking on bead changes', () => {
+test.serial('watch with explicit --terminal excludes other --bead assignee terminals while still waking on bead changes', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  const env = bdHcTools(f);
+  fastClock(ctx);
   const taskA = bead('task-a', { assignee: 'w-a', status: 'in_progress' });
   const taskB = bead('task-b', { assignee: 'w-b', status: 'in_progress' });
   const termA = { address: 't-a', name: 'w-a', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: {}, screen: 'boom' };
   const termB = { address: 't-b', name: 'w-b', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: {}, screen: 'working' };
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({
+  const f = sessionFixture(ctx, {
     terminals: [termA, termB],
     beads: [taskA, taskB],
     comments: {},
     beadUpdatesOnId: true,
     beadUpdates: [null, { id: taskA.id, updated_at: '2026-01-01T00:01:00Z', comment: report('r', 'w-a', 'kind=pushed') }],
-  }));
-  const out = f.run(['session', 'watch', '--terminal', 't-b', '--bead', 'task-a', '--bead', 'task-b', '--timeout', '15s'], env);
+  });
+  const out = await f.run(['session', 'watch', '--terminal', 't-b', '--bead', 'task-a', '--bead', 'task-b', '--timeout', '15s']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task-a comment=r kind=pushed head=${head}\n`, stderr: '' });
 });
 
-test('watch wakes on an epic comment without an update timestamp change', async () => {
+test.serial('watch wakes on an epic comment without an update timestamp change', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, {
     terminals: [], beads: [sessionEpic], comments: {}, beadUpdatesOnId: true,
@@ -316,16 +308,44 @@ test('watch refuses a malformed epic comment count', async () => {
   assert.match(out.stderr, /invalid comment count on epic/);
 });
 
-test('watch resubscription backs off exponentially after short failed streams', () => {
+test.serial('watch resubscription backs off exponentially after short failed streams', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  const tool = readFileSync(new URL('../fixtures/watch-tools.mjs', import.meta.url), 'utf8');
-  writeFileSync(join(f.bin, 'hc'), `#!${process.execPath}\n${tool}`, { mode: 0o755 });
-  writeFileSync(f.env['ORCH_FIXTURE'] ?? '', JSON.stringify({ terminals: [{ address, state: 'live', status: 'working', turn: 1, screen: 'working' }] }));
-  f.env['ORCH_FIXTURE_STREAM'] = 'fail';
-  const out = f.run(['session', 'watch', '--terminal', address, '--timeout', '4s']);
+  const f = sessionFixture(ctx, { terminals: [{ address, state: 'live', status: 'working', turn: 1, screen: 'working' }] });
+  const times: number[] = [];
+  let elapsed = 0;
+  let fireTimeout: (() => void) | undefined;
+  const origSetTimeout = globalThis.setTimeout;
+  const sleep = timers.setTimeout;
+  globalThis.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === 4000) {
+      fireTimeout = fn;
+      return origSetTimeout(() => {}, 60_000);
+    }
+    return origSetTimeout(fn, ms, ...rest);
+  }) as typeof globalThis.setTimeout;
+  timers.setTimeout = async (ms = 0, value, options) => {
+    if (ms === 250 || ms === 500 || ms === 1000 || ms === 2000 || ms === 4000) {
+      elapsed += ms;
+      if (elapsed >= 4000) {
+        fireTimeout?.();
+        return sleep(10_000, value, options);
+      }
+      return sleep(0, value, options);
+    }
+    return sleep(ms === 60_000 ? 60_000 : 1, value, options);
+  };
+  ctx.after(() => {
+    globalThis.setTimeout = origSetTimeout;
+    timers.setTimeout = sleep;
+  });
+  const baseHc = f.fakes.get('hc');
+  assert.ok(baseHc);
+  f.fakes.set('hc', (args, call) => {
+    if (args[0] === 'events') times.push(elapsed);
+    return baseHc(args, call);
+  });
+  const out = await f.run(['session', 'watch', '--terminal', address, '--timeout', '4s'], { ORCH_FIXTURE_STREAM: 'fail' });
   assert.equal(out.status, 3, out.stderr);
-  const times = readFileSync(`${f.env['ORCH_FIXTURE']}.retry-times`, 'utf8').trim().split('\n').map(Number);
   assert.ok(times.length >= 4, JSON.stringify(times));
   for (const [index, minimum] of [250, 500, 1000].entries()) {
     assert.ok((times[index + 1] ?? 0) - (times[index] ?? 0) >= minimum, JSON.stringify(times));

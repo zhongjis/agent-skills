@@ -6,12 +6,22 @@ import type { Context } from './context.ts';
 export function setup(ctx: Context, options?: { readonly real?: boolean }) {
   const f = agentHarness(ctx, options);
   const diff = join(f.dir, 'review-diff');
-  writeFileSync(diff, `#!${process.execPath}
+  if (options?.real) {
+    writeFileSync(diff, `#!${process.execPath}
 const { execFileSync } = require('node:child_process');
 const [worktree] = process.argv.slice(2), arg = (k) => process.argv[process.argv.indexOf(k) + 1];
 const from = execFileSync('git', ['-C', worktree, 'rev-parse', arg('--base')], { encoding: 'utf8' }).trim();
 console.log(JSON.stringify({ from, head: arg('--head'), mode: 'full', range: from + '..' + arg('--head'), size: { level: 'low', files: 1 } }));
 `, { mode: 0o755 });
+  } else {
+    f.tools.set(diff, (args) => {
+      const worktree = args[0] ?? '';
+      const arg = (k: string) => args[args.indexOf(k) + 1] ?? '';
+      const from = f.git(worktree, 'rev-parse', arg('--base'));
+      const head = arg('--head');
+      return { code: 0, stdout: `${JSON.stringify({ from, head, mode: 'full', range: `${from}..${head}`, size: { level: 'low', files: 1 } })}\n`, stderr: '' };
+    });
+  }
   const env = { ORCH_REVIEW_DIFF: diff };
   const task = f.create('w-topic');
   f.bd(['update', task, '--set-metadata', `base=main@${f.git(f.repo, 'rev-parse', 'main')}`]);

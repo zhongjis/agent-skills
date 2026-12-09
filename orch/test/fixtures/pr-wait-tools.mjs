@@ -73,7 +73,7 @@ export function prWaitTool(tool, a, dir) {
 }
 
 export function main(script, args) {
-  const { code, stdout, stderr } = prWaitTool(basename(script), args, dirname(script));
+  const { code, stdout, stderr } = prWaitTool(basename(script), args, process.env.ORCH_PR_WAIT_DIR || dirname(script));
   process.stdout.write(stdout);
   process.stderr.write(stderr);
   process.exitCode = code;

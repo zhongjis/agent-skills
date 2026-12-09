@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
-import { test } from 'bun:test';
+import { afterAll, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import type { ToolFake } from '../../src/exec.ts';
 import { runInProcess } from '../fixtures/orch-driver.ts';
@@ -25,17 +25,32 @@ import { main } from ${JSON.stringify(tools)};
 main(process.argv[1], process.argv.slice(2));
 `;
 
+let sharedBinDir: string | undefined;
+afterAll(() => {
+  if (sharedBinDir) rmSync(sharedBinDir, { recursive: true, force: true });
+  sharedBinDir = undefined;
+});
+
+function sharedBin() {
+  if (!sharedBinDir) {
+    sharedBinDir = mkdtempSync(join(tmpdir(), 'orch-pr-wait-bin-'));
+    for (const tool of ['gh', 'bd']) writeFileSync(join(sharedBinDir, tool), fake, { mode: 0o755 });
+    writeFileSync(join(sharedBinDir, 'fast-clock.mjs'), "import timers from 'node:timers/promises';timers.setTimeout=async()=>{};");
+  }
+  return sharedBinDir;
+}
+
 type Engine = 'orch' | 'python';
 function fixture(ctx: Context) {
   const dir = mkdtempSync(join(tmpdir(), 'orch-pr-wait-'));
   ctx.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const tool of ['gh', 'bd']) writeFileSync(join(dir, tool), fake, { mode: 0o755 });
+  const bin = sharedBin();
   const windows = join(dir, 'timer-override', 'bot-windows');
   const state = join(dir, '.local', 'state', 'pr-wait');
   const cache = join(state, 'o__r__1.json');
   const lock = join(state, 'o__r__1.lock');
   const calls = join(dir, 'calls');
-  const env = { HOME: dir, TMPDIR: dir, PR_WAIT_STATE_DIR: join(dir, 'timer-override'), PATH: `${dir}${delimiter}${process.env['PATH'] ?? ''}` };
+  const env = { HOME: dir, TMPDIR: dir, ORCH_PR_WAIT_DIR: dir, PR_WAIT_STATE_DIR: join(dir, 'timer-override'), PATH: `${bin}${delimiter}${process.env['PATH'] ?? ''}` };
   const put = (data: object): void => {
     rmSync(calls, { force: true });
     writeFileSync(join(dir, 'github.json'), JSON.stringify(data));
@@ -47,14 +62,24 @@ function fixture(ctx: Context) {
     if (result.error) throw result.error;
     return result;
   }
+  function runProcessAsync(engine: Engine, args: readonly string[]) {
+    const [program = '', ...rest] = argv(engine, args);
+    return new Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }>((resolve, reject) => {
+      const child = spawn(program, rest, { cwd: dir, env });
+      let stdout = '', stderr = '';
+      child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
+      child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+      child.once('error', reject);
+      child.once('close', (status) => resolve({ status, stdout, stderr }));
+    });
+  }
   const fakes = new Map<string, ToolFake>([
     ['bd', (args) => prWaitTool('bd', args, dir)],
     ['gh', (args) => prWaitTool('gh', args, dir)],
   ]);
   const orch = (args: readonly string[]) => runInProcess(['pr', 'wait', ...args], { cwd: dir, env, fakes });
-  const run = (engine: Engine, args: readonly string[]) => engine === 'orch' ? orch(args) : Promise.resolve(runProcess(engine, args));
-  const clock = join(dir, 'fast-clock.mjs');
-  writeFileSync(clock, "import timers from 'node:timers/promises';timers.setTimeout=async()=>{};");
+  const run = (engine: Engine, args: readonly string[]) => engine === 'orch' ? orch(args) : runProcessAsync(engine, args);
+  const clock = join(bin, 'fast-clock.mjs');
   // Keep real processes for lock/PID assertions and Python interop; only the orch polling clock is shortened.
   function start(engine: Engine, args: readonly string[], fast = true) {
     const [program = '', ...rest] = argv(engine, args);
@@ -123,8 +148,8 @@ const snapshots = [
 
 test('one-shot golden snapshots match the Python fallback including the exact non-ASCII bot hash', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  for (const [label, patch, code, status] of snapshots) {
+  await Promise.all(snapshots.map(async ([label, patch, code, status]) => {
+    const f = fixture(ctx);
     const data = { ...ready, comments: [codex('completed', head, ' résumé — ☃ 😀')], ...patch };
     const args = [prUrl, ...once];
     f.put(data);
@@ -138,7 +163,7 @@ test('one-shot golden snapshots match the Python fallback including the exact no
     const original = await f.run('python', args);
     assert.equal(original.status, code, label);
     assert.deepEqual(snapshot, output(original), label);
-  }
+  }));
 }, 45_000);
 
 const errors = [
@@ -155,8 +180,8 @@ const errors = [
 
 test('one-shot failures keep the Python exit-2 JSON envelope for bad data and 403, not ordinary 404', async () => {
   const ctx = testContext();
-  const f = fixture(ctx);
-  for (const [patch, reason] of errors) {
+  await Promise.all(errors.map(async ([patch, reason]) => {
+    const f = fixture(ctx);
     for (const engine of ['orch', 'python'] as const) {
       f.put({ ...ready, ...patch });
       const result = await f.run(engine, [prUrl, ...once]);
@@ -167,7 +192,7 @@ test('one-shot failures keep the Python exit-2 JSON envelope for bad data and 40
       assert.equal(Reflect.get(error, 'exit_code'), 2);
       assert.match(String(Reflect.get(error, 'error')), new RegExp(reason));
     }
-  }
+  }));
 }, 30_000);
 
 test('both single-shot runtimes track edits, repeat polls, aged mtime, and new and old heads', async () => {

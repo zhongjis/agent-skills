@@ -112,7 +112,7 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
   const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
   await withLocks({ session: owner, group: { kind: 'epic', id: epic.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     await requireAgyExclusive(kind);
-    await slot(owner);
+    await slot(owner, undefined, { max: mode.max });
     const worker = await claimUnlocked({ owner, epic, task, repo, flags: mode.flags, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`);
@@ -141,7 +141,7 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
       set: { repo, worktree, branch, base: pinnedBase, checkout_identity: identity } });
     const design = definition?.get('design')?.trim() || claimed.design;
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
-    await launchGuards(l, owner);
+    await launchGuards(l, owner, { max: mode.max });
     const address = await launch(l, owner, bootstrap(pointer(task, worker), design, l));
     const result = await confirm(address, l);
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);

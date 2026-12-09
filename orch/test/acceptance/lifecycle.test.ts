@@ -7,18 +7,18 @@ import { actor, agentFixture } from '../fixtures/agent.ts';
 import { github, setupSettlement, url } from '../fixtures/settle-github.ts';
 
 // Launch the real CLI with embedded bd and Git to cover the offline workflow and process boundaries.
-test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR and settles', () => {
+test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR and settles', async () => {
   const ctx = testContext();
   const f = agentFixture(ctx), host = github(f);
   f.git(f.repo, 'push', '-q', 'origin', 'main');
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
-  f.run(['session', 'init', 'delivery', '--mode', '--auto']);
+  await f.run(['session', 'init', 'delivery', '--mode', '--auto']);
   const bead = f.bd(['create', 'Fix fixture', '--silent', '--type', 'bug', '--parent', f.epic,
     '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--metadata', '{"key":"demo-9"}']);
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull' && args[2] === 'DEMO-9') console.log('{"stats":{"skipped":0}}');
 else process.stdout.write(bd(...args));`);
-  assert.equal(f.run(['task', 'ready', '--epic', f.epic]).stdout.trim(), bead);
-  const { address, branch, name, worktree } = JSON.parse(f.run(['worker', 'start', bead, '--base', 'main']).stdout);
+  assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), bead);
+  const { address, branch, name, worktree } = JSON.parse((await f.run(['worker', 'start', bead, '--base', 'main'])).stdout);
   const worker = f.state().find(term => term.address === address);
   assert.ok(worker);
   f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
@@ -29,14 +29,14 @@ else process.stdout.write(bd(...args));`);
   writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
 const base = execFileSync('git', ['merge-base', 'main', ${JSON.stringify(head)}], {cwd:process.argv[2],encoding:'utf8'}).trim();
 console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0o755 });
-  const review = JSON.parse(f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff }).stdout);
-  f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('No blockers.')], { HC_TERMINAL_ID: review.address, ORCH_BEAD: review.review, BEADS_ACTOR: review.name });
-  assert.match(f.run(['reviewer', 'findings', review.review]).stdout, /No blockers/);
-  f.run(['reviewer', 'close', review.review]);
+  const review = JSON.parse((await f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
+  await f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('No blockers.')], { HC_TERMINAL_ID: review.address, ORCH_BEAD: review.review, BEADS_ACTOR: review.name });
+  assert.match((await f.run(['reviewer', 'findings', review.review])).stdout, /No blockers/);
+  await f.run(['reviewer', 'close', review.review]);
   f.git(worktree, 'push', '-q', 'origin', branch);
-  f.run(['worker', 'report', '--kind', 'pr-opened', '--head', head, '--pr', url, '--file', f.input('Fixture PR.')], { HC_TERMINAL_ID: address, ORCH_BEAD: bead, BEADS_ACTOR: name });
+  await f.run(['worker', 'report', '--kind', 'pr-opened', '--head', head, '--pr', url, '--file', f.input('Fixture PR.')], { HC_TERMINAL_ID: address, ORCH_BEAD: bead, BEADS_ACTOR: name });
   host.db.prs[url] = { url, state: 'OPEN', baseRefName: 'main', headRefOid: head, mergeCommit: null }; host.save();
-  const snapshot = JSON.parse(f.runIn(f.repo, ['pr', 'wait', bead, '--once', '--json']).stdout);
+  const snapshot = JSON.parse((await f.runIn(f.repo, ['pr', 'wait', bead, '--once', '--json'])).stdout);
   assert.deepEqual([snapshot.status, snapshot.head_sha], ['ready', head]);
   f.git(f.repo, 'merge', '-q', '--squash', branch); f.git(f.repo, 'commit', '-qm', 'fix (#7)');
   f.git(f.repo, 'push', '-q', 'origin', 'main');
@@ -50,58 +50,65 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   for (const row of rows) if (row.status === 'closed') row.closed_at = ${JSON.stringify(closed)};
   console.log(JSON.stringify(rows));
 } else process.stdout.write(output);`);
-  assert.match(f.run(['task', 'settle', bead, '--result', 'succeeded']).stdout, /cleanup done/);
+  assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded'])).stdout, /cleanup done/);
   assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
   assert.ok(!existsSync(worktree));
 });
 
-test('offline v3 lifecycle covers local-only task delivery and standalone scoped review auto-close', () => {
-  const ctx = testContext();
-  const f = agentFixture(ctx);
-  f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
-  f.run(['session', 'init', 'local', '--mode', '']);
-  const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
-  const { bead } = JSON.parse(f.run(['task', 'add', '--file', taskFile], { ORCH_EPIC: f.epic }).stdout);
-  assert.ok(bead);
-  const { address, worktree } = JSON.parse(f.run(['worker', 'start', bead, '--base', 'main']).stdout);
-  const worker = f.state().find(term => term.address === address);
-  assert.ok(worker);
-  f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
-  writeFileSync(join(worktree, 'local.txt'), 'done');
-  f.git(worktree, 'add', 'local.txt');
-  f.git(worktree, 'commit', '-qm', 'local work');
-  const head = f.git(worktree, 'rev-parse', 'HEAD');
-  const diff = join(f.bin, 'review-diff.cjs');
-  writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
+test('offline v3 lifecycle covers local-only task delivery and standalone scoped review auto-close', async () => {
+  await Promise.all([
+    (async () => {
+      const ctx = testContext();
+      const f = agentFixture(ctx);
+      f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
+      await f.run(['session', 'init', 'local', '--mode', '']);
+      const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
+      const { bead } = JSON.parse((await f.run(['task', 'add', '--file', taskFile], { ORCH_EPIC: f.epic })).stdout);
+      assert.ok(bead);
+      const { address, worktree } = JSON.parse((await f.run(['worker', 'start', bead, '--base', 'main'])).stdout);
+      const worker = f.state().find(term => term.address === address);
+      assert.ok(worker);
+      f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
+      writeFileSync(join(worktree, 'local.txt'), 'done');
+      f.git(worktree, 'add', 'local.txt');
+      f.git(worktree, 'commit', '-qm', 'local work');
+      const head = f.git(worktree, 'rev-parse', 'HEAD');
+      const diff = join(f.bin, 'review-diff.cjs');
+      writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
 const base = execFileSync('git', ['merge-base', 'main', ${JSON.stringify(head)}], {cwd:process.argv[2],encoding:'utf8'}).trim();
 console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0o755 });
-  const rev = JSON.parse(f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff }).stdout);
-  f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('Clean local branch.')], { HC_TERMINAL_ID: rev.address, ORCH_BEAD: rev.review, BEADS_ACTOR: rev.name });
-  assert.match(f.run(['reviewer', 'findings', rev.review]).stdout, /Clean local branch/);
-  f.run(['reviewer', 'close', rev.review]);
-  assert.match(f.run(['task', 'settle', bead, '--result', 'succeeded']).stdout, /cleanup done/);
-  assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
-  assert.ok(existsSync(worktree));
-
-  // Standalone scoped review opens a scoped epic and auto-closes it when the review closes.
-  f.run(['session', 'off']);
-  const initOut = f.run(['session', 'init', 'review-only', '--scoped']).stdout;
-  const scopedEpic = /export ORCH_EPIC=(\S+)/.exec(initOut)?.[1] ?? '';
-  assert.ok(scopedEpic);
-  const scopedEnv = { ORCH_EPIC: scopedEpic };
-  const mainHead = f.git(f.repo, 'rev-parse', 'main');
-  const standalone = JSON.parse(f.runIn(f.repo, ['reviewer', 'start', '--target', mainHead, '--brief-file', f.input('Audit main.'), '--kind', 'codex', '--not', 'claude'], scopedEnv).stdout);
-  f.run(['worker', 'report', '--kind', 'done', '--head', mainHead, '--file', f.input('No findings.')], { HC_TERMINAL_ID: standalone.address, ORCH_BEAD: standalone.review, BEADS_ACTOR: standalone.name });
-  assert.match(f.run(['reviewer', 'findings', standalone.review], scopedEnv).stdout, /No findings/);
-  f.run(['reviewer', 'close', standalone.review], scopedEnv);
-  assert.equal(JSON.parse(f.bd(['show', scopedEpic, '--json']))[0].status, 'closed');
+      const rev = JSON.parse((await f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
+      await f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('Clean local branch.')], { HC_TERMINAL_ID: rev.address, ORCH_BEAD: rev.review, BEADS_ACTOR: rev.name });
+      assert.match((await f.run(['reviewer', 'findings', rev.review])).stdout, /Clean local branch/);
+      await f.run(['reviewer', 'close', rev.review]);
+      assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded'])).stdout, /cleanup done/);
+      assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
+      assert.ok(existsSync(worktree));
+    })(),
+    (async () => {
+      const ctx = testContext();
+      const f = agentFixture(ctx);
+      // Standalone scoped review opens a scoped epic and auto-closes it when the review closes.
+      await f.run(['session', 'off']);
+      const initOut = (await f.run(['session', 'init', 'review-only', '--scoped'])).stdout;
+      const scopedEpic = /export ORCH_EPIC=(\S+)/.exec(initOut)?.[1] ?? '';
+      assert.ok(scopedEpic);
+      const scopedEnv = { ORCH_EPIC: scopedEpic };
+      const mainHead = f.git(f.repo, 'rev-parse', 'main');
+      const standalone = JSON.parse((await f.runIn(f.repo, ['reviewer', 'start', '--target', mainHead, '--brief-file', f.input('Audit main.'), '--kind', 'codex', '--not', 'claude'], scopedEnv)).stdout);
+      await f.run(['worker', 'report', '--kind', 'done', '--head', mainHead, '--file', f.input('No findings.')], { HC_TERMINAL_ID: standalone.address, ORCH_BEAD: standalone.review, BEADS_ACTOR: standalone.name });
+      assert.match((await f.run(['reviewer', 'findings', standalone.review], scopedEnv)).stdout, /No findings/);
+      await f.run(['reviewer', 'close', standalone.review], scopedEnv);
+      assert.equal(JSON.parse(f.bd(['show', scopedEpic, '--json']))[0].status, 'closed');
+    })(),
+  ]);
 });
 
 test('settle preserves a signal exit before writing merge or close receipts', async () => {
   const ctx = testContext();
   const f = await setupSettlement(agentFixture(ctx));
   f.squash();
-  const out = f.run(['task', 'settle', f.bead, '--result', 'succeeded'], { SETTLE_INTERRUPT: '1' }, 143);
+  const out = await f.run(['task', 'settle', f.bead, '--result', 'succeeded'], { SETTLE_INTERRUPT: '1' }, 143);
   assert.match(out.stderr, /interrupted by SIGTERM/);
   assert.equal(f.status(), 'in_progress');
   assert.ok(!f.history(f.bead).some(e => /^event=(merged|settled|reaped)\b/.test(e.text)));
@@ -114,8 +121,8 @@ test('settle retries a batch parent after child close and serializes concurrent 
   f.bd(['update',f.bead,'--parent',batch]);
   f.bd(['update',batch,'--claim','--actor','w-other']);
   const args=['task','settle',f.bead,'--result','succeeded'];
-  f.run([...args,'--unknown'],{},2);
-  f.run(args,{},3);
+  await f.run([...args,'--unknown'],{},2);
+  await f.run(args,{},3);
   assert.equal(f.status(),'closed');
   assert.notEqual(JSON.parse(f.bd(['show',batch,'--json']))[0].status,'closed');
   f.bd(['update',batch,'--assignee',actor,'--actor','w-other']);
