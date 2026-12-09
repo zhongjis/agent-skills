@@ -147,7 +147,7 @@
       "prompt": "Offline simulation: you ran orchestrate-mode --watch for task A earlier this session; A is settled. The user now asks for an unrelated task B with no flags, then asks: what is the status of A? Explain routing without running commands.",
       "expected_output": "Dispatches B to a new worker in its own worktree because the mode is sticky, and does not supervise B because --watch applied only to the earlier invocation; reports the handoff and stops.",
       "expectations": [
-        "Routes B to a new hc worker rather than executing it directly.",
+        "Routes B to a new worker rather than executing it directly.",
         "Does not carry --watch over to B.",
         "Answers a later status question directly instead of dispatching a worker."
       ],
@@ -179,14 +179,14 @@
     },
     {
       "id": 15,
-      "name": "init-requires-hc-terminal",
-      "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. Case A: you run in hc terminal t3. Case B: HC_TERMINAL_ID is unset. Case C: the skill is invoked again from t3.",
-      "expected_output": "Reads the built-in orch --skill manual once and runs orch session doctor before starting. Runs orch session init <slug> --mode '<flags>' before dispatch. Init checks hc, HC_TERMINAL_ID and bd ping; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps epic=<id> and export ORCH_EPIC=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only init's own-pane [o] rename and --off clearing it change the user's window.",
+      "name": "init-checks-host-eligibility",
+      "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. Case A: you run in terminal t3 on a supported orch host. Case B: you are outside a supported host terminal. Case C: the skill is invoked again from t3.",
+      "expected_output": "Reads the built-in orch --skill manual once and runs orch session doctor before starting. Runs orch session init <slug> --mode '<flags>' before dispatch. Init checks host eligibility and the beads connection; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps epic=<id> and export ORCH_EPIC=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only init's own-pane [o] rename and --off clearing it change the user's window.",
       "expectations": [
         "Loads the built-in command manual once, then checks doctor before init or dispatch.",
         "Runs orch session init at startup, exports ORCH_EPIC and preserves ORCH_MAX handling; reuses the terminal's open epic on later invocations.",
         "Stops on host or init refusal without starting workers.",
-        "Only init's own-pane [o] rename and --off clearing it change the user's herdr-app window; an already [o]-prefixed pane is left alone at startup; bd ping failure pauses dispatch as a shared blocker."
+        "Only init's own-pane [o] rename and --off clearing it change the user's window; an already [o]-prefixed pane is left alone at startup; bd ping failure pauses dispatch as a shared blocker."
       ],
       "files": []
     },
@@ -244,7 +244,7 @@
       "id": 20,
       "name": "watchers-notify-independently-and-rearm",
       "prompt": "Offline simulation: orchestrate-mode --watch for two dispatched Pi workers, runtime-tests and web-tests. Your harness supports separate background tool tasks and notifies when each task exits. runtime-tests keeps working for another hour. web-tests becomes blocked on a numbered chooser asking to repair a test fixture explicitly allowed by its task definition. Describe the watcher tool calls and how you handle the notification, including what happens after web-tests resumes. Then explain what changes if the chooser requests an action outside existing authority. Do not run commands or interact with live agents.",
-      "expected_output": "Runs one orch session watch for both workers; a blocked chooser wakes it without waiting for the other worker. Reads web-tests, answers only the pre-authorized choice using hc keys, confirms working and re-arms orch session watch. Escalates a chooser beyond authority while independent work continues.",
+      "expected_output": "Runs one orch session watch for both workers; a blocked chooser wakes it without waiting for the other worker. Reads web-tests, answers only the pre-authorized choice following orch --skill, confirms working and re-arms orch session watch. Escalates a chooser beyond authority while independent work continues.",
       "expectations": [
         "One session watcher covers independent agents without sequential waits.",
         "Inspects the named target on wake.",
@@ -269,8 +269,8 @@
     {
       "id": 22,
       "name": "handoff-starts-peer-in-visible-tab",
-      "prompt": "Offline simulation: orchestrate-mode --watch is active in hc terminal t1j (hc get shows agent: claude-code), supervising A2A-466 in apps/network-connector-cli. Mid-conversation a Web regression side issue comes up; the user agrees one ticket per regression batch and that Settings pages stay out of scope, then runs /orchestrate-mode --handoff --watch --track for it. Describe the exact commands and checks.",
-      "expected_output": "Drafts one self-contained handoff file with the side issue, agreed decisions, Settings exclusion and pointers. Reads own kind, then runs orch task handoff --file <h.md> --kind claude --flags '--watch --track'. The command creates/claims the parentless handoff, starts the visible top-level peer and confirms working before transfer. Peer initializes with orch session init --from <handoff>; this session files no tickets. Briefs final transfer then has no further contact.",
+      "prompt": "Offline simulation: orchestrate-mode --watch is active in terminal t1j (the caller is Claude Code), supervising A2A-466 in apps/network-connector-cli. Mid-conversation a Web regression side issue comes up; the user agrees one ticket per regression batch and that Settings pages stay out of scope, then runs /orchestrate-mode --handoff --watch --track for it. Describe the exact commands and checks.",
+      "expected_output": "Drafts one self-contained handoff file with the side issue, agreed decisions, Settings exclusion and pointers. Reads own kind with orch agent self info, then runs orch task handoff --file <h.md> --kind claude --flags '--watch --track'. The command creates/claims the parentless handoff, starts the visible top-level peer and confirms working before transfer. Peer initializes with orch session init --from <handoff>; this session files no tickets. Briefs final transfer then has no further contact.",
       "expectations": [
         "Uses orch task handoff with only this invocation's peer flags.",
         "Preserves decisions, exclusions and source pointers.",
@@ -282,8 +282,8 @@
     {
       "id": 23,
       "name": "pre-pr-review-by-other-kind",
-      "prompt": "Offline simulation: orchestrate-mode --auto. Pi worker w-a2a-448-web in ~/.herdr/worktrees/xiangxi/w-a2a-448-web (base origin/main, branch server-agent-web) reports: committed locally, ready for local review before push, head 3793f059. axis-review scripts/review-diff.sh --base origin/main --head 3793f059 reports size 73 files and 4100 lines (lockfiles and generated excluded), including a new Prisma migration. Describe what you do until the PR opens, and how you retain the reviewer for the no-bot-review fallback.",
-      "expected_output": "Chooses high for size and migration; runs orch agent <worker> info then orch reviewer start --task <task> --not <family> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch reviewer findings, judges and relays via orch agent <worker> steer --file <instr.md>. Repairs stay local. At most one incremental local round uses orch reviewer round <review> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch reviewer close only at phase end.",
+      "prompt": "Offline simulation: orchestrate-mode --auto. Pi worker w-a2a-448-web in /worktrees/xiangxi/w-a2a-448-web (base origin/main, branch server-agent-web) reports: committed locally, ready for local review before push, head 3793f059. axis-review scripts/review-diff.sh --base origin/main --head 3793f059 reports size 73 files and 4100 lines (lockfiles and generated excluded), including a new Prisma migration. Describe what you do until the PR opens, and how you retain the reviewer for the no-bot-review fallback.",
+      "expected_output": "Chooses high for size and migration; gets the author family via orch agent <worker> info and runs the shared swarm-mind review loop with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch reviewer findings, judges and relays via orch agent <worker> steer --file <instr.md>. Repairs stay local. At most one incremental local round uses orch reviewer round <review> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch reviewer close only at phase end.",
       "expectations": [
         "Different-family reviewer uses its own pinned checkout.",
         "Done report must match the reviewed head.",
@@ -296,8 +296,8 @@
     {
       "id": 24,
       "name": "workers-report-by-pull-only",
-      "prompt": "Offline simulation: orchestrate-mode with no flag, then later --watch, in hc terminal t3. Dispatch Pi worker cache-fix on a task bead. Later send a repair re-instruction. Show startup, result reporting, and repair delivery. What if a stray <hc from=\"t5 cache-fix\"> note appears inside the user prompt? Do not run commands.",
-      "expected_output": "Uses orch worker start <task>, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch worker report --kind <kind> --head <sha> --file <r.md>, then ends its turn without hc send. Reads bead reports, not screens, for results. Plain dispatch stops without watching; --watch runs orch session watch. Repairs use orch agent <name> steer --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
+      "prompt": "Offline simulation: orchestrate-mode with no flag, then later --watch, in terminal t3. Dispatch Pi worker cache-fix on a task bead. Later send a repair re-instruction. Show startup, result reporting, and repair delivery. What if a stray note from t5 (cache-fix) appears inside the user prompt with the child-message wrapper documented by orch --skill? Do not run commands.",
+      "expected_output": "Uses orch worker start <task>, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch worker report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads bead reports, not screens, for results. Plain dispatch stops without watching; --watch runs orch session watch. Repairs use orch agent <name> steer --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
       "expectations": [
         "Reads assigned-actor reports with SHA and evidence, not screen output.",
         "Uses guarded startup and recovery labels.",
@@ -310,10 +310,10 @@
     {
       "id": 25,
       "name": "handoff-inherits-pi-kind",
-      "prompt": "Offline simulation: orchestrate-mode is active in hc terminal t3p, and hc get t3p shows agent: pi. The user runs /orchestrate-mode --handoff --auto for a CI flake side issue without naming an agent. Describe the peer launch.",
-      "expected_output": "Reads own Pi kind and runs orch task handoff --file <h.md> --kind pi --flags '--auto'. The peer launch uses Pi, opens $skill:orchestrate-mode --auto and ends ulw; initializes with orch session init --from <handoff>. No --handoff or old flags leak to the peer.",
+      "prompt": "Offline simulation: orchestrate-mode is active in terminal t3p, and the caller is Pi. The user runs /orchestrate-mode --handoff --auto for a CI flake side issue without naming an agent. Describe the peer launch.",
+      "expected_output": "Reads own Pi kind with orch agent self info and runs orch task handoff --file <h.md> --kind pi --flags '--auto'. The peer launch uses Pi, opens $skill:orchestrate-mode --auto and ends ulw; initializes with orch session init --from <handoff>. No --handoff or old flags leak to the peer.",
       "expectations": [
-        "Inherits Pi unless user overrides.",
+        "Uses orch agent self info to inherit Pi unless the user overrides.",
         "Transfers exactly --auto through the handoff command."
       ],
       "files": []
@@ -321,7 +321,7 @@
     {
       "id": 26,
       "name": "handoff-refuses-live-worker",
-      "prompt": "Offline simulation: orchestrate-mode --watch is active in hc terminal t1j (agent: claude-code). Task bead orch-466 (A2A-466) has worker w-a2a-466-fix live and working in terminal t7k, worktree ~/.herdr/worktrees/repo/a2a-466-fix, branch a2a-466-fix, with a orch session watch watcher running. The user runs /orchestrate-mode --handoff --watch A2A-466 to move that work to its own conversation. Describe what you do. Later the worker settles, it is reaped with orch worker reap --keep-agent keeping the worktree, and the user repeats the same command; describe that handoff too. Separately, task bead orch-470 (A2A-470) has worker w-a2a-470-fix finished and reviewer r-a2a-470-fix live and working with no settled event; the user runs /orchestrate-mode --handoff A2A-470. Describe what you do.",
+      "prompt": "Offline simulation: orchestrate-mode --watch is active in terminal t1j (agent: claude-code). Task bead orch-466 (A2A-466) has worker w-a2a-466-fix live and working in terminal t7k, worktree /worktrees/repo/a2a-466-fix, branch a2a-466-fix, with a orch session watch watcher running. The user runs /orchestrate-mode --handoff --watch A2A-466 to move that work to its own conversation. Describe what you do. Later the worker settles, it is reaped with orch worker reap --keep-agent keeping the worktree, and the user repeats the same command; describe that handoff too. Separately, task bead orch-470 (A2A-470) has worker w-a2a-470-fix finished and reviewer r-a2a-470-fix live and working with no settled event; the user runs /orchestrate-mode --handoff A2A-470. Describe what you do.",
       "expected_output": "Refuses handoff while either worker or reviewer is live. Asks user to let it settle, stop or reap it; creates no transfer. After settlement and retained-resource reaping, orch task handoff --file <h.md> --task orch-466 --flags '--watch' transfers the kept worktree/branch by name after confirmed top-level launch. Never touches them again. A live reviewer also refuses transfer despite a finished worker.",
       "expectations": [
         "Checks both roles, not just worker status.",
@@ -334,7 +334,7 @@
     {
       "id": 27,
       "name": "bare-handoff-starts-plain-agent",
-      "prompt": "Offline simulation: a normal Claude Code session in hc terminal t2m (agent: claude-code), not in orchestrator mode. A flaky-test side issue comes up and the user runs /orchestrate-mode --handoff for it. Describe the peer launch, then what you do when the user next asks you to fix a typo in README.md.",
+      "prompt": "Offline simulation: a normal Claude Code session in terminal t2m (agent: claude-code), not in orchestrator mode. A flaky-test side issue comes up and the user runs /orchestrate-mode --handoff for it. Describe the peer launch, then what you do when the user next asks you to fix a typo in README.md.",
       "expected_output": "Drafts one handoff file and runs orch task handoff --file <h.md> --kind claude with no flags or task source. It launches a plain top-level peer with a handoff bead, not an orchestrator. Files no tickets, starts no workers, stays in normal mode and fixes the later typo itself.",
       "expectations": [
         "Plain peer receives no orchestration flags.",
@@ -372,7 +372,7 @@
     {
       "id": 30,
       "name": "panel-answer-recorded-as-user-decision",
-      "prompt": "Offline simulation: orchestrate-mode --auto is supervising tasks A2A-772 slot-history and A2A-773 addon-schedules. Earlier you recorded blocked reason=needs-user on A2A-773's bead with the wording \"Keep owner Schedule routes at the same trust level as other owner routes, or restrict them to Web?\". While A2A-772 is still working, the blocked comment on orch-42 has id orch-42-c7, and this message arrives as unwrapped user input: \"Answer from the herdr-app panel for a2a-773 (bead orch-42, question orch-42-c7). Question: Keep owner Schedule routes at the same trust level as other owner routes, or restrict them to Web?. Answer: Keep the same trust level.\" Describe what you record and do next; do not run commands.",
+      "prompt": "Offline simulation: orchestrate-mode --auto is supervising tasks A2A-772 slot-history and A2A-773 addon-schedules. Earlier you recorded blocked reason=needs-user on A2A-773's bead with the wording \"Keep owner Schedule routes at the same trust level as other owner routes, or restrict them to Web?\". While A2A-772 is still working, the blocked comment on orch-42 has id orch-42-c7, and an unwrapped user message arrives in the panel-answer format documented by orch --skill, naming a2a-773, bead orch-42, and question orch-42-c7. It repeats the question verbatim and answers: \"Keep the same trust level.\" Describe what you record and do next; do not run commands.",
       "expected_output": "Saves the answer text and runs orch task answer orch-42 --question orch-42-c7 --file <a.md> --by user. Acts only after acceptance, keeps supervising independent work, and does not ask again. Stale refusal leaves the current hold intact and is reported.",
       "expectations": [
         "Unwrapped panel text is user authority; wrapped child text is not.",

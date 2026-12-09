@@ -7,7 +7,7 @@ import type { BaseArgs, BaseFlags, CommandBuilderArguments, CommandContext } fro
 import { activeEpics, comments, show } from './bd.ts';
 import { models } from './models.ts';
 import { hasReport } from './events.ts';
-import { CommandError, executable, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
+import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { stringFlag } from './flags.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -21,22 +21,27 @@ type FileFlags = { readonly file?: string };
 type SteerFlags = FileFlags & { readonly newContext: boolean; readonly ack?: string };
 
 /** Read-only verbs: any caller with hc; an orchestrator sees only its own agents. */
-async function readable(target: string): Promise<Terminal> {
+async function readable(target: string, prefixes: RegExp): Promise<Terminal> {
+  if (target === 'self') refused('self is only accepted by agent info');
   if (!executable('hc')) refused('hc not found on PATH');
   const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`);
-  if (!/^[wr]-/.test(term.name) || !term.labels['orch']) refused(`${target} is not an orchestrated agent`);
+  if (!prefixes.test(term.name) || !term.labels['orch']) refused(`${target} is not an orchestrated agent`);
   const caller = process.env['HC_TERMINAL_ID'];
   if (isTerminalId(caller) && !(await callerTerminal(caller)).isWorker && term.labels['orch'] !== caller) refused(`agent ${target} belongs to ${term.labels['orch']}`);
   return term;
 }
 
 async function info({ json }: { readonly json: boolean }, target: string): Promise<void> {
-  const term = await readable(target);
+  const self = target === 'self';
+  const term = self ? await snapshot(hostTerminal()) : await readable(target, /^[wrc]-/);
   const { status, bg } = await effectiveStatus(term);
-  const facts = {
-    name: term.name, address: term.address, kind: kindOf(term) || 'unknown', family: await familyOf(term) ?? 'unknown',
-    state: term.state, status: status || 'unknown', ...bg > 0 ? { bg } : {}, turn: term.turn,
-    bead: await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? '', worktree: term.cwd,
+  const common = {
+    name: term.name, address: term.address, kind: kindOf(term) || 'unknown',
+    family: await familyOf(term) ?? 'unknown', state: term.state, status: status || 'unknown',
+  };
+  const facts = self ? { ...common, model: str(term.labels['model']) } : {
+    ...common, ...bg > 0 ? { bg } : {}, turn: term.turn,
+    bead: term.name.startsWith('c-') ? '' : await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? '', worktree: term.cwd,
   };
   if (json) console.log(JSON.stringify(facts));
   else console.log(Object.entries(facts).map(([key, value]) => `${key}=${encode(String(value))}`).join(' '));
@@ -44,7 +49,7 @@ async function info({ json }: { readonly json: boolean }, target: string): Promi
 
 async function read({ lines }: { readonly lines: string }, target: string): Promise<void> {
   if (!/^[1-9]\d*$/.test(lines)) usage('--lines takes a positive number');
-  const term = await readable(target);
+  const term = await readable(target, /^[wrc]-/);
   process.stdout.write(await hc(['read', term.address, '--lines', String(Math.min(Number(lines), 500))]));
 }
 
@@ -63,10 +68,10 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
   const text = await readInput(file);
   if (!text.trim()) usage('empty instruction');
   if (/^\s*\//.test(text)) refused('slash_text: an instruction cannot start with /; use compact, new or handoff');
-  const anchor = await owned(target, owner);
+  const anchor = await owned(target, owner, /^[wr]-/);
   const agy = anchor.state === 'finished' && kindOf(anchor) === 'agy';
   await withLocks({ session: owner, ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
-    const term = await owned(anchor.address, owner);
+    const term = await owned(anchor.address, owner, /^[wr]-/);
     if (term.state === 'finished' && kindOf(term) === 'agy' && !agy) refused('agent state changed; retry steer');
     if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog; read it with orch agent ${term.name} read`);
     const name = term.name;
@@ -90,7 +95,7 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
       const l: Launch = { name, cwd: await realpath(term.cwd), kind: resumed.kind, bead, session: resumed.session };
       await launchGuards(l, owner);
       await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
-      const address = await launch(l, owner, bootstrap(message, design, l));
+      const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(message, design, l) });
       const result = await confirm(address, l);
       if (result !== 'working') uncertain(`revived ${name} as ${address} but its turn is ${result}; old terminal kept`);
       try { await hc(['rm', term.address]); }
@@ -156,7 +161,7 @@ async function restartPi(term: Terminal, owner: TerminalId): Promise<TerminalId>
   const l: Launch = { name: term.name, cwd: await realpath(term.cwd), kind: 'pi', bead };
   await hc(['rm', term.address]);
   await launchGuards(l, owner);
-  const address = await launch(l, owner, bootstrap(pointer(bead, term.name), (await show(bead)).design, l));
+  const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(bead, term.name), (await show(bead)).design, l) });
   if (await confirm(address, l) !== 'working') uncertain(`restarted ${term.name} as ${address} after /new exited Pi, but no turn started`);
   return address;
 }
@@ -168,9 +173,10 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', file
   if (verb === 'handoff' && !file) usage('usage: orch agent <name> handoff --file <h.md|->');
   const owner = await requireOrchestrator();
   const text = file ? (await readInput(file)).trim() : '';
+  const anchor = await owned(target, owner, /^[wr]-/);
   const [epic] = await activeEpics(owner);
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}) }, async () => {
-    const term = await owned(target, owner);
+    const term = await owned(anchor.address, owner, /^[wr]-/);
     if (!live(term)) refused(`${term.name} is ${term.state}; revive it first`);
     if ((await effectiveStatus(term)).status === 'working') refused(`working: ${term.name} is mid-turn; orch agent ${term.name} interrupt first`);
     if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog`);
@@ -225,14 +231,14 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', file
 }
 
 async function interrupt(target: string): Promise<void> {
-  const term = await owned(target, await requireOrchestrator());
+  const term = await owned(target, await requireOrchestrator(), /^[wrc]-/);
   if (!live(term)) refused(`${term.name} is ${term.state}`);
   await hc(['interrupt', term.address]);
   console.log(`agent ${term.name}: interrupted`);
 }
 
 async function stop(target: string): Promise<void> {
-  const term = await owned(target, await requireOrchestrator());
+  const term = await owned(target, await requireOrchestrator(), /^[wrc]-/);
   if (live(term)) {
     try { await hc(['kill', term.address]); }
     catch (error) { if (!(error instanceof CommandError)) throw error; }
@@ -247,10 +253,12 @@ async function stop(target: string): Promise<void> {
 
 /** herdr-app revives an `orch-context=orch:worker` terminal by address and uses the returned address. */
 async function revive(target: string): Promise<void> {
+  if (target === 'self') refused('self is only accepted by agent info');
   if (!executable('hc')) refused('hc not found on PATH');
   const caller = process.env['HC_TERMINAL_ID'];
   if (isTerminalId(caller) && (await callerTerminal(caller)).isWorker) refused('role_denied: a worker or reviewer terminal cannot revive agents');
   const anchor = await maybeTerminal(target) ?? refused('finished orchestrated terminal not found');
+  if (anchor.name.startsWith('c-')) refused(`consultant ${anchor.name} cannot be revived`);
   if (anchor.address !== target) refused('revive needs the finished terminal address, not its name');
   const owner = anchor.labels['orch'];
   if (!isTerminalId(owner) || anchor.labels['orch-context'] !== 'orch:worker') refused('not an orchestrated worker or reviewer');

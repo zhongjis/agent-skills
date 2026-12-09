@@ -142,7 +142,7 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
     const design = definition?.get('design')?.trim() || claimed.design;
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
     await launchGuards(l, owner, { max: mode.max });
-    const address = await launch(l, owner, bootstrap(pointer(task, worker), design, l));
+    const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(task, worker), design, l) });
     const result = await confirm(address, l);
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
     if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent ${worker} read`);

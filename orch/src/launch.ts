@@ -39,10 +39,15 @@ export async function currentBead(name: string, launchedFor?: string): Promise<B
   return latest?.id ?? (isBeadId(launchedFor) ? launchedFor : undefined);
 }
 
-/** A `w-`/`r-` terminal launched by `owner` (by name or address). */
-export async function owned(target: string, owner: TerminalId): Promise<Terminal> {
+/** A terminal of the allowed prefixes launched by `owner` (by name or address). */
+export async function owned(target: string, owner: TerminalId, prefixes: RegExp): Promise<Terminal> {
+  if (target === 'self') refused('self is only accepted by agent info');
   const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`);
-  if (!/^[wr]-/.test(term.name) || term.labels['orch'] !== owner) refused(`agent ${target} is not an orchestrated agent of ${owner}`);
+  if (term.labels['orch'] !== owner) refused(`agent ${target} is not an orchestrated agent of ${owner}`);
+  if (!prefixes.test(term.name)) {
+    if (term.name.startsWith('c-')) refused(`consultant ${term.name}: use orch consult ask for follow-ups`);
+    refused(`agent ${target} is not an orchestrated agent of ${owner}`);
+  }
   return term;
 }
 
@@ -88,7 +93,7 @@ export async function slot(owner: TerminalId, name?: string, options?: { readonl
   if (!max || max === 'none') return;
   if (!/^[1-9][0-9]*$/.test(max)) refused(`invalid max ${max}`);
   const listed = options?.terminals ? options.terminals.filter((t) => t.labels['orch'] === owner) : await fleet(`orch=${owner}`);
-  const agents = listed.filter((t) => t.state === 'live' && /^[wr]-/.test(t.name));
+  const agents = listed.filter((t) => t.state === 'live' && /^[wrc]-/.test(t.name));
   const held = new Set((await Promise.all(agents.map(async (t) => ({ t, ...await effectiveStatus(t) })))).filter((a) => a.status === 'working').map((a) => a.t.name));
   if (held.size >= Number(max) && !(name && held.has(name))) {
     throw new CommandError(`no free slot: ${held.size} of max ${max} working: ${[...held].join(' ')}`, exit.noSlot);
@@ -137,7 +142,7 @@ export function resumeOf(term: Terminal) {
 }
 
 export type Launch = {
-  readonly name: string; readonly cwd: string; readonly kind: string; readonly bead: BeadId;
+  readonly name: string; readonly cwd: string; readonly kind: string; readonly bead?: BeadId;
   readonly session?: string; readonly savedPath?: string; readonly program?: string;
 };
 
@@ -161,10 +166,12 @@ export async function requireAgyExclusive(kind: string, terminals?: readonly Ter
 
 /** Launch guards shared by `worker start`, `reviewer start|round`, `agent steer` revival and `agent revive`. */
 export async function launchGuards(l: Launch, owner: TerminalId, options?: { readonly max?: string | undefined }): Promise<void> {
-  const row = await show(l.bead, 'optional');
   const reviewer = l.name.startsWith('r-');
-  if (row?.assignee !== l.name || (reviewer && row.status !== 'in_progress')) {
-    refused(`not_assigned: bead ${l.bead} is not assigned${reviewer ? ' in progress' : ''} to ${l.name}`);
+  if (l.bead !== undefined) {
+    const row = await show(l.bead, 'optional');
+    if (row?.assignee !== l.name || (reviewer && row.status !== 'in_progress')) {
+      refused(`not_assigned: bead ${l.bead} is not assigned${reviewer ? ' in progress' : ''} to ${l.name}`);
+    }
   }
   const directory = await stat(l.cwd).then((s) => s.isDirectory(), () => false);
   if (!directory) refused(`no worktree ${l.cwd}`);
@@ -188,7 +195,10 @@ export async function launchGuards(l: Launch, owner: TerminalId, options?: { rea
       if (found) break;
     }
     if (!found) refused(`agent program ${program} not found on saved PATH`);
-  } else if (!executable(program)) refused(`agent program ${program} not found on PATH`);
+  } else if (!executable(program)) {
+    if (l.bead === undefined) throw new AgentNotInstalled(l.kind, l.name);
+    refused(`agent program ${program} not found on PATH`);
+  }
   await slot(owner, l.name, { terminals, ...(options && 'max' in options ? { max: options.max } : {}) });
 }
 
@@ -208,15 +218,25 @@ async function runTerminal(name: string, args: readonly string[]): Promise<Termi
   return out['address'];
 }
 
-/** Launches the hidden child with identity env and `orch=<owner>`, `orch-context=orch:worker` labels. */
-export async function launch(l: Launch, owner: TerminalId, prompt: string | undefined, extraArgs: readonly string[] = []): Promise<TerminalId> {
+type LaunchOptions = {
+  readonly prompt: string | undefined;
+  readonly context?: string;
+  readonly labels?: readonly string[];
+  readonly args?: readonly string[];
+};
+
+/** Launches a hidden child with the caller's ownership label and the requested context. */
+export async function launch(l: Launch, owner: TerminalId, { prompt, context, labels = [], args = [] }: LaunchOptions): Promise<TerminalId> {
   const parent = await snapshot(owner);
   const space = str(parent.labels['space'] || parent.labels['herdr.space']);
   return runTerminal(l.name, ['--name', l.name, '--cwd', l.cwd, '--parent', owner, '--outlive-parent',
-    '--label', `orch=${owner}`, '--label', 'orch-context=orch:worker', ...(space ? ['--label', `space=${space}`] : []),
-    '--', 'env', `PATH=${process.env['PATH'] ?? ''}`, `AGENT_BROWSER_NAMESPACE=${l.name}`, `BEADS_ACTOR=${l.name}`, `ORCH_BEAD=${l.bead}`,
-    `BEADS_DIR=${process.env['BEADS_DIR'] ?? ''}`, `BEADS_DOLT_SHARED_SERVER=${process.env['BEADS_DOLT_SHARED_SERVER'] ?? ''}`, l.kind,
-    ...(l.kind === 'codex' ? ['--no-daemon'] : []), ...resumeArgs(l.kind, l.session ?? ''), ...extraArgs,
+    '--label', `orch=${owner}`, ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
+    ...labels.flatMap(label => ['--label', label]),
+    '--', 'env', ...(l.bead === undefined ? ['-u', 'BEADS_ACTOR', '-u', 'ORCH_BEAD'] : []),
+    `PATH=${process.env['PATH'] ?? ''}`, `AGENT_BROWSER_NAMESPACE=${l.name}`,
+    ...(l.bead === undefined ? [] : [`BEADS_ACTOR=${l.name}`, `ORCH_BEAD=${l.bead}`,
+      `BEADS_DIR=${process.env['BEADS_DIR'] ?? ''}`, `BEADS_DOLT_SHARED_SERVER=${process.env['BEADS_DOLT_SHARED_SERVER'] ?? ''}`]), l.kind,
+    ...(l.kind === 'codex' ? ['--no-daemon'] : []), ...resumeArgs(l.kind, l.session ?? ''), ...args,
     ...(l.kind === 'agy' ? ['--settings', JSON.stringify({ trustedWorkspaces: [l.cwd] })] : []), ...(l.kind === 'agy' || l.kind === 'copilot' ? ['-i'] : []),
     ...(prompt === undefined ? [] : [prompt])]);
 }

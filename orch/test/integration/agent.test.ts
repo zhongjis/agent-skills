@@ -57,10 +57,46 @@ test('agent info and slots treat an idle Pi agent with background tasks as worki
   f.save({ ...f.term, screen: 'done\n◉ 2 bg tasks' });
   const facts = JSON.parse((await f.run(['agent', f.name, 'info', '--json'], env)).stdout);
   assert.equal(facts.status, 'working'); assert.equal(facts.bg, 2);
-  const busy = f.terminal('w-busy', f.create('w-busy'), { status: { state: 'idle', app: 'pi' }, screen: '◉ 1 bg task' });
+  const busy = f.terminal('c-pi', '', { status: { state: 'idle', app: 'pi' }, screen: '◉ 1 bg task' });
   const other = f.terminal('w-other', f.create('w-other'), { status: { state: 'idle', app: 'pi' }, screen: 'prompt' });
   f.save(other, busy);
   await f.run(['agent', 'w-other', 'steer', '--file', f.input('continue')], { ...env, ORCH_MAX: '1' }, 4);
+});
+
+test('agent self info reads any caller without beads and reserves self for info', async () => {
+  const f = setup(testContext());
+  const [owner] = f.state();
+  assert.ok(owner);
+  const plain = { ...owner, address: 't-plain', name: 'plain', argv: ['codex'], labels: { model: 'gpt-6' } };
+  const worker = { ...f.term, labels: { ...f.term.labels, model: 'google/gemini-3' } };
+  f.save(plain, worker);
+  let calls = 0;
+  f.interceptBd((args, next) => { calls++; return next(args); });
+  for (const [term, kind, model, family] of [[owner, 'pi', '', 'unknown'], [plain, 'codex', 'gpt-6', 'gpt'], [worker, 'pi', 'google/gemini-3', 'gemini']] as const) {
+    const env = { HC_TERMINAL_ID: term.address };
+    assert.deepEqual(JSON.parse((await f.run(['agent', 'self', 'info', '--json'], env)).stdout), {
+      name: term.name, address: term.address, kind, model, family, state: term.state, status: term.status.state,
+    });
+    await f.run(['agent', 'self', 'read'], env, 1);
+  }
+  assert.equal(calls, 0);
+});
+
+test('consultant terminals accept inspection and stopping but refuse bead-backed agent verbs', async () => {
+  const f = setup(testContext(), 'c-pi');
+  f.save({ ...f.term, screen: 'consultant screen' });
+  let calls = 0;
+  f.interceptBd((args, next) => { calls++; return next(args); });
+  assert.equal(JSON.parse((await f.run(['agent', f.name, 'info', '--json'])).stdout).bead, '');
+  assert.match((await f.run(['agent', f.name, 'read'], { AGENT_CONTEXT: 'screen' })).stdout, /consultant screen/);
+  const file = f.input('answer this');
+  for (const verb of [['steer', '--file', file], ['compact'], ['new'], ['handoff', '--file', file], ['revive']]) {
+    assert.match((await f.run(['agent', f.term.address, ...verb], {}, 1)).stderr, /consultant/);
+  }
+  await f.run(['agent', f.name, 'interrupt']);
+  await f.run(['agent', f.name, 'stop']);
+  assert.equal(f.state().some(term => term.name === f.name), false);
+  assert.equal(calls, 0);
 });
 
 test('agent read caps the screen and refuses an agent of another orchestrator', async () => {

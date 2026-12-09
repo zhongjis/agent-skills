@@ -58,6 +58,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
   const fault = env['AGENT_FAULT'];
   const context = env['AGENT_CONTEXT'];
   switch (cmd) {
+    case 'events': return ok(); // Empty event stream ending at EOF.
     case 'ls': {
       const pair = args.includes('--label') ? val('--label') : undefined;
       // Real hc 0.1.23 ls: filters on labels but omits labels, argv, the status object and exit_code; hc get has them.
@@ -87,7 +88,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
         argv: args.slice(args.indexOf('--') + 1), turn: ['start-turn', 'idle', ...['trust', 'other-trust', 'hook', 'blocked']].includes(fault ?? '') ? 0 : 1,
         status: { state: blocked ? 'blocked' : ['idle', 'start-turn'].includes(fault ?? '') ? 'idle' : 'working' }, screen: '',
       };
-      if (t.name.startsWith('r-pi-') && t.argv.includes('pi') && !t.argv.some((arg) => arg.includes('Load the orchestrate-worker'))) {
+      if ((t.name.startsWith('r-pi-') || labels['orch-consult']) && t.argv.includes('pi') && !t.argv.some((arg) => arg.includes('Load the orchestrate-worker'))) {
         t.status.state = 'idle'; t.turn = 0;
         if (fault !== 'no-model-label') t.labels['model'] = t.argv.includes('--model') ? val('--model') : env['AGENT_PI_DEFAULT'] ?? 'openai/gpt-6';
       }
@@ -129,7 +130,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
     }
     case 'rm': {
       if (!term) return fail('gone', 3);
-      if (fault === 'rm-fail') return fail('rm failed');
+      if (fault === 'rm-fail' || term.state === 'live') return fail('rm failed');
       state.splice(state.indexOf(term), 1); save();
       return ok();
     }

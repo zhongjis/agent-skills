@@ -48,6 +48,13 @@ test('CLI without arguments sends root help to stderr as a usage error', () => {
   assert.match(out.stderr, /^USAGE\n[\s\S]*\nCOMMANDS\n/);
 });
 
+test('CLI root help lists consult and consult help lists its lifecycle verbs', async () => {
+  assert.match((await run(['--help'])).stdout, /\bconsult\b/);
+  const out = await run(['consult', '--help']);
+  assert.equal(out.status, 0);
+  for (const verb of ['start', 'wait', 'ask', 'list', 'close']) assert.match(out.stdout, new RegExp(`\\b${verb}\\b`));
+});
+
 test('CLI unknown noun points to the root help', async () => {
   const out = await run(['nope']);
   assert.equal(out.status, 2);
@@ -288,7 +295,7 @@ test('CLI agent read rejects repeated --lines', async () => {
 
 test('every command the skill guide names resolves to a route', async () => {
   const guide = await Bun.file(fileURLToPath(new URL('../../src/skill.md', import.meta.url))).text();
-  const commands = new Set([...guide.matchAll(/orch (session|task|worker|reviewer|agent|pr)(?: <name>)? ([a-z][a-z-]*)/g)]
+  const commands = new Set([...guide.matchAll(/orch (session|task|worker|reviewer|consult|agent|pr)(?: <name>| self)? ([a-z][a-z-]*)/g)]
     .map(([, noun, verb]) => `${noun} ${verb}`));
   assert.ok(commands.size > 0, 'skill.md names no commands');
   const sink = { write: () => true };

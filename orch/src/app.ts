@@ -1,6 +1,7 @@
 import { ArgumentParseError, buildApplication, buildRouteMap, run, text_en } from '@stricli/core';
 import type { CommandContext, RouteMap, StricliProcess } from '@stricli/core';
 import { routes as agentRoutes } from './agent.ts';
+import { routes as consultRoutes } from './consult.ts';
 import { CommandError } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
 import { wait } from './pr-wait.ts';
@@ -19,6 +20,7 @@ const root = buildRouteMap({
     task: taskRoutes,
     worker: workerRoutes,
     reviewer: reviewerRoutes,
+    consult: consultRoutes,
     agent: agentRoutes,
     pr: buildRouteMap({ docs: { brief: 'Inspect GitHub pull requests.' }, routes: { wait } }),
   },

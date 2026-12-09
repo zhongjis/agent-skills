@@ -33,8 +33,12 @@ An **Orchestrator session** entered explicitly by the user that stays active acr
 _Avoid_: Bare session, scoped session.
 
 **Scoped orchestrator session**:
-An **Orchestrator session** opened automatically for one bounded review or consultation, grouping its **Review beads** under the caller and ending automatically when that work closes (reusing an active **Sticky orchestrator session** when one is already open).
+An **Orchestrator session** opened automatically for one bounded review, grouping its **Review beads** under the caller and ending automatically when that work closes (reusing an active **Sticky orchestrator session** when one is already open).
 _Avoid_: Parentless review, sticky session.
+
+**Consult**:
+A lightweight second opinion on an open question at a pinned commit, run through `orch consult` without an epic or bead.
+_Avoid_: Review, scoped session.
 
 **Orchestrator**:
 The agent that turns agreed tasks into beads, dispatches workers, and settles their results.

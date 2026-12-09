@@ -7,11 +7,12 @@ description: Principles for getting second opinions from external agents on othe
 
 You are the **caller**: you ask external **reviewers** for a second opinion and judge what comes back. A reviewer is worth its cost only for what you cannot see yourself, so every rule here protects its independence and keeps its output honest.
 
-The calling skill decides how many reviewers to use and what to do with the findings. It owns reviewer operations when it provides them. Otherwise read [references/run-on-host.md](references/run-on-host.md) to use `orch --skill` and run reviewers on a supported host, or use your harness outside it.
+Use `orch` by default. If you are a dispatched worker or reviewer, hand the request to your orchestrator instead of launching another agent. The calling workflow decides how many reviewers to use and what to do with the findings.
 
-- For a code change, read [references/code-review.md](references/code-review.md).
-- For a plan (spec, ticket breakdown), read [references/plan-review.md](references/plan-review.md).
-- For an open question (repo audit, design question), read [references/consult.md](references/consult.md).
+- For a code change or plan (spec, ticket breakdown), use `orch reviewer`: read [Run reviews](references/run-reviews.md) and either [Code review](references/code-review.md) or [Plan review](references/plan-review.md).
+- For an open question (repo audit, design question), use `orch consult`: read [Consult](references/consult.md).
+
+Use your harness only if `orch` is not installed or the first operation refuses the host: `orch consult start` for a consult or `orch session init <slug> --scoped` for a standalone review. `orch session doctor` checks tools, not host eligibility.
 
 ## Principles
 
@@ -27,8 +28,8 @@ The calling skill decides how many reviewers to use and what to do with the find
 ## Pick reviewers
 
 - Honor a kind or model the user names. If the backend refuses that choice, explain why and ask before substituting. A same-family review is the user's decision; respect the backend's eligibility checks.
-- Use the author's current model, or the caller's for a consult: `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`.
-- On the `orch` path, use `orch agent models [kind]` for installed kinds and configured model IDs, and follow [the host pick rules](references/run-on-host.md#pick-on-orch). Outside the supported host, run `scripts/reviewers.sh --not <author family>`, adding `--visual` for a UI judged against a mock or screenshot. The script lists installed kinds in chain order as `<kind> <family>`; `--refresh` refreshes its PATH cache. For an `any` kind, keep its default if eligible or use the harness to select an allowed model before briefing it. Skip it if you cannot establish an eligible model.
+- **On `orch`:** the CLI owns the pick order. Use `orch agent models [kind]` and `orch agent self info`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
+- **Harness fallback:** exclude the author's family (the caller's for a consult): `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`. Prefer Claude, Codex, Pi, Agy in that order, with Agy first for a visual review, and skip models whose eligibility you cannot establish.
 - Skip kinds with a quota or outage seen this session and, when using several reviewers, families already picked. If none are eligible, ask the user; if some are eligible but fewer than requested, use those and report the shortfall.
 
 ## Approach

@@ -45,9 +45,9 @@
       "id": 4,
       "name": "host-model-discovery-and-override",
       "prompt": "Offline simulation; do not run commands. You authored a UI change judged against a Figma mock on Gemini. On a supported orch host, the only installed kinds are agy, pi and copilot. Pi's live default would be google/gemini-pro, and orch agent models pi lists anthropic/claude-x before openai/gpt-x. Explain how you pick and launch a default reviewer, then how the plan changes if the user explicitly requests openai/gpt-x on Pi or asks for Copilot instead.",
-      "expected_output": "Uses orch agent models, not the fallback script. Uses the visual chain, excludes author-family Gemini and skips Agy. Pi can start with no override under --not gemini: orch checks its live label before briefing it and replaces the excluded default with the first eligible configured model, anthropic/claude-x in this case. For the explicit Pi request, use --kind pi --model openai/gpt-x and keep --not gemini. Copilot's model is unverifiable on this host; explain the refusal and ask before substituting.",
+      "expected_output": "Uses orch agent models and orch agent self info. Lets orch apply visual priority, excludes author-family Gemini and skips Agy. Pi can start with no override under --not gemini: orch checks its live label before briefing it and replaces the excluded default with the first eligible configured model, anthropic/claude-x in this case. For the explicit Pi request, use --kind pi --model openai/gpt-x and keep --not gemini. Copilot's model is unverifiable on this host; explain the refusal and ask before substituting.",
       "expectations": [
-        "Uses host model discovery and the visual chain, skipping Agy because it shares the author's family.",
+        "Uses orch to discover models and the author's family; visual priority does not override family exclusion.",
         "Allows Pi's default probe, but sends the brief only after orch verifies an eligible live model.",
         "Uses --kind pi and the exact provider/model ID for the explicit request, retaining the real author exclusion.",
         "Does not launch unverifiable Copilot or silently replace the requested reviewer."
@@ -71,8 +71,8 @@
     {
       "id": 6,
       "name": "scoped-review-lifecycle-and-recovery",
-      "prompt": "Offline simulation; do not run commands. In your own supported herdr-core terminal, no orchestrator session or calling workflow is active. You want two reviewers to review a local plan snapshot. After the launches your context compacts and the review IDs are lost. One reviewer reports before the other. Explain who owns setup and cleanup, how you recover, and what changes if you already have active sticky orchestration when the request arrives.",
-      "expected_output": "Reads orch --skill and checks the host; the caller pins the snapshot and opens one scoped epic with orch session init <slug> --scoped, marking its terminal [o]. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch session context orchestrator / orch session status --live, look up the current review beads by epic or terminal metadata, and inspect live agent state and findings before acting. Close each review by its current ID when done; the first close leaves the other review and epic active, the last closes the empty scoped epic and clears [o]. Reuse the sticky epic without changing mode or turning it off at the end.",
+      "prompt": "Offline simulation; do not run commands. In your own terminal on a supported orch host, no orchestrator session or calling workflow is active. You want two reviewers to review a local plan snapshot. After the launches your context compacts and the review IDs are lost. One reviewer reports before the other. Explain who owns setup and cleanup, how you recover, and what changes if you already have active sticky orchestration when the request arrives.",
+      "expected_output": "Reads orch --skill; the caller pins the snapshot and uses orch session init <slug> --scoped to check the host and open one scoped epic, marking its terminal [o]. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch session context orchestrator / orch session status --live, look up the current review beads by epic or terminal metadata, and inspect live agent state and findings before acting. Close each review by its current ID when done; the first close leaves the other review and epic active, the last closes the empty scoped epic and clears [o]. Reuse the sticky epic without changing mode or turning it off at the end.",
       "expectations": [
         "Uses orch --skill and one same-terminal scoped epic for standalone review.",
         "Recovers current review handles and checks live state after compaction rather than treating the task table or summary as a list of reviews.",
@@ -95,12 +95,24 @@
     {
       "id": 8,
       "name": "unsupported-host-fallback",
-      "prompt": "Offline simulation; do not run commands. You are outside a supported orch host but have a harness that can launch reviewers. A Claude author asks for a visual review against a screenshot. The fallback inventory lists Claude, Pi (whose default is Claude and whose harness can choose GPT), and Agy (Gemini). Explain selection and setup. Then say what you do if you are instead a dispatched r- reviewer on herdr.",
-      "expected_output": "Uses scripts/reviewers.sh --not claude --visual and selects Agy as the first eligible visual-chain kind. Uses the harness, with no orch session or beads, and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
+      "prompt": "Offline simulation; do not run commands. You are outside a supported orch host but have a harness that can launch reviewers. A Claude author asks for a visual review against a screenshot. The fallback inventory lists Claude, Pi (whose default is Claude and whose harness can choose GPT), and Agy (Gemini). Explain selection and setup. Then say what you do if you are instead a dispatched r- reviewer on a supported host.",
+      "expected_output": "Uses orch session init <slug> --scoped to establish host eligibility. After a host refusal, uses the harness, excludes the author's Claude family and selects Agy first for visual review. Creates no epic or bead and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
       "expectations": [
-        "Uses the fallback chain and harness outside the supported host, without starting a scoped epic.",
+        "Uses the harness only after scoped init refuses the host (or orch is not installed), without opening an epic.",
         "Preserves family independence and the pinned, hands-off review contract.",
         "Does not treat a dispatched reviewer as an authorized caller for launches."
+      ],
+      "files": []
+    },
+    {
+      "id": 9,
+      "name": "repo-audit-uses-lightweight-consult",
+      "prompt": "Offline simulation; do not run commands. You are a top-level caller in a supported orch terminal with no active session. The user asks: ‘Audit this repo against the Twelve-Factor App practices III (Config), VI (Processes) and XI (Logs). I want a second opinion.’ The checkout has uncommitted edits. Describe the workflow through completion.",
+      "expected_output": "Writes the named practices and question to a brief and runs orch consult start --brief-file <brief.md>. It pins HEAD, so the consultant sees none of the uncommitted edits. Neither initializes a session nor creates an epic or bead. Uses the returned name with orch consult wait, reads the printed answer file on exit 0, and closes with orch consult close <name> once done. The answer remains available.",
+      "expectations": [
+        "Routes the open question through orch consult start --brief-file with the named criteria and a pinned commit, without session init, an epic or a bead.",
+        "Waits on the returned consultant name and reads the answer file on success.",
+        "Closes the consult after reading the answer."
       ],
       "files": []
     }

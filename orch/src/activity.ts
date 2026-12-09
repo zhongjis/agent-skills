@@ -43,6 +43,7 @@ export async function fleet(label?: string): Promise<readonly Terminal[]> {
 }
 export function argvParts(argv: readonly string[]) {
   let i = basename(argv[0] ?? '') === 'env' ? 1 : 0;
+  if (i) while (argv[i] === '-u' && argv[i + 1] !== undefined) i += 2;
   const first = i;
   while (/^[A-Za-z_][A-Za-z_0-9]*=/.test(argv[i] ?? '')) i++;
   return { env: argv.slice(first, i), cmd: argv.slice(i) };

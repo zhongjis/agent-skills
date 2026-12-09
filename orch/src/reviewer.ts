@@ -103,7 +103,7 @@ async function detachedCheckout(repo: string, path: string): Promise<boolean> {
 
 type Picked = { readonly kind: Kind; readonly excluded: Family; readonly model?: string };
 
-async function pick(input: { readonly kind?: string; readonly model?: string; readonly excluded: Family; readonly visual: boolean }): Promise<Picked> {
+export async function pick(input: { readonly kind?: string; readonly model?: string; readonly excluded: Family; readonly visual: boolean; readonly role?: 'consultant' }): Promise<Picked> {
   const { excluded, model } = input;
   if (input.kind !== undefined) {
     const kind = input.kind;
@@ -121,7 +121,7 @@ async function pick(input: { readonly kind?: string; readonly model?: string; re
     if (!executable(kind) || fixedFamily(kind) === excluded || (kind === 'agy' && await agyActive())) continue;
     return { kind, excluded };
   }
-  return refused(`no installed reviewer kind with a family other than ${excluded}`);
+  return refused(`no installed ${input.role ?? 'reviewer'} kind with a family other than ${excluded}`);
 }
 
 async function nextName(owner: TerminalId, slot: { readonly kind: string; readonly stem: string; readonly root: string }): Promise<string> {
@@ -147,7 +147,7 @@ async function verifiedModel(bead: BeadId, owner: TerminalId, model: NonNullable
   await update(bead, { actor: `o-${owner}`, set: { model: model.family, model_id: model.id, model_verified: 'true' } });
 }
 
-async function removeUnbriefed(term: Terminal): Promise<void> {
+async function removeUnbriefed(term: Terminal, role = 'reviewer'): Promise<void> {
   try {
     if (term.state === 'live') {
       await hc(['kill', term.address]);
@@ -157,46 +157,54 @@ async function removeUnbriefed(term: Terminal): Promise<void> {
     }
     await hc(['rm', term.address]);
   } catch (error) {
-    if (error instanceof CommandError) uncertain(`cannot stop unbriefed reviewer ${term.address}: ${error.message}`);
+    if (error instanceof CommandError) uncertain(`cannot stop unbriefed ${role} ${term.address}: ${error.message}`);
     throw error;
   }
 }
 
-async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly prompt: string; readonly excluded: Family; readonly model?: string; readonly max?: string | undefined }) {
+export async function launchReviewer(l: Launch, owner: TerminalId, input: {
+  readonly prompt: string; readonly excluded: Family; readonly model?: string; readonly max?: string | undefined;
+  readonly saveModel?: (model: NonNullable<ReturnType<typeof liveModel>>) => Promise<void>;
+}) {
   await launchGuards(l, owner, 'max' in input ? { max: input.max } : undefined);
+  const role = l.bead === undefined ? 'consultant' : 'reviewer';
   let model = input.model;
   for (;;) {
     const flags = model ? [l.kind === 'codex' ? '-m' : '--model', model] : [];
     const pi = l.kind === 'pi';
-    const address = await launch(l, owner, pi ? undefined : input.prompt, flags);
+    const address = await launch(l, owner, {
+      ...(l.bead === undefined ? { labels: ['orch-consult=1'] } : { context: 'orch:worker' }),
+      prompt: pi ? undefined : input.prompt, args: flags,
+    });
     let family = fixedFamily(l.kind);
     let previous: Terminal | undefined;
     if (pi) {
-      let term = await maybeTerminal(address) ?? uncertain(`reviewer ${address} disappeared before model verification`);
+      let term = await maybeTerminal(address) ?? uncertain(`${role} ${address} disappeared before model verification`);
       for (let n = 0; n < 120 && term.state === 'live' && !liveModel(term) && !['blocked', 'error'].includes(term.status); n++) {
         await timers.setTimeout(250);
-        term = await maybeTerminal(address) ?? uncertain(`reviewer ${address} disappeared before model verification`);
+        term = await maybeTerminal(address) ?? uncertain(`${role} ${address} disappeared before model verification`);
       }
       await refuseMissingProgram(term, l.kind);
       const actual = liveModel(term);
       if (!actual || actual.family === input.excluded || (model && actual.id !== model)) {
-        await removeUnbriefed(term);
+        await removeUnbriefed(term, role);
         if (actual?.family === input.excluded && !model && !l.session) {
           model = (await piModels()).find((candidate) => candidate.family !== input.excluded)?.id;
           if (model) continue;
         }
         refused(actual ? 'model_family_mismatch: Pi did not start with an eligible requested model' : 'model_unverified: Pi did not emit a model label');
       }
-      await verifiedModel(l.bead, owner, actual);
+      if (l.bead !== undefined) await verifiedModel(l.bead, owner, actual);
+      await input.saveModel?.(actual);
       family = actual.family;
       previous = term;
       try { await hc(['send', address, input.prompt]); }
-      catch (error) { if (error instanceof CommandError) uncertain(`review brief delivery to ${address} failed: ${error.message}`); throw error; }
+      catch (error) { if (error instanceof CommandError) uncertain(`${role === 'reviewer' ? 'review brief' : 'consult brief'} delivery to ${address} failed: ${error.message}`); throw error; }
     }
     const result = await confirm(address, l, previous);
-    await record(l.bead, owner, `event=dispatched agent=${l.name} terminal=${address} worktree=${l.cwd} kind=${l.kind} result=${result}`);
-    if (result !== 'working') uncertain(`reviewer ${l.name} launched as ${address} but its first turn is ${result}`);
-    await stamp(address, 'dispatched');
+    if (l.bead !== undefined) await record(l.bead, owner, `event=dispatched agent=${l.name} terminal=${address} worktree=${l.cwd} kind=${l.kind} result=${result}`);
+    if (result !== 'working') uncertain(`${role} ${l.name} launched as ${address} but its first turn is ${result}`);
+    if (l.bead !== undefined) await stamp(address, 'dispatched');
     return { address, family };
   }
 }

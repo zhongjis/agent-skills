@@ -159,7 +159,7 @@ const timerLimit = 2_147_483_647;
 
 type Wake = { readonly reason: string; readonly target: string; readonly detail?: string; readonly screen?: readonly string[] };
 
-function duration(input: string): number {
+export function duration(input: string): number {
   const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)?$/.exec(input);
   const unit = match?.[2] ?? 's';
   const scale = unit === 'ms' ? 1 : unit === 'm' ? 60_000 : unit === 'h' ? hour : 1_000;
@@ -170,9 +170,9 @@ function duration(input: string): number {
 
 const termination = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as const;
 
-async function bounded<T>(timeout: number | undefined, timeoutText: string, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function bounded<T>(timeout: number | undefined, timeoutError: CommandError, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
-  const timer = timeout === undefined ? undefined : setTimeout(() => controller.abort(new CommandError(timeoutText, 3)), timeout);
+  const timer = timeout === undefined ? undefined : setTimeout(() => controller.abort(timeoutError), timeout);
   const signals = Object.entries(termination).map(([signal, code]) => {
     const stop = () => controller.abort(new CommandError(`interrupted by ${signal}`, code));
     process.on(signal, stop);
@@ -191,7 +191,7 @@ async function bounded<T>(timeout: number | undefined, timeoutText: string, run:
   }
 }
 
-async function follow(args: readonly string[], notify: () => void, signal: AbortSignal): Promise<never> {
+export async function follow(args: readonly string[], notify: () => void, signal: AbortSignal): Promise<never> {
   let backoff = 250;
   for (;;) {
     signal.throwIfAborted();
@@ -420,7 +420,7 @@ export async function watch(flags: WatchFlags): Promise<void> {
   const raw = process.env['HC_TERMINAL_ID'];
   const caller = isTerminalId(raw) ? raw : undefined;
   if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --terminal/--bead');
-  const wake = await bounded(timeout, `watch timeout after ${rawTimeout}`, async (signal) => {
+  const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 3), async (signal) => {
     const session = !standalone && caller ? await owningSession(caller) : undefined;
     if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead');
     return watchFacts({ caller, session, terminals, beads, after, once: flags.once }, signal);
