@@ -358,10 +358,16 @@ export async function caller(): Promise<{ readonly terminal: TerminalId; readonl
   return { terminal, actor, snapshot };
 }
 
-export function sessionId(): BeadId {
+export async function sessionId(): Promise<BeadId> {
   const epic = process.env['ORCH_EPIC'];
-  if (!isBeadId(epic)) throw new CommandError('needs ORCH_EPIC');
-  return epic;
+  if (epic) {
+    if (!isBeadId(epic)) throw new CommandError('invalid session epic ID');
+    return epic;
+  }
+  const terminal = process.env['HC_TERMINAL_ID'];
+  const active = isTerminalId(terminal) ? (await activeEpics(terminal))[0]?.id : undefined;
+  if (!active) throw new CommandError('needs ORCH_EPIC');
+  return active;
 }
 
 export async function openEpic(id: BeadId, terminal: TerminalId): Promise<Bead> {

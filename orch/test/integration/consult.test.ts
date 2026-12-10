@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'bun:test';
 import { agentHarness, caller } from '../fixtures/agent.ts';
@@ -127,6 +127,9 @@ test('consult shares Agy exclusivity with other terminals including automatic pi
     f.tools.delete(kind);
     unlinkSync(join(f.bin, kind));
   }
+  const git = Bun.which('git');
+  assert.ok(git, 'git on PATH');
+  if (!existsSync(join(f.bin, 'git'))) symlinkSync(git, join(f.bin, 'git'));
   const isolatedPath = `${f.bin}:/usr/bin:/bin`;
   assert.match((await f.attempt([], { PATH: isolatedPath }, 1)).stderr, /no installed consultant/);
   f.save(f.author);

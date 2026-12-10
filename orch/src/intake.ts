@@ -195,7 +195,7 @@ async function runImport(tracker: string, ref: string, options: ImportOptions): 
   if (options.worker) checkWorker(options.worker, key);
   if (options.blocker && options.worker) throw new CommandError('--blocker cannot dispatch');
   const { actor, terminal } = await caller();
-  const epic = sessionId();
+  const epic = await sessionId();
   return withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () =>
     importLocked(input, await openEpic(epic, terminal), { ...options, key, epic, actor }));
 }
@@ -370,7 +370,7 @@ async function addTask(row: JsonObject): Promise<void> {
     return { ...target, blockers: [...new Set([...base.blockers, ...target.blockers])] };
   });
   if (new Set(targets.map((target) => target.key)).size !== targets.length) throw new CommandError('duplicate target key');
-  const epic = sessionId();
+  const epic = await sessionId();
   const { actor, terminal } = await caller();
   const result = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
     await openEpic(epic, terminal);
@@ -703,8 +703,8 @@ const showCommand = buildCommand<Record<never, never>, readonly [string]>({
 });
 
 const readyCommand = buildCommand({
-  func: ({ epic }: { readonly epic?: string }) =>
-    showStatus('--ready', epic === undefined ? sessionId() : isBeadId(epic) ? epic : taskUsage(`expected a bead id for --epic, got ${epic}`)),
+  func: async ({ epic }: { readonly epic?: string }) =>
+    showStatus('--ready', epic === undefined ? await sessionId() : isBeadId(epic) ? epic : taskUsage(`expected a bead id for --epic, got ${epic}`)),
   parameters: { flags: { epic: stringFlag('Epic to inspect (default = current session).', 'id') } },
   docs: { brief: 'List dispatchable tasks in an epic.' },
 });

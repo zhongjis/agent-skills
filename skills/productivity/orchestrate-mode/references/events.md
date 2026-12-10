@@ -27,7 +27,7 @@ gh pr view "$pr_url" --json url,state,baseRefName,headRefOid,mergeCommit,mergedA
 
 ### Release contract
 
-Use the first applicable explicit source below. Resolve it before `--auto` submits a merge and reuse it after merge; after a user merge where it was not resolved, resolve it before settlement. An ambiguous or missing declaration is a hold: ask for `release: none`, `release: workflow=<name>`, `release: environment=<name>`, or `deploy_check`. Empty histories are never a no-deploy declaration.
+Use the first applicable explicit source below. Resolve it before `--auto` submits a merge and reuse it after merge; after a user merge where it was not resolved, resolve it before settlement. When no source declares one, choose it from evidence: the one GitHub Deployments environment or workflow whose recent successful runs on the base branch release the changed service. The active window and the exact-merge-SHA check still apply to it. Record `decided by=orchestrator` and list it under Risks. Hold and ask only when the evidence names no candidate or several. Empty histories are never a no-deploy declaration.
 
 1. **`task.metadata.deploy_check`:** non-empty argv array. After merge execute that exact argv without shell interpolation, in the source checkout with `ORCH_MERGE_SHA` set to the merge SHA. Bound the command by the time remaining until one hour from `mergedAt`. Exit 0 verifies release; nonzero, timeout or invalid argv holds it. This check is post-merge only; see the [separate pre-merge window requirement](supervise-and-merge.md#merge-gates).
 2. **`release: none`:** declared in the task definition, repo `AGENTS.md`, or explicit user agreement. Proceed as merged, not live.
