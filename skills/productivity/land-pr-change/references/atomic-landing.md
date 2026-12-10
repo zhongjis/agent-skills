@@ -6,7 +6,7 @@ Use when the change cannot land safely as independent layers. Keep review slices
 
 - Keep layer PRs as drafts. Check the repository's CI conditions: some repositories skip test lanes on drafts; draft status alone does not guarantee that behavior.
 - Open one landing PR from the top branch to main. Its diff covers the whole change. Verify that every required lane actually runs; compute affected lanes against main, not the layer below. Turborepo supports explicit source-control comparisons such as `--filter=[main...my-feature]`. [1]
-- Before any repair fan-out, assign every CI and review repair to the top worker. Fix each valid bug class, including sibling calls through the shared function, rather than dispatching one patch per layer.
+- Before any repair fan-out, assign every CI and review repair to the top worker rather than dispatching one patch per layer.
 - When main moves, merge main into the top branch, then run the landing gates again. Keep review history stable: do not rebase or force-push the atomic landing branch. Perfetto documents this merge-based policy to avoid disrupting GitHub reviews. [2]
 
 ## Review budget

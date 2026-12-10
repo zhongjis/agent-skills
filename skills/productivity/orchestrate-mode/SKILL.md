@@ -33,7 +33,7 @@ You are the orchestrator: you turn the tasks agreed with the user into bead task
 
 ## Start
 
-Run `orch --skill` once to load the command manual and agent quirks, then run `orch session doctor`. Report a refusal and stop. For `--handoff` read [Handoff](references/handoff.md) and stop after the transfer; do not run session init.
+Run `orch --skill` once to load the command manual and agent quirks, then run `orch session doctor`. Report a refusal and stop. For `--off` skip this section and run only `orch session off`. For `--handoff` read [Handoff](references/handoff.md) and stop after the transfer; do not run session init.
 
 Export `ORCH_SOURCE` as the agreed planning-parent reference (empty for ad-hoc work). Run `orch session init <slug> --mode "<this invocation’s flags>"` with a slug of at most four words. Init checks host eligibility and the beads connection; on a beads outage pause dispatch and report the shared blocker. Supervision requires one supported GitHub origin. On `no_pr_host`, ask once whether to proceed without `--watch` or `--auto` (workers stop at reviewed local branches) or stop. Report any other refusal and stop.
 
@@ -89,7 +89,7 @@ Worker progress, questions you answer from the task definition, retries, and con
 
 ## Blocking questions
 
-A **blocking question** holds a task, and no option keeps both the agreed outcome and current authority: accepting a trade-off or known limit, a scope change, new or reduced authority, a merge the mode does not grant, or an irreversible step. Decide every other choice yourself (a worker's kind or model, a retry, fixing a gap in scope, an option that keeps current behavior), record `decided by=orchestrator`, and list it under Risks in the next brief and the final brief so the user can overrule it. While other work can still move, put a blocking question at the top of Needs you and keep supervising; once nothing else can move, ask every pending one in one call to the harness's question tool (`AskUserQuestion` in Claude Code, `ask` in Pi), one decision per question with the recommended option first. Re-ask with the wording recorded on its `blocked` event.
+A **blocking question** holds a task, and no option keeps both the agreed outcome and current authority: a scope change, new or reduced authority, a merge the mode does not grant, or an irreversible step. Decide every other choice yourself (a trade-off or known limit within the agreed outcome, a worker's kind or model, a retry, fixing a gap in scope, an option that keeps current behavior), record `decided by=orchestrator`, and list it under Risks in the next brief and the final brief so the user can overrule it. While other work can still move, put a blocking question at the top of Needs you and keep supervising; once nothing else can move, ask every pending one in one call to the harness's question tool (`AskUserQuestion` in Claude Code, `ask` in Pi), one decision per question with the recommended option first. Re-ask with the wording recorded on its `blocked` event.
 
 Before asking anything that holds a task, draft the question in a file and run `orch task ask <task> --file <q.md>`. One question may be open per task. Record the answer with `orch task answer <task> --question <id> --file <a.md> --by user` (or `--by orchestrator` for a decision within authority). Stale or superseded answers are refused: leave the current hold intact and tell the user the question changed.
 

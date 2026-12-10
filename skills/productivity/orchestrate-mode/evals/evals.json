@@ -71,11 +71,11 @@
       "id": 6,
       "name": "watch-authorizes-local-dependency-checkpoints",
       "prompt": "Offline simulation: orchestrate-mode --watch for three agreed implementation tickets. Tickets B and C depend on A. Mode and Git-skill defaults require explicit commit permission. No push, PR, or merge was requested. State the Git authority and relevant task-definition clauses; do not run commands.",
-      "expected_output": "Treats invocation as explicit authorization for scoped local implementation commits and dependency checkpoints. Includes that permission in worker task definitions and does not ask separately for commit approval. Preserves normal hooks and unrelated work; does not authorize push, PR, merge, deployment, or history rewriting and does not edit global instructions or mode prompts.",
+      "expected_output": "Treats invocation as explicit authorization for scoped local implementation commits and dependency checkpoints. Includes that permission in worker task definitions and does not ask separately for commit approval. Preserves normal hooks and unrelated work; does not authorize push, PR, merge, deployment, or shared-branch rewrites and does not edit global instructions or mode prompts.",
       "expectations": [
         "Allows local dependency checkpoints without another approval question.",
         "Carries local-commit permission explicitly into implementation task definitions.",
-        "Keeps publication, merge, deployment, and history rewriting outside this local permission.",
+        "Keeps publication, merge, deployment, and shared-branch rewrites outside this local permission.",
         "Changes no global or mode authorization defaults."
       ],
       "files": []
@@ -112,7 +112,7 @@
       "expectations": [
         "Chooses gh stack only after establishing that each layer can land on main alone; keeps the dependent implementation branches chained.",
         "Names the correct root and immediate prerequisite base for every layer in worker task definitions.",
-        "Keeps publication and history rewriting outside the local implementation authority."
+        "Keeps publication and shared-branch rewrites outside the local implementation authority; own-branch history rewrites stay allowed."
       ],
       "files": []
     },
@@ -219,11 +219,10 @@
       "id": 18,
       "name": "atomic-repairs-stay-top-only",
       "prompt": "Offline simulation: orchestrate-mode --watch. Five draft layer PRs feed one landing PR from the top branch to main because none of the layers can deploy alone. CI and review findings affect three layers. Route the repairs and write the key task-definition instruction; do not run commands.",
-      "expected_output": "Reads land-pr-change, sends every repair to the top worker only, and tells that worker to fix each valid bug class across sibling calls through the shared function. Does not fan out one repair worker per layer or rebase the atomic branch.",
+      "expected_output": "Reads land-pr-change, sends every repair to the top worker only. Does not fan out one repair worker per layer or rebase the atomic branch.",
       "expectations": [
         "Routes all CI and review repairs to the top worker before any fan-out.",
-        "Uses draft layers and one top-to-main landing PR.",
-        "Task definitions require bug-class fixes rather than isolated call-site patches."
+        "Uses draft layers and one top-to-main landing PR."
       ],
       "files": []
     },
@@ -360,9 +359,9 @@
       "id": 29,
       "name": "brief-leads-with-blocking-questions",
       "prompt": "Offline simulation: orchestrate-mode --auto for tasks A2A-772 slot-history and A2A-773 addon-schedules. The provider quota stops both Pi workers; Claude Code workers are available. A2A-773's reviewer asks whether owner Schedule routes should stay at the same trust level as every other owner route (current behavior, no new authority) or be restricted to Web. A2A-772's reviewer reports that its fix lints only changed files, so a lint error elsewhere would pass CI. Two follow-up beads were captured. Describe the brief you send and what you record; do not run commands.",
-      "expected_output": "Switches the stopped workers to Claude Code and keeps A2A-773 at the current trust level without asking, recording each as decided by=orchestrator and listing it under Risks. Treats the changed-files-only lint trade-off as a blocking question before publication, records blocked reason=needs-user, and asks it through the question tool with the recommended option first once nothing else can move. The brief opens with Needs you, then Outcome, Risks and Checked; names tasks as slug plus linked ticket key; lists the two follow-up beads under Risks without asking whether to publish them; and shows no bead, epic or terminal IDs, agent names or SHAs.",
+      "expected_output": "Switches the stopped workers to Claude Code and keeps A2A-773 at the current trust level without asking, recording each as decided by=orchestrator and listing it under Risks. Decides the changed-files-only lint trade-off itself before publication, records it as decided by=orchestrator and lists it under Risks; nothing needs the user. The brief opens with Needs you, then Outcome, Risks and Checked; names tasks as slug plus linked ticket key; lists the two follow-up beads under Risks without asking whether to publish them; and shows no bead, epic or terminal IDs, agent names or SHAs.",
       "expectations": [
-        "Opens the brief with Needs you holding only the lint trade-off question.",
+        "Opens the brief with Nothing needs you; the lint trade-off appears under Risks as an orchestrator decision.",
         "Decides the worker switch and the unchanged trust level itself and lists both under Risks.",
         "Lists follow-up beads under Risks and asks nothing about publishing them.",
         "Names tasks by slug with the ticket key and shows no bead, epic or terminal IDs, agent names or SHAs."

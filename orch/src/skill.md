@@ -19,12 +19,12 @@
 ## task: define and handle delivery work
 
 - `orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>]` imports locally; it does not publish or sync back.
-- `orch task add --file <task.md> [--key <slug>]` defines a task. Start the file with `# Title`, then `## Description`, `## Acceptance`, and `## Design`. `## Targets` lists batch targets.
+- `orch task add --file <task.md> [--key <slug>]` defines a task. Start the file with `# Title`, then `## Description`, `## Acceptance`, and `## Design`. `## Targets` lists batch targets, one `- <target>` per line.
 - `orch task show <task>` reads the task. `orch task ready [--epic <id>]` lists first-dispatchable work, including open unheld batch targets whose blocking prerequisites are closed.
 - `orch task note <task> <event> [k=v…] [--file <body.md>]` records an event. After handling a report, use `orch task note <task> acked report=<comment-id>` on the same bead.
-- `orch task ask <task> --file <question.md>` holds a task for one answer. `orch task answer <task> --question <id> --file <answer.md>` resolves the matching question.
+- `orch task ask <task> --file <question.md>` holds a task for one answer. `orch task answer <task> --question <id> --file <answer.md> --by user|orchestrator` resolves the matching question.
 - `orch task settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>]` records the outcome. Published success requires current authoritative GitHub merge proof for every active PR. Local success retains the deliverable worktree; other outcomes retain the claim and worktree. Rerun on `cleanup pending` once the named guard is resolved.
-- `orch task follow-up --file <f.md>` lets a dispatched agent record deferred, out-of-scope work. `orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>"]` starts an orchestrator peer.
+- `orch task follow-up --file <f.md>` lets a dispatched agent record deferred, out-of-scope work. `orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>"]` starts a peer: a plain agent without `--flags`, an orchestrator with them.
 
 ## worker: dispatch, report, clean up
 
