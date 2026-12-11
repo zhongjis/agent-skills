@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1113 2122" data-reader-fit="width-first" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="" style="--flow-cycle: 10.000s; width: 1113px; height: 2122px; min-width: 0px;" width="1113" height="2122" xmlns="http://www.w3.org/2000/svg" data-theme="light"><style>
+<svg viewBox="0 0 1113 2122" data-reader-fit="width-first" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="" style="--flow-cycle: 10.000s; width: 1113px; height: 2122px; min-width: 0px;" width="1113" height="2122" xmlns="http://www.w3.org/2000/svg"><style>
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
 These fixed bytes are shared by the viewer and its SVG/raster exports.
@@ -624,13 +624,13 @@ svg[data-preset="editorial"] { --flow-halo-peak: 0.07; --flow-glow-peak: 0.28; -
 @keyframes archify-relay-comet-16 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
   1.2% { opacity: var(--flow-peak, 0.9); }
-  7.764% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  9.364%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  7.478% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  9.078%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-16 { 
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  7.764% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  16.764%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  7.478% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  16.478%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-17 { 
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
@@ -894,8 +894,12 @@ svg[data-node-ui] .phase-chip { stroke: var(--lane-stroke); stroke-width: 0.75px
 svg[data-node-ui] g[data-edge-from] &gt; rect.c-mask { rx: 7px; stroke: var(--lane-stroke); stroke-width: 0.75px; }
 svg[data-node-ui][data-preset="blueprint"] :is([data-graph-role="structural-frame-label-mask"], g[data-edge-from] &gt; rect.c-mask, .phase-chip) { rx: 2px; }
 svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-frame-label-mask"], g[data-edge-from] &gt; rect.c-mask, .phase-chip) { rx: 3px; }
-:root, svg { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
-</style><rect x="0" y="0" width="1113" height="2122" fill="#f4f5f7"/><metadata id="archify-software-notices">NOTICE
+:root, svg { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
+@media (prefers-color-scheme: light) { :root, svg { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; } }
+svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
+svg[data-theme="dark"] { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
+rect.c-bg-rect { fill: var(--bg); }
+</style><rect x="0" y="0" width="1113" height="2122" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
 Archify
 Copyright (c) 2026 tt-a1i (Archify)
 Copyright (c) 2025 Cocoon AI
@@ -1337,15 +1341,15 @@ opened. The complete license is preserved in
         <path data-edge-from="dispatch" data-edge-to="mode" data-edge-key="5" data-edge-id="choose" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,466;406,510" d="M 406 466 L 406 510" class="a-default" data-animate="edge" style="--step: 3;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="second_opinion" data-edge-to="consult" data-edge-label="open question" data-edge-key="6" data-edge-id="consult_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="500,1960;580.4,1960" d="M 500 1960 L 580.4 1960" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="review" data-edge-to="audit" data-edge-label="review clear" data-edge-key="7" data-edge-id="converge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,816;406,876" d="M 406 816 L 406 876" class="a-default" data-animate="edge" style="--step: 6;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="session" data-edge-to="intake" data-edge-key="8" data-edge-id="define" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,250;406,294" d="M 406 250 L 406 294" class="a-default" data-animate="edge" style="--step: 1;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="session" data-edge-to="intake" data-edge-key="8" data-edge-id="define" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,258;406,294" d="M 406 258 L 406 294" class="a-default" data-animate="edge" style="--step: 1;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="audit" data-edge-to="publish" data-edge-label="claims clear" data-edge-key="9" data-edge-id="go" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,928;406,988" d="M 406 928 L 406 988" class="a-default" data-animate="edge" style="--step: 7;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="ready" data-edge-to="review" data-edge-key="10" data-edge-id="handoff" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,696;406,748" d="M 406 696 L 406 748" class="a-default" data-animate="edge" style="--step: 5;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,154;406,198" d="M 406 154 L 406 198" class="a-default" data-animate="edge" style="--step: 0;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1652;406,1704" d="M 406 1652 L 406 1704" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1756;406,1816" d="M 406 1756 L 406 1816" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,154;406,190" d="M 406 154 L 406 190" class="a-default" data-animate="edge" style="--step: 0;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1652;406,1696" d="M 406 1652 L 406 1696" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1764;406,1816" d="M 406 1764 L 406 1816" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="no flag" data-edge-key="14" data-edge-id="plain" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="488,536;602.4,536" d="M 488 536 L 602.4 536" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="release" data-edge-to="settle" data-edge-key="15" data-edge-id="release_checked" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1532;406,1584" d="M 406 1532 L 406 1584" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="local_repair" data-edge-to="review" data-edge-label="blocking · re-review" data-edge-key="16" data-edge-id="review_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="678.4,816;678.4,782;492,782" d="M 678.4 816 L 678.4 790 Q 678.4 782 670.4 782 L 492 782" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="local_repair" data-edge-to="review" data-edge-label="blocking · re-review" data-edge-key="16" data-edge-id="review_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="678.4,808;678.4,782;492,782" d="M 678.4 808 L 678.4 790 Q 678.4 782 670.4 782 L 492 782" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="second_opinion" data-edge-to="scoped" data-edge-label="code or plan" data-edge-key="17" data-edge-id="review_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="312,1960;192,1960" d="M 312 1960 L 192 1960" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="intake" data-edge-to="dispatch" data-edge-key="18" data-edge-id="start" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,362;406,398" d="M 406 362 L 406 398" class="a-default" data-animate="edge" style="--step: 2;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="review" data-edge-to="local_repair" data-edge-label="valid findings" data-edge-key="19" data-edge-id="steer_local" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="492,789;508,789;508,1076;562.4,1076;562.4,849;578.4,849" d="M 492 789 L 500 789 Q 508 789 508 797 L 508 1068 Q 508 1076 516 1076 L 554.4 1076 Q 562.4 1076 562.4 1068 L 562.4 857 Q 562.4 849 570.4 849 L 578.4 849" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
@@ -1369,17 +1373,17 @@ opened. The complete license is preserved in
         <text x="406" y="458.7" class="t-backend" font-size="6.8" text-anchor="middle">Claim · branch · hidden terminal</text>
         </g>
 
-        <g id="node-intake" data-node-id="intake" data-node-label="Define the task bead" tabindex="0" role="button" aria-label="Focus Define the task bead, task import / task add --file, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="task import / task add --file" data-node-tag="Description · Acceptance · Design" data-node-context="Orchestrate mode · one task’s PR path">
-          <title>Define the task bead · task import / task add --file · Orchestrate mode · one task’s PR path · Description · Acceptance · Design</title>
-          <rect x="338" y="294" width="136" height="68" rx="8" class="c-mask"/>
-          <rect x="338" y="294" width="136" height="68" rx="8" class="c-database" data-animate="node" style="--step: 2; --flow-node-name: archify-relay-node-5;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(344 300) scale(0.6875)">
+        <g id="node-intake" data-node-id="intake" data-node-label="Define the task bead" tabindex="0" role="button" aria-label="Focus Define the task bead, orch task import / task add --file, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task import / task add --file" data-node-tag="Description · Acceptance · Design" data-node-context="Orchestrate mode · one task’s PR path">
+          <title>Define the task bead · orch task import / task add --file · Orchestrate mode · one task’s PR path · Description · Acceptance · Design</title>
+          <rect x="328" y="294" width="156" height="68" rx="8" class="c-mask"/>
+          <rect x="328" y="294" width="156" height="68" rx="8" class="c-database" data-animate="node" style="--step: 2; --flow-node-name: archify-relay-node-5;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(334 300) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" x="406" y="327.8" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Define the task bead</text>
-          <text x="406" y="341.8" class="t-muted" font-size="7.3" text-anchor="middle">task import / task add --file</text>
-        <text x="406" y="353.7" class="t-database" font-size="6.4" text-anchor="middle">Description · Acceptance · Design</text>
+          <text data-node-label="" x="406" y="328.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Define the task bead</text>
+          <text x="406" y="342.2" class="t-muted" font-size="7.2" text-anchor="middle">orch task import / task add --file</text>
+        <text x="406" y="354.8" class="t-database" font-size="7" text-anchor="middle">Description · Acceptance · Design</text>
         </g>
 
         <g id="node-mode" data-node-id="mode" data-node-label="Supervise after dispatch?" tabindex="0" role="button" aria-label="Focus Supervise after dispatch?, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="security" data-node-context="Orchestrate mode · one task’s PR path">
@@ -1407,16 +1411,17 @@ opened. The complete license is preserved in
         <text x="406" y="147.9" class="t-frontend" font-size="7" text-anchor="middle">Tasks, scope, blocking order</text>
         </g>
 
-        <g id="node-session" data-node-id="session" data-node-label="Open sticky session epic" tabindex="0" role="button" aria-label="Focus Open sticky session epic, orch session init · pane [o], Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session init · pane [o]" data-node-context="Orchestrate mode · one task’s PR path">
-          <title>Open sticky session epic · orch session init · pane [o] · Orchestrate mode · one task’s PR path</title>
-          <rect x="326" y="198" width="160" height="52" rx="8" class="c-mask"/>
-          <rect x="326" y="198" width="160" height="52" rx="8" class="c-database" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(332 204) scale(0.6875)">
+        <g id="node-session" data-node-id="session" data-node-label="Open sticky session epic" tabindex="0" role="button" aria-label="Focus Open sticky session epic, orch session doctor → session init, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session doctor → session init" data-node-tag="Pane [o] · export ORCH_EPIC" data-node-context="Orchestrate mode · one task’s PR path">
+          <title>Open sticky session epic · orch session doctor → session init · Orchestrate mode · one task’s PR path · Pane [o] · export ORCH_EPIC</title>
+          <rect x="326" y="190" width="160" height="68" rx="8" class="c-mask"/>
+          <rect x="326" y="190" width="160" height="68" rx="8" class="c-database" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(332 196) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" x="406" y="229.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Open sticky session epic</text>
-          <text x="406" y="241.7" class="t-muted" font-size="8" text-anchor="middle">orch session init · pane [o]</text>
+          <text data-node-label="" x="406" y="223.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Open sticky session epic</text>
+          <text x="406" y="237.7" class="t-muted" font-size="7.4" text-anchor="middle">orch session doctor → session init</text>
+        <text x="406" y="250.4" class="t-database" font-size="7" text-anchor="middle">Pane [o] · export ORCH_EPIC</text>
         </g>
 
         <g id="node-dispatch_brief" data-node-id="dispatch_brief" data-node-label="Brief dispatch and stop" tabindex="0" role="button" aria-label="Focus Brief dispatch and stop, No supervising flag, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="No supervising flag" data-node-context="Orchestrate mode · one task’s PR path">
@@ -1431,43 +1436,43 @@ opened. The complete license is preserved in
           <text x="678.4" y="553.6" class="t-muted" font-size="8" text-anchor="middle">No supervising flag</text>
         </g>
 
-        <g id="node-hold" data-node-id="hold" data-node-label="Hold for a user decision" tabindex="0" role="button" aria-label="Focus Hold for a user decision, orch task ask / task answer, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="orch task ask / task answer" data-node-context="Local verification and publication">
-          <title>Hold for a user decision · orch task ask / task answer · Local verification and publication</title>
+        <g id="node-hold" data-node-id="hold" data-node-label="Hold for a user decision" tabindex="0" role="button" aria-label="Focus Hold for a user decision, orch task ask / task answer --by, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="orch task ask / task answer --by" data-node-context="Local verification and publication">
+          <title>Hold for a user decision · orch task ask / task answer --by · Local verification and publication</title>
           <rect x="50" y="876" width="160" height="52" rx="8" class="c-mask"/>
           <rect x="50" y="876" width="160" height="52" rx="8" class="c-security" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-13;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-security" transform="translate(56 882) scale(0.6875)">
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
           <text data-node-label="" x="130" y="907.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Hold for a user decision</text>
-          <text x="130" y="919.7" class="t-muted" font-size="8" text-anchor="middle">orch task ask / task answer</text>
+          <text x="130" y="919.6" class="t-muted" font-size="7.9" text-anchor="middle">orch task ask / task answer --by</text>
         </g>
 
-        <g id="node-audit" data-node-id="audit" data-node-label="Audit claims at this head" tabindex="0" role="button" aria-label="Focus Audit claims at this head, Check evidence; record on task bead, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="Check evidence; record on task bead" data-node-context="Local verification and publication">
-          <title>Audit claims at this head · Check evidence; record on task bead · Local verification and publication</title>
+        <g id="node-audit" data-node-id="audit" data-node-label="Audit claims at this head" tabindex="0" role="button" aria-label="Focus Audit claims at this head, orch task note claims result=clear, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="orch task note claims result=clear" data-node-context="Local verification and publication">
+          <title>Audit claims at this head · orch task note claims result=clear · Local verification and publication</title>
           <rect x="324" y="876" width="164" height="52" rx="8" class="c-mask"/>
           <rect x="324" y="876" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step: 7; --flow-node-name: archify-relay-node-11;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(330 882) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" x="406" y="909.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Audit claims at this head</text>
-          <text x="406" y="923.5" class="t-muted" font-size="7.4" text-anchor="middle">Check evidence; record on task bead</text>
+          <text data-node-label="" x="406" y="907.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Audit claims at this head</text>
+          <text x="406" y="919.2" class="t-muted" font-size="7.6" text-anchor="middle">orch task note claims result=clear</text>
         </g>
 
-        <g id="node-publish" data-node-id="publish" data-node-label="Authorize publication" tabindex="0" role="button" aria-label="Focus Authorize publication, Worker pushes and opens PR, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Worker pushes and opens PR" data-node-tag="pr-opened report on task bead" data-node-context="Local verification and publication">
-          <title>Authorize publication · Worker pushes and opens PR · Local verification and publication · pr-opened report on task bead</title>
-          <rect x="336" y="988" width="140" height="68" rx="8" class="c-mask"/>
-          <rect x="336" y="988" width="140" height="68" rx="8" class="c-backend" data-animate="node" style="--step: 8; --flow-node-name: archify-relay-node-14;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(342 994) scale(0.6875)">
+        <g id="node-publish" data-node-id="publish" data-node-label="Authorize publication" tabindex="0" role="button" aria-label="Focus Authorize publication, orch agent steer: push, open PR, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent steer: push, open PR" data-node-tag="Worker: report --kind pr-opened" data-node-context="Local verification and publication">
+          <title>Authorize publication · orch agent steer: push, open PR · Local verification and publication · Worker: report --kind pr-opened</title>
+          <rect x="334" y="988" width="144" height="68" rx="8" class="c-mask"/>
+          <rect x="334" y="988" width="144" height="68" rx="8" class="c-backend" data-animate="node" style="--step: 8; --flow-node-name: archify-relay-node-14;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(340 994) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" x="406" y="1021.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Authorize publication</text>
-          <text x="406" y="1036.3" class="t-muted" font-size="8" text-anchor="middle">Worker pushes and opens PR</text>
-        <text x="406" y="1049.1" class="t-backend" font-size="7" text-anchor="middle">pr-opened report on task bead</text>
+          <text data-node-label="" x="406" y="1021.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Authorize publication</text>
+          <text x="406" y="1035.9" class="t-muted" font-size="7.3" text-anchor="middle">orch agent steer: push, open PR</text>
+        <text x="406" y="1048.5" class="t-backend" font-size="7" text-anchor="middle">Worker: report --kind pr-opened</text>
         </g>
 
-        <g id="node-ready" data-node-id="ready" data-node-label="Worker implements &amp; verifies" tabindex="0" role="button" aria-label="Focus Worker implements &amp; verifies, ready-local report on task bead, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="ready-local report on task bead" data-node-tag="Orchestrator: orch session watch" data-node-context="Local verification and publication">
-          <title>Worker implements &amp; verifies · ready-local report on task bead · Local verification and publication · Orchestrator: orch session watch</title>
+        <g id="node-ready" data-node-id="ready" data-node-label="Worker implements &amp; verifies" tabindex="0" role="button" aria-label="Focus Worker implements &amp; verifies, orch worker report --kind ready-local, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch worker report --kind ready-local" data-node-tag="Orchestrator: orch session watch" data-node-context="Local verification and publication">
+          <title>Worker implements &amp; verifies · orch worker report --kind ready-local · Local verification and publication · Orchestrator: orch session watch</title>
           <rect x="312" y="628" width="188" height="68" rx="8" class="c-mask"/>
           <rect x="312" y="628" width="188" height="68" rx="8" class="c-database" data-animate="node" style="--step: 5; --flow-node-name: archify-relay-node-9;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(318 634) scale(0.6875)">
@@ -1475,12 +1480,12 @@ opened. The complete license is preserved in
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" x="406" y="661.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Worker implements &amp; verifies</text>
-          <text x="406" y="676.8" class="t-muted" font-size="8" text-anchor="middle">ready-local report on task bead</text>
+          <text x="406" y="676.8" class="t-muted" font-size="8" text-anchor="middle">orch worker report --kind ready-local</text>
         <text x="406" y="689.6" class="t-database" font-size="7" text-anchor="middle">Orchestrator: orch session watch</text>
         </g>
 
-        <g id="node-review" data-node-id="review" data-node-label="Review locally before push" tabindex="0" role="button" aria-label="Focus Review locally before push, Different family · review bead, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="Different family · review bead" data-node-tag="Whole branch + 1 incremental" data-node-context="Local verification and publication">
-          <title>Review locally before push · Different family · review bead · Local verification and publication · Whole branch + 1 incremental</title>
+        <g id="node-review" data-node-id="review" data-node-label="Review locally before push" tabindex="0" role="button" aria-label="Focus Review locally before push, orch reviewer start / findings, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch reviewer start / findings" data-node-tag="Whole branch + 1 incremental" data-node-context="Local verification and publication">
+          <title>Review locally before push · orch reviewer start / findings · Local verification and publication · Whole branch + 1 incremental</title>
           <rect x="320" y="748" width="172" height="68" rx="8" class="c-mask"/>
           <rect x="320" y="748" width="172" height="68" rx="8" class="c-database" data-animate="node" style="--step: 6; --flow-node-name: archify-relay-node-10;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(326 754) scale(0.6875)">
@@ -1488,19 +1493,20 @@ opened. The complete license is preserved in
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" x="406" y="781.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Review locally before push</text>
-          <text x="406" y="796.4" class="t-muted" font-size="8" text-anchor="middle">Different family · review bead</text>
+          <text x="406" y="796.4" class="t-muted" font-size="8" text-anchor="middle">orch reviewer start / findings</text>
         <text x="406" y="809.2" class="t-database" font-size="7" text-anchor="middle">Whole branch + 1 incremental</text>
         </g>
 
-        <g id="node-local_repair" data-node-id="local_repair" data-node-label="Relay findings; worker repairs" tabindex="0" role="button" aria-label="Focus Relay findings; worker repairs, orch agent &lt;worker&gt; steer, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent &lt;worker&gt; steer" data-node-context="Local verification and publication">
-          <title>Relay findings; worker repairs · orch agent &lt;worker&gt; steer · Local verification and publication</title>
-          <rect x="578.4" y="816" width="200" height="52" rx="8" class="c-mask"/>
-          <rect x="578.4" y="816" width="200" height="52" rx="8" class="c-backend" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-12;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(584.4 822) scale(0.6875)">
+        <g id="node-local_repair" data-node-id="local_repair" data-node-label="Relay findings; worker repairs" tabindex="0" role="button" aria-label="Focus Relay findings; worker repairs, orch agent &lt;worker&gt; steer, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent &lt;worker&gt; steer" data-node-tag="Then orch reviewer round" data-node-context="Local verification and publication">
+          <title>Relay findings; worker repairs · orch agent &lt;worker&gt; steer · Local verification and publication · Then orch reviewer round</title>
+          <rect x="578.4" y="808" width="200" height="68" rx="8" class="c-mask"/>
+          <rect x="578.4" y="808" width="200" height="68" rx="8" class="c-backend" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-12;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(584.4 814) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" x="678.4" y="847.6" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Relay findings; worker repairs</text>
-          <text x="678.4" y="859.8" class="t-muted" font-size="8" text-anchor="middle">orch agent &lt;worker&gt; steer</text>
+          <text data-node-label="" x="678.4" y="841.8" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Relay findings; worker repairs</text>
+          <text x="678.4" y="856.6" class="t-muted" font-size="8" text-anchor="middle">orch agent &lt;worker&gt; steer</text>
+        <text x="678.4" y="869.4" class="t-backend" font-size="7" text-anchor="middle">Then orch reviewer round</text>
         </g>
 
         <g id="node-bot_repair" data-node-id="bot_repair" data-node-label="Relay PR findings; repair" tabindex="0" role="button" aria-label="Focus Relay PR findings; repair, Worker fixes and pushes, PR verification and merge" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Worker fixes and pushes" data-node-context="PR verification and merge">
@@ -1514,16 +1520,16 @@ opened. The complete license is preserved in
           <text x="130" y="1225.6" class="t-muted" font-size="8" text-anchor="middle">Worker fixes and pushes</text>
         </g>
 
-        <g id="node-bot" data-node-id="bot" data-node-label="Check bot review and CI" tabindex="0" role="button" aria-label="Focus Check bot review and CI, orch pr wait · exact PR head, PR verification and merge" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="orch pr wait · exact PR head" data-node-tag="Up to 2 bot rounds" data-node-context="PR verification and merge">
-          <title>Check bot review and CI · orch pr wait · exact PR head · PR verification and merge · Up to 2 bot rounds</title>
+        <g id="node-bot" data-node-id="bot" data-node-label="Check bot review and CI" tabindex="0" role="button" aria-label="Focus Check bot review and CI, orch pr wait --once · exact head, PR verification and merge" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="orch pr wait --once · exact head" data-node-tag="Up to 2 bot rounds" data-node-context="PR verification and merge">
+          <title>Check bot review and CI · orch pr wait --once · exact head · PR verification and merge · Up to 2 bot rounds</title>
           <rect x="330" y="1114" width="152" height="68" rx="8" class="c-mask"/>
           <rect x="330" y="1114" width="152" height="68" rx="8" class="c-cloud" data-animate="node" style="--step: 9; --flow-node-name: archify-relay-node-15;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(336 1120) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" x="406" y="1147.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Check bot review and CI</text>
-          <text x="406" y="1162.3" class="t-muted" font-size="8" text-anchor="middle">orch pr wait · exact PR head</text>
-        <text x="406" y="1175.1" class="t-cloud" font-size="7" text-anchor="middle">Up to 2 bot rounds</text>
+          <text x="406" y="1161.7" class="t-muted" font-size="7.5" text-anchor="middle">orch pr wait --once · exact head</text>
+        <text x="406" y="1174.4" class="t-cloud" font-size="7" text-anchor="middle">Up to 2 bot rounds</text>
         </g>
 
         <g id="node-merge" data-node-id="merge" data-node-label="Pass gates, then merge" tabindex="0" role="button" aria-label="Focus Pass gates, then merge, Orchestrator merges pinned head, PR verification and merge" aria-pressed="false" data-node-kind="security" data-node-sublabel="Orchestrator merges pinned head" data-node-context="PR verification and merge">
@@ -1562,15 +1568,16 @@ opened. The complete license is preserved in
           <text x="678.4" y="1405.2" class="t-muted" font-size="8" text-anchor="middle">User merges</text>
         </g>
 
-        <g id="node-finished" data-node-id="finished" data-node-label="ALL WORK FINISHED" tabindex="0" role="button" aria-label="Focus ALL WORK FINISHED, Summary + brief; session stays on, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Summary + brief; session stays on" data-node-context="Release and settlement">
-          <title>ALL WORK FINISHED · Summary + brief; session stays on · Release and settlement</title>
-          <rect x="322" y="1704" width="168" height="52" rx="8" class="c-mask"/>
-          <rect x="322" y="1704" width="168" height="52" rx="8" class="c-frontend" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-22;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="flag" class="semantic-sigil s-frontend" transform="translate(328 1710) scale(0.6875)">
+        <g id="node-finished" data-node-id="finished" data-node-label="ALL WORK FINISHED" tabindex="0" role="button" aria-label="Focus ALL WORK FINISHED, orch session status --summary, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="orch session status --summary" data-node-tag="Brief; session stays on" data-node-context="Release and settlement">
+          <title>ALL WORK FINISHED · orch session status --summary · Release and settlement · Brief; session stays on</title>
+          <rect x="332" y="1696" width="148" height="68" rx="8" class="c-mask"/>
+          <rect x="332" y="1696" width="148" height="68" rx="8" class="c-frontend" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-22;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="flag" class="semantic-sigil s-frontend" transform="translate(338 1702) scale(0.6875)">
             <path d="M3 14V2h10l-2 3 2 3H3"/>
           </g>
-          <text data-node-label="" x="406" y="1736" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ALL WORK FINISHED</text>
-          <text x="406" y="1748.3" class="t-muted" font-size="8" text-anchor="middle">Summary + brief; session stays on</text>
+          <text data-node-label="" x="406" y="1730.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ALL WORK FINISHED</text>
+          <text x="406" y="1745.1" class="t-muted" font-size="8" text-anchor="middle">orch session status --summary</text>
+        <text x="406" y="1757.9" class="t-frontend" font-size="7" text-anchor="middle">Brief; session stays on</text>
         </g>
 
         <g id="node-off" data-node-id="off" data-node-label="End sticky mode" tabindex="0" role="button" aria-label="Focus End sticky mode, orch session off, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="orch session off" data-node-context="Release and settlement">
@@ -1585,8 +1592,8 @@ opened. The complete license is preserved in
           <text x="406" y="1863.3" class="t-muted" font-size="8" text-anchor="middle">orch session off</text>
         </g>
 
-        <g id="node-release" data-node-id="release" data-node-label="Verify merge and release" tabindex="0" role="button" aria-label="Focus Verify merge and release, Apply the declared contract, Release and settlement" aria-pressed="false" data-node-kind="security" data-node-sublabel="Apply the declared contract" data-node-context="Release and settlement">
-          <title>Verify merge and release · Apply the declared contract · Release and settlement</title>
+        <g id="node-release" data-node-id="release" data-node-label="Verify merge and release" tabindex="0" role="button" aria-label="Focus Verify merge and release, Declared or evidenced contract, Release and settlement" aria-pressed="false" data-node-kind="security" data-node-sublabel="Declared or evidenced contract" data-node-context="Release and settlement">
+          <title>Verify merge and release · Declared or evidenced contract · Release and settlement</title>
           <rect x="326" y="1480" width="160" height="52" rx="8" class="c-mask"/>
           <rect x="326" y="1480" width="160" height="52" rx="8" class="c-security" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-20;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(332 1486) scale(0.6875)">
@@ -1594,7 +1601,7 @@ opened. The complete license is preserved in
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
           <text data-node-label="" x="406" y="1511.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Verify merge and release</text>
-          <text x="406" y="1523.7" class="t-muted" font-size="8" text-anchor="middle">Apply the declared contract</text>
+          <text x="406" y="1523.7" class="t-muted" font-size="8" text-anchor="middle">Declared or evidenced contract</text>
         </g>
 
         <g id="node-settle" data-node-id="settle" data-node-label="Settle task and clean up" tabindex="0" role="button" aria-label="Focus Settle task and clean up, orch task settle --result …, Release and settlement" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task settle --result …" data-node-tag="Cleanup: orch worker reap" data-node-context="Release and settlement">
@@ -1610,8 +1617,8 @@ opened. The complete license is preserved in
         <text x="406" y="1645.2" class="t-database" font-size="7" text-anchor="middle">Cleanup: orch worker reap</text>
         </g>
 
-        <g id="node-scoped" data-node-id="scoped" data-node-label="Open scoped review" tabindex="0" role="button" aria-label="Focus Open scoped review, orch session init --scoped, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session init --scoped" data-node-tag="Epic + orch reviewer bead" data-node-context="Swarm mind · standalone second opinions">
-          <title>Open scoped review · orch session init --scoped · Swarm mind · standalone second opinions · Epic + orch reviewer bead</title>
+        <g id="node-scoped" data-node-id="scoped" data-node-label="Open scoped review" tabindex="0" role="button" aria-label="Focus Open scoped review, orch session init --scoped, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session init --scoped" data-node-tag="orch reviewer start --target" data-node-context="Swarm mind · standalone second opinions">
+          <title>Open scoped review · orch session init --scoped · Swarm mind · standalone second opinions · orch reviewer start --target</title>
           <rect x="68" y="1926" width="124" height="68" rx="8" class="c-mask"/>
           <rect x="68" y="1926" width="124" height="68" rx="8" class="c-database" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(74 1932) scale(0.6875)">
@@ -1620,7 +1627,7 @@ opened. The complete license is preserved in
           </g>
           <text data-node-label="" x="130" y="1959.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Open scoped review</text>
           <text x="130" y="1974" class="t-muted" font-size="7.4" text-anchor="middle">orch session init --scoped</text>
-        <text x="130" y="1986.7" class="t-database" font-size="7" text-anchor="middle">Epic + orch reviewer bead</text>
+        <text x="130" y="1986.5" class="t-database" font-size="6.9" text-anchor="middle">orch reviewer start --target</text>
         </g>
 
         <g id="node-second_opinion" data-node-id="second_opinion" data-node-label="What needs a second opinion?" tabindex="0" role="button" aria-label="Focus What needs a second opinion?, Outside orchestrate-mode, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Outside orchestrate-mode" data-node-context="Swarm mind · standalone second opinions">
@@ -1680,16 +1687,16 @@ opened. The complete license is preserved in
         </g>
 
         <g data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke">
-          <rect x="360.2" y="166" width="91.6" height="14" rx="3" class="c-mask"/>
-          <text x="406" y="176" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode</text>
+          <rect x="360.2" y="162" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="172" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode</text>
         </g>
         <g data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task">
-          <rect x="357.8" y="1668" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="406" y="1678" class="t-muted" font-size="8" text-anchor="middle">every task settled</text>
+          <rect x="357.8" y="1664" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1674" class="t-muted" font-size="8" text-anchor="middle">every task settled</text>
         </g>
         <g data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request">
-          <rect x="345.8" y="1776" width="120.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="406" y="1786" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode --off</text>
+          <rect x="345.8" y="1780" width="120.39999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1790" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode --off</text>
         </g>
         <g data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="no flag" data-edge-key="14" data-edge-id="plain">
           <rect x="523.4000000000001" y="516" width="43.6" height="14" rx="3" class="c-mask"/>

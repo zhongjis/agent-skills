@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="color-scheme" content="dark light">
-  <meta name="generator" content="archify 3.3.4">
+  <meta name="generator" content="archify 3.3.5">
   <meta name="archify-reader-contract" content="declared-wide-v1">
   <title>Orchestration: From Agreed Plan to Verified Delivery Diagram</title>
   <script>
@@ -6213,9 +6213,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       </div>
     </div>
 
-    <script id="archify-explanations-data" type="application/json">{"session":"Invoke /orchestrate-mode [--watch|--auto] [--max N] [--track]. Init creates or reuses a beads epic and records the mode. With supervision, --max limits concurrently working workers and reviewers. --track creates missing tracker tickets before importing them.","intake":"Import the agreed tracker ticket with orch task import or define an ad-hoc task with orch task add --file. For imported work, pass the worker definition at launch. The task belongs to the epic; use native dependencies for blockers.","dispatch":"The orchestrator runs orch task ready, then orch worker start. The launch claims the task bead, provisions a branch and worktree, and starts a hidden worker terminal.","dispatch_brief":"The orchestrator reports started and queued work and its worktree paths without waiting for completion. Dispatched workers still run; this ends the orchestrator's turn, not the sticky session.","ready":"The worker follows orchestrate-worker: implement, verify, commit locally, post a head-pinned orch worker report --kind ready-local comment and yield. The orchestrator watches local workers and bead reports using orch session watch.","review":"Use swarm-mind: orch reviewer start --task, collect with orch reviewer findings, and judge each finding. For a new repair head, use orch reviewer round within the cap. Keep the reviewer available for bot fallback; use orch reviewer close when the review phase ends.","local_repair":"Send judged findings with evidence, dispositions and the blocking label. The worker commits repairs locally and reports its new head without pushing; only blocking findings call for an incremental round, up to the cap.","audit":"Verify each claim against attributed reports, notes and command evidence. Unsupported claims or missing checks are blockers; record claims result=clear on the task bead only after they clear.","hold":"A blocking question holds the affected task, not independent work. Ask with orch task ask, then release the hold only when orch task answer records the matching user answer. This can apply before push, before merge, or wherever progress requires a user decision.","bot":"Watch each open PR independently of the session watcher. Check all CI buckets and bot results for the exact head. A timeout is not approval; where required, use the retained reviewer as fallback within the bot round. Only blockers call for another published head and round.","merge":"Before requesting a merge, verify authority, prerequisites, release contract and applicable release window, claims, exact PR head, all checks, threads and approvals. Honor branch protection and any merge queue. orch observes; the orchestrator submits the merge.","release":"Prove the authorized PR merged and its merge commit is in the target. Verify the declared workflow, deployment environment or deploy_check at the merge SHA. An explicit release: none means merged, not live. Missing or failed evidence holds success.","settle":"Record the evidenced outcome. Successful merged work closes the task bead, closes open review beads and reaps resources with --full. Non-success retains the task claim, terminal and worktree as evidence; guarded cleanup can remain pending.","scoped":"Start a pinned code or plan review with orch reviewer. Collect findings, iterate if needed, and close the review bead; closing the last scoped review also ends its otherwise empty epic."}</script>
+    <script id="archify-explanations-data" type="application/json">{"session":"Invoke /orchestrate-mode [--watch|--auto] [--max N] [--track]. The orchestrator loads orch --skill, runs orch session doctor, then orch session init \u003cslug\u003e --mode \"\u003cflags\u003e\". Init creates or reuses a beads epic, records the mode, labels the terminal orch:orchestrator and marks the pane [o]. With supervision, --max limits concurrently working workers and reviewers. --track creates missing tracker tickets before importing them.","intake":"Import the agreed tracker ticket with orch task import \u003curl\u003e --key \u003cslug\u003e, or define an ad-hoc task with orch task add --file \u003ctask.md\u003e. A ## Targets section creates one batch target child per line. The task belongs to the epic; use native dependencies for blockers.","dispatch":"The orchestrator runs orch task ready, then orch worker start \u003ctask\u003e. The launch claims the task bead, provisions a branch and worktree, and starts a hidden worker terminal.","dispatch_brief":"The orchestrator reports started and queued work and its worktree paths without waiting for completion. Dispatched workers still run; this ends the orchestrator's turn, not the sticky session.","ready":"The worker follows orchestrate-worker: implement, verify, commit locally, post a head-pinned orch worker report --kind ready-local comment and yield. A hook that also fails on the base branch and prevents the commit is a blocked report. The orchestrator watches local workers and bead reports with orch session watch and acks handled reports with orch task note \u003ctask\u003e acked report=\u003cid\u003e.","review":"Use swarm-mind: orch reviewer start --task \u003ctask\u003e with a different model family, collect with orch reviewer findings (exit 6 while pending; it acks the reviewer's done reports), and judge each finding. A branch over about 1,000 lines or 40 files splits into one reviewer per module group plus a cross-module reviewer. For a new repair head, use orch reviewer round within the cap. Keep reviewers for bot fallback; orch reviewer close when the review phase ends.","local_repair":"Send judged findings with evidence, dispositions and the blocking label via orch agent \u003cworker\u003e steer --file \u003cinstr.md\u003e. The worker commits repairs locally and reports its new head without pushing; only blocking findings call for an incremental orch reviewer round, up to the cap.","audit":"Verify each claim against attributed reports, notes and command evidence. Unsupported claims or missing checks are blockers; record orch task note \u003ctask\u003e claims head=\u003csha\u003e result=clear only after they clear.","hold":"A blocking question needs a scope change, new authority, an ungranted merge or an irreversible step; it holds the affected task, not independent work. Ask with orch task ask, then release the hold only when orch task answer --by user records the matching answer. Trade-offs within the agreed outcome are decided by the orchestrator and listed under Risks.","bot":"Watch each open PR with orch pr wait, independently of the session watcher. Check all CI buckets and bot results for the exact head, then record orch task note \u003ctask\u003e ready head=\u003csha\u003e. A timeout is not approval; where required, use the retained reviewer as fallback within the bot round. Only blockers call for another published head and round.","merge":"Before requesting a merge, verify authority, prerequisites, release contract and applicable release window, claims, exact PR head, all checks, threads and approvals. Honor branch protection and any merge queue. orch observes and never merges; the orchestrator submits the merge.","release":"Prove the authorized PR merged and its merge commit is in the target. Use the declared deploy_check, release: none, workflow or environment; without one, choose the single deployment workflow or environment that evidence shows releases the service, record decided by=orchestrator, and hold only when evidence names none or several. Verify release at the merge SHA. release: none means merged, not live.","settle":"Record the evidenced outcome. Successful merged work closes the task bead, closes open review beads and reaps resources with --full. Non-success retains the task claim, terminal and worktree as evidence; guarded cleanup can remain pending.","scoped":"Start a pinned code or plan review with orch reviewer start --target \u003ccommit\u003e --brief-file \u003cbrief.md\u003e. Collect with orch reviewer findings, iterate with orch reviewer round if needed, and orch reviewer close; closing the last scoped review also ends its otherwise empty epic."}</script>
 
-    <script id="archify-source-evidence-data" type="application/json">{"schemaVersion":1,"verified":true,"repository":{"url":"git@github.com:zhongjis/agent-skills","revision":"5a19d3a5def2ea913f7643aad89d96fbb390395a","shortRevision":"5a19d3a","label":"zhongjis/agent-skills","linkMode":"local-only"},"referenceCount":40,"nodes":{"plan":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":19}],"session":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":40},{"path":"orch/src/skill.md","line":11,"endLine":17}],"intake":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":13,"endLine":18},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":24,"endLine":39}],"dispatch":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46},{"path":"orch/src/skill.md","line":29,"endLine":33}],"mode":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":20,"endLine":26},{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":42,"endLine":46}],"dispatch_brief":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":85},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46}],"ready":[{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":44,"endLine":76},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":5,"endLine":11}],"review":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":39,"endLine":47},{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":5,"endLine":15}],"local_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":44,"endLine":47}],"audit":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":49,"endLine":53}],"hold":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":90,"endLine":96},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":44,"endLine":47}],"publish":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":45,"endLine":53},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":54,"endLine":78}],"bot":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":13,"endLine":37},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70}],"bot_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":72,"endLine":78}],"merge_mode":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":1,"endLine":3},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":59,"endLine":66}],"merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":89,"endLine":98},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":128,"endLine":140}],"user_merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":66}],"release":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":17,"endLine":41},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":55,"endLine":73}],"settle":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":11,"endLine":15},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":71,"endLine":82}],"finished":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":86}],"off":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":29,"endLine":31}],"second_opinion":[{"path":"skills/productivity/swarm-mind/SKILL.md","line":6,"endLine":15}],"scoped":[{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":3,"endLine":9}],"consult":[{"path":"skills/productivity/swarm-mind/references/run-consults.md","line":3,"endLine":8},{"path":"orch/src/skill.md","line":42,"endLine":50}]}}</script>
+    <script id="archify-source-evidence-data" type="application/json">{"schemaVersion":1,"verified":true,"repository":{"url":"git@github.com:zhongjis/agent-skills","revision":"031fc72f378caff330ed8074a86f1559cdc911ec","shortRevision":"031fc72","label":"zhongjis/agent-skills","linkMode":"local-only"},"referenceCount":46,"nodes":{"plan":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":19}],"session":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":40},{"path":"orch/src/skill.md","line":5,"endLine":17}],"intake":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":13,"endLine":18},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":24,"endLine":39},{"path":"orch/src/skill.md","line":21,"endLine":23}],"dispatch":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46},{"path":"orch/src/skill.md","line":29,"endLine":33}],"mode":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":20,"endLine":26},{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":42,"endLine":46}],"dispatch_brief":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":86},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46}],"ready":[{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":44,"endLine":71},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":5,"endLine":11}],"review":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":39,"endLine":47},{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":5,"endLine":15},{"path":"orch/src/skill.md","line":35,"endLine":40}],"local_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":45,"endLine":46},{"path":"orch/src/skill.md","line":39,"endLine":39}],"audit":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":49,"endLine":53}],"hold":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":90,"endLine":96},{"path":"orch/src/skill.md","line":25,"endLine":25}],"publish":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":47,"endLine":53},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":54,"endLine":78}],"bot":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":13,"endLine":37},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70},{"path":"orch/src/skill.md","line":58,"endLine":61}],"bot_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":72,"endLine":78}],"merge_mode":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":1,"endLine":3},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":59,"endLine":70}],"merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":89,"endLine":98},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":128,"endLine":140}],"user_merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70}],"release":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":17,"endLine":35},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":37,"endLine":73}],"settle":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":11,"endLine":15},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":71,"endLine":82}],"finished":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":86}],"off":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":31,"endLine":31},{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":36,"endLine":36}],"second_opinion":[{"path":"skills/productivity/swarm-mind/SKILL.md","line":6,"endLine":15}],"scoped":[{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":3,"endLine":9},{"path":"orch/src/skill.md","line":14,"endLine":14}],"consult":[{"path":"skills/productivity/swarm-mind/references/run-consults.md","line":3,"endLine":8},{"path":"orch/src/skill.md","line":42,"endLine":50}]}}</script>
     <script id="archify-i18n-data" type="application/json">{"locale":"en","messages":{"viewer.kind.frontend":"Frontend","viewer.kind.backend":"Backend","viewer.kind.database":"Database","viewer.kind.cloud":"Cloud","viewer.kind.security":"Security","viewer.kind.messagebus":"Message bus","viewer.kind.external":"External","viewer.kind.neutral":"Neutral","viewer.kind.node":"Node","viewer.kind.start":"Start","viewer.kind.active":"Active","viewer.kind.waiting":"Waiting","viewer.kind.decision":"Decision","viewer.kind.success":"Success","viewer.kind.failure":"Failure","viewer.toolbar.actions":"Diagram actions","viewer.diagnosis.button":"Code Analysis","viewer.diagnosis.title":"Architecture Diagnosis","viewer.diagnosis.local":"Built into Archify, runs locally","viewer.diagnosis.starMapTitle":"Radial star map","viewer.diagnosis.starMap":"Explore dependencies across files and functions in a radial star map.","viewer.diagnosis.modelTitle":"Rotatable 3D model","viewer.diagnosis.model":"Rotate a 3D model to see how modules connect.","viewer.diagnosis.countsTitle":"Issues per component","viewer.diagnosis.counts":"See issue counts on each component in this diagram, including the most crowded areas, dependency cycles, and dependencies the diagram doesn’t show.","viewer.diagnosis.findingsTitle":"Source and AI fixes","viewer.diagnosis.findings":"Open the source behind each finding and hand it to an AI as a fix task.","viewer.diagnosis.ask":"Ask your AI assistant:","viewer.diagnosis.prompt":"Use Archify to create an architecture diagram for this project and start Architecture Diagnosis.","viewer.diagnosis.copy":"Copy prompt","viewer.theme.toggle.title":"Toggle theme (T)","viewer.theme.toggle":"Toggle color theme","viewer.theme.dark":"Dark","viewer.theme.light":"Light","viewer.preset.choose.title":"Choose visual style (S cycles)","viewer.preset.choose":"Choose visual style","viewer.preset.style":"Style","viewer.preset.menu":"Visual style","viewer.preset.identity":"Visual identity","viewer.preset.cycles":"to cycle","viewer.preset.classic":"Classic","viewer.preset.classic.short":"Classic","viewer.preset.classic.hint":"Stable technical default","viewer.preset.flow":"Signal Flow","viewer.preset.flow.short":"Flow","viewer.preset.flow.hint":"Motion-forward presentation","viewer.preset.blueprint":"Blueprint","viewer.preset.blueprint.hint":"Engineering review","viewer.preset.editorial":"Editorial","viewer.preset.editorial.hint":"Publication and launch notes","viewer.preset.badge.signalFlow":"SIGNAL FLOW","viewer.preset.badge.blueprint":"BLUEPRINT / REV 01","viewer.preset.badge.editorial":"EDITORIAL / FIELD NOTE","viewer.preset.badge.editorialPlate":"ARCHIFY / PLATE 04","viewer.preset.current":"Visual style: {style}. Choose visual style","viewer.motion.live":"Live","viewer.motion.still":"Still","viewer.motion.pause":"Pause motion","viewer.motion.resume":"Resume motion","viewer.motion.reduced":"Motion paused by reduced-motion preference","viewer.motion.hidden":"Motion paused while this page is hidden","viewer.motion.yielding":"Pause motion; currently yielding to {owner}","viewer.motion.yielding.title":"Live preview enabled · yielding to {owner}","viewer.owner.route":"Route Probe","viewer.owner.lens":"Semantic Lens","viewer.owner.relationship":"Relationship Preview","viewer.owner.intent":"Intent Trace","viewer.owner.focus":"semantic focus","viewer.owner.legend":"legend preview","viewer.owner.reader":"reader interaction","viewer.present.enter":"Enter presentation stage","viewer.present.enter.title":"Presentation stage (F)","viewer.present.exit":"Exit presentation stage","viewer.present.exit.title":"Exit presentation stage (F or Escape)","viewer.present.present":"Present","viewer.present.exit.label":"Exit","viewer.export.button":"Export","viewer.export.button.title":"Export diagram (E)","viewer.export.diagram":"Export diagram","viewer.export.menu":"Export","viewer.export.subtitle":"Portable, clean outputs","viewer.export.share":"Share","viewer.export.shareCard":"Share Card","viewer.export.routeShareCard":"Route Share Card","viewer.export.reachShareCard":"Reach Share Card","viewer.export.copyDiagram":"Copy diagram","viewer.export.clipboardPng":"PNG to clipboard","viewer.export.raster":"Raster images","viewer.export.image":"Image","viewer.export.lossless":"Lossless image","viewer.export.compact":"Compact image","viewer.export.modern":"Modern image","viewer.export.vectorMotion":"Vector and motion","viewer.export.vectorMotion.heading":"Vector \u0026 motion","viewer.export.editable":"Editable vector","viewer.export.svg.auto":"SVG · Auto","viewer.export.svg.auto.hint":"Matches host theme","viewer.export.svg.light":"SVG · Light","viewer.export.svg.light.hint":"Always light","viewer.export.svg.dark":"SVG · Dark","viewer.export.svg.dark.hint":"Always dark","viewer.export.motion6s":"6s motion","viewer.export.unsupported":"Not supported by this browser","viewer.export.clipboardUnsupported":"Clipboard image write not supported by this browser","viewer.export.clipboardUnsupported.short":"Clipboard image write not supported in this browser.","viewer.export.motionUnavailable":"Motion capture unavailable in this browser","viewer.export.webmUnavailable":"WebM unavailable in this browser","viewer.export.failed":"Export failed: {message}","viewer.export.unknownVariant":"Unknown Share Card variant: {variant}","viewer.export.routeRequired":"Trace a route before exporting a Route Share Card","viewer.export.reachRequired":"Trace authored reach before exporting a Reach Share Card","viewer.export.unknown":"unknown","viewer.export.routeFailed":"Route Share Card export failed: {message}","viewer.export.reachFailed":"Reach Share Card export failed: {message}","viewer.export.copyFailed":"Copy failed: {message}","viewer.export.copiedPng":"Copied PNG to clipboard","viewer.export.downloadedRoute":"Downloaded Route Share Card","viewer.export.downloadedReach":"Downloaded Reach Share Card","viewer.export.downloadedWebm":"Downloaded WebM","viewer.export.recording":"Recording 6 seconds of motion…","viewer.export.card.routeSummary.one":"Path: {source} → {target} · {count} step","viewer.export.card.routeSummary.other":"Path: {source} → {target} · {count} steps","viewer.export.card.reachSummary":"Authored {direction} from {origin} · {nodes} · {links} · max {hops}","viewer.export.card.node.one":"{count} node","viewer.export.card.node.other":"{count} nodes","viewer.export.card.link.one":"{count} link","viewer.export.card.link.other":"{count} links","viewer.export.card.hop.one":"{count} hop","viewer.export.card.hop.other":"{count} hops","viewer.export.card.routeBadge":"ARCHIFY · ROUTE · {hops}","viewer.export.card.reachBadge":"ARCHIFY · {direction} REACH","viewer.export.direction.upstream":"Upstream","viewer.export.direction.downstream":"Downstream","viewer.export.error.canvasUnavailable":"Canvas unavailable for {label}","viewer.export.error.contextUnavailable":"2D canvas context unavailable for {label}","viewer.export.error.toBlobUnavailable":"canvas.toBlob unavailable for {label}","viewer.export.error.toBlobNull":"canvas.toBlob returned no data for {label}","viewer.export.error.variantsCombined":"Share Card variants cannot be combined","viewer.export.error.viewerState":"Share Card export could not remove temporary viewer state","viewer.export.error.routeState":"Route Card export could not preserve the resolved route safely","viewer.export.error.reachState":"Reach Card export could not preserve authored reach safely","viewer.export.error.webmRequirements":"WebM motion export requires a trace animation and browser MediaRecorder support","viewer.export.error.mediaRecorder":"MediaRecorder failed","viewer.export.error.emptyWebm":"MediaRecorder produced an empty WebM","viewer.export.error.webmBackground":"SVG background could not be loaded for WebM export","viewer.guide.title":"Explore this system","viewer.focus.selectedNodes":"{count} selected nodes","viewer.guide.eyebrow":"Diagram guide","viewer.guide.close":"Close diagram guide","viewer.guide.inspecting":"Inspecting compiled semantics","viewer.guide.actions":"Diagram exploration actions","viewer.guide.find":"Find any node","viewer.guide.find.hint":"Search labels, responsibilities, kinds, and stable IDs.","viewer.guide.route":"Trace a route","viewer.guide.route.aria":"Trace a directed route","viewer.guide.route.hint":"Ask how two semantic nodes connect in authored direction.","viewer.guide.map":"See the whole system","viewer.guide.map.hint":"Open Semantic Radar with a live viewport and stable nodes.","viewer.guide.lens":"Compare semantic kinds","viewer.guide.lens.hint":"Count roles, reveal their traffic, and compare direct authored links.","viewer.guide.present":"Enter Presentation Stage","viewer.guide.present.hint":"Give the live diagram the viewport without changing export.","viewer.guide.shortcuts":"Additional keyboard shortcuts","viewer.guide.shortcut.export":"Export","viewer.guide.shortcut.theme":"Theme","viewer.guide.shortcut.style":"Style","viewer.guide.shortcut.reset":"Reset","viewer.guide.shortcut.zoomIn":"Zoom in","viewer.guide.shortcut.zoomOut":"Zoom out","viewer.guide.shortcut.close":"Close","viewer.guide.credit":"Find Archify useful? A star on GitHub helps","viewer.guide.star":"Star","viewer.feedback.label":"Feedback and support","viewer.feedback.tagline":"Turn anything you want to understand, plan, or share into an interactive visual.","viewer.feedback.trigger":"Feedback","viewer.feedback.issue":"Open an issue","viewer.feedback.issueHint":"Bug report or suggestion","viewer.feedback.email":"Send email","viewer.feedback.copyEmail":"Copy email address","viewer.feedback.starPrompt":"If Archify helped you","viewer.feedback.star":"Star","viewer.feedback.starLabel":"Star Archify on GitHub","viewer.feedback.starTitle":"Support Archify on GitHub","viewer.feedback.starBody":"Every star helps us keep building and sharing it openly.","viewer.guide.facts":"{nodes} · {relationships}","viewer.guide.fact.node.one":"{count} semantic node","viewer.guide.fact.node.other":"{count} semantic nodes","viewer.guide.fact.relationship.one":"{count} relationship","viewer.guide.fact.relationship.other":"{count} relationships","viewer.guide.open":"Open diagram guide","viewer.finder.title":"Find a node","viewer.finder.close":"Close node finder","viewer.finder.placeholder":"Search labels or IDs","viewer.finder.search":"Search diagram nodes","viewer.finder.results":"Diagram nodes","viewer.finder.empty":"No matching nodes","viewer.finder.result.focus":"Focus {label}","viewer.finder.result.routeStart":"Choose {label} as route start","viewer.finder.result.routeTarget":"Choose {label} as route destination, {links}","viewer.finder.status.empty":"No matching nodes","viewer.finder.status.count.one":"{count} matching node","viewer.finder.status.count.other":"{count} matching nodes","viewer.finder.noun.nodes":"nodes","viewer.finder.link.one":"{count} link","viewer.finder.link.other":"{count} links","viewer.finder.result.focus.one":"Focus {label}, {count} related connection","viewer.finder.result.focus.other":"Focus {label}, {count} related connections","viewer.finder.status.filtered":"{visible} of {available} {noun}","viewer.finder.status.all":"{available} {noun}","viewer.passport.eyebrow":"Semantic passport","viewer.passport.metadata":"Node metadata","viewer.passport.evidence":"Verified source evidence","viewer.passport.verified":"Verified source","viewer.passport.verificationScope":"Verified against local Git at the pinned revision. Remote access has not been checked.","viewer.passport.payload":"Payload","viewer.passport.payload.role.request":"Request","viewer.passport.payload.role.response":"Response","viewer.passport.payload.role.flow":"Flow","viewer.passport.payload.diff":"{added} added · {removed} removed · {modified} changed · {unchanged} unchanged","viewer.passport.payload.unchanged":"{count} unchanged fields","viewer.passport.payload.sample":"Sample payload (read-only)","viewer.passport.payload.after":"Payload after this change (read-only)","viewer.passport.payload.before":"Payload before this change (read-only)","viewer.passport.payload.field.added":"Added {path}: {after}","viewer.passport.payload.field.removed":"Removed {path}: {before}","viewer.passport.payload.field.modified":"Changed {path}: {before} → {after}","viewer.passport.payload.field.unchanged":"{path}: {after}","viewer.passport.reach":"Authored reach","viewer.passport.reach.trace":"Trace authored reachability","viewer.passport.upstream":"Upstream","viewer.passport.downstream":"Downstream","viewer.passport.upstream.trace":"Trace upstream authored reachability","viewer.passport.downstream.trace":"Trace downstream authored reachability","viewer.passport.close":"Close semantic passport","viewer.passport.move":"Move semantic passport. Drag, use arrow keys, or press Home to reset.","viewer.passport.copy":"Copy link","viewer.passport.copy.focus":"Copy link to focused node","viewer.passport.relations":"Relations","viewer.passport.relations.show":"Show connected relationships","viewer.passport.relations.hide":"Hide connected relationships","viewer.passport.relations.list":"Connected relationships","viewer.passport.copyRelation":"Copy relation","viewer.passport.copyNode":"Copy node","viewer.passport.copyPinned":"Copy link to pinned relationship","viewer.passport.copySource":"Copy link to source node","viewer.passport.copy.focused.success":"Focused node link copied","viewer.passport.copy.pinned.success":"Pinned relationship link copied","viewer.passport.copy.focused.failed":"Could not copy focused node link","viewer.passport.copy.pinned.failed":"Could not copy pinned relationship link","viewer.passport.relationship.none":"No connected relationships","viewer.passport.relationship.count.one":"{count} relation","viewer.passport.relationship.count.other":"{count} relations","viewer.passport.relationship.show.one":"Show {count} connected relationship","viewer.passport.relationship.show.other":"Show {count} connected relationships","viewer.passport.relationship.summary":"{out} outgoing · {in} incoming{loops}","viewer.passport.relationship.loops":" · {count} loop","viewer.passport.relationship.explorer":"Direct relationship explorer","viewer.passport.relationship.help":"Use arrow keys to explore relationships. Press Enter or Space to pin details; Escape clears.","viewer.passport.relationship.loopsBack":"loops back","viewer.passport.relationship.connectsTo":"connects to","viewer.passport.relationship.connectsFrom":"connects from","viewer.passport.relationship.pinned":"Pinned relationship · {from} → {to} · {label}","viewer.passport.relationship.inspect":"Inspect relationship {index} of {total}: {from} to {to}, {label}. Press Enter for details.","viewer.passport.relationship.group.out":"Outgoing","viewer.passport.relationship.group.in":"Incoming","viewer.passport.relationship.group.loop":"Self loops","viewer.passport.relationship.row":"{group}: {relationship}, {neighbor}","viewer.passport.relationship.direction.out":"OUT →","viewer.passport.relationship.direction.in":"← IN","viewer.passport.relationship.direction.loop":"LOOP","viewer.passport.sourceCount.one":"{count} verified source reference","viewer.passport.sourceCount.other":"{count} verified source references","viewer.passport.repository.open":"Open verified repository revision {revision}","viewer.passport.source.open":"Open verified source {path} at revision {revision}","viewer.passport.source.openLink":"Open ↗","viewer.passport.reach.upstream.one":"Trace {count} upstream authored node","viewer.passport.reach.upstream.other":"Trace {count} upstream authored nodes","viewer.passport.reach.downstream.one":"Trace {count} downstream authored node","viewer.passport.reach.downstream.other":"Trace {count} downstream authored nodes","viewer.passport.reach.noUpstream":"No upstream authored nodes","viewer.passport.reach.noDownstream":"No downstream authored nodes","viewer.passport.reach.status":"{direction} · {nodes} nodes · {links} links · max {hops} hops","viewer.route.eyebrow":"Path","viewer.route.start":"Click where the path starts","viewer.route.start.find":"Find start","viewer.route.start.find.aria":"Find a route start","viewer.route.copy":"Copy link","viewer.route.copy.aria":"Copy link to traced route","viewer.route.clear":"Clear","viewer.route.clear.aria":"Clear route probe","viewer.route.traced":"Path","viewer.route.pickTwo":"Click two nodes on the diagram","viewer.route.pickOne":"Click a node on the diagram","viewer.route.controls":"Route journey controls","viewer.route.previous":"Previous route position","viewer.route.play":"Play route journey","viewer.route.pause":"Pause route journey","viewer.route.replay":"Replay route journey","viewer.route.next":"Next route position","viewer.route.journey":"Journey","viewer.route.pause.label":"Pause","viewer.route.replay.label":"Replay","viewer.route.overview":"Overview","viewer.route.overview.aria":"Show complete route overview","viewer.route.instructions":"Click a start, then an end. Paths follow the arrows.","viewer.route.destination":"Where does the path from {label} end?","viewer.route.destination.find":"Find target","viewer.route.destination.find.aria":"Find a reachable route destination","viewer.route.differentDestination":"Choose a different destination","viewer.route.distinct":"Pick two different nodes.","viewer.route.unreachable":"Cannot reach {label} from here","viewer.route.unreachable.detail":"{target} cannot be reached from {source} along the arrows. Pick a highlighted node.","viewer.route.start.instructions":"Next, pick the end. Only nodes you can reach will light up.","viewer.route.copy.success":"Traced route link copied","viewer.route.copy.failed":"Could not copy traced route link","viewer.route.position":"Route position {index} of {total}: {label}","viewer.route.step":"Step {index} of {total} · {phase} · {label}","viewer.route.motionRequired":"Automatic journey requires Live motion","viewer.route.trigger.clear":"Clear traced route","viewer.route.overview.status":"{nodes} · {hops} · shortest path","viewer.route.overview.node.one":"{count} node","viewer.route.overview.node.other":"{count} nodes","viewer.route.overview.hop.one":"{count} step","viewer.route.overview.hop.other":"{count} steps","viewer.route.phase.playing":"Playing","viewer.route.phase.complete":"Complete","viewer.route.phase.inspecting":"Inspecting","viewer.route.destination.count.one":"{count} reachable node is highlighted. Click it.","viewer.route.destination.count.other":"{count} reachable nodes are highlighted. Click one.","viewer.route.noOutgoing":"No arrows lead out of this node. Clear it and pick another start.","viewer.route.result.title":"{source} to {target}","viewer.route.finder.source.title":"Choose route start","viewer.route.finder.source.placeholder":"Search route sources","viewer.route.finder.source.empty":"No matching route sources","viewer.route.finder.source.results":"Nodes that can start a route","viewer.route.finder.source.noun":"route sources","viewer.route.finder.source.badge":"start","viewer.route.finder.target.title":"Destination from {label}","viewer.route.finder.target.placeholder":"Search reachable destinations","viewer.route.finder.target.empty":"No matching reachable destinations","viewer.route.finder.target.results":"Reachable route destinations","viewer.route.finder.target.noun":"reachable destinations","viewer.route.hop.one":"{count} hop","viewer.route.hop.other":"{count} hops","viewer.lens.eyebrow":"Semantic lens","viewer.lens.title":"Compare system roles","viewer.lens.close":"Close semantic lens","viewer.lens.instruction":"Choose up to two semantic kinds. One reveals its real traffic; two compare only direct authored relationships.","viewer.lens.kinds":"Semantic kinds","viewer.lens.choose":"Choose a kind to inspect its nodes and touching relationships.","viewer.lens.copy":"Copy link to semantic lens","viewer.lens.clear":"Clear semantic lens","viewer.lens.open":"Open semantic lens","viewer.lens.openActive":"Open active semantic lens","viewer.lens.legend":"Semantic legend","viewer.lens.legend.inspect.one":"Inspect {label}, {count} node","viewer.lens.legend.inspect.other":"Inspect {label}, {count} nodes","viewer.lens.kind.count.one":"{label}, {count} node","viewer.lens.kind.count.other":"{label}, {count} nodes","viewer.lens.compare.one":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationship","viewer.lens.compare.other":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationships","viewer.lens.single":"{nodes} · {relationships} · connected peers remain visible","viewer.lens.node.one":"{count} {label} node","viewer.lens.node.other":"{count} {label} nodes","viewer.lens.relationship.one":"{count} touching relationship","viewer.lens.relationship.other":"{count} touching relationships","viewer.radar.title":"Semantic radar","viewer.radar.building":"Building overview","viewer.radar.openFull":"Open full semantic radar","viewer.radar.open":"Open radar","viewer.radar.close":"Close semantic radar","viewer.radar.surface":"Diagram overview. Click a node to focus it, or use arrow keys to pan.","viewer.radar.click":"Click node","viewer.radar.drag":"Drag to pan","viewer.radar.space":"Semantic radar needs more MAP space.","viewer.radar.nodes":"Semantic diagram radar nodes","viewer.radar.focus":"Focus {label} from Semantic Radar","viewer.radar.status":"{count} nodes · {viewport}","viewer.radar.fullMap":"{count} nodes · full map","viewer.radar.compacted":"Radar compacted to avoid covering the Semantic Passport or MAP controls.","viewer.radar.cancelWaiting":"Cancel semantic radar waiting for more MAP space","viewer.radar.needsSpace":"Semantic radar needs more visible MAP space","viewer.radar.viewport.full":"full map","viewer.radar.viewport.width":"{percent}% width","viewer.radar.viewport.scale":"{percent}% viewport","viewer.nav.controls":"Diagram view controls","viewer.nav.route":"Trace a directed route","viewer.nav.route.title":"Trace route (R)","viewer.nav.route.short":"ROUTE","viewer.nav.radar":"Open semantic radar","viewer.nav.radar.title":"Semantic radar (M)","viewer.nav.radar.short":"MAP","viewer.nav.lens":"Open semantic lens","viewer.nav.lens.title":"Semantic lens (L)","viewer.nav.lens.short":"LENS","viewer.nav.find":"Find a node","viewer.nav.find.title":"Find a node (/)","viewer.outline.title":"Node index","viewer.rail.show":"Notes \u0026 index","viewer.rail.controls":"Side panel","viewer.rail.collapse":"Collapse side panel","viewer.rail.bottom":"Move panel below the diagram","viewer.rail.right":"Move panel beside the diagram","viewer.nav.guide":"Open diagram guide","viewer.nav.guide.title":"Diagram guide (?)","viewer.nav.zoomOut":"Zoom out","viewer.nav.zoomOut.title":"Zoom out (-)","viewer.nav.reset":"Reset diagram view","viewer.nav.reset.title":"Reset view (0)","viewer.nav.read":"READ","viewer.nav.zoomIn":"Zoom in","viewer.nav.zoomIn.title":"Zoom in (+)","viewer.nav.camera":"{hint}. Reset diagram view","viewer.nav.camera.title":"{semantic}{hint} · reset view (0)","viewer.nav.camera.semantic":"Semantic camera active · ","viewer.nav.level.map":"MAP","viewer.nav.level.read":"READ","viewer.nav.level.full":"FULL","viewer.nav.level.auto":"AUTO","viewer.nav.detail.map":"Zoom in to reveal relationship labels and node context","viewer.nav.detail.read":"Zoom in again to reveal tags and annotations","viewer.nav.detail.full":"Full diagram detail","viewer.intent.summary":"{label}. {out} outgoing, {in} incoming{loops}. {total} connections. Press Enter for details.","viewer.intent.loops":", {count} self loop","viewer.common.copied":"Copied","viewer.common.copyFailed":"Copy failed","viewer.common.copyLink":"Copy link","viewer.common.clear":"Clear","viewer.common.close":"Close","viewer.passport.explain":"Explain","viewer.passport.explain.show":"Show the explanation for this node","viewer.passport.explanation":"Explanation","viewer.passport.explanation.back":"{label} explanation. Activate to return to the passport","viewer.passport.explanation.backLink":"Back to passport","viewer.passport.drilldowns":"Child diagrams","viewer.passport.drilldowns.list":"Open a child diagram","viewer.passport.drilldowns.hint":"Ctrl+click or double-click opens the first entry","viewer.passport.drilldowns.open":"Open {label}","viewer.passport.back":"Back to parent","viewer.passport.back.aria":"Return to the parent diagram","viewer.nav.back":"Back","viewer.nav.back.title":"Return to the parent diagram"}}</script>
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
@@ -6297,15 +6297,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <path data-edge-from="dispatch" data-edge-to="mode" data-edge-key="5" data-edge-id="choose" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,466;406,510" d="M 406 466 L 406 510" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="second_opinion" data-edge-to="consult" data-edge-label="open question" data-edge-key="6" data-edge-id="consult_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="500,1960;580.4,1960" d="M 500 1960 L 580.4 1960" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="review" data-edge-to="audit" data-edge-label="review clear" data-edge-key="7" data-edge-id="converge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,816;406,876" d="M 406 816 L 406 876" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="session" data-edge-to="intake" data-edge-key="8" data-edge-id="define" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,250;406,294" d="M 406 250 L 406 294" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="session" data-edge-to="intake" data-edge-key="8" data-edge-id="define" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,258;406,294" d="M 406 258 L 406 294" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="audit" data-edge-to="publish" data-edge-label="claims clear" data-edge-key="9" data-edge-id="go" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,928;406,988" d="M 406 928 L 406 988" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="ready" data-edge-to="review" data-edge-key="10" data-edge-id="handoff" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,696;406,748" d="M 406 696 L 406 748" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,154;406,198" d="M 406 154 L 406 198" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1652;406,1704" d="M 406 1652 L 406 1704" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1756;406,1816" d="M 406 1756 L 406 1816" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,154;406,190" d="M 406 154 L 406 190" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1652;406,1696" d="M 406 1652 L 406 1696" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1764;406,1816" d="M 406 1764 L 406 1816" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="no flag" data-edge-key="14" data-edge-id="plain" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="488,536;602.4,536" d="M 488 536 L 602.4 536" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="release" data-edge-to="settle" data-edge-key="15" data-edge-id="release_checked" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1532;406,1584" d="M 406 1532 L 406 1584" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="local_repair" data-edge-to="review" data-edge-label="blocking · re-review" data-edge-key="16" data-edge-id="review_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="678.4,816;678.4,782;492,782" d="M 678.4 816 L 678.4 790 Q 678.4 782 670.4 782 L 492 782" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="local_repair" data-edge-to="review" data-edge-label="blocking · re-review" data-edge-key="16" data-edge-id="review_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="678.4,808;678.4,782;492,782" d="M 678.4 808 L 678.4 790 Q 678.4 782 670.4 782 L 492 782" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="second_opinion" data-edge-to="scoped" data-edge-label="code or plan" data-edge-key="17" data-edge-id="review_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="312,1960;192,1960" d="M 312 1960 L 192 1960" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="intake" data-edge-to="dispatch" data-edge-key="18" data-edge-id="start" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,362;406,398" d="M 406 362 L 406 398" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <path data-edge-from="review" data-edge-to="local_repair" data-edge-label="valid findings" data-edge-key="19" data-edge-id="steer_local" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="492,789;508,789;508,1076;562.4,1076;562.4,849;578.4,849" d="M 492 789 L 500 789 Q 508 789 508 797 L 508 1068 Q 508 1076 516 1076 L 554.4 1076 Q 562.4 1076 562.4 1068 L 562.4 857 Q 562.4 849 570.4 849 L 578.4 849" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
@@ -6329,17 +6329,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="406" y="458.7" class="t-backend" font-size="6.8" text-anchor="middle">Claim · branch · hidden terminal</text>
         </g>
 
-        <g id="node-intake" data-node-id="intake" data-node-label="Define the task bead" tabindex="0" role="button" aria-label="Focus Define the task bead, task import / task add --file, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="task import / task add --file" data-node-tag="Description · Acceptance · Design" data-node-context="Orchestrate mode · one task’s PR path">
-          <title>Define the task bead · task import / task add --file · Orchestrate mode · one task’s PR path · Description · Acceptance · Design</title>
-          <rect x="338" y="294" width="136" height="68" rx="8" class="c-mask"/>
-          <rect x="338" y="294" width="136" height="68" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(344 300) scale(0.6875)">
+        <g id="node-intake" data-node-id="intake" data-node-label="Define the task bead" tabindex="0" role="button" aria-label="Focus Define the task bead, orch task import / task add --file, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task import / task add --file" data-node-tag="Description · Acceptance · Design" data-node-context="Orchestrate mode · one task’s PR path">
+          <title>Define the task bead · orch task import / task add --file · Orchestrate mode · one task’s PR path · Description · Acceptance · Design</title>
+          <rect x="328" y="294" width="156" height="68" rx="8" class="c-mask"/>
+          <rect x="328" y="294" width="156" height="68" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(334 300) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="406" y="327.8" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Define the task bead</text>
-          <text data-detail="context" x="406" y="341.8" class="t-muted" font-size="7.3" text-anchor="middle">task import / task add --file</text>
-        <text data-detail="fine" x="406" y="353.7" class="t-database" font-size="6.4" text-anchor="middle">Description · Acceptance · Design</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="328.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Define the task bead</text>
+          <text data-detail="context" x="406" y="342.2" class="t-muted" font-size="7.2" text-anchor="middle">orch task import / task add --file</text>
+        <text data-detail="fine" x="406" y="354.8" class="t-database" font-size="7" text-anchor="middle">Description · Acceptance · Design</text>
         </g>
 
         <g id="node-mode" data-node-id="mode" data-node-label="Supervise after dispatch?" tabindex="0" role="button" aria-label="Focus Supervise after dispatch?, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="security" data-node-context="Orchestrate mode · one task’s PR path">
@@ -6367,16 +6367,17 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="406" y="147.9" class="t-frontend" font-size="7" text-anchor="middle">Tasks, scope, blocking order</text>
         </g>
 
-        <g id="node-session" data-node-id="session" data-node-label="Open sticky session epic" tabindex="0" role="button" aria-label="Focus Open sticky session epic, orch session init · pane [o], Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session init · pane [o]" data-node-context="Orchestrate mode · one task’s PR path">
-          <title>Open sticky session epic · orch session init · pane [o] · Orchestrate mode · one task’s PR path</title>
-          <rect x="326" y="198" width="160" height="52" rx="8" class="c-mask"/>
-          <rect x="326" y="198" width="160" height="52" rx="8" class="c-database" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(332 204) scale(0.6875)">
+        <g id="node-session" data-node-id="session" data-node-label="Open sticky session epic" tabindex="0" role="button" aria-label="Focus Open sticky session epic, orch session doctor → session init, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session doctor → session init" data-node-tag="Pane [o] · export ORCH_EPIC" data-node-context="Orchestrate mode · one task’s PR path">
+          <title>Open sticky session epic · orch session doctor → session init · Orchestrate mode · one task’s PR path · Pane [o] · export ORCH_EPIC</title>
+          <rect x="326" y="190" width="160" height="68" rx="8" class="c-mask"/>
+          <rect x="326" y="190" width="160" height="68" rx="8" class="c-database" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(332 196) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="406" y="229.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Open sticky session epic</text>
-          <text data-detail="context" x="406" y="241.7" class="t-muted" font-size="8" text-anchor="middle">orch session init · pane [o]</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="223.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Open sticky session epic</text>
+          <text data-detail="context" x="406" y="237.7" class="t-muted" font-size="7.4" text-anchor="middle">orch session doctor → session init</text>
+        <text data-detail="fine" x="406" y="250.4" class="t-database" font-size="7" text-anchor="middle">Pane [o] · export ORCH_EPIC</text>
         </g>
 
         <g id="node-dispatch_brief" data-node-id="dispatch_brief" data-node-label="Brief dispatch and stop" tabindex="0" role="button" aria-label="Focus Brief dispatch and stop, No supervising flag, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="No supervising flag" data-node-context="Orchestrate mode · one task’s PR path">
@@ -6391,43 +6392,43 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="678.4" y="553.6" class="t-muted" font-size="8" text-anchor="middle">No supervising flag</text>
         </g>
 
-        <g id="node-hold" data-node-id="hold" data-node-label="Hold for a user decision" tabindex="0" role="button" aria-label="Focus Hold for a user decision, orch task ask / task answer, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="orch task ask / task answer" data-node-context="Local verification and publication">
-          <title>Hold for a user decision · orch task ask / task answer · Local verification and publication</title>
+        <g id="node-hold" data-node-id="hold" data-node-label="Hold for a user decision" tabindex="0" role="button" aria-label="Focus Hold for a user decision, orch task ask / task answer --by, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="orch task ask / task answer --by" data-node-context="Local verification and publication">
+          <title>Hold for a user decision · orch task ask / task answer --by · Local verification and publication</title>
           <rect x="50" y="876" width="160" height="52" rx="8" class="c-mask"/>
           <rect x="50" y="876" width="160" height="52" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-security" transform="translate(56 882) scale(0.6875)">
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="130" y="907.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Hold for a user decision</text>
-          <text data-detail="context" x="130" y="919.7" class="t-muted" font-size="8" text-anchor="middle">orch task ask / task answer</text>
+          <text data-detail="context" x="130" y="919.6" class="t-muted" font-size="7.9" text-anchor="middle">orch task ask / task answer --by</text>
         </g>
 
-        <g id="node-audit" data-node-id="audit" data-node-label="Audit claims at this head" tabindex="0" role="button" aria-label="Focus Audit claims at this head, Check evidence; record on task bead, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="Check evidence; record on task bead" data-node-context="Local verification and publication">
-          <title>Audit claims at this head · Check evidence; record on task bead · Local verification and publication</title>
+        <g id="node-audit" data-node-id="audit" data-node-label="Audit claims at this head" tabindex="0" role="button" aria-label="Focus Audit claims at this head, orch task note claims result=clear, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="orch task note claims result=clear" data-node-context="Local verification and publication">
+          <title>Audit claims at this head · orch task note claims result=clear · Local verification and publication</title>
           <rect x="324" y="876" width="164" height="52" rx="8" class="c-mask"/>
           <rect x="324" y="876" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(330 882) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="406" y="909.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Audit claims at this head</text>
-          <text data-detail="context" x="406" y="923.5" class="t-muted" font-size="7.4" text-anchor="middle">Check evidence; record on task bead</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="907.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Audit claims at this head</text>
+          <text data-detail="context" x="406" y="919.2" class="t-muted" font-size="7.6" text-anchor="middle">orch task note claims result=clear</text>
         </g>
 
-        <g id="node-publish" data-node-id="publish" data-node-label="Authorize publication" tabindex="0" role="button" aria-label="Focus Authorize publication, Worker pushes and opens PR, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Worker pushes and opens PR" data-node-tag="pr-opened report on task bead" data-node-context="Local verification and publication">
-          <title>Authorize publication · Worker pushes and opens PR · Local verification and publication · pr-opened report on task bead</title>
-          <rect x="336" y="988" width="140" height="68" rx="8" class="c-mask"/>
-          <rect x="336" y="988" width="140" height="68" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(342 994) scale(0.6875)">
+        <g id="node-publish" data-node-id="publish" data-node-label="Authorize publication" tabindex="0" role="button" aria-label="Focus Authorize publication, orch agent steer: push, open PR, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent steer: push, open PR" data-node-tag="Worker: report --kind pr-opened" data-node-context="Local verification and publication">
+          <title>Authorize publication · orch agent steer: push, open PR · Local verification and publication · Worker: report --kind pr-opened</title>
+          <rect x="334" y="988" width="144" height="68" rx="8" class="c-mask"/>
+          <rect x="334" y="988" width="144" height="68" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(340 994) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="406" y="1021.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Authorize publication</text>
-          <text data-detail="context" x="406" y="1036.3" class="t-muted" font-size="8" text-anchor="middle">Worker pushes and opens PR</text>
-        <text data-detail="fine" x="406" y="1049.1" class="t-backend" font-size="7" text-anchor="middle">pr-opened report on task bead</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1021.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Authorize publication</text>
+          <text data-detail="context" x="406" y="1035.9" class="t-muted" font-size="7.3" text-anchor="middle">orch agent steer: push, open PR</text>
+        <text data-detail="fine" x="406" y="1048.5" class="t-backend" font-size="7" text-anchor="middle">Worker: report --kind pr-opened</text>
         </g>
 
-        <g id="node-ready" data-node-id="ready" data-node-label="Worker implements &amp; verifies" tabindex="0" role="button" aria-label="Focus Worker implements &amp; verifies, ready-local report on task bead, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="ready-local report on task bead" data-node-tag="Orchestrator: orch session watch" data-node-context="Local verification and publication">
-          <title>Worker implements &amp; verifies · ready-local report on task bead · Local verification and publication · Orchestrator: orch session watch</title>
+        <g id="node-ready" data-node-id="ready" data-node-label="Worker implements &amp; verifies" tabindex="0" role="button" aria-label="Focus Worker implements &amp; verifies, orch worker report --kind ready-local, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch worker report --kind ready-local" data-node-tag="Orchestrator: orch session watch" data-node-context="Local verification and publication">
+          <title>Worker implements &amp; verifies · orch worker report --kind ready-local · Local verification and publication · Orchestrator: orch session watch</title>
           <rect x="312" y="628" width="188" height="68" rx="8" class="c-mask"/>
           <rect x="312" y="628" width="188" height="68" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(318 634) scale(0.6875)">
@@ -6435,12 +6436,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="406" y="661.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Worker implements &amp; verifies</text>
-          <text data-detail="context" x="406" y="676.8" class="t-muted" font-size="8" text-anchor="middle">ready-local report on task bead</text>
+          <text data-detail="context" x="406" y="676.8" class="t-muted" font-size="8" text-anchor="middle">orch worker report --kind ready-local</text>
         <text data-detail="fine" x="406" y="689.6" class="t-database" font-size="7" text-anchor="middle">Orchestrator: orch session watch</text>
         </g>
 
-        <g id="node-review" data-node-id="review" data-node-label="Review locally before push" tabindex="0" role="button" aria-label="Focus Review locally before push, Different family · review bead, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="Different family · review bead" data-node-tag="Whole branch + 1 incremental" data-node-context="Local verification and publication">
-          <title>Review locally before push · Different family · review bead · Local verification and publication · Whole branch + 1 incremental</title>
+        <g id="node-review" data-node-id="review" data-node-label="Review locally before push" tabindex="0" role="button" aria-label="Focus Review locally before push, orch reviewer start / findings, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch reviewer start / findings" data-node-tag="Whole branch + 1 incremental" data-node-context="Local verification and publication">
+          <title>Review locally before push · orch reviewer start / findings · Local verification and publication · Whole branch + 1 incremental</title>
           <rect x="320" y="748" width="172" height="68" rx="8" class="c-mask"/>
           <rect x="320" y="748" width="172" height="68" rx="8" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(326 754) scale(0.6875)">
@@ -6448,19 +6449,20 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="406" y="781.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Review locally before push</text>
-          <text data-detail="context" x="406" y="796.4" class="t-muted" font-size="8" text-anchor="middle">Different family · review bead</text>
+          <text data-detail="context" x="406" y="796.4" class="t-muted" font-size="8" text-anchor="middle">orch reviewer start / findings</text>
         <text data-detail="fine" x="406" y="809.2" class="t-database" font-size="7" text-anchor="middle">Whole branch + 1 incremental</text>
         </g>
 
-        <g id="node-local_repair" data-node-id="local_repair" data-node-label="Relay findings; worker repairs" tabindex="0" role="button" aria-label="Focus Relay findings; worker repairs, orch agent &lt;worker&gt; steer, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent &lt;worker&gt; steer" data-node-context="Local verification and publication">
-          <title>Relay findings; worker repairs · orch agent &lt;worker&gt; steer · Local verification and publication</title>
-          <rect x="578.4" y="816" width="200" height="52" rx="8" class="c-mask"/>
-          <rect x="578.4" y="816" width="200" height="52" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(584.4 822) scale(0.6875)">
+        <g id="node-local_repair" data-node-id="local_repair" data-node-label="Relay findings; worker repairs" tabindex="0" role="button" aria-label="Focus Relay findings; worker repairs, orch agent &lt;worker&gt; steer, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent &lt;worker&gt; steer" data-node-tag="Then orch reviewer round" data-node-context="Local verification and publication">
+          <title>Relay findings; worker repairs · orch agent &lt;worker&gt; steer · Local verification and publication · Then orch reviewer round</title>
+          <rect x="578.4" y="808" width="200" height="68" rx="8" class="c-mask"/>
+          <rect x="578.4" y="808" width="200" height="68" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(584.4 814) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="678.4" y="847.6" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Relay findings; worker repairs</text>
-          <text data-detail="context" x="678.4" y="859.8" class="t-muted" font-size="8" text-anchor="middle">orch agent &lt;worker&gt; steer</text>
+          <text data-node-label="" data-detail-anchor="" x="678.4" y="841.8" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Relay findings; worker repairs</text>
+          <text data-detail="context" x="678.4" y="856.6" class="t-muted" font-size="8" text-anchor="middle">orch agent &lt;worker&gt; steer</text>
+        <text data-detail="fine" x="678.4" y="869.4" class="t-backend" font-size="7" text-anchor="middle">Then orch reviewer round</text>
         </g>
 
         <g id="node-bot_repair" data-node-id="bot_repair" data-node-label="Relay PR findings; repair" tabindex="0" role="button" aria-label="Focus Relay PR findings; repair, Worker fixes and pushes, PR verification and merge" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Worker fixes and pushes" data-node-context="PR verification and merge">
@@ -6474,16 +6476,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="130" y="1225.6" class="t-muted" font-size="8" text-anchor="middle">Worker fixes and pushes</text>
         </g>
 
-        <g id="node-bot" data-node-id="bot" data-node-label="Check bot review and CI" tabindex="0" role="button" aria-label="Focus Check bot review and CI, orch pr wait · exact PR head, PR verification and merge" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="orch pr wait · exact PR head" data-node-tag="Up to 2 bot rounds" data-node-context="PR verification and merge">
-          <title>Check bot review and CI · orch pr wait · exact PR head · PR verification and merge · Up to 2 bot rounds</title>
+        <g id="node-bot" data-node-id="bot" data-node-label="Check bot review and CI" tabindex="0" role="button" aria-label="Focus Check bot review and CI, orch pr wait --once · exact head, PR verification and merge" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="orch pr wait --once · exact head" data-node-tag="Up to 2 bot rounds" data-node-context="PR verification and merge">
+          <title>Check bot review and CI · orch pr wait --once · exact head · PR verification and merge · Up to 2 bot rounds</title>
           <rect x="330" y="1114" width="152" height="68" rx="8" class="c-mask"/>
           <rect x="330" y="1114" width="152" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:9" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(336 1120) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="406" y="1147.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Check bot review and CI</text>
-          <text data-detail="context" x="406" y="1162.3" class="t-muted" font-size="8" text-anchor="middle">orch pr wait · exact PR head</text>
-        <text data-detail="fine" x="406" y="1175.1" class="t-cloud" font-size="7" text-anchor="middle">Up to 2 bot rounds</text>
+          <text data-detail="context" x="406" y="1161.7" class="t-muted" font-size="7.5" text-anchor="middle">orch pr wait --once · exact head</text>
+        <text data-detail="fine" x="406" y="1174.4" class="t-cloud" font-size="7" text-anchor="middle">Up to 2 bot rounds</text>
         </g>
 
         <g id="node-merge" data-node-id="merge" data-node-label="Pass gates, then merge" tabindex="0" role="button" aria-label="Focus Pass gates, then merge, Orchestrator merges pinned head, PR verification and merge" aria-pressed="false" data-node-kind="security" data-node-sublabel="Orchestrator merges pinned head" data-node-context="PR verification and merge">
@@ -6522,15 +6524,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="678.4" y="1405.2" class="t-muted" font-size="8" text-anchor="middle">User merges</text>
         </g>
 
-        <g id="node-finished" data-node-id="finished" data-node-label="ALL WORK FINISHED" tabindex="0" role="button" aria-label="Focus ALL WORK FINISHED, Summary + brief; session stays on, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Summary + brief; session stays on" data-node-context="Release and settlement">
-          <title>ALL WORK FINISHED · Summary + brief; session stays on · Release and settlement</title>
-          <rect x="322" y="1704" width="168" height="52" rx="8" class="c-mask"/>
-          <rect x="322" y="1704" width="168" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="flag" class="semantic-sigil s-frontend" transform="translate(328 1710) scale(0.6875)">
+        <g id="node-finished" data-node-id="finished" data-node-label="ALL WORK FINISHED" tabindex="0" role="button" aria-label="Focus ALL WORK FINISHED, orch session status --summary, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="orch session status --summary" data-node-tag="Brief; session stays on" data-node-context="Release and settlement">
+          <title>ALL WORK FINISHED · orch session status --summary · Release and settlement · Brief; session stays on</title>
+          <rect x="332" y="1696" width="148" height="68" rx="8" class="c-mask"/>
+          <rect x="332" y="1696" width="148" height="68" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="flag" class="semantic-sigil s-frontend" transform="translate(338 1702) scale(0.6875)">
             <path d="M3 14V2h10l-2 3 2 3H3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="406" y="1736" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ALL WORK FINISHED</text>
-          <text data-detail="context" x="406" y="1748.3" class="t-muted" font-size="8" text-anchor="middle">Summary + brief; session stays on</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1730.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ALL WORK FINISHED</text>
+          <text data-detail="context" x="406" y="1745.1" class="t-muted" font-size="8" text-anchor="middle">orch session status --summary</text>
+        <text data-detail="fine" x="406" y="1757.9" class="t-frontend" font-size="7" text-anchor="middle">Brief; session stays on</text>
         </g>
 
         <g id="node-off" data-node-id="off" data-node-label="End sticky mode" tabindex="0" role="button" aria-label="Focus End sticky mode, orch session off, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="orch session off" data-node-context="Release and settlement">
@@ -6545,8 +6548,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <text data-detail="context" x="406" y="1863.3" class="t-muted" font-size="8" text-anchor="middle">orch session off</text>
         </g>
 
-        <g id="node-release" data-node-id="release" data-node-label="Verify merge and release" tabindex="0" role="button" aria-label="Focus Verify merge and release, Apply the declared contract, Release and settlement" aria-pressed="false" data-node-kind="security" data-node-sublabel="Apply the declared contract" data-node-context="Release and settlement">
-          <title>Verify merge and release · Apply the declared contract · Release and settlement</title>
+        <g id="node-release" data-node-id="release" data-node-label="Verify merge and release" tabindex="0" role="button" aria-label="Focus Verify merge and release, Declared or evidenced contract, Release and settlement" aria-pressed="false" data-node-kind="security" data-node-sublabel="Declared or evidenced contract" data-node-context="Release and settlement">
+          <title>Verify merge and release · Declared or evidenced contract · Release and settlement</title>
           <rect x="326" y="1480" width="160" height="52" rx="8" class="c-mask"/>
           <rect x="326" y="1480" width="160" height="52" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(332 1486) scale(0.6875)">
@@ -6554,7 +6557,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="406" y="1511.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Verify merge and release</text>
-          <text data-detail="context" x="406" y="1523.7" class="t-muted" font-size="8" text-anchor="middle">Apply the declared contract</text>
+          <text data-detail="context" x="406" y="1523.7" class="t-muted" font-size="8" text-anchor="middle">Declared or evidenced contract</text>
         </g>
 
         <g id="node-settle" data-node-id="settle" data-node-label="Settle task and clean up" tabindex="0" role="button" aria-label="Focus Settle task and clean up, orch task settle --result …, Release and settlement" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task settle --result …" data-node-tag="Cleanup: orch worker reap" data-node-context="Release and settlement">
@@ -6570,8 +6573,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="406" y="1645.2" class="t-database" font-size="7" text-anchor="middle">Cleanup: orch worker reap</text>
         </g>
 
-        <g id="node-scoped" data-node-id="scoped" data-node-label="Open scoped review" tabindex="0" role="button" aria-label="Focus Open scoped review, orch session init --scoped, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session init --scoped" data-node-tag="Epic + orch reviewer bead" data-node-context="Swarm mind · standalone second opinions">
-          <title>Open scoped review · orch session init --scoped · Swarm mind · standalone second opinions · Epic + orch reviewer bead</title>
+        <g id="node-scoped" data-node-id="scoped" data-node-label="Open scoped review" tabindex="0" role="button" aria-label="Focus Open scoped review, orch session init --scoped, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch session init --scoped" data-node-tag="orch reviewer start --target" data-node-context="Swarm mind · standalone second opinions">
+          <title>Open scoped review · orch session init --scoped · Swarm mind · standalone second opinions · orch reviewer start --target</title>
           <rect x="68" y="1926" width="124" height="68" rx="8" class="c-mask"/>
           <rect x="68" y="1926" width="124" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(74 1932) scale(0.6875)">
@@ -6580,7 +6583,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           </g>
           <text data-node-label="" data-detail-anchor="" x="130" y="1959.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Open scoped review</text>
           <text data-detail="context" x="130" y="1974" class="t-muted" font-size="7.4" text-anchor="middle">orch session init --scoped</text>
-        <text data-detail="fine" x="130" y="1986.7" class="t-database" font-size="7" text-anchor="middle">Epic + orch reviewer bead</text>
+        <text data-detail="fine" x="130" y="1986.5" class="t-database" font-size="6.9" text-anchor="middle">orch reviewer start --target</text>
         </g>
 
         <g id="node-second_opinion" data-node-id="second_opinion" data-node-label="What needs a second opinion?" tabindex="0" role="button" aria-label="Focus What needs a second opinion?, Outside orchestrate-mode, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Outside orchestrate-mode" data-node-context="Swarm mind · standalone second opinions">
@@ -6640,16 +6643,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
 
         <g data-detail="context" data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke">
-          <rect x="360.2" y="166" width="91.6" height="14" rx="3" class="c-mask"/>
-          <text x="406" y="176" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode</text>
+          <rect x="360.2" y="162" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="172" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode</text>
         </g>
         <g data-detail="context" data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task">
-          <rect x="357.8" y="1668" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="406" y="1678" class="t-muted" font-size="8" text-anchor="middle">every task settled</text>
+          <rect x="357.8" y="1664" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1674" class="t-muted" font-size="8" text-anchor="middle">every task settled</text>
         </g>
         <g data-detail="context" data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request">
-          <rect x="345.8" y="1776" width="120.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="406" y="1786" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode --off</text>
+          <rect x="345.8" y="1780" width="120.39999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1790" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode --off</text>
         </g>
         <g data-detail="context" data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="no flag" data-edge-key="14" data-edge-id="plain">
           <rect x="523.4000000000001" y="516" width="43.6" height="14" rx="3" class="c-mask"/>
@@ -6892,7 +6895,109 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </div>
     <!-- Info Cards -->
     <div class="cards">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot cyan"></div>
+          <h3>orch session</h3>
+        </div>
+        <ul>
+          <li>doctor: check tools</li>
+          <li>init &lt;slug&gt; --mode &quot;&lt;flags&gt;&quot; | --scoped</li>
+          <li>status --live | --summary</li>
+          <li>watch [--terminal|--bead] [--after] [--once]</li>
+          <li>context orchestrator|worker</li>
+          <li>off</li>
+        </ul>
+      </div>
 
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot emerald"></div>
+          <h3>orch task</h3>
+        </div>
+        <ul>
+          <li>import &lt;tracker-url&gt; --key &lt;slug&gt;</li>
+          <li>add --file &lt;task.md&gt; [--key]</li>
+          <li>show &lt;task&gt; · ready [--epic]</li>
+          <li>note &lt;task&gt; &lt;event&gt; [k=v…]</li>
+          <li>ask --file · answer --question --by user|orchestrator</li>
+          <li>settle --result succeeded|failed|blocked|uncertain</li>
+          <li>follow-up --file · handoff --file [--flags]</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot violet"></div>
+          <h3>orch worker</h3>
+        </div>
+        <ul>
+          <li>start &lt;task&gt; [--task-file] [--kind] [--resume] [--base]</li>
+          <li>report --kind ready-local|pushed|pr-opened|blocked|done --head &lt;sha&gt;</li>
+          <li>reap &lt;task&gt; --keep-agent | --full &lt;branch&gt;</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot amber"></div>
+          <h3>orch reviewer</h3>
+        </div>
+        <ul>
+          <li>start --task &lt;task&gt; | --target &lt;commit&gt; --brief-file</li>
+          <li>round &lt;review&gt; --target &lt;commit&gt; [--repin]</li>
+          <li>findings &lt;review&gt;: exit 6 while pending</li>
+          <li>close &lt;review&gt;</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot orange"></div>
+          <h3>orch consult</h3>
+        </div>
+        <ul>
+          <li>start --brief-file [--not] [--at &lt;commit-ish&gt;]</li>
+          <li>wait &lt;name&gt; · ask &lt;name&gt; --file</li>
+          <li>list [--json] · close &lt;name&gt;</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot slate"></div>
+          <h3>orch agent</h3>
+        </div>
+        <ul>
+          <li>models [kind] · self info</li>
+          <li>&lt;name&gt; info | read | steer --file [--ack]</li>
+          <li>&lt;name&gt; compact | new | handoff | interrupt | stop | revive | model</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot rose"></div>
+          <h3>orch pr</h3>
+        </div>
+        <ul>
+          <li>wait &lt;pr-or-task&gt; [--until green|ready|any-change]</li>
+          <li>wait --once --json: head-pinned snapshot</li>
+          <li>Never merges, comments or publishes</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot slate"></div>
+          <h3>orch exit codes</h3>
+        </div>
+        <ul>
+          <li>0 ok · 1 refused · 2 usage · 3 uncertain</li>
+          <li>4 slot or quiet · 5 duplicate ref · 6 pending</li>
+          <li>7 not installed · 13 claim race</li>
+        </ul>
+      </div>
     </div>
     <nav class="node-outline no-print" id="node-outline" hidden aria-labelledby="node-outline-title">
       <div class="node-outline-head">
@@ -6957,101 +7062,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </button>
       </div>
     </details>
-  <!-- archify-update-notice:start --><style data-archify-update-notice-style="">.archify-update-notice{display:flex;justify-content:center;box-sizing:border-box;width:100%;margin:16px 0 20px;grid-column:1/-1;flex:1 0 100%;font:500 11px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:0;text-align:center}
-.page-feedback>.archify-update-notice{margin:0}
-.archify-update-notice[data-header]{position:absolute;width:max-content;margin:0;z-index:10}
-.archify-update-notice__pill{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;column-gap:8px;row-gap:2px;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:2px 2px 2px 12px;border:1px solid rgba(100,116,139,.30);border-radius:14px;background:rgba(255,255,255,.88);color:#475569}
-.archify-update-notice[data-header] .archify-update-notice__pill{flex-wrap:nowrap;max-width:none;white-space:nowrap}
-.archify-update-notice__link,.archify-update-notice__copy{color:#0f766e;text-decoration:underline;text-underline-offset:2px}
-.archify-update-notice__copy{font:inherit;background:none;border:0;padding:0;cursor:pointer}
-.archify-update-notice__close{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;color:#64748b;cursor:pointer;font-size:14px;line-height:1}
-.archify-update-notice__close:hover{background:rgba(100,116,139,.16)}
-.archify-update-notice__close:focus-within{outline:2px solid currentColor;outline-offset:1px}
-.archify-update-notice__dismiss{position:absolute;width:1px;height:1px;margin:0;opacity:0;pointer-events:none}
-.archify-update-notice:has(.archify-update-notice__dismiss:checked){display:none}
-html[data-theme="dark"] .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}
-html[data-theme="dark"] :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}
-html[data-theme="dark"] .archify-update-notice__close{color:#94a3b8}
-@media (prefers-color-scheme:dark){html:not([data-theme]) .archify-update-notice__pill{background:rgba(15,23,42,.80);color:#cbd5e1;border-color:rgba(148,163,184,.28)}html:not([data-theme]) :is(.archify-update-notice__link,.archify-update-notice__copy){color:#5eead4}}
-html .archify-update-notice[data-header] .archify-update-notice__pill{border-color:color-mix(in srgb,var(--panel-border,#94a3b8) 85%,transparent);background:color-mix(in srgb,var(--panel,#fff) 78%,transparent);box-shadow:0 1px 2px rgba(15,23,42,.04),0 8px 20px -14px rgba(15,23,42,.22);backdrop-filter:blur(12px)}
-html[data-present="true"] .archify-update-notice,html[data-embed="true"] .archify-update-notice{display:none}
-@media (min-width:1080px){html:not([data-present="true"], [data-embed="true"]):has(.archify-update-notice[data-viewer]) .header-row{width:fit-content;max-width:100%}}
-@media print{.archify-update-notice{display:none!important}}</style>
-<div class="archify-update-notice no-print" data-archify-update-notice="" data-installed-version="3.3.4" data-available-version="3.3.5" role="note" aria-label="Archify update"><div class="archify-update-notice__pill"><span class="archify-update-notice__text">↑ Archify 3.3.5 available</span><button class="archify-update-notice__copy" type="button" hidden data-prompt="Update my installed Archify skill to 3.3.5 (confirm my current install method and scope first, then follow https://archify.si/llms.txt)." data-copied-label="Copied for Agent"><span aria-live="polite">Copy update prompt</span></button><a class="archify-update-notice__link" href="https://github.com/tt-a1i/archify/releases/tag/v3.3.5" target="_blank" rel="noopener noreferrer">Notes</a><label class="archify-update-notice__close" title="Dismiss update notice"><input class="archify-update-notice__dismiss" type="checkbox" aria-label="Dismiss update notice"><span aria-hidden="true">×</span></label></div><script>(() => {
-  const notice = document.currentScript.parentElement;
-  const copy = notice.querySelector('.archify-update-notice__copy');
-  const label = copy.firstElementChild;
-  const originalLabel = label.textContent;
-  let resetLabel;
-  copy.hidden = false;
-  copy.addEventListener('click', async () => {
-    const prompt = copy.dataset.prompt;
-    try {
-      await navigator.clipboard.writeText(prompt);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = prompt;
-      textarea.readOnly = true;
-      textarea.style.cssText = 'position:fixed;inset:0 auto auto 0;opacity:0';
-      document.body.append(textarea);
-      textarea.focus({ preventScroll: true });
-      textarea.select();
-      try {
-        if (!document.execCommand('copy')) return;
-      } catch {
-        return;
-      } finally {
-        textarea.remove();
-        copy.focus({ preventScroll: true });
-      }
-    }
-    label.textContent = copy.dataset.copiedLabel;
-    copy.dataset.copied = 'true';
-    clearTimeout(resetLabel);
-    resetLabel = setTimeout(() => {
-      label.textContent = originalLabel;
-      delete copy.dataset.copied;
-    }, 2000);
-  });
-
-  const header = document.querySelector('.header');
-  const toolbar = document.querySelector('.toolbar');
-  const title = header?.querySelector('h1');
-  const root = document.documentElement;
-  if (!title || !toolbar || root.matches('[data-archify-artifact="explainer"], [data-hosted="explainer"]')) return;
-  const row = title.closest('.header-row') || title;
-  const footer = notice.parentElement;
-  notice.dataset.viewer = '';
-  const wide = matchMedia('(min-width: 1080px)');
-  const pill = notice.firstElementChild;
-  function dock() {
-    if (!notice.isConnected) {
-      observer.disconnect();
-      return;
-    }
-    const box = pill.getBoundingClientRect();
-    if (!box.width) return;
-    const heading = row.getBoundingClientRect();
-    const left = Math.max(heading.right, title.getBoundingClientRect().right) + 12;
-    const right = toolbar.getBoundingClientRect().left - 12;
-    if (!wide.matches || right - left < box.width) {
-      if (notice.hasAttribute('data-header')) {
-        delete notice.dataset.header;
-        footer.append(notice);
-      }
-      return;
-    }
-    notice.style.left = (left + (right - left - box.width) / 2 + scrollX) + 'px';
-    notice.style.top = (heading.top + (heading.height - box.height) / 2 + scrollY) + 'px';
-    if (!notice.hasAttribute('data-header')) {
-      notice.dataset.header = '';
-      document.body.append(notice);
-    }
-  }
-  const observer = new ResizeObserver(() => requestAnimationFrame(dock));
-  for (const element of new Set([root, header, row, title, toolbar, pill])) observer.observe(element);
-})();</script></div><!-- archify-update-notice:end -->
-</footer>
+  </footer>
 
 
   <script>
