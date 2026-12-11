@@ -235,7 +235,7 @@ test('reviewer round closes the old bead, claims the next and sends the incremen
   assert.deepEqual([bead.status, bead.assignee, bead.metadata.review_head, bead.metadata.review_from], ['in_progress', first.name, head, first.head]);
   assert.equal(bead.metadata.model_verified, false);
   assert.equal(f.git(first.worktree, 'rev-parse', 'HEAD'), head);
-  assert.match(f.history(next.review)[0]?.text ?? '', new RegExp(`^event=re-instructed agent=${first.name} .*last-reviewed=${first.head}\\n\\nReview scope for this round .*: ${first.head}\\.\\.${head}`));
+  assert.match(f.history(next.review)[0]?.text ?? '', new RegExp(`^event=re-instructed agent=${first.name} .*last-reviewed=${first.head}\\n\\nCommit range for this round .*: ${first.head}\\.\\.${head}`));
   assert.match(f.calls('send').at(-1)?.at(-1) ?? '', new RegExp(next.review));
 });
 
@@ -397,6 +397,26 @@ test('reviewer findings require the assigned actor\'s done report at the round h
   assert.match((await f.run(['reviewer', 'findings', out.review], {}, 6)).stderr, /^pending:/);
   f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head.slice(0, 12)}`, '--actor', out.name]);
   assert.equal((await f.run(['reviewer', 'findings', out.review])).stdout, notes);
+});
+
+test('reviewer findings mark the done report delivered for the owning orchestrator once', async () => {
+  const ctx = testContext();
+  const f = setup(ctx);
+  const out = JSON.parse((await f.start()).stdout);
+  f.bd(['update', out.review, '--notes', '## Findings\n- one']);
+  f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head}`, '--actor', out.name]);
+  f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head}`, '--actor', out.name]);
+  const reports = f.history(out.review).filter((c) => c.text.startsWith('event=report'));
+  f.bd(['comments', 'add', out.review, `event=report kind=blocked head=${out.head}`, '--actor', out.name]);
+  const blocked = f.history(out.review).findLast((c) => c.text.includes('kind=blocked'));
+  await f.run(['reviewer', 'findings', out.review]);
+  await f.run(['reviewer', 'findings', out.review]);
+  for (const report of reports) {
+    const acks = f.history(out.review).filter((c) => c.text === `event=acked report=${report.id}`);
+    assert.equal(acks.length, 1);
+    assert.equal(acks[0]?.author, `o-${caller}`);
+  }
+  assert.equal(f.history(out.review).some((c) => c.text === `event=acked report=${blocked?.id}`), false);
 });
 
 test('reviewer findings refuse a finished reviewer with no done report', async () => {

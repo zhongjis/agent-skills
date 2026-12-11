@@ -9,14 +9,14 @@ import { fixedFamily, piModels } from './models.ts';
 import type { Kind } from './models.ts';
 import { closeScopedSessionUnlocked } from './session.ts';
 import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
-import type { BeadId, Bead, MetaKey } from './bd.ts';
+import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
 import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { assertValidRef, git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { fleet, maybeTerminal, snapshot, str } from './activity.ts';
+import { encode, fleet, maybeTerminal, snapshot, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
-import { parseEvent } from './events.ts';
+import { byCommentCreation, parseEvent } from './events.ts';
 import { agyActive, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus, refuseMissingProgram } from './launch.ts';
 import type { Family, Launch, Terminal } from './launch.ts';
 
@@ -432,7 +432,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
       await prepareDirenv(prev.repo, prev.worktree);
       if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
-      const scope = `Review scope for this round (supersedes any scope in the following instructions): ${base}..${head}`;
+      const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
       const l: Launch = { name: prev.name, cwd: prev.worktree, kind, bead };
       const prompt = bootstrap(roundPointer(bead, prev.name), design, l);
       const model = field(prev.bead.metadata, 'model_id');
@@ -477,11 +477,12 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
 
 async function findings(_flags: Record<never, never>, subject: string): Promise<void> {
   const r = await review(beadId(subject));
-  const reports = (await comments(r.bead.id)).flatMap((c) => {
+  const history = await comments(r.bead.id);
+  const reports = history.flatMap((c) => {
     if (c.author !== r.name) return [];
     const event = parseEvent(c);
     const head = event?.fields.get('head') ?? '';
-    return event?.name === 'report' && head.length >= 7 && r.head.startsWith(head) ? [event] : [];
+    return event?.name === 'report' && head.length >= 7 && r.head.startsWith(head) ? [{ ...event, comment: c.id }] : [];
   });
   const done = reports.findLast((event) => event.fields.get('kind') === 'done');
   if (!done) {
@@ -499,6 +500,28 @@ async function findings(_flags: Record<never, never>, subject: string): Promise<
   const text = notes.trim() ? notes : done.body;
   if (!text.trim()) refused(`review_incomplete: no findings recorded on ${r.bead.id}`);
   process.stdout.write(text);
+  await markDelivered(r, history);
+}
+
+/** The review's own orchestrator has read the findings: mark every unacknowledged done report from this reviewer delivered (other kinds keep their own handling), so the watcher stops waking on any of them. An acknowledgement counts only when it follows its report, as in the watcher. */
+async function markDelivered(r: Review, history: readonly BeadComment[]): Promise<void> {
+  const owner = await requireOrchestrator().catch(() => undefined);
+  if (!owner || r.bead.metadata['session'] !== owner) return;
+  const ordered = history.toSorted(byCommentCreation);
+  const pending = ordered.flatMap((c, index) => {
+    const event = parseEvent(c);
+    if (c.author !== r.name || event?.name !== 'report' || event.fields.get('kind') !== 'done') return [];
+    const acked = ordered.slice(index + 1).some((later) => later.author === `o-${owner}` && parseEvent(later)?.name === 'acked' && parseEvent(later)?.fields.get('report') === c.id);
+    return acked ? [] : [c.id];
+  });
+  for (const report of pending) {
+    try {
+      await record(r.bead.id, owner, `event=acked report=${encode(report)}`);
+    } catch (error) {
+      process.stderr.write(`warning: findings printed but not marked delivered; run orch task note ${r.bead.id} acked report=${report}: ${error instanceof Error ? error.message : String(error)}\n`);
+      return;
+    }
+  }
 }
 
 async function close(_flags: Record<never, never>, subject: string): Promise<void> {

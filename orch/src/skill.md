@@ -21,7 +21,7 @@
 - `orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>]` imports locally; it does not publish or sync back.
 - `orch task add --file <task.md> [--key <slug>]` defines a task. Start the file with `# Title`, then `## Description`, `## Acceptance`, and `## Design`. `## Targets` lists batch targets, one `- <target>` per line.
 - `orch task show <task>` reads the task. `orch task ready [--epic <id>]` lists first-dispatchable work, including open unheld batch targets whose blocking prerequisites are closed.
-- `orch task note <task> <event> [k=v…] [--file <body.md>]` records an event. After handling a report, use `orch task note <task> acked report=<comment-id>` on the same bead.
+- `orch task note <task> <event> [k=v…] [--file <body.md>]` records an event. After handling a report, use `orch task note <task> acked report=<comment-id>` on the same bead; a review's done reports are marked by `orch reviewer findings` once it returns findings, so ack a stale-head done report manually while findings are still pending.
 - `orch task ask <task> --file <question.md>` holds a task for one answer. `orch task answer <task> --question <id> --file <answer.md> --by user|orchestrator` resolves the matching question.
 - `orch task settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>]` records the outcome. Published success requires current authoritative GitHub merge proof for every active PR. Local success retains the deliverable worktree; other outcomes retain the claim and worktree. Rerun on `cleanup pending` once the named guard is resolved.
 - `orch task follow-up --file <f.md>` lets a dispatched agent record deferred, out-of-scope work. `orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>"]` starts a peer: a plain agent without `--flags`, an orchestrator with them.
@@ -37,7 +37,7 @@
 - `orch reviewer start --task <task> [--kind <kind>] [--not <family>] [--model <id>] [--visual]` pins a detached checkout. For a standalone review, use `--target <commit> --brief-file <brief.md> [--base <ref>]` instead of `--task`.
 - Pi starts without the brief and verifies its live model label. Use the default when outside the author family; otherwise the CLI stops it before briefing and retries with an eligible native model. `--model` explicitly selects a verified model. Copilot has no reliable model label and cannot review on this host.
 - `orch reviewer round <review> --target <commit>` asks the same reviewer to inspect the delta. After a rewrite or for a fresh full range, add `--repin [--base <ref>]`; remote-tracking base refs refresh without moving local branches.
-- `orch reviewer findings <review>` returns the notes verbatim or the pinned done report body. While the reviewer works it exits 6. Missing completion or unverified any-family models are refused. `orch reviewer close <review>` releases the reviewer and its checkout, not the worker’s.
+- `orch reviewer findings <review>` returns the notes verbatim or the pinned done report body, and marks the reviewer's done reports delivered (`acked`) when the review's orchestrator reads it; blocked and other reports keep manual handling. If marking fails it warns on stderr with the manual command. While the reviewer works it exits 6. Missing completion or unverified any-family models are refused. `orch reviewer close <review>` releases the reviewer and its checkout, not the worker’s.
 
 ## consult: get a second opinion without a bead
 

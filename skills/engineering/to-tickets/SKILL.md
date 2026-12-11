@@ -49,11 +49,11 @@ Present the proposed breakdown as a numbered list. For each ticket, show:
 - **Title**: short descriptive name
 - **Blocked by**: which other tickets (if any) must complete first
 - **What it delivers**: the end-to-end behaviour this ticket makes work
-- **Size**: estimated files changed and the area it touches
+- **Size**: the owning modules it touches, from step 2's exploration, and the file estimate they imply. Mark a ticket whose combined reading and implementation scope exceeds one fresh context window.
 
 Ask the user:
 
-- Does the granularity feel right? (too coarse / too fine)
+- Does the granularity feel right? (too coarse / too fine) When the user asks to merge tickets, give the merged ticket's size before agreeing, and name any merge that outgrows one context window.
 - Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?
 - Should any tickets be merged or split further?
 
