@@ -6,7 +6,7 @@
 
 ## Ownership
 
-- This tree owns the CLI, external-tool adapters, tests and its Nix derivations (`nix/orch.nix` compiled binary, `nix/node-modules.nix` + `nix/hashes.json` fixed-output deps). The root flake wires them into `packages`/`checks`; `nix-config` owns the herdr-app consumers; the skills own the workflow order.
+- This tree owns the CLI, external-tool adapters, tests and its Nix derivations (`nix/orch.nix` compiled binary, `nix/node-modules.nix` + `nix/hashes.json` fixed-output deps). The root flake wires them into `packages`/`checks`, and its dev shell provides a dev-mode `orch` that runs `src/cli.ts` from the checkout named by `ORCH_DEV_ROOT` (see `CONTRIBUTING.md`); `nix-config` owns the herdr-app consumers; the skills own the workflow order.
 
 ## Local Contracts
 

@@ -49,6 +49,34 @@
     {
       lib = import ./lib;
       inherit packages;
+      devShells = forAllSystems (
+        system:
+        let
+          pkgs = pkgsFor system;
+          # Dev-mode orch: runs the checkout's source, so skills resolve from the working tree.
+          orchDev = pkgs.writeShellScriptBin "orch" ''
+            root="''${ORCH_DEV_ROOT:?ORCH_DEV_ROOT unset; enter the repository through direnv}"
+            export ORCH_REVIEW_DIFF="''${ORCH_REVIEW_DIFF:-$root/skills/engineering/axis-review/scripts/review-diff.sh}"
+            # Fresh worktrees lack the gitignored node_modules; stdout stays clean for JSON callers.
+            [ -d "$root/orch/node_modules" ] || ${pkgs.bun}/bin/bun install --cwd "$root/orch" --frozen-lockfile >&2
+            exec ${pkgs.bun}/bin/bun "$root/orch/src/cli.ts" "$@"
+          '';
+        in
+        {
+          default = pkgs.mkShell {
+            packages = with pkgs; [
+              bashInteractive
+              orchDev
+              bun
+              beads
+              git
+              gh
+              jq
+              python3
+            ];
+          };
+        }
+      );
       checks = forAllSystems (
         system:
         let
