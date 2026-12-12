@@ -57,12 +57,13 @@ export function envelope(error: unknown, usageNext?: string): ErrorEnvelope {
 
 /**
  * Info to carry when a catch rethrows another error under a different exit or meaning: the inner `next`,
- * plus the inner code only when it names the refusal itself rather than an exit class.
+ * plus the inner code when it names the refusal itself or a tool failure (`failed`) rather than another exit class.
  */
 export function carriedInfo(error: unknown, code?: string): ErrorInfo {
   if (!(error instanceof CommandError)) return code === undefined ? {} : { error: code };
   const { error: inner, next } = error.info;
-  const own = inner !== undefined && !classWords.has(inner) ? inner : undefined;
+  // A tool failure stays `failed`; other exit-class words describe the inner exit, not this refusal.
+  const own = inner !== undefined && (inner === 'failed' || !classWords.has(inner)) ? inner : undefined;
   const chosen = code ?? own;
   return { ...next === undefined ? {} : { next }, ...chosen === undefined ? {} : { error: chosen } };
 }

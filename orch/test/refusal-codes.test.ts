@@ -65,7 +65,8 @@ test('a rethrown uncertain effect reports uncertain and keeps only the inner nex
   const value = envelope(new CommandError('uncertain: git worktree remove failed', 3, '', carriedInfo(inner, 'uncertain')));
   assert.deepEqual(value, { code: 'uncertain', exit: 3, message: 'git worktree remove failed', next: 'orch agent w-a info', retry: false });
   assert.deepEqual(carriedInfo(new CommandError('duplicate', 5, '', { error: 'duplicate_ref' }), 'claim_rejected'), { error: 'claim_rejected' });
-  assert.deepEqual(carriedInfo(new CommandError('bd failed', 1, '', { error: 'failed' })), {});
+  assert.deepEqual(carriedInfo(new CommandError('bd failed', 1, '', { error: 'failed' })), { error: 'failed' });
+  assert.deepEqual(carriedInfo(new CommandError('bad', 2, '', { error: 'usage' })), {});
   assert.deepEqual(carriedInfo(new CommandError('held', 1, '', { error: 'not_ready' })), { error: 'not_ready' });
 });
 
