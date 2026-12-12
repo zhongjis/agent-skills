@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { actor, agentHarness, caller } from '../fixtures/agent.ts';
-import { copilotTrustScreen } from '../fixtures/agent-tools.ts';
+import { copilotTrustScreen, trustProse } from '../fixtures/agent-tools.ts';
 import { copilotTrust } from '../../src/launch.ts';
 
 function fastClock(dir: string) {
@@ -174,10 +174,10 @@ test('worker start answers Copilot folder trust once for its checkout and never 
     assert.match(g.history(g.task).at(-1)?.text ?? '', /result=blocked$/, fault);
     assert.equal(g.calls('keys').length, 0, fault);
   }
-  // No dialog, a dialog cleared before the re-check, a missing or non-numeric turn, a resumed session, or an unreadable
+  // No dialog (or prose that only mentions the heading), a dialog cleared before the re-check, a missing or non-numeric turn, a resumed session, or an unreadable
   // screen: never answered, keeps polling and ends unconfirmed with the live address recorded.
   // copilot-turn-flip has a valid turn 0 on the first snapshot and a non-numeric turn from the re-check on.
-  for (const [fault, flags] of [['idle-blank', []], ['copilot-vanish', []], ['copilot-no-turn', []], ['copilot-turn-text', []], ['copilot-turn-flip', []],
+  for (const [fault, flags] of [['idle-blank', []], ['copilot-vanish', []], ['copilot-no-turn', []], ['copilot-turn-text', []], ['copilot-turn-flip', []], ['copilot-prose', []],
     ['copilot-trust', ['--resume', 'copilot-session']], ['copilot-read-fail', []]] as const) {
     const g = setup(ctx);
     const failed = await g.start(['--kind', 'copilot', ...flags], { ...g.fast, AGENT_FAULT: fault }, 3);
@@ -210,6 +210,9 @@ test('Copilot trust binds to one dialog showing the checkout, whatever words its
   assert.equal(copilotTrust(`${screen}${screen}`, '/w/review'), 'manual');
   assert.equal(copilotTrust(screen.replace('│ ↑/↓ to navigate · enter to select · esc to cancel', '│ ❯ Ask Copilot'), '/w/review'), 'manual');
   assert.equal(copilotTrust('│ ❯ 1. Yes\n', '/w/review'), 'none');
+  // Prose that only mentions the heading is no dialog, alone or above an exact one.
+  assert.equal(copilotTrust(`${trustProse}\n❯ \n`, '/w/review'), 'none');
+  assert.equal(copilotTrust(`${trustProse}\n${screen}`, '/w/review'), 'answer');
   // The same text missing the outer frame, the inner path-box borders, or any frame stays manual.
   // Every border present but one edge a column off stays manual too.
   for (const layout of ['no-outer', 'no-inner', 'unframed', 'shifted', 'shifted-separator']) assert.equal(copilotTrust(copilotTrustScreen('/w/review', layout), '/w/review'), 'manual', layout);

@@ -18,7 +18,8 @@ const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex'] as const;
 // visible past the next poll and its re-check, so the answered-once guard is exercised.
 const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool',
   'copilot-read-fail', 'copilot-blocked-turn', 'copilot-vanish', 'copilot-no-turn', 'copilot-turn-text', 'copilot-keys-fail',
-  'copilot-turn-flip', 'copilot-clear-start'];
+  'copilot-turn-flip', 'copilot-clear-start', 'copilot-prose'];
+export const trustProse = 'Startup note: Confirm folder trust is disabled for this workspace.';
 const captured = readFileSync(new URL('./copilot-trust-screen.txt', import.meta.url), 'utf8');
 /** The live capture for `path`; other variants change one detail. `no-outer`, `no-inner` and `unframed` drop framing; `shifted*` move one edge a column. */
 export function copilotTrustScreen(path: string, fault = 'copilot-trust'): string {
@@ -159,6 +160,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
       if (!term) return fail(`TypeError: cannot read cwd of unknown terminal ${target}`);
       if (fault === 'idle-blank') return ok('❯ \n');
       if (fault === 'copilot-read-fail') return fail('read failed');
+      if (fault === 'copilot-prose') return ok(`${trustProse}\n❯ \n`);
       if (fault === 'copilot-vanish' || fault === 'copilot-clear-start') { term.reads = (term.reads ?? 0) + 1; save(); if (term.reads > 1) return ok('❯ \n'); }
       if (copilotFaults.includes(fault ?? '')) return ok(copilotTrustScreen(term.cwd, fault));
       return ok(`${[fault === 'hook' ? 'Trust startup hooks?' : 'Do you trust this folder?', fault === 'other-trust' ? `${term.cwd}-foreign` : term.cwd, '❯ 1. Yes, I trust this folder'].join('\n')}\n`);

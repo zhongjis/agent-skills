@@ -294,18 +294,19 @@ function folderTrust(screen: string, l: Launch): boolean {
  * Copilot's folder-trust modal in its live 1.0.120 layout: an outer frame whose first row is the heading, a separator,
  * then an inner path box whose top border, checkout row and bottom border are adjacent. Every dialog row has the outer
  * frame's display width, so the outer and inner edges and the separator line up column for column. `answer` only when
- * the screen holds exactly one such dialog (heading and cursor counted outside the path field), its frame closes as the
- * last row on screen, the path field is exactly `cwd`, its notice names no hook, plugin or tool, and the only cursor is
+ * the screen holds exactly one such dialog (a heading row holds only the phrase; the cursor is counted outside the path
+ * field), its frame closes as the last row on screen, the path field is exactly `cwd`, its notice names no hook, plugin or tool, and the only cursor is
  * on the session-only `1. Yes` (never "remember"). Any other or partially framed dialog is `manual`; no heading is `none`.
  */
 export function copilotTrust(screen: string, cwd: string): 'answer' | 'manual' | 'none' {
-  if (!screen.includes('Confirm folder trust')) return 'none';
   const rows = screen.split('\n').map((s) => s.trimEnd());
   while (rows.at(-1) === '') rows.pop();
-  const headings = rows.flatMap((s, i) => /^│ Confirm folder trust\s*│$/.test(s) ? [i] : []);
+  // A heading is a row holding only the phrase, framed or not; prose that merely mentions it is no dialog.
+  const headings = rows.flatMap((s, i) => s.replace(/^[│┃\s]+|[│┃\s]+$/gu, '') === 'Confirm folder trust' ? [i] : []);
   const [heading = 0] = headings;
+  if (headings.length === 0) return 'none';
   const outside = rows.filter((_, i) => i !== heading + 3).join('\n');
-  if (headings.length !== 1 || heading < 1 || outside.split('Confirm folder trust').length !== 2 || outside.split('❯').length !== 2) return 'manual';
+  if (headings.length !== 1 || heading < 1 || !/^│ Confirm folder trust\s*│$/.test(rows[heading] ?? '') || outside.split('❯').length !== 2) return 'manual';
   const width = Bun.stringWidth(rows[heading - 1] ?? '');
   const framed = /^╭─+╮$/.test(rows[heading - 1] ?? '') && /^╰─+╯$/.test(rows.at(-1) ?? '') && /^│ ─+ │$/.test(rows[heading + 1] ?? '')
     && /^│ ╭─+╮ │$/.test(rows[heading + 2] ?? '') && /^│ ╰─+╯ │$/.test(rows[heading + 4] ?? '')
