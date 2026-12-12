@@ -30,11 +30,13 @@ const interactive = (kind: Kind, alias = '') =>
 const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[]; readonly parse: (out: string) => readonly Model[] | undefined; readonly hint: string }>>> = {
   pi: {
     args: ['--list-models'],
+    // A table under a `provider model …` header; anything else is unreadable.
     parse: (out) => {
-      const found = out.split('\n').flatMap((row) => {
-        const [provider, id] = row.trim().split(/\s+/);
-        return !provider || !id || provider === 'provider' || excludedProviders.has(provider) ? [] : [model(`${provider}/${id}`)];
-      });
+      const rows = out.split('\n').map((row) => row.trim().split(/\s+/)).filter(([first]) => first);
+      const header = rows.findIndex(([provider, id]) => provider === 'provider' && id === 'model');
+      if (header < 0) return undefined;
+      const found = rows.slice(header + 1).flatMap(([provider = '', id = '']) =>
+        id && !excludedProviders.has(provider) ? [model(`${provider}/${id}`)] : []);
       return found.length ? found : undefined;
     },
     hint: 'pi --list-models failed: open pi and run /model to see its models, then pass the provider/model ID with --model',
@@ -46,9 +48,14 @@ const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[];
       try { parsed = JSON.parse(out); } catch { return undefined; }
       const rows: unknown = typeof parsed === 'object' && parsed !== null && 'models' in parsed ? parsed.models : undefined;
       if (!Array.isArray(rows)) return undefined;
-      return rows.flatMap((row: unknown) => typeof row === 'object' && row !== null && 'slug' in row && typeof row.slug === 'string'
-        && 'visibility' in row && row.visibility === 'list'
-        ? [model(row.slug, 'display_name' in row && typeof row.display_name === 'string' ? row.display_name : undefined)] : []);
+      // An empty list or hidden rows are a valid answer; a row without a string slug and visibility is not.
+      const found: Model[] = [];
+      for (const row of rows as unknown[]) {
+        if (typeof row !== 'object' || row === null || !('slug' in row) || typeof row.slug !== 'string' || !row.slug
+          || !('visibility' in row) || typeof row.visibility !== 'string') return undefined;
+        if (row.visibility === 'list') found.push(model(row.slug, 'display_name' in row && typeof row.display_name === 'string' ? row.display_name : undefined));
+      }
+      return found;
     },
     hint: 'codex debug models (experimental) failed or returned unreadable output: open codex and run /model to see its models, then pass the model ID with --model',
   },
@@ -60,9 +67,9 @@ const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[];
         const line = row.trim();
         if (!line || /^Fetching available models/.test(line)) return [];
         const [, id = '', name = ''] = /^(\S+)\s*(.*)$/.exec(line) ?? [];
-        return /^[A-Za-z0-9][\w.:/-]*$/.test(id) ? [model(id, name.trim())] : [];
+        return /^[a-z0-9]+(?:[-._:/][a-z0-9]+)+$/.test(id) ? [model(id, name.trim())] : [undefined];
       });
-      return found.length ? found : undefined;
+      return found.length && found.every((row) => row !== undefined) ? found : undefined;
     },
     hint: 'agy models failed (it needs a sign-in): launch agy to sign in, then use /model to see its models and pass the model ID with --model',
   },

@@ -59,6 +59,18 @@ test('agent models lists each kind through its own command or names /model', asy
   assert.deepEqual([signedOut.listable, signedOut.models], [false, []]);
   assert.match(signedOut.hint, /sign in.*\/model/);
 
+  // Malformed output on exit 0 is not a model list; an empty or all-hidden Codex list is.
+  fake('pi', "console.log('No models available');");
+  fake('agy', "console.log('No models available');");
+  fake('codex', `console.log(${JSON.stringify(JSON.stringify({ models: [{ slug: 7, visibility: 'list' }] }))});`);
+  for (const kind of ['pi', 'agy', 'codex']) {
+    const row = await models(kind);
+    assert.deepEqual([kind, row.listable, row.models], [kind, false, []]);
+    assert.match(row.hint, /\/model/);
+  }
+  fake('codex', `console.log(${JSON.stringify(JSON.stringify({ models: [{ slug: 'internal', visibility: 'hide' }] }))});`);
+  assert.deepEqual(await models('codex'), { kind: 'codex', installed: true, listable: true, models: [] });
+
   for (const kind of ['claude', 'copilot']) {
     const row = await models(kind);
     assert.deepEqual([row.kind, row.installed, row.listable, row.models], [kind, true, false, []]);

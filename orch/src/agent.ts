@@ -5,14 +5,14 @@ import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import type { BaseArgs, BaseFlags, CommandBuilderArguments, CommandContext } from '@stricli/core';
 import { activeEpics, comments, show } from './bd.ts';
-import { models } from './models.ts';
+import { modelFlag, models } from './models.ts';
 import { hasReport } from './events.ts';
 import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag } from './flags.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
-import { agentName, beadId, bootstrap, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
+import { agentName, beadId, bootstrap, recordedModelArgs, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
 // orch agent <name> info|read|steer|compact|new|interrupt|stop|revive (docs/specs/orch-v3-simplification.md).
@@ -88,7 +88,7 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
       const l: Launch = { name, cwd: await realpath(term.cwd), kind: resumed.kind, bead, session: resumed.session };
       await launchGuards(l, owner);
       await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
-      const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(message, design, l) });
+      const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(message, design, l), args: recordedModelArgs(resumed.kind, current.metadata) });
       const result = await confirm(address, l);
       if (result !== 'working') uncertain(`revived ${name} as ${address} but its turn is ${result}; old terminal kept`);
       try { await hc(['rm', term.address]); }
@@ -154,7 +154,8 @@ async function restartPi(term: Terminal, owner: TerminalId): Promise<TerminalId>
   const l: Launch = { name: term.name, cwd: await realpath(term.cwd), kind: 'pi', bead };
   await hc(['rm', term.address]);
   await launchGuards(l, owner);
-  const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(bead, term.name), (await show(bead)).design, l) });
+  const row = await show(bead);
+  const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(bead, term.name), row.design, l), args: recordedModelArgs('pi', row.metadata) });
   if (await confirm(address, l) !== 'working') uncertain(`restarted ${term.name} as ${address} after /new exited Pi, but no turn started`);
   return address;
 }
@@ -256,7 +257,7 @@ async function revive(target: string): Promise<void> {
   if (!isTerminalId(owner) || anchor.labels['orch-context'] !== 'orch:worker') refused('not an orchestrated worker or reviewer', { error: 'not_orchestrated_agent' });
   const saved = argvParts(anchor.argv).env.length ? argvParts(anchor.argv).env : argvParts(str(anchor.labels['resume']).trim().split(/\s+/)).env;
   const value = (key: string) => saved.find((entry) => entry.startsWith(`${key}=`))?.slice(key.length + 1);
-  const bead = beadId(value('ORCH_BEAD'));
+  const launchedFor = beadId(value('ORCH_BEAD'));
   // The panel does not inherit the worker's database: use its saved identity for the launch checks.
   for (const key of ['BEADS_DIR', 'BEADS_DOLT_SHARED_SERVER']) {
     const saved = value(key);
@@ -270,9 +271,14 @@ async function revive(target: string): Promise<void> {
     const resumed = resumeOf(old);
     if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry revive', { error: 'resume_program_changed' });
     const name = agentName(old.name), cwd = await realpath(old.cwd), savedPath = value('PATH');
+    // A reviewer moves to a new bead each round: revive for the current assignment, not the launch bead.
+    const bead = await currentBead(name, launchedFor) ?? launchedFor;
     await launchGuards({ name, cwd, kind: resumed.kind, bead, session: resumed.session, program: resumed.program, ...(savedPath === undefined ? {} : { savedPath }) }, owner);
     const resumeArgv = argvParts(str(old.labels['resume']).trim().split(/\s+/)).cmd;
-    const next = await relaunch(old, { cwd, labels: savedLabels(old), argv: [...saved, ...resumeArgv] });
+    const flag = modelFlag(resumed.kind);
+    const model = resumeArgv.some((word) => word === flag || word.startsWith(`${flag}=`)) ? [] : recordedModelArgs(resumed.kind, (await show(bead)).metadata);
+    const env = saved.map((entry) => entry.startsWith('ORCH_BEAD=') ? `ORCH_BEAD=${bead}` : entry);
+    const next = await relaunch(old, { cwd, labels: savedLabels(old), argv: [...env, ...resumeArgv, ...model] });
     const replacement = await snapshot(next);
     if (replacement.state !== 'live') {
       await refuseMissingProgram(replacement, resumed.kind);

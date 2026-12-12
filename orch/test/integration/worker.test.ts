@@ -55,6 +55,15 @@ test('worker start launches with --model and records the kind and model on the t
   assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });
 
+test('a refused worker restart keeps the recorded author kind and model', async () => {
+  const f = setup(testContext());
+  await f.start(['--kind', 'copilot', '--model', 'gpt-6']);
+  f.save();
+  assert.match((await f.start(['--kind', 'codex', '--model', 'claude-test', '--resume', 's1'], {}, 1)).stderr, /^error=resume_unsupported /);
+  const bead = f.show(f.task);
+  assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['copilot', 'gpt-6']);
+});
+
 test('worker start without --model records the kind only', async () => {
   const ctx = testContext();
   const f = setup(ctx);

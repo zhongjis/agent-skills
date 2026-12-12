@@ -1,7 +1,8 @@
+import { existsSync } from 'node:fs';
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
-import { activeEpics, addComment, beads, comments, isBeadId, object, show } from './bd.ts';
+import { activeEpics, addComment, beads, comments, field, isBeadId, object, show } from './bd.ts';
 import type { BeadId } from './bd.ts';
 import { CommandError, executable, home, run, exit, uncertain, usage } from './exec.ts';
 import type { ErrorInfo } from './exec.ts';
@@ -10,7 +11,7 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
 import type { Terminal } from './activity.ts';
 import { eventField } from './events.ts';
-import { familyOfModel, isFamily, isKind } from './models.ts';
+import { familyOfModel, isFamily, isKind, modelFlag } from './models.ts';
 import type { Family, Kind } from './models.ts';
 export { encode } from './activity.ts';
 
@@ -101,6 +102,13 @@ export async function slot(owner: TerminalId, name?: string, options?: { readonl
   }
 }
 
+/** The model flag a relaunch of `kind` needs to keep the model recorded on its bead (`reviewer` on reviews, `agent_kind` on tasks). */
+export function recordedModelArgs(kind: string, metadata: Readonly<Record<string, unknown>>): readonly string[] {
+  const id = field(metadata, 'model_id');
+  const recorded = field(metadata, 'reviewer') || field(metadata, 'agent_kind');
+  return id && recorded === kind ? [modelFlag(kind), id] : [];
+}
+
 export function designSkills(design: string): readonly string[] { return [...new Set(design.match(/\$skill:[a-zA-Z0-9_-]+/g))].sort(); }
 
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
@@ -108,13 +116,30 @@ export function pointer(bead: BeadId, name: string): string {
   return `Load the orchestrate-worker skill, run bd prime, read bead ${bead} with bd show ${bead} --json, and work that bead. Read its latest event=re-instructed comment with agent=${name} in bd comments ${bead}, if any. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
-/** Per-kind first prompt (agent-quirks.md): Pi takes `$skill:` triggers and `ulw`; Claude reviewers run design skills as `/skill`. */
-export function bootstrap(text: string, design: string, agent: { readonly kind: string; readonly name: string }): string {
-  const tokens = designSkills(design);
-  if (agent.kind === 'pi') return [text, '$skill:orchestrate-worker', ...tokens, 'ulw'].join(' ');
+/** A design skill's SKILL.md where the reviewer's checkout or the user's skill folders hold it. */
+function skillFile(skill: string, cwd: string | undefined): string | undefined {
+  const roots = [...(cwd ? ['.agents/skills', '.github/skills', '.claude/skills'].map((dir) => resolve(cwd, dir)) : []),
+    ...['.agents/skills', '.copilot/skills', '.claude/skills'].map((dir) => resolve(home(), dir))];
+  return roots.map((root) => resolve(root, skill, 'SKILL.md')).find((file) => existsSync(file));
+}
+
+/**
+ * Per-kind first prompt (agent-quirks.md): Pi takes `$skill:` triggers and `ulw`. Reviewers invoke user-only design
+ * skills the way the kind's user would: Claude and Copilot as `/skill` (Copilot runs one slash command per prompt);
+ * other kinds read the skill file.
+ */
+export function bootstrap(text: string, design: string, agent: { readonly kind: string; readonly name: string; readonly cwd?: string }): string {
+  const tokens = designSkills(design).map((s) => s.slice(7));
+  if (agent.kind === 'pi') return [text, '$skill:orchestrate-worker', ...tokens.map((s) => `$skill:${s}`), 'ulw'].join(' ');
   if (!agent.name.startsWith('r-')) return text;
-  if (agent.kind === 'claude') return [...tokens.map((s) => `/${s.slice(7)}`), text].join(' ');
-  return [text, ...tokens.map((s) => `Load the ${s.slice(7)} skill and use it for this review.`)].join(' ');
+  if (agent.kind === 'claude') return [...tokens.map((s) => `/${s}`), text].join(' ');
+  const [first, ...rest] = tokens;
+  const slash = agent.kind === 'copilot' && first !== undefined ? [`/${first}`] : [];
+  const read = (agent.kind === 'copilot' ? rest : tokens).map((s) => {
+    const file = skillFile(s, agent.cwd);
+    return file ? `Read ${file} and follow it for this review.` : `Load the ${s} skill and use it for this review.`;
+  });
+  return [...slash, text, ...read].join(' ');
 }
 
 function resumeArgs(kind: string, session: string): readonly string[] {
@@ -276,7 +301,8 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
     const t = await maybeTerminal(address) ?? uncertain(`agent ${l.name}: terminal ${address} vanished`);
     if (t.state !== 'live') {
       if (previous === undefined) await refuseMissingProgram(t, l.kind);
-      uncertain(`agent ${l.name}: terminal ${t.state}`);
+      uncertain(`agent ${l.name}: terminal ${t.state}${t.exitCode === undefined ? '' : ` with exit code ${t.exitCode}`}`,
+        { error: 'uncertain', next: `orch agent ${l.name} read` });
     }
     if (t.status === 'blocked' || t.status === 'error') {
       if (previous === undefined && t.status === 'blocked' && !answered && resolve(t.cwd) === l.cwd && folderTrust(await hc(['read', address, '--lines', '0']), l)) {

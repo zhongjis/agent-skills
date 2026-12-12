@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -106,30 +106,53 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   const launched = f.state().find(({ address }) => address === out.address);
   assert.ok(launched);
   assert.deepEqual(launched.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
-  assert.match(launched.argv.at(-1) ?? '', new RegExp(`\\b${out.review}\\b`));
+  const prompt = launched.argv.at(-1) ?? '';
+  assert.ok(prompt.startsWith('/axis-review ') && prompt.includes(out.review));
   f.bd(['update', out.review, '--notes', '## Findings\n- none']);
   reportDone(f, out);
   assert.equal((await f.run(['reviewer', 'findings', out.review])).stdout, '## Findings\n- none');
 
+  // Round two in the same live session.
   f.save(f.worker, { ...launched, status: { state: 'idle', app: 'copilot' } });
-  await f.run(['agent', out.name, 'steer', '--file', f.input('Check the tests too.')]);
-  assert.match(f.history(out.review).at(-1)?.text ?? '', new RegExp(`^event=re-instructed agent=${out.name} terminal=${out.address}`));
-
-  const steered = f.state().find(({ address }) => address === out.address);
-  assert.ok(steered);
-  f.save(f.worker, { ...steered, state: 'finished', status: { state: 'done', app: 'copilot' }, labels: { ...steered.labels, resume: 'copilot --resume=copilot-session' } });
-  const revived = JSON.parse((await f.run(['agent', out.address, 'revive'])).stdout);
-  const replacement = f.state().find(({ address }) => address === revived.address);
-  assert.ok(replacement?.argv.includes('--resume=copilot-session'));
-  assert.ok(replacement && !f.state().some(({ address }) => address === out.address));
-
-  f.save(f.worker, { ...replacement, status: { state: 'idle', app: 'copilot' } });
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
   const next = JSON.parse((await f.run(['reviewer', 'round', out.review, '--target', head], f.env)).stdout);
-  assert.equal(next.address, revived.address);
+  assert.equal(next.address, out.address);
   assert.deepEqual([f.show(next.review).metadata.reviewer, f.show(next.review).metadata.model_id], ['copilot', 'gpt-6']);
   assert.match(f.calls('send').at(-1)?.at(-1) ?? '', new RegExp(next.review));
+
+  // The finished reviewer revives on its round-two bead with its model, then reports there.
+  const live = f.state().find(({ address }) => address === out.address);
+  assert.ok(live);
+  f.save(f.worker, { ...live, state: 'finished', status: { state: 'done', app: 'copilot' }, labels: { ...live.labels, resume: 'copilot --resume=copilot-session' } });
+  const reviveOut = (await f.run(['agent', out.address, 'revive'])).stdout;
+  const revived = JSON.parse(reviveOut);
+  assert.deepEqual(Object.keys(revived), ['address']);
+  const replacement = f.state().find(({ address }) => address === revived.address);
+  assert.ok(replacement);
+  assert.deepEqual(replacement.argv.slice(-3), ['--resume=copilot-session', '--model', 'gpt-6']);
+  assert.ok(replacement.argv.includes(`ORCH_BEAD=${next.review}`));
+  assert.ok(!f.state().some(({ address }) => address === out.address));
+  f.bd(['update', next.review, '--notes', '## Findings\n- round two']);
+  reportDone(f, { review: next.review, name: out.name, head });
+  assert.equal((await f.run(['reviewer', 'findings', next.review])).stdout, '## Findings\n- round two');
+
+  // A steer of the finished reviewer relaunches it with the recorded model.
+  f.save(f.worker, { ...replacement, state: 'finished', status: { state: 'done', app: 'copilot' }, labels: { ...replacement.labels, resume: 'copilot --resume=copilot-session' } });
+  const steered = JSON.parse((await f.run(['agent', out.name, 'steer', '--file', f.input('Check the tests too.')])).stdout);
+  const relaunched = f.state().find(({ address }) => address === steered.address);
+  assert.deepEqual(relaunched?.argv.slice(-6, -1), ['copilot', '--resume=copilot-session', '--model', 'gpt-6', '-i']);
+  assert.ok(relaunched?.argv.includes(`ORCH_BEAD=${next.review}`));
+});
+
+test('a codex reviewer reads a user-only design skill from its file', async () => {
+  const f = setup(testContext());
+  const skill = join(f.dir, 'home', '.agents', 'skills', 'axis-review');
+  mkdirSync(skill, { recursive: true });
+  writeFileSync(join(skill, 'SKILL.md'), '---\nname: axis-review\ndisable-model-invocation: true\n---\n');
+  const out = JSON.parse((await f.start()).stdout);
+  const prompt = f.state().find(({ address }) => address === out.address)?.argv.at(-1) ?? '';
+  assert.ok(prompt.includes(join(skill, 'SKILL.md')), prompt);
 });
 
 test('reviewer start reads the author family from the recorded task model without --not', async () => {
@@ -139,8 +162,28 @@ test('reviewer start reads the author family from the recorded task model withou
   assert.match((await f.start([], 1)).stderr, /^error=model_family_unknown /);
   f.bd(['update', f.task, '--set-metadata', 'agent_kind=copilot', '--set-metadata', 'model_id=gpt-6']);
   assert.match((await f.start([], 1)).stderr, /^error=same_family /);
-  const out = JSON.parse((await f.start(['--kind', 'claude', '--model', 'opus'])).stdout);
+  assert.match((await f.start(['--kind', 'claude', '--model', 'opus', '--not', 'claude'], 1)).stderr, /^error=author_family_conflict /);
+  const out = JSON.parse((await f.start(['--kind', 'claude', '--model', 'opus', '--not', 'gpt'])).stdout);
   assert.deepEqual([out.kind, out.family, f.show(out.review).metadata.review_excluded], ['claude', 'claude', 'gpt']);
+});
+
+test('a review recorded without a model continues its round only with an explicit kind and model', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start()).stdout);
+  f.bd(['update', first.review, '--unset-metadata', 'model_id', '--unset-metadata', 'model']);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: '' } });
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
+  const head = f.git(f.wt, 'rev-parse', 'HEAD');
+  const args = ['reviewer', 'round', first.review, '--target', head];
+  assert.match((await f.run(args, f.env, 1)).stderr, /^error=review_model_missing /);
+  assert.equal(f.show(first.review).status, 'in_progress');
+  assert.match((await f.run([...args, '--kind', 'codex'], f.env, 2)).stderr, /--kind and --model go together/);
+  const next = JSON.parse((await f.run([...args, '--kind', 'codex', '--model', 'gpt-6'], f.env)).stdout);
+  assert.deepEqual(f.state().find(({ address }) => address === next.address)?.argv.slice(-5, -1), ['codex', '--no-daemon', '-m', 'gpt-6']);
+  const bead = f.show(next.review);
+  assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id, bead.metadata.review_previous], ['codex', 'gpt', 'gpt-6', first.review]);
 });
 
 test('reviewer start --target works standalone with no session epic', async () => {

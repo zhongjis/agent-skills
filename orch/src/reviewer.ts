@@ -229,8 +229,11 @@ async function start(v: StartFlags): Promise<void> {
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');
       let excluded = v.not;
       const recorded = task && field(task.metadata, 'model_id');
-      if (!excluded && recorded) excluded = familyOfModel(recorded);
-      else if (!excluded && task) {
+      if (task && recorded) {
+        // The recorded author model is the authority; --not only fills in when nothing is recorded.
+        excluded = familyOfModel(recorded);
+        if (v.not !== undefined && v.not !== excluded) refused(`--not ${v.not} conflicts with ${task.id}'s recorded model ${recorded} (family ${excluded})`, { error: 'author_family_conflict' });
+      } else if (!excluded && task) {
         const author = await maybeTerminal(task.assignee);
         excluded = author && author.labels['orch'] === owner ? await familyOf(author) : undefined;
       } else if (!excluded) excluded = await familyOf(await snapshot(owner));
@@ -297,11 +300,12 @@ async function start(v: StartFlags): Promise<void> {
 
 const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Read its design with bd show ${bead}, then read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
-type RoundFlags = { readonly target: string; readonly repin: boolean; readonly base?: string };
+type RoundFlags = { readonly target: string; readonly repin: boolean; readonly base?: string; readonly kind?: string; readonly model?: string };
 
 async function round(flags: RoundFlags, subject: string): Promise<void> {
   const target = flags.target;
   if (flags.base !== undefined && !flags.repin) usage('--base requires --repin');
+  if ((flags.kind === undefined) !== (flags.model === undefined)) usage('--kind and --model go together');
   const owner = await requireOrchestrator();
   const id = beadId(subject);
   const initial = await review(id, owner);
@@ -309,16 +313,26 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
   const group = isBeadId(pinnedEpic) ? pinnedEpic : (await activeEpics(owner))[0]?.id;
   const previousKind = initial.bead.metadata['reviewer'];
   await withLocks({ session: owner, ...(group ? { group: { kind: 'epic', id: group } } : {}),
-    ...(previousKind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
+    ...(previousKind === 'agy' || flags.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const prev = await review(id, owner);
     if (prev.bead.status === 'closed') refused('review round is already closed', { error: 'review_round_closed' });
-    if (previousKind === 'agy') {
+    if (previousKind === 'agy' || flags.kind === 'agy') {
       const previous = await maybeTerminal(prev.name);
       if (previous?.state !== 'live') await requireAgyExclusive('agy');
     }
     const scoped = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
-    const kind = str(prev.bead.metadata['reviewer']);
-    const model = field(prev.bead.metadata, 'model_id');
+    const recordedModel = field(prev.bead.metadata, 'model_id');
+    const recordedKind = str(prev.bead.metadata['reviewer']);
+    // A review from before orch recorded models continues only with the caller's explicit choice; orch never picks one.
+    let chosen: Picked | undefined;
+    if (flags.kind !== undefined && flags.model !== undefined) {
+      if (recordedModel && (flags.kind !== recordedKind || flags.model !== recordedModel)) {
+        refused(`${prev.bead.id} records ${recordedKind} ${recordedModel}; a round keeps the reviewer's kind and model`, { error: 'review_model_recorded' });
+      }
+      const excluded = prev.bead.metadata['review_excluded'];
+      if (!isFamily(excluded)) refused(`${prev.bead.id} records no excluded family; start a fresh review`, { error: 'model_family_unknown' });
+      chosen = pick({ kind: flags.kind, model: flags.model, excluded });
+    } else if (isKind(recordedKind) && recordedModel) chosen = { kind: recordedKind, model: recordedModel, family: familyOfModel(recordedModel) };
     if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
     const head = await commit(prev.worktree, target);
     const baseRef = flags.base ?? field(prev.bead.metadata, 'review_base_ref');
@@ -337,8 +351,9 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     }
     const term = await maybeTerminal(prev.name);
     if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
-    // A live reviewer keeps its session; only a relaunch needs the recorded kind and model.
-    if (term?.state !== 'live' && (!isKind(kind) || !model)) refused(`${prev.bead.id} records no reviewer kind and model; start a fresh review with --kind and --model`, { error: 'review_model_missing' });
+    // A live reviewer keeps its session; only a relaunch needs the kind and model.
+    const relaunch = term?.state === 'live' ? undefined
+      : chosen ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --kind <kind> --model <id>`, { error: 'review_model_missing' });
     if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
     if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent ${prev.name} read` });
     const max = (await sessionMode(owner))?.max;
@@ -361,6 +376,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         round: n,
         review_previous: prev.bead.id,
         ...(baseRef ? { review_base_ref: baseRef } : {}),
+        ...(relaunch ? { reviewer: relaunch.kind, model: relaunch.family, model_id: relaunch.model } : {}),
       },
     });
     await update(bead, { claim: true, actor: prev.name });
@@ -369,7 +385,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       await prepareDirenv(prev.repo, prev.worktree);
       if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
       const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
-      const l: Launch = { name: prev.name, cwd: prev.worktree, kind, bead };
+      const l: Launch = { name: prev.name, cwd: prev.worktree, kind: relaunch?.kind ?? recordedKind, bead };
       const prompt = bootstrap(roundPointer(bead, prev.name), design, l);
       let address: TerminalId | undefined;
       if (term?.state === 'live') {
@@ -378,17 +394,18 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         catch (error) { if (error instanceof CommandError) uncertain(`round delivery to ${prev.name} failed: ${error.message}`); throw error; }
         if (await confirm(term.address, l, term) !== 'working') uncertain(`round delivery to ${prev.name} not confirmed`);
         address = term.address;
-      } else if (term) {
+      } else if (term && relaunch) {
         let resumed: ReturnType<typeof resumeOf> | undefined;
         try { resumed = resumeOf(term); }
         catch (error) { if (!(error instanceof CommandError)) throw error; }
         await hc(['rm', term.address]);
-        if (resumed) {
+        if (resumed?.kind === relaunch.kind) {
           await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-          ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, model, max }));
+          ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, model: relaunch.model, max }));
         }
       }
-      if (address === undefined) ({ address } = await launchReviewer(l, owner, { prompt, model, max }));
+      if (address === undefined && relaunch) ({ address } = await launchReviewer(l, owner, { prompt, model: relaunch.model, max }));
+      if (address === undefined) uncertain(`no reviewer terminal for ${prev.name}`);
       await stamp(address, 're-instructed');
       console.log(JSON.stringify({ review: bead, name: prev.name, address, head, from: base }));
     } catch (error) {
@@ -549,9 +566,11 @@ export const routes = buildRouteMap({
           target: requiredFlag('Commit to review next.', 'commit'),
           repin: { kind: 'boolean', default: false, brief: 'Review the full range again after a rewrite.' },
           base: stringFlag('Override the saved base ref when repinning.', 'ref'),
+          kind: stringFlag('Reviewer kind for a review that records none; requires --model.', 'kind'),
+          model: stringFlag('Model ID for a review that records none; requires --kind.', 'id'),
         },
       },
-      docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<review> --target <commit> [--repin [--base <ref>]]') },
+      docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<review> --target <commit> [--repin [--base <ref>]] [--kind <kind> --model <id>]') },
     }),
     findings: buildCommand({
       func: findings,
