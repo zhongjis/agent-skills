@@ -29,7 +29,7 @@ else process.stdout.write(bd(...args));`);
   writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
 const base = execFileSync('git', ['merge-base', 'main', ${JSON.stringify(head)}], {cwd:process.argv[2],encoding:'utf8'}).trim();
 console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0o755 });
-  const review = JSON.parse((await f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
+  const review = JSON.parse((await f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--model', 'gpt-6', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
   await f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('No blockers.')], { HC_TERMINAL_ID: review.address, ORCH_BEAD: review.review, BEADS_ACTOR: review.name });
   assert.match((await f.run(['reviewer', 'findings', review.review])).stdout, /No blockers/);
   await f.run(['reviewer', 'close', review.review]);
@@ -77,7 +77,7 @@ test('offline v3 lifecycle covers local-only task delivery and standalone scoped
       writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
 const base = execFileSync('git', ['merge-base', 'main', ${JSON.stringify(head)}], {cwd:process.argv[2],encoding:'utf8'}).trim();
 console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0o755 });
-      const rev = JSON.parse((await f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
+      const rev = JSON.parse((await f.run(['reviewer', 'start', '--task', bead, '--kind', 'codex', '--model', 'gpt-6', '--not', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
       await f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('Clean local branch.')], { HC_TERMINAL_ID: rev.address, ORCH_BEAD: rev.review, BEADS_ACTOR: rev.name });
       assert.match((await f.run(['reviewer', 'findings', rev.review])).stdout, /Clean local branch/);
       await f.run(['reviewer', 'close', rev.review]);
@@ -95,7 +95,7 @@ console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0
       assert.ok(scopedEpic);
       const scopedEnv = { ORCH_EPIC: scopedEpic };
       const mainHead = f.git(f.repo, 'rev-parse', 'main');
-      const standalone = JSON.parse((await f.runIn(f.repo, ['reviewer', 'start', '--target', mainHead, '--brief-file', f.input('Audit main.'), '--kind', 'codex', '--not', 'claude'], scopedEnv)).stdout);
+      const standalone = JSON.parse((await f.runIn(f.repo, ['reviewer', 'start', '--target', mainHead, '--brief-file', f.input('Audit main.'), '--kind', 'codex', '--model', 'gpt-6', '--not', 'claude'], scopedEnv)).stdout);
       await f.run(['worker', 'report', '--kind', 'done', '--head', mainHead, '--file', f.input('No findings.')], { HC_TERMINAL_ID: standalone.address, ORCH_BEAD: standalone.review, BEADS_ACTOR: standalone.name });
       assert.match((await f.run(['reviewer', 'findings', standalone.review], scopedEnv)).stdout, /No findings/);
       await f.run(['reviewer', 'close', standalone.review], scopedEnv);

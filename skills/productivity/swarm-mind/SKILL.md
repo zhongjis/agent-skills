@@ -28,7 +28,7 @@ Use your harness only if `orch` is not installed or the first operation refuses 
 ## Pick reviewers
 
 - Honor a kind or model the user names. If the backend refuses that choice, explain why and ask before substituting. A same-family review is the user's decision; respect the backend's eligibility checks.
-- **On `orch`:** the CLI owns the pick order. Use `orch agent models [kind]` and `orch agent self info`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
+- **On `orch`:** you pick the kind and model; `orch` only refuses the author's family. Use `orch agent models <kind>` and `orch agent self info`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
 - **Harness fallback:** exclude the author's family (the caller's for a consult): `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`. Prefer Claude, Codex, Pi, Agy in that order, with Agy first for a visual review, and skip models whose eligibility you cannot establish.
 - Skip kinds with a quota or outage seen this session and, when using several reviewers, families already picked. If none are eligible, ask the user; if some are eligible but fewer than requested, use those and report the shortfall.
 

@@ -88,10 +88,6 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
         argv: args.slice(args.indexOf('--') + 1), turn: ['start-turn', 'idle', ...['trust', 'other-trust', 'hook', 'blocked']].includes(fault ?? '') ? 0 : 1,
         status: { state: blocked ? 'blocked' : ['idle', 'start-turn'].includes(fault ?? '') ? 'idle' : 'working' }, screen: '',
       };
-      if ((t.name.startsWith('r-pi-') || labels['orch-consult']) && t.argv.includes('pi') && !t.argv.some((arg) => arg.includes('Load the orchestrate-worker'))) {
-        t.status.state = 'idle'; t.turn = 0;
-        if (fault !== 'no-model-label') t.labels['model'] = t.argv.includes('--model') ? val('--model') : env['AGENT_PI_DEFAULT'] ?? 'openai/gpt-6';
-      }
       state.push(t); save();
       return fault === 'after-launch' ? fail('lost launch response') : print({ address });
     }

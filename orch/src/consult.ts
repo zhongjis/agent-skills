@@ -10,13 +10,13 @@ import { git, present, sourceCheckout } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { confirm, familyOf, refused, requireAgyExclusive, slot } from './launch.ts';
-import { fixedFamily, isFamily, isKind } from './models.ts';
+import { isFamily, isKind } from './models.ts';
 import type { Family, Kind } from './models.ts';
 import { launchReviewer, pick } from './reviewer.ts';
 import { closeBrowser, removeTerm } from './resources.ts';
 import { bounded, duration, follow } from './watch.ts';
 
-const consultName = /^c-(claude|codex|pi|agy)(?:-[1-9]\d*)?$/;
+const consultName = /^c-(claude|codex|pi|agy|copilot)(?:-[1-9]\d*)?$/;
 const consultRoot = () => resolve(stateDir(), 'consults');
 const dirOf = (owner: TerminalId, name: string) => join(consultRoot(), name, sha256(owner));
 const answerPath = (dir: string, question: number) => join(dir, `answer-${question}.md`);
@@ -74,12 +74,13 @@ async function consultant(name: string, owner: TerminalId, signal?: AbortSignal)
 const frame = (record: Consult, answer: string, brief: string) =>
   `Consult on pinned commit ${record.head} in ${record.checkout}. Uncommitted caller work is not visible. Change no tracked files and post nothing. Use only read-only orch commands. Write the whole answer to ${answer}, then end your turn.\n\n${brief}`;
 
-type StartFlags = { readonly json: boolean; readonly briefFile: string; readonly not?: string; readonly kind?: string; readonly model?: string; readonly at?: string };
+type StartFlags = { readonly json: boolean; readonly briefFile: string; readonly kind: string; readonly model: string; readonly not?: string; readonly at?: string };
 
 async function start(flags: StartFlags): Promise<void> {
   const owner = await requireOrchestrator();
   const brief = (await readTextFlag('brief', undefined, flags.briefFile))?.trim() || usage('consult start requires a non-empty --brief-file');
   if (flags.not !== undefined && !isFamily(flags.not)) usage('--not takes claude, gpt or gemini');
+  if (!isKind(flags.kind)) usage(`unknown agent kind ${flags.kind}`);
   const excluded = flags.not ?? await familyOf(await snapshot(owner));
   if (!isFamily(excluded)) refused('cannot read the caller family; pass --not <family>', { error: 'model_family_unknown' });
   const cwd = process.cwd(), ref = flags.at ?? 'HEAD';
@@ -91,8 +92,8 @@ async function start(flags: StartFlags): Promise<void> {
     if (error instanceof CommandError) refused(`consult needs a Git repository and a valid commit (${ref}): ${error.message}`, { error: 'invalid_consult_checkout' });
     throw error;
   }
-  await withLocks({ session: owner, ...(flags.kind === undefined || flags.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
-    const chosen = await pick({ ...flags, excluded, visual: false, role: 'consultant' });
+  await withLocks({ session: owner, ...(flags.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
+    const chosen = pick({ kind: flags.kind, model: flags.model, excluded });
     await requireAgyExclusive(chosen.kind);
     await slot(owner, undefined, { max: process.env['ORCH_MAX'] });
     const names = new Set((await fleet()).map(term => term.name));
@@ -113,15 +114,13 @@ async function start(flags: StartFlags): Promise<void> {
     await mkdir(state, { mode: 0o700 });
     const dir = await realpath(state);
     const checkout = join(dir, 'checkout');
-    const record: Consult = { kind: chosen.kind, family: fixedFamily(chosen.kind) ?? '', model: chosen.model ?? '', head, checkout, repo, question: 1 };
+    const record: Consult = { kind: chosen.kind, family: chosen.family, model: chosen.model, head, checkout, repo, question: 1 };
     const answer = answerPath(state, record.question);
     await saveConsult(dir, record);
     try {
       await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', checkout, head], { cwd: repo });
       await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
-        prompt: frame(record, answer, brief), excluded, max: process.env['ORCH_MAX'],
-        ...(chosen.model === undefined ? {} : { model: chosen.model }),
-        saveModel: actual => saveConsult(dir, { ...record, model: actual.id, family: actual.family }),
+        prompt: frame(record, answer, brief), model: chosen.model, max: process.env['ORCH_MAX'],
       });
     } catch (error) {
       if (error instanceof SyntaxError) uncertain(`cannot confirm launch of ${name}: ${error.message}`);
@@ -287,10 +286,11 @@ export const routes = buildRouteMap({
   routes: {
     start: buildCommand({ func: start, parameters: { flags: {
       briefFile: requiredFlag('Read the brief from a file or stdin (-).', 'path|-'),
+      kind: requiredFlag('Agent kind.', 'kind'),
+      model: requiredFlag('Model ID for that kind; list them with orch agent models <kind>.', 'id'),
       not: stringFlag('Exclude this model family (default: caller family).', 'family'),
-      kind: stringFlag('Select an agent kind.', 'kind'), model: stringFlag('Select a model for the given kind.', 'id'),
       at: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'), json: jsonFlag,
-    } }, docs: { brief: 'Pin a checkout and launch a consultant.', ...usageLine('--brief-file <path|-> [--not <family>] [--kind <kind>] [--model <id>] [--at <commit-ish>] [--json]') } }),
+    } }, docs: { brief: 'Pin a checkout and launch a consultant.', ...usageLine('--brief-file <path|-> --kind <kind> --model <id> [--not <family>] [--at <commit-ish>] [--json]') } }),
     wait: buildCommand({ func: wait, parameters: { positional: subject, flags: { timeout: stringFlag('Return pending after this duration.', 'dur'), json: jsonFlag } },
       docs: { brief: 'Wait for the current answer.', ...usageLine('<name> [--timeout <dur>] [--json]') } }),
     ask: buildCommand({ func: ask, parameters: { positional: subject, flags: {

@@ -13,7 +13,7 @@ test('a guarded cross-verb launch permits only one agy without claiming the lose
   const env = { ...f.env, AGENT_FIXTURE_DIR: f.dir, ORCH_EPIC: f.epic };
   const [worker, reviewer] = await Promise.all([
     f.concurrent(['worker', 'start', task, '--base', 'main', '--kind', 'agy'], env),
-    f.concurrent(['reviewer', 'start', '--task', f.task, '--kind', 'agy'], env),
+    f.concurrent(['reviewer', 'start', '--task', f.task, '--kind', 'agy', '--model', 'gemini-3-pro'], env),
   ]);
   assert.deepEqual([worker, reviewer].toSorted(), [0, 1]);
   assert.equal(f.calls('run').length, 1);

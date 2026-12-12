@@ -1,48 +1,92 @@
 import { buildCommand } from '@stricli/core';
-import { executable, run, usage } from './exec.ts';
+import { CommandError, executable, run, usage } from './exec.ts';
 import { usageLine } from './flags.ts';
 
 export type Family = 'claude' | 'gpt' | 'gemini';
 export const kinds = ['pi', 'claude', 'codex', 'agy', 'copilot'] as const;
 export type Kind = (typeof kinds)[number];
 const families: readonly Family[] = ['claude', 'gpt', 'gemini'];
-const fixed = { claude: 'claude', codex: 'gpt', agy: 'gemini' } as const;
 const excludedProviders = new Set(['opencode', 'opencode-go', 'llama-swap']);
 
 export function isFamily(value: unknown): value is Family { return families.some((family) => family === value); }
 export function isKind(value: unknown): value is Kind { return kinds.some((kind) => kind === value); }
-export function fixedFamily(kind: string): Family | undefined {
-  if (kind === 'claude' || kind === 'codex' || kind === 'agy') return fixed[kind];
-}
 
 export function familyOfModel(model: string): Family {
   const [provider = '', id = model] = model.toLowerCase().split(/\/(.*)/);
   return id.includes('gpt') ? 'gpt' : id.includes('gemini') || provider.startsWith('google') ? 'gemini' : 'claude';
 }
 
-export async function piModels() {
-  return (await run('pi', ['--list-models'])).split('\n').flatMap((row) => {
-    const [provider, model] = row.trim().split(/\s+/);
-    if (!provider || !model || provider === 'provider' || excludedProviders.has(provider)) return [];
-    const id = `${provider}/${model}`;
-    return [{ id, family: familyOfModel(id) }];
-  });
-}
+/** The launch flag that selects a model, per agent kind. */
+export const modelFlag = (kind: string) => kind === 'codex' ? '-m' : '--model';
 
-async function modelInfo(kind: Kind) {
+type Model = { readonly id: string; readonly family: Family; readonly name?: string };
+type Models = { readonly kind: Kind; readonly installed: boolean; readonly listable: boolean; readonly models: readonly Model[]; readonly hint?: string };
+
+const model = (id: string, name?: string): Model => ({ id, family: familyOfModel(id), ...(name ? { name } : {}) });
+const interactive = (kind: Kind, alias = '') =>
+  `${kind} has no model list command: open ${kind} and run /model to see its models, then pass the model ID${alias} with --model`;
+
+/** Each listable kind's own non-interactive command and parser; a parser returns undefined when the output does not parse. */
+const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[]; readonly parse: (out: string) => readonly Model[] | undefined; readonly hint: string }>>> = {
+  pi: {
+    args: ['--list-models'],
+    parse: (out) => out.split('\n').flatMap((row) => {
+      const [provider, id] = row.trim().split(/\s+/);
+      return !provider || !id || provider === 'provider' || excludedProviders.has(provider) ? [] : [model(`${provider}/${id}`)];
+    }),
+    hint: 'pi --list-models failed: open pi and run /model to see its models, then pass the provider/model ID with --model',
+  },
+  codex: {
+    args: ['debug', 'models'],
+    parse: (out) => {
+      let parsed: unknown;
+      try { parsed = JSON.parse(out); } catch { return undefined; }
+      const rows: unknown = typeof parsed === 'object' && parsed !== null && 'models' in parsed ? parsed.models : undefined;
+      if (!Array.isArray(rows)) return undefined;
+      return rows.flatMap((row: unknown) => typeof row === 'object' && row !== null && 'slug' in row && typeof row.slug === 'string'
+        && 'visibility' in row && row.visibility === 'list'
+        ? [model(row.slug, 'display_name' in row && typeof row.display_name === 'string' ? row.display_name : undefined)] : []);
+    },
+    hint: 'codex debug models (experimental) failed or returned unreadable output: open codex and run /model to see its models, then pass the model ID with --model',
+  },
+  agy: {
+    args: ['models'],
+    // Signed in, one model per line: `<id> <friendly name>`; skip blank lines and the progress line.
+    parse: (out) => {
+      const found = out.split('\n').flatMap((row) => {
+        const line = row.trim();
+        if (!line || /^Fetching available models/.test(line)) return [];
+        const [, id = '', name = ''] = /^(\S+)\s*(.*)$/.exec(line) ?? [];
+        return /^[A-Za-z0-9][\w.:/-]*$/.test(id) ? [model(id, name.trim())] : [];
+      });
+      return found.length ? found : undefined;
+    },
+    hint: 'agy models failed (it needs a sign-in): launch agy to sign in, then use /model to see its models and pass the model ID with --model',
+  },
+};
+
+export async function listModels(kind: Kind): Promise<Models> {
   const installed = executable(kind);
-  if (kind === 'copilot') return { kind, family: 'any', defaultFamily: 'unknown', modelLabelSupported: false, installed, models: [] };
-  if (kind === 'pi') return { kind, family: 'any', defaultFamily: 'unknown', modelLabelSupported: true, installed, models: installed ? await piModels() : [] };
-  return { kind, family: fixed[kind], defaultFamily: fixed[kind], installed, models: [] };
+  if (!installed) return { kind, installed, listable: false, models: [], hint: `${kind} is not installed on PATH` };
+  const lister = listers[kind];
+  if (!lister) return { kind, installed, listable: false, models: [], hint: interactive(kind, kind === 'claude' ? ' or a documented alias' : '') };
+  let out: string;
+  try { out = await run(kind, lister.args); }
+  catch (error) {
+    if (error instanceof CommandError) return { kind, installed, listable: false, models: [], hint: lister.hint };
+    throw error;
+  }
+  const models = lister.parse(out);
+  return models ? { kind, installed, listable: true, models } : { kind, installed, listable: false, models: [], hint: lister.hint };
 }
 
-async function listModels(_flags: Record<never, never>, kind?: string): Promise<void> {
+async function modelsCommand(_flags: Record<never, never>, kind?: string): Promise<void> {
   if (kind !== undefined && !isKind(kind)) usage('usage: orch agent models [kind]');
-  console.log(JSON.stringify(kind === undefined ? await Promise.all(kinds.map(modelInfo)) : await modelInfo(kind)));
+  console.log(JSON.stringify(kind === undefined ? await Promise.all(kinds.map(listModels)) : await listModels(kind)));
 }
 
 export const models = buildCommand({
-  func: listModels,
+  func: modelsCommand,
   parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'kind', brief: 'Agent kind (default = all kinds).', parse: String, optional: true }] } },
-  docs: { brief: 'List agent models.', ...usageLine('[<kind>]') },
+  docs: { brief: 'List the models each agent kind can start with.', ...usageLine('[<kind>]') },
 });

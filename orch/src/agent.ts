@@ -79,17 +79,11 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
     if (ack !== undefined && !hasReport(await comments(bead), ack)) refused('--ack must identify a report on the current bead', { error: 'ack_report_mismatch' });
     const current = await show(bead);
     const kind = kindOf(term);
-    if (name.startsWith('r-') && (kind === 'pi' || kind === 'copilot')) {
-      if (term.state !== 'live' || current.metadata['model_verified'] !== true || term.labels['model'] !== current.metadata['model_id']) {
-        refuseReviewerModel(kind);
-      }
-    }
     const { design } = current;
     const fresh = Boolean(flags.newContext) || term.state === 'finished';
     const message = fresh ? `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, then: ${note(bead, name)}` : note(bead, name);
     if (term.state === 'finished') {
       const resumed = resumeOf(term);
-      refuseUnverifiedReviewerResume(name, resumed.kind);
       if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry steer', { error: 'resume_program_changed' });
       const l: Launch = { name, cwd: await realpath(term.cwd), kind: resumed.kind, bead, session: resumed.session };
       await launchGuards(l, owner);
@@ -179,7 +173,6 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
     if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog`,
       { error: 'agent_blocked', next: `orch agent ${term.name} read` });
     const kind = kindOf(term);
-    if (verb !== 'compact') refuseUnverifiedReviewerResume(term.name, kind);
     if (kind !== 'pi' && kind !== 'claude') refused(`no verified ${verb} flow for ${kind || 'this agent kind'}`, { error: 'context_flow_unverified' });
     const before = await screen(term.address);
     if (!before.length || compacting(before)) refused(`${term.name} has no readable, settled screen`, { error: 'screen_not_settled' });
@@ -269,15 +262,12 @@ async function revive(target: string): Promise<void> {
     const saved = value(key);
     if (saved !== undefined) process.env[key] = saved;
   }
-  const anchorKind = resumeOf(anchor).kind;
-  refuseUnverifiedReviewerResume(anchor.name, anchorKind);
-  const agy = anchorKind === 'agy';
+  const agy = resumeOf(anchor).kind === 'agy';
   const [epic] = await activeEpics(owner);
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
     const old = await snapshot(target);
     if (old.state !== 'finished') refused('terminal is still running', { error: 'terminal_still_running' });
     const resumed = resumeOf(old);
-    refuseUnverifiedReviewerResume(old.name, resumed.kind);
     if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry revive', { error: 'resume_program_changed' });
     const name = agentName(old.name), cwd = await realpath(old.cwd), savedPath = value('PATH');
     await launchGuards({ name, cwd, kind: resumed.kind, bead, session: resumed.session, program: resumed.program, ...(savedPath === undefined ? {} : { savedPath }) }, owner);
@@ -291,15 +281,6 @@ async function revive(target: string): Promise<void> {
     await hc(['rm', old.address]);
     console.log(JSON.stringify({ address: next }));
   });
-}
-
-function refuseUnverifiedReviewerResume(name: string, kind: string): void {
-  if (name.startsWith('r-') && (kind === 'pi' || kind === 'copilot')) refuseReviewerModel(kind);
-}
-
-function refuseReviewerModel(kind: 'pi' | 'copilot'): never {
-  return refused(kind === 'pi' ? 'model_unverified: use orch reviewer round to verify the reviewer'
-    : 'model_unverified: Copilot reviewers are unsupported; choose an eligible reviewer');
 }
 
 const subject = { kind: 'tuple', parameters: [{ placeholder: 'name', brief: 'Agent name or terminal address.', parse: String }] } as const;

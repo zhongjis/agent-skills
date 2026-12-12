@@ -45,6 +45,26 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
 });
 
+test('worker start launches with --model and records the kind and model on the task', async () => {
+  const ctx = testContext();
+  const f = setup(ctx);
+  const out = JSON.parse((await f.start(['--kind', 'copilot', '--model', 'gpt-6'])).stdout);
+  const child = f.state().find(({ address }) => address === out.address);
+  assert.deepEqual(child?.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
+  const bead = f.show(f.task);
+  assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['copilot', 'gpt-6']);
+});
+
+test('worker start without --model records the kind only', async () => {
+  const ctx = testContext();
+  const f = setup(ctx);
+  f.bd(['update', f.task, '--set-metadata', 'model_id=stale']);
+  const out = JSON.parse((await f.start()).stdout);
+  assert.equal(f.state().find(({ address }) => address === out.address)?.argv.includes('--model'), false);
+  const bead = f.show(f.task);
+  assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['pi', undefined]);
+});
+
 test('worker resume preserves the dispatch pin after source HEAD moves', async () => {
   const ctx = testContext();
   const f = setup(ctx);

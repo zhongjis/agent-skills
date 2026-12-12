@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'bun:test';
 import { agentHarness, caller } from '../fixtures/agent.ts';
@@ -16,7 +16,8 @@ function setup() {
   f.interceptBd((args, next) => { bdCalls++; return next(args); });
   const run = (args: readonly string[], env: NodeJS.ProcessEnv = {}, status = 0) =>
     f.runIn(f.repo, ['consult', ...args], { HC_TERMINAL_ID: author.address, ...env }, status);
-  const attempt = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => run(['start', '--brief-file', file, ...flags], env, status);
+  const attempt = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) =>
+    run(['start', '--brief-file', file, ...(flags.includes('--kind') ? [] : ['--kind', 'codex', '--model', 'gpt-6']), ...flags], env, status);
   const start = async (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}) => {
     const out = await attempt(flags, env);
     const [, name, answer, head] = /^name=(\S+) answer=(.+) head=([a-f\d]+)\n$/.exec(out.stdout) ?? [];
@@ -49,33 +50,30 @@ test('consult starts a pinned detached checkout in the next family without beads
   assert.equal(f.bdCalls(), 0);
 });
 
-test('consult verifies the explicit Pi model before delivery and records it without beads', async () => {
+test('consult starts Pi with --model and its brief in one launch and records the model without beads', async () => {
   const f = setup();
   const { answer, term } = await f.start(['--kind', 'pi', '--model', 'openai/gpt-6']);
-  assert.equal(term.labels['model'], 'openai/gpt-6');
-  assert.equal(term.argv.at(-1), 'openai/gpt-6');
+  assert.deepEqual(term.argv.slice(-4, -1), ['pi', '--model', 'openai/gpt-6']);
+  assert.match(term.argv.at(-1) ?? '', /^Consult on pinned commit /);
+  assert.equal(f.calls('send').length, 0);
   const row = JSON.parse(readFileSync(join(dirname(answer), 'consult.json'), 'utf8'));
-  assert.deepEqual([row.model, row.family], ['openai/gpt-6', 'gpt']);
+  assert.deepEqual([row.kind, row.model, row.family], ['pi', 'openai/gpt-6', 'gpt']);
   assert.equal(f.bdCalls(), 0);
 });
 
-test('consult replaces an excluded Pi default before delivering its brief', async () => {
+test('consult requires a kind and model, refuses the caller family and starts Copilot', async () => {
   const f = setup();
-  const { term } = await f.start(['--kind', 'pi'], { AGENT_PI_DEFAULT: 'anthropic/claude-x' });
-  assert.equal(term.labels['model'], 'openai/gpt-6');
-  assert.deepEqual(f.state().filter(entry => entry.name === term.name).map(entry => entry.address), [term.address]);
-});
-
-test('consult refuses invalid model selection, the caller family, and unverified Copilot', async () => {
-  const f = setup();
-  for (const [flags, status, why] of [
-    [['--model', 'gpt-6'], 2, /--model requires --kind/],
-    [['--kind', 'claude'], 1, /same_family/],
-    [['--kind', 'pi', '--model', 'anthropic/claude-x'], 1, /same_family/],
-    [['--kind', 'copilot'], 1, /model_unverified/],
-  ] as const) assert.match((await f.attempt(flags, {}, status)).stderr, why);
+  for (const flags of [['--kind', 'codex'], ['--model', 'gpt-6']]) {
+    assert.match((await f.run(['start', '--brief-file', f.file, ...flags], {}, 2)).stderr, /\nrun: orch consult start --help\n$/);
+  }
+  for (const flags of [['--kind', 'claude', '--model', 'opus'], ['--kind', 'pi', '--model', 'anthropic/claude-x'], ['--kind', 'copilot', '--model', 'claude-sonnet-5.5']]) {
+    assert.match((await f.attempt(flags, {}, 1)).stderr, /^error=same_family /);
+  }
   assert.match((await f.attempt([], { HC_TERMINAL_ID: caller }, 1)).stderr, /pass --not/);
-  assert.equal((await f.start(['--not', 'gpt'], { HC_TERMINAL_ID: caller })).name, 'c-claude');
+  const copilot = await f.start(['--kind', 'copilot', '--model', 'gpt-6']);
+  assert.equal(copilot.name, 'c-copilot');
+  assert.deepEqual(copilot.term.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
+  assert.equal((await f.start(['--not', 'gpt', '--kind', 'claude', '--model', 'opus'], { HC_TERMINAL_ID: caller })).name, 'c-claude');
 });
 
 test('consult start refuses dispatched callers, unsupported hosts and non-Git cwd', async () => {
@@ -85,16 +83,16 @@ test('consult start refuses dispatched callers, unsupported hosts and non-Git cw
   assert.match((await f.attempt([], { HC_TERMINAL_ID: worker.address }, 1)).stderr, /role_denied/);
   assert.match((await f.attempt([], { HC_TERMINAL_ID: '' }, 1)).stderr, /no supported orchestration host/);
   assert.match((await f.attempt([], { T3_MCP_URL: 'fixture' }, 1)).stderr, /T3 Code/);
-  assert.match((await f.runIn(f.dir, ['consult', 'start', '--brief-file', f.file], { HC_TERMINAL_ID: f.author.address }, 1)).stderr, /^error=invalid_consult_checkout message="consult needs a Git repository/);
+  assert.match((await f.runIn(f.dir, ['consult', 'start', '--brief-file', f.file, '--kind', 'codex', '--model', 'gpt-6'], { HC_TERMINAL_ID: f.author.address }, 1)).stderr, /^error=invalid_consult_checkout message="consult needs a Git repository/);
   assert.equal(f.bdCalls(), 0);
 });
 
 test('consult missing program rolls back and an uncertain launch keeps the checkout', async () => {
   const f = setup();
   const before = f.worktrees();
-  assert.match((await f.attempt(['--kind', 'codex'], { AGENT_FAULT: 'missing-program' }, 7)).stderr, /not_installed/);
+  assert.match((await f.attempt([], { AGENT_FAULT: 'missing-program' }, 7)).stderr, /not_installed/);
   assert.equal(f.worktrees(), before);
-  assert.match((await f.attempt(['--kind', 'codex'], { AGENT_FAULT: 'after-launch' }, 3)).stderr, /uncertain/);
+  assert.match((await f.attempt([], { AGENT_FAULT: 'after-launch' }, 3)).stderr, /uncertain/);
   const retained = f.state().find(entry => entry.name === 'c-codex');
   assert.ok(retained && f.worktrees().includes(retained.cwd));
   assert.equal(f.bdCalls(), 0);
@@ -118,22 +116,14 @@ test('consult does not reuse the name of a gone consultant owned by another call
   assert.deepEqual(rows.map((row: { readonly name: string }) => row.name), [next.name]);
 });
 
-test('consult shares Agy exclusivity with other terminals including automatic pick', async () => {
+test('consult shares Agy exclusivity with other terminals', async () => {
   const f = setup();
+  const agy = ['--kind', 'agy', '--model', 'gemini-3-pro'];
   const running = f.terminal('w-other-agy', '', { status: { state: 'idle', app: 'agy' } });
   f.save(f.author, running);
-  assert.match((await f.attempt(['--kind', 'agy'], {}, 1)).stderr, /agy_busy/);
-  for (const kind of ['codex', 'pi']) {
-    f.tools.delete(kind);
-    unlinkSync(join(f.bin, kind));
-  }
-  const git = Bun.which('git');
-  assert.ok(git, 'git on PATH');
-  if (!existsSync(join(f.bin, 'git'))) symlinkSync(git, join(f.bin, 'git'));
-  const isolatedPath = `${f.bin}:/usr/bin:/bin`;
-  assert.match((await f.attempt([], { PATH: isolatedPath }, 1)).stderr, /no installed consultant/);
+  assert.match((await f.attempt(agy, {}, 1)).stderr, /agy_busy/);
   f.save(f.author);
-  assert.equal((await f.start([], { PATH: isolatedPath })).name, 'c-agy');
+  assert.equal((await f.start(agy)).name, 'c-agy');
 });
 
 test('consult wait wakes from a host event and prints the non-empty answer path', async () => {
@@ -183,7 +173,7 @@ test('consult wait and ask refuse idle without an answer, blocked, and gone', as
 
 test('consult wait times out pending and ask refuses working, background and compacting agents', async () => {
   const f = setup();
-  const { name, term, answer } = await f.start(['--kind', 'pi']);
+  const { name, term, answer } = await f.start(['--kind', 'pi', '--model', 'openai/gpt-6']);
   writeFileSync(answer, 'Answer already on disk');
   for (const state of [term, { ...term, status: { state: 'idle' }, labels: { ...term.labels, bg: '1' } },
     { ...term, status: { state: 'idle' }, screen: 'Compacting context...' }]) {
@@ -206,7 +196,7 @@ test('consult ask allocates the next answer path without replacing earlier answe
   const { name, term, answer } = await f.start();
   writeFileSync(answer, 'First answer');
   f.save(f.author, { ...term, status: { state: 'idle', app: 'codex' } });
-  const { name: busyName } = await f.start(['--kind', 'agy']);
+  const { name: busyName } = await f.start(['--kind', 'agy', '--model', 'gemini-3-pro']);
   const asks = ['ask', name, '--file', f.file];
   assert.match((await f.run(asks, { ORCH_MAX: '1' }, 4)).stderr, new RegExp(busyName));
   const next = (await f.run(asks)).stdout.trim();
@@ -281,5 +271,5 @@ test('a working consultant consumes a slot for worker and reviewer start', async
   const task = f.create('w-existing');
   const env = { ORCH_MAX: '1' };
   assert.match((await f.runIn(f.repo, ['worker', 'start', task], env, 4)).stderr, /c-codex/);
-  assert.match((await f.runIn(f.repo, ['reviewer', 'start', '--target', 'HEAD', '--brief-file', f.file, '--not', 'claude'], env, 4)).stderr, /c-codex/);
+  assert.match((await f.runIn(f.repo, ['reviewer', 'start', '--target', 'HEAD', '--brief-file', f.file, '--not', 'claude', '--kind', 'codex', '--model', 'gpt-6'], env, 4)).stderr, /c-codex/);
 });

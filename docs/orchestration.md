@@ -13,7 +13,7 @@ Open [`diagrams/orchestration-flow.html`](diagrams/orchestration-flow.html) for 
 | [`orchestrate-mode`](../skills/productivity/orchestrate-mode/SKILL.md) | Skill, user-invoked (`/orchestrate-mode`) | Delivering agreed tasks: intake, dispatch, supervision, review, merge, settlement, and the briefs you read |
 | [`swarm-mind`](../skills/productivity/swarm-mind/SKILL.md) | Skill, user- or model-invoked | Second opinions from another model family: code and plan reviews, and open-question consults |
 | [`orchestrate-worker`](../skills/productivity/orchestrate-worker/SKILL.md) | Skill, loaded by dispatched agents | The standing contract for every worker (`w-`) and reviewer (`r-`) |
-| [`orch`](../orch/AGENTS.md) | CLI (`orch --skill` prints its guide) | Host mechanics: terminals, Git worktrees, beads, model picking, guards and exit codes |
+| [`orch`](../orch/AGENTS.md) | CLI (`orch --skill` prints its guide) | Host mechanics: terminals, Git worktrees, beads, model discovery, guards and exit codes |
 | [beads (`bd`)](https://github.com/steveyegge/beads) | Local issue database | The system of record: session epics, task beads, review beads, report and event comments |
 | Herdr (`hc`) | Terminal host | Hidden agent terminals; only `orch` talks to it ([ADR 0001](adr/0001-orch-thin-host-wrapper.md)) |
 

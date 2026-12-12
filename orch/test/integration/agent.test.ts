@@ -22,16 +22,50 @@ function setup(ctx: Context, name = 'w-agent', app = 'pi') {
   return { ...f, name, bead, term, fast: fastClock(f) };
 }
 
-test('agent models filters Pi providers and identifies missing Copilot verification', async () => {
+test('agent models lists each kind through its own command or names /model', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  f.tools.delete('pi');
-  writeFileSync(join(f.bin, 'pi'), `#!${process.execPath}\nif (process.argv[2] !== '--list-models') process.exit(2);\nconsole.log('provider model context\\nfixture gpt-mini 16K\\ngoogle-vertex flash 32K\\nopencode sonnet 16K\\nopencode-go fast 16K\\nllama-swap local 16K');`, { mode: 0o755 });
-  const pi = JSON.parse((await f.run(['agent', 'models', 'pi'])).stdout);
-  assert.equal(pi.defaultFamily, 'unknown');
-  assert.deepEqual(pi.models, [{ id: 'fixture/gpt-mini', family: 'gpt' }, { id: 'google-vertex/flash', family: 'gemini' }]);
-  const copilot = JSON.parse((await f.run(['agent', 'models', 'copilot'])).stdout);
-  assert.equal(copilot.modelLabelSupported, false);
+  const fake = (kind: string, script: string) => {
+    f.tools.delete(kind);
+    writeFileSync(join(f.bin, kind), `#!${process.execPath}\n${script}`, { mode: 0o755 });
+  };
+  const models = async (kind: string) => JSON.parse((await f.run(['agent', 'models', kind])).stdout);
+  fake('pi', `if (process.argv[2] !== '--list-models') process.exit(2);\nconsole.log('provider model context\\nfixture gpt-mini 16K\\ngoogle-vertex flash 32K\\nopencode sonnet 16K\\nopencode-go fast 16K\\nllama-swap local 16K');`);
+  assert.deepEqual(await models('pi'), { kind: 'pi', installed: true, listable: true,
+    models: [{ id: 'fixture/gpt-mini', family: 'gpt' }, { id: 'google-vertex/flash', family: 'gemini' }] });
+
+  const codex = JSON.stringify({ models: [
+    { slug: 'gpt-6', display_name: 'gpt-6', visibility: 'list', supported_in_api: true },
+    { slug: 'gpt-6-mini', display_name: 'gpt-6-mini', visibility: 'list', supported_in_api: true },
+    { slug: 'gpt-internal', display_name: 'internal', visibility: 'hide', supported_in_api: false },
+  ] });
+  fake('codex', `if (process.argv.slice(2).join(' ') !== 'debug models') process.exit(2);\nconsole.log(${JSON.stringify(codex)});`);
+  assert.deepEqual(await models('codex'), { kind: 'codex', installed: true, listable: true,
+    models: [{ id: 'gpt-6', family: 'gpt', name: 'gpt-6' }, { id: 'gpt-6-mini', family: 'gpt', name: 'gpt-6-mini' }] });
+  fake('codex', "console.log('not json');");
+  const broken = await models('codex');
+  assert.deepEqual([broken.listable, broken.models], [false, []]);
+  assert.match(broken.hint, /\/model/);
+
+  fake('agy', `if (process.argv[2] !== 'models') process.exit(2);\nconsole.log('Fetching available models...\\n\\ngemini-4-neon-high Gemini 4 Neon (High)\\ngemini-4-neon-xhigh Gemini 4 Neon (XHigh)\\n');`);
+  assert.deepEqual(await models('agy'), { kind: 'agy', installed: true, listable: true, models: [
+    { id: 'gemini-4-neon-high', family: 'gemini', name: 'Gemini 4 Neon (High)' },
+    { id: 'gemini-4-neon-xhigh', family: 'gemini', name: 'Gemini 4 Neon (XHigh)' },
+  ] });
+  fake('agy', "console.log('Fetching available models...');");
+  assert.equal((await models('agy')).listable, false);
+  fake('agy', "console.error('Error: Please sign in to view available models. Launch the CLI without arguments to sign in.');process.exit(1);");
+  const signedOut = await models('agy');
+  assert.deepEqual([signedOut.listable, signedOut.models], [false, []]);
+  assert.match(signedOut.hint, /sign in.*\/model/);
+
+  for (const kind of ['claude', 'copilot']) {
+    const row = await models(kind);
+    assert.deepEqual([row.kind, row.installed, row.listable, row.models], [kind, true, false, []]);
+    assert.match(row.hint, new RegExp(`open ${kind} and run /model`));
+  }
+  const all = JSON.parse((await f.run(['agent', 'models'])).stdout);
+  assert.deepEqual(all.map((row: { readonly kind: string }) => row.kind), ['pi', 'claude', 'codex', 'agy', 'copilot']);
 });
 
 test('agent info reports kind, model family, status, turn, bead and worktree', async () => {
@@ -155,15 +189,6 @@ test('reviving steer leaves its report pending when old-terminal removal fails',
   assert.equal(f.history(f.bead).some(({ text }) => text.startsWith('event=acked')), false);
 });
 
-test('generic revival refuses a Pi reviewer before launching with stale model proof', async () => {
-  const ctx = testContext();
-  const f = setup(ctx, 'r-test');
-  f.save({ ...f.term, argv: ['env', `ORCH_BEAD=${f.bead}`, 'sh'], status: { state: 'idle', app: 'shell' }, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
-  assert.match((await f.run(['agent', f.term.address, 'revive'], {}, 1)).stderr, /model_unverified/);
-  assert.match((await f.run(['agent', f.name, 'steer', '--file', f.input('work')], {}, 1)).stderr, /model_unverified/);
-  assert.equal(f.calls('run').length, 0);
-});
-
 test('steer refuses an instruction that starts with a slash before recording it', async () => {
   const ctx = testContext();
   const f = setup(ctx);
@@ -255,20 +280,6 @@ test('Pi background work blocks compact, new, and handoff changes', async () => 
     assert.match((await f.run(['agent', f.name, ...verb], {}, 1)).stderr, /interrupt first/);
   }
   assert.equal(f.calls('keys').length, 0);
-});
-
-test('Pi and Copilot reviewers refuse new and handoff before touching the terminal', async () => {
-  const ctx = testContext();
-  const f = setup(ctx, 'r-context');
-  for (const app of ['pi', 'copilot']) {
-    f.save({ ...f.term, argv: ['env', app], status: { state: 'idle', app } });
-    for (const verb of [['new'], ['new', '--handoff-file', f.input('next')]]) {
-      assert.match((await f.run(['agent', f.name, ...verb], {}, 1)).stderr, app === 'pi'
-        ? /error=model_unverified message=".*orch reviewer round/ : /error=model_unverified message=".*Copilot reviewers are unsupported/);
-    }
-  }
-  assert.equal(f.calls('keys').length, 0);
-  assert.equal(f.history(f.bead).length, 0);
 });
 
 test('an unconfirmed compaction exits 3', async () => {

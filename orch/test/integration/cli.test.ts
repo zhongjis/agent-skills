@@ -223,7 +223,6 @@ test('CLI reviewer start rejects repeated --not', async () => {
 });
 
 for (const [verb, args, flag] of [
-  ['start', ['--task', 'task-1'], 'visual'],
   ['round', ['review-1', '--target', 'HEAD'], 'repin'],
 ] as const) {
   test(`CLI reviewer ${verb} rejects repeated --${flag}`, async () => {

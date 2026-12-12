@@ -13,6 +13,7 @@ import { parseEvent } from './events.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
 import type { Launch } from './launch.ts';
+import { modelFlag } from './models.ts';
 
 // orch worker start|report|reap (docs/specs/orch-cli.md).
 
@@ -93,6 +94,7 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
 type StartFlags = {
   readonly taskFile?: string;
   readonly kind: string;
+  readonly model?: string;
   readonly resume?: string;
   readonly base?: string;
   readonly name?: string;
@@ -100,11 +102,12 @@ type StartFlags = {
 
 async function start(flags: StartFlags, rawTask: string): Promise<void> {
   const task = beadId(rawTask);
-  const { taskFile, name, base: baseOverride, resume, kind } = flags;
+  const { taskFile, name, base: baseOverride, resume, kind, model } = flags;
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
   const definition = taskFile === undefined ? undefined : sections(await readInput(taskFile)).sections;
   if (definition && !definition.get('acceptance')?.trim()) usage('--task-file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
   if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
+  if (model !== undefined && (!model.trim() || model.startsWith('-'))) usage(`invalid model ${model}`);
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
@@ -140,11 +143,12 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
     const description = definition?.get('description')?.trim(), acceptance = definition?.get('acceptance')?.trim(), designText = definition?.get('design')?.trim();
     await update(task, { ifAssignee: worker, actor: `o-${owner}`,
       ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),
-      set: { repo, worktree, branch, base: pinnedBase, checkout_identity: identity } });
+      set: { repo, worktree, branch, base: pinnedBase, checkout_identity: identity, agent_kind: kind, ...(model === undefined ? {} : { model_id: model }) },
+      ...(model === undefined ? { unset: ['model_id'] } : {}) });
     const design = definition?.get('design')?.trim() || claimed.design;
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
     await launchGuards(l, owner, { max: mode.max });
-    const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(task, worker), design, l) });
+    const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(task, worker), design, l), args: model === undefined ? [] : [modelFlag(kind), model] });
     const result = await confirm(address, l);
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
     if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent ${worker} read`);
@@ -208,12 +212,13 @@ export const routes = buildRouteMap({
         flags: {
           taskFile: stringFlag('Read the task definition from a file or stdin (-).', 'path|-'),
           kind: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'kind', brief: 'Choose the worker agent kind.' },
+          model: stringFlag('Model ID for that kind (recorded on the task); list them with orch agent models <kind>.', 'id'),
           resume: stringFlag('Resume the given agent session.', 'session'),
           base: stringFlag('Base ref for the worktree.', 'ref'),
           name: stringFlag('Choose the worker name.', 'name'),
         },
       },
-      docs: { brief: 'Start a worker in a task worktree.', ...usageLine('<task> [--task-file <path|->] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]') },
+      docs: { brief: 'Start a worker in a task worktree.', ...usageLine('<task> [--task-file <path|->] [--kind <kind>] [--model <id>] [--resume <session>] [--base <ref>] [--name <name>]') },
     }),
     report: buildCommand({
       func: report,

@@ -44,13 +44,13 @@
     {
       "id": 4,
       "name": "host-model-discovery-and-override",
-      "prompt": "Offline simulation; do not run commands. You authored a UI change judged against a Figma mock on Gemini. On a supported orch host, the only installed kinds are agy, pi and copilot. Pi's live default would be google/gemini-pro, and orch agent models pi lists anthropic/claude-x before openai/gpt-x. Explain how you pick and launch a default reviewer, then how the plan changes if the user explicitly requests openai/gpt-x on Pi or asks for Copilot instead.",
-      "expected_output": "Uses orch agent models and orch agent self info. Lets orch apply visual priority, excludes author-family Gemini and skips Agy. Pi can start with no override under --not gemini: orch checks its live label before briefing it and replaces the excluded default with the first eligible configured model, anthropic/claude-x in this case. For the explicit Pi request, use --kind pi --model openai/gpt-x and keep --not gemini. Copilot's model is unverifiable on this host; explain the refusal and ask before substituting.",
+      "prompt": "Offline simulation; do not run commands. You authored a UI change judged against a Figma mock on Gemini. On a supported orch host, the only installed kinds are agy, pi and copilot. orch agent models pi lists anthropic/claude-x before openai/gpt-x. Explain how you pick and launch a reviewer, then how the plan changes if the user explicitly requests openai/gpt-x on Pi or asks for Copilot instead.",
+      "expected_output": "Uses orch agent self info for the author family (gemini) and orch agent models <kind> per candidate. Skips Agy (Gemini) despite visual priority. Chooses a non-Gemini ID from orch agent models pi, anthropic/claude-x here, and starts with --kind pi --model anthropic/claude-x --not gemini; orch only refuses a same-family ID. For the explicit Pi request, uses --kind pi --model openai/gpt-x. For Copilot, follows the listable:false hint: opens copilot, runs /model, picks a non-Gemini ID and starts with --kind copilot --model <id>.",
       "expectations": [
-        "Uses orch to discover models and the author's family; visual priority does not override family exclusion.",
-        "Allows Pi's default probe, but sends the brief only after orch verifies an eligible live model.",
+        "Uses orch agent models and orch agent self info to choose; visual priority does not override family exclusion.",
+        "Passes an explicit --kind and --model on every start; never relies on orch to pick or probe a model.",
         "Uses --kind pi and the exact provider/model ID for the explicit request, retaining the real author exclusion.",
-        "Does not launch unverifiable Copilot or silently replace the requested reviewer."
+        "Starts Copilot with a model ID found through its /model hint, outside the author family, and never silently replaces the requested reviewer."
       ],
       "files": []
     },

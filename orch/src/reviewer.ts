@@ -2,10 +2,9 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
-import { fixedFamily, piModels } from './models.ts';
+import { modelFlag } from './models.ts';
 import type { Kind } from './models.ts';
 import { closeScopedSessionUnlocked } from './session.ts';
 import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
@@ -17,7 +16,7 @@ import type { TerminalId } from './hc.ts';
 import { encode, fleet, maybeTerminal, snapshot, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { byCommentCreation, parseEvent } from './events.ts';
-import { agyActive, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus, refuseMissingProgram } from './launch.ts';
+import { beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Family, Launch, Terminal } from './launch.ts';
 
 // orch reviewer start|round|findings|close (docs/specs/orch-cli.md). Review beads are parentless with
@@ -101,27 +100,16 @@ async function detachedCheckout(repo: string, path: string): Promise<boolean> {
   return true;
 }
 
-type Picked = { readonly kind: Kind; readonly excluded: Family; readonly model?: string };
+type Picked = { readonly kind: Kind; readonly model: string; readonly family: Family };
 
-export async function pick(input: { readonly kind?: string; readonly model?: string; readonly excluded: Family; readonly visual: boolean; readonly role?: 'consultant' }): Promise<Picked> {
-  const { excluded, model } = input;
-  if (input.kind !== undefined) {
-    const kind = input.kind;
-    if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
-    if (kind === 'copilot') refused('model_unverified: copilot hook does not emit model label');
-    if (fixedFamily(kind) === excluded) refused(`same_family: ${kind} is the author's family ${excluded}`);
-    if (kind === 'pi' && model !== undefined && !(await piModels()).some((candidate) => candidate.id === model && candidate.family !== excluded)) {
-      refused(`invalid or same_family Pi model ${model}`, { error: 'ineligible_pi_model' });
-    }
-    return { kind, excluded, ...(model === undefined ? {} : { model }) };
-  }
-  if (model !== undefined) usage('--model requires --kind');
-  const chain = input.visual ? ['agy', 'claude', 'codex', 'pi'] as const : ['claude', 'codex', 'pi', 'agy'] as const;
-  for (const kind of chain) {
-    if (!executable(kind) || fixedFamily(kind) === excluded || (kind === 'agy' && await agyActive())) continue;
-    return { kind, excluded };
-  }
-  return refused(`no installed ${input.role ?? 'reviewer'} kind with a family other than ${excluded}`, { error: 'no_eligible_agent' });
+/** The orchestrator chooses the kind and model (see orch agent models <kind>); orch refuses only the excluded family. */
+export function pick(input: { readonly kind: string; readonly model: string; readonly excluded: Family }): Picked {
+  const { kind, model, excluded } = input;
+  if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
+  if (!model.trim() || model.startsWith('-')) usage(`invalid model ${model}`);
+  const family = familyOfModel(model);
+  if (family === excluded) refused(`same_family: model ${model} is the author's family ${excluded}`);
+  return { kind, model, family };
 }
 
 async function nextName(owner: TerminalId, slot: { readonly kind: string; readonly stem: string; readonly root: string }): Promise<string> {
@@ -138,75 +126,19 @@ async function nextName(owner: TerminalId, slot: { readonly kind: string; readon
   return refused('no free reviewer name', { error: 'reviewer_names_exhausted' });
 }
 
-function liveModel(term: Terminal) {
-  const id = str(term.labels['model']);
-  return term.state === 'live' && /^[\w.-]+\/[^\s]+$/.test(id) ? { id, family: familyOfModel(id) } : undefined;
-}
-
-async function verifiedModel(bead: BeadId, owner: TerminalId, model: NonNullable<ReturnType<typeof liveModel>>): Promise<void> {
-  await update(bead, { actor: `o-${owner}`, set: { model: model.family, model_id: model.id, model_verified: 'true' } });
-}
-
-async function removeUnbriefed(term: Terminal, role = 'reviewer'): Promise<void> {
-  try {
-    if (term.state === 'live') {
-      await hc(['kill', term.address]);
-      const stopped = await maybeTerminal(term.address);
-      if (!stopped) return;
-      if (stopped.state === 'live') uncertain(`model probe terminal ${term.address} is still live`);
-    }
-    await hc(['rm', term.address]);
-  } catch (error) {
-    if (error instanceof CommandError) uncertain(`cannot stop unbriefed ${role} ${term.address}: ${error.message}`);
-    throw error;
-  }
-}
-
-export async function launchReviewer(l: Launch, owner: TerminalId, input: {
-  readonly prompt: string; readonly excluded: Family; readonly model?: string; readonly max?: string | undefined;
-  readonly saveModel?: (model: NonNullable<ReturnType<typeof liveModel>>) => Promise<void>;
-}) {
+/** One launch path for every kind: the chosen model goes through the kind's model flag. */
+export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly prompt: string; readonly model: string; readonly max?: string | undefined }) {
   await launchGuards(l, owner, 'max' in input ? { max: input.max } : undefined);
   const role = l.bead === undefined ? 'consultant' : 'reviewer';
-  let model = input.model;
-  for (;;) {
-    const flags = model ? [l.kind === 'codex' ? '-m' : '--model', model] : [];
-    const pi = l.kind === 'pi';
-    const address = await launch(l, owner, {
-      ...(l.bead === undefined ? { labels: ['orch-consult=1'] } : { context: 'orch:worker' }),
-      prompt: pi ? undefined : input.prompt, args: flags,
-    });
-    let family = fixedFamily(l.kind);
-    let previous: Terminal | undefined;
-    if (pi) {
-      let term = await maybeTerminal(address) ?? uncertain(`${role} ${address} disappeared before model verification`);
-      for (let n = 0; n < 120 && term.state === 'live' && !liveModel(term) && !['blocked', 'error'].includes(term.status); n++) {
-        await timers.setTimeout(250);
-        term = await maybeTerminal(address) ?? uncertain(`${role} ${address} disappeared before model verification`);
-      }
-      await refuseMissingProgram(term, l.kind);
-      const actual = liveModel(term);
-      if (!actual || actual.family === input.excluded || (model && actual.id !== model)) {
-        await removeUnbriefed(term, role);
-        if (actual?.family === input.excluded && !model && !l.session) {
-          model = (await piModels()).find((candidate) => candidate.family !== input.excluded)?.id;
-          if (model) continue;
-        }
-        refused(actual ? 'model_family_mismatch: Pi did not start with an eligible requested model' : 'model_unverified: Pi did not emit a model label');
-      }
-      if (l.bead !== undefined) await verifiedModel(l.bead, owner, actual);
-      await input.saveModel?.(actual);
-      family = actual.family;
-      previous = term;
-      try { await hc(['send', address, input.prompt]); }
-      catch (error) { if (error instanceof CommandError) uncertain(`${role === 'reviewer' ? 'review brief' : 'consult brief'} delivery to ${address} failed: ${error.message}`); throw error; }
-    }
-    const result = await confirm(address, l, previous);
-    if (l.bead !== undefined) await record(l.bead, owner, `event=dispatched agent=${l.name} terminal=${address} worktree=${l.cwd} kind=${l.kind} result=${result}`);
-    if (result !== 'working') uncertain(`${role} ${l.name} launched as ${address} but its first turn is ${result}`);
-    if (l.bead !== undefined) await stamp(address, 'dispatched');
-    return { address, family };
-  }
+  const address = await launch(l, owner, {
+    ...(l.bead === undefined ? { labels: ['orch-consult=1'] } : { context: 'orch:worker' }),
+    prompt: input.prompt, args: [modelFlag(l.kind), input.model],
+  });
+  const result = await confirm(address, l);
+  if (l.bead !== undefined) await record(l.bead, owner, `event=dispatched agent=${l.name} terminal=${address} worktree=${l.cwd} kind=${l.kind} result=${result}`);
+  if (result !== 'working') uncertain(`${role} ${l.name} launched as ${address} but its first turn is ${result}`);
+  if (l.bead !== undefined) await stamp(address, 'dispatched');
+  return { address, family: familyOfModel(input.model) };
 }
 
 const rangeLine = (range: string, worktree: string, size: unknown) => `Pinned range: ${range} in ${worktree}; size ${JSON.stringify(size)}.`;
@@ -268,20 +200,20 @@ const footer = (head: string) => `Report done at ${head} with orch worker report
 
 type StartFlags = {
   readonly task?: string; readonly target?: string; readonly briefFile?: string;
-  readonly kind?: string; readonly not?: string; readonly visual: boolean;
-  readonly model?: string; readonly base?: string;
+  readonly kind: string; readonly model: string; readonly not?: string; readonly base?: string;
 };
 
-const startUsage = '(--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]';
+const startUsage = '(--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) --kind <kind> --model <id> [--not <family>]';
 
 async function start(v: StartFlags): Promise<void> {
   const shape = `usage: orch reviewer start ${startUsage}`;
   if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v.briefFile) || (v.task !== undefined && v.base !== undefined)) usage(shape);
   if (v.not !== undefined && !isFamily(v.not)) usage('--not takes claude, gpt or gemini');
+  if (!isKind(v.kind)) usage(`unknown agent kind ${v.kind}`);
   const owner = await requireOrchestrator();
   const [active] = await activeEpics(owner);
   await withLocks({ session: owner, ...(active ? { group: { kind: 'epic', id: active.id } } : {}),
-    ...(v.kind === undefined || v.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
+    ...(v.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const [current] = await activeEpics(owner);
     const [scopedEpic, mode] = current ? await Promise.all([show(current.id), modeOfEpic(current.id, owner)]) : [undefined, undefined];
     const scoped = scopedEpic?.metadata['scoped'] === true ? current?.id : undefined;
@@ -296,13 +228,15 @@ async function start(v: StartFlags): Promise<void> {
       const repo = await sourceCheckout(source);
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');
       let excluded = v.not;
-      if (!excluded && task) {
+      const recorded = task && field(task.metadata, 'model_id');
+      if (!excluded && recorded) excluded = familyOfModel(recorded);
+      else if (!excluded && task) {
         const author = await maybeTerminal(task.assignee);
         excluded = author && author.labels['orch'] === owner ? await familyOf(author) : undefined;
       } else if (!excluded) excluded = await familyOf(await snapshot(owner));
       if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>', { error: 'model_family_unknown' });
       await slot(owner, undefined, { max });
-      const chosen = await pick({ ...(v.kind === undefined ? {} : { kind: v.kind }), ...(v.model === undefined ? {} : { model: v.model }), excluded, visual: v.visual });
+      const chosen = pick({ kind: v.kind, model: v.model, excluded });
       let baseRef = v.base;
       const standaloneFrom = baseRef === undefined ? '' : await reviewBase(repo, await sourceRef(repo, baseRef), head);
       if (chosen.kind === 'agy') await requireAgyExclusive('agy');
@@ -331,10 +265,10 @@ async function start(v: StartFlags): Promise<void> {
       const range = task ? rangeLine(`${from}..${head}`, worktree, size) : from ? `Pinned range: ${from}..${head} in ${worktree}.` : '';
       const design = [body, range, footer(head)].filter(Boolean).join('\n\n');
       bead = await createReview({ title: `Review ${task?.id ?? head.slice(0, 12)} round 1`, design, owner, ...(scoped ? { scoped } : {}), metadata: {
-        session: owner, review_head: head, review_from: from, round: 1, worktree, repo, reviewer: chosen.kind, model: fixedFamily(chosen.kind) ?? 'unknown', review_agent: name, review_excluded: excluded, model_verified: false,
+        session: owner, review_head: head, review_from: from, round: 1, worktree, repo, reviewer: chosen.kind, model: chosen.family, model_id: chosen.model, review_agent: name, review_excluded: excluded,
         ...(scoped === undefined ? {} : { scoped_epic: scoped }),
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
-        ...(task ? { review_task: task.id } : {}), ...(chosen.model ? { model_id: chosen.model } : {}) } });
+        ...(task ? { review_task: task.id } : {}) } });
       await update(bead, { claim: true, actor: name });
       if (task) await bumpReviewRound(task, owner);
       const l: Launch = { name, cwd: worktree, kind: chosen.kind, bead };
@@ -344,7 +278,7 @@ async function start(v: StartFlags): Promise<void> {
         design,
         l,
       );
-      const { address, family } = await launchReviewer(l, owner, { prompt, excluded, max, ...(chosen.model ? { model: chosen.model } : {}) });
+      const { address, family } = await launchReviewer(l, owner, { prompt, model: chosen.model, max });
       console.log(JSON.stringify({ review: bead, name, address, worktree, head, kind: chosen.kind, family }));
     } catch (error) {
       if (error instanceof CommandError && error.code !== exit.uncertain) {
@@ -384,8 +318,8 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     }
     const scoped = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
     const kind = str(prev.bead.metadata['reviewer']);
-    const excluded = prev.bead.metadata['review_excluded'];
-    if (kind === 'copilot' || (kind === 'pi' && !isFamily(excluded))) refused('model_unverified: start a fresh review with an excluded family');
+    const model = field(prev.bead.metadata, 'model_id');
+    if (!isKind(kind) || !model) refused(`${prev.bead.id} records no reviewer kind and model; start a fresh review with --kind and --model`, { error: 'review_model_missing' });
     if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
     const head = await commit(prev.worktree, target);
     const baseRef = flags.base ?? field(prev.bead.metadata, 'review_base_ref');
@@ -425,7 +359,6 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         review_from: base,
         round: n,
         review_previous: prev.bead.id,
-        model_verified: false,
         ...(baseRef ? { review_base_ref: baseRef } : {}),
       },
     });
@@ -437,20 +370,13 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
       const l: Launch = { name: prev.name, cwd: prev.worktree, kind, bead };
       const prompt = bootstrap(roundPointer(bead, prev.name), design, l);
-      const model = field(prev.bead.metadata, 'model_id');
-      const deny = isFamily(excluded) ? excluded : 'claude';
       let address: TerminalId | undefined;
       if (term?.state === 'live') {
-        const actual = liveModel(term);
-        if (kind === 'pi' && (!actual || actual.family === deny)) await removeUnbriefed(term);
-        else {
-          if (kind === 'pi' && actual) await verifiedModel(bead, owner, actual);
-          await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-          try { await hc(['send', term.address, roundPointer(bead, prev.name)]); }
-          catch (error) { if (error instanceof CommandError) uncertain(`round delivery to ${prev.name} failed: ${error.message}`); throw error; }
-          if (await confirm(term.address, l, term) !== 'working') uncertain(`round delivery to ${prev.name} not confirmed`);
-          address = term.address;
-        }
+        await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
+        try { await hc(['send', term.address, roundPointer(bead, prev.name)]); }
+        catch (error) { if (error instanceof CommandError) uncertain(`round delivery to ${prev.name} failed: ${error.message}`); throw error; }
+        if (await confirm(term.address, l, term) !== 'working') uncertain(`round delivery to ${prev.name} not confirmed`);
+        address = term.address;
       } else if (term) {
         let resumed: ReturnType<typeof resumeOf> | undefined;
         try { resumed = resumeOf(term); }
@@ -458,14 +384,10 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         await hc(['rm', term.address]);
         if (resumed) {
           await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-          try {
-            ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, excluded: deny, max }));
-          } catch (error) {
-            if (!(error instanceof CommandError) || !/^model_(?:unverified|family_mismatch):/.test(error.message)) throw error;
-          }
+          ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { prompt, model, max }));
         }
       }
-      if (address === undefined) ({ address } = await launchReviewer(l, owner, { prompt, excluded: deny, max, ...(model ? { model } : {}) }));
+      if (address === undefined) ({ address } = await launchReviewer(l, owner, { prompt, model, max }));
       await stamp(address, 're-instructed');
       console.log(JSON.stringify({ review: bead, name: prev.name, address, head, from: base }));
     } catch (error) {
@@ -497,8 +419,6 @@ async function findings({ json }: { readonly json: boolean }, subject: string): 
     }
     refused(`review_incomplete: ${r.name} cannot report at ${r.head} on ${r.bead.id}`);
   }
-  const kind = r.bead.metadata['reviewer'];
-  if ((kind === 'pi' || kind === 'copilot') && r.bead.metadata['model_verified'] !== true) refused(`model_unverified: ${r.bead.id}`);
   const { notes } = r.bead;
   const text = notes.trim() ? notes : done.body;
   if (!text.trim()) refused(`review_incomplete: no findings recorded on ${r.bead.id}`);
@@ -613,10 +533,9 @@ export const routes = buildRouteMap({
           target: stringFlag('Review a commit directly; requires --brief-file.', 'commit'),
           briefFile: stringFlag('Read the review brief from a file or stdin (-).', 'path|-'),
           base: stringFlag('Base ref for a standalone review.', 'ref'),
-          kind: stringFlag('Choose the reviewer agent kind.', 'kind'),
+          kind: requiredFlag('Reviewer agent kind.', 'kind'),
+          model: requiredFlag('Model ID for that kind; list them with orch agent models <kind>.', 'id'),
           not: stringFlag('Exclude the author family (claude, gpt or gemini).', 'family'),
-          model: stringFlag('Choose a model for the selected agent kind.', 'id'),
-          visual: { kind: 'boolean', default: false, brief: 'Prefer a reviewer suited to visual work.' },
         },
       },
       docs: { brief: 'Start a review in a detached checkout.', ...usageLine(startUsage) },
