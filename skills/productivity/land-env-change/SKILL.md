@@ -15,9 +15,10 @@ The environment repos live under `~/personal/` and land straight to `main`, with
    3. When `nix-config/flake.nix` names the repo as an input, run `nix flake update <input>` in `nix-config`.
 2. In `nix-config`, commit its own landed changes together with `flake.lock`, then push `main`. Skip this step and step 3 when `nix-config` has nothing to commit.
 3. Apply it with the switch command `nix-config`'s `AGENTS.md` names for its changed paths and for the modules that consume each bumped input.
+4. When the landed `nix-config` changes alter pi package sources (`modules/home-manager/features/ai-tools/pi/packages.nix`), run `~/.nix-profile/bin/pi update --extensions` after the switch. Call that binary directly, because the Herdr agent shim earlier on `PATH` treats `pi` subcommands as prompts.
 
-A failed push, lock update or switch stops the run: report the failing command and its output, and leave already pushed commits in place.
+A failed push, lock update, switch or package update stops the run: report the failing command and its output, and leave already pushed commits in place.
 
 ## Done
 
-Every changed repo is pushed, `nix-config`'s `flake.lock` pins the pushed commits, and any switch exited 0. Report each commit SHA, each bumped input, and the switch result.
+Every changed repo is pushed, `nix-config`'s `flake.lock` pins the pushed commits, and any switch and package update exited 0. Report each commit SHA, each bumped input, the switch result, and the packages `pi update` changed.
