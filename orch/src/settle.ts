@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { agentName, beadId } from './launch.ts';
 import { addComment, close, field, json, metadataField, object, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
-import { CommandError, envelope, exit, gh, home, sha256, stateDir, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
+import { carriedInfo, CommandError, envelope, exit, gh, home, sha256, stateDir, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { assertValidRef, checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -284,10 +284,10 @@ async function locked(key: string, { dryRun, json: quiet }: OutputFlags, action:
     });
   } catch (error) {
     if (!(error instanceof Error)) throw error;
-    if (wrote) uncertain(error.message, error instanceof CommandError ? error.info : undefined);
+    if (wrote) uncertain(error.message, carriedInfo(error, 'uncertain'));
     // Git also uses 128 for ordinary fatal errors; signal exits start at 129.
     if (error instanceof CommandError && (error.code === exit.usage || error.code > 128)) throw error;
-    refuse(error.message, 1, error instanceof CommandError ? error.info : undefined);
+    refuse(error.message, 1, carriedInfo(error));
   }
 }
 
@@ -669,7 +669,7 @@ async function settleTask(flags: SettleFlags, id: string) {
           const cleanup = await closeReviewUnlocked({ owner: scope.owner, id: review.id, dryRun, quiet: scope.quiet }, scope.signal);
           if (cleanup.closed) closed.push(review.id);
           for (const step of cleanup.stopped) done.add(step);
-          actions.push(...cleanup.actions);
+          actions.push(...cleanup.actions.filter((action) => !actions.includes(action)));
         });
       }
     });

@@ -1,7 +1,7 @@
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder } from './bd.ts';
 import type { BeadId, Bead, JsonObject } from './bd.ts';
-import { CommandError, run, withLocks, sha256, readInput, requireOrchestrator, sections, uncertain, usage as taskUsage } from './exec.ts';
+import { carriedInfo, CommandError, run, withLocks, sha256, readInput, requireOrchestrator, sections, uncertain, usage as taskUsage } from './exec.ts';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -650,7 +650,7 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
   try {
     await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags: flags ?? '' });
   } catch (error) {
-    if (error instanceof CommandError && /unknown-state|peer.*(verified|top-level|start)|ambiguous handoff|launch connection lost|cannot open tab/.test(error.message)) uncertain(error.message, error.info);
+    if (error instanceof CommandError && /unknown-state|peer.*(verified|top-level|start)|ambiguous handoff|launch connection lost|cannot open tab/.test(error.message)) uncertain(error.message, carriedInfo(error, 'uncertain'));
     throw error;
   }
 }

@@ -549,7 +549,11 @@ export function closeReviewUnlocked(input: ReviewClose, signal: AbortSignal) {
   return finishReview({ ...input, json: false }, signal);
 }
 
-const endScoped = (epic: BeadId) => `end scoped session ${epic} if no other review remains (comment event=mode flags=--off, close the epic when its children are closed)`;
+/** The planned scoped-session close, for an open scoped epic only. */
+async function endScoped(epic: unknown): Promise<readonly string[]> {
+  if (!isBeadId(epic) || (await show(epic)).status === 'closed') return [];
+  return [`end scoped session ${epic} if no other review remains (comment event=mode flags=--off, close the epic when its children are closed)`];
+}
 
 async function finishReview({ owner, id, json, dryRun = false, quiet = false }: ReviewClose & { readonly json: boolean }, signal: AbortSignal) {
   const r = await review(id, owner);
@@ -562,7 +566,7 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   if (r.bead.status === 'closed' && (await comments(id)).some((comment) =>
     comment.author === `o-${owner}` && parseEvent(comment)?.name === 'reaped')) {
     if (!dryRun) await finish([]);
-    return { stopped: [], actions: isBeadId(scoped) ? [endScoped(scoped)] : [], closed: false };
+    return { stopped: [], actions: dryRun ? await endScoped(scoped) : [], closed: false };
   }
   const serving = (await readBeads(['list', '--assignee', r.name, '--status', 'in_progress', '--limit', '0', '--brief'])).find((b) => b.id !== r.bead.id);
   if (serving) refused(`reviewer_serving: ${r.name} is on newer round ${serving.id}`);
@@ -590,9 +594,8 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   const receipt = `event=reaped stopped=${stopped.join(',') || 'none'}`;
   if (dryRun) actions.push(`comment on ${r.bead.id}: ${receipt}`);
   else await record(r.bead.id, owner, receipt);
-  if (dryRun) {
-    if (isBeadId(scoped)) actions.push(endScoped(scoped));
-  } else await finish(stopped, `review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
+  if (dryRun) actions.push(...await endScoped(scoped));
+  else await finish(stopped, `review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
   return { stopped, actions, closed };
 }
 

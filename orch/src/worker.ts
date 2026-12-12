@@ -2,7 +2,7 @@ import { buildCommand, buildRouteMap } from '@stricli/core';
 import { basename, join } from 'node:path';
 import { addComment, beads, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
-import { CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
+import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
 import { bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
 import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -84,7 +84,7 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
     if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id, mode: flags }, epic, actor);
     else await claimLocalTaskLocked(current, epic.id, { worker, mode: flags });
   } catch (error) {
-    if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`, { error: 'claim_rejected', ...error.info });
+    if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`, carriedInfo(error, 'claim_rejected'));
     throw error;
   }
   return worker;

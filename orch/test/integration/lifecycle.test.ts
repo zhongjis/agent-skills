@@ -193,6 +193,10 @@ test('settle dry-run plans closing a review without changing the bead, checkout,
     session: caller, review_agent: reviewer, review_task: f.bead, review_head: f.tip, repo: f.repo, worktree, scoped_epic: f.epic,
   })]);
   f.bd(['update', review, '--claim', '--actor', reviewer]);
+  const earlier = f.bd(['create', 'Earlier review', '--silent', '--parent', f.epic, '--metadata', JSON.stringify({
+    session: caller, review_agent: 'r-earlier', review_task: f.bead, review_head: f.tip, repo: f.repo, worktree: join(f.dir, 'review-earlier'), scoped_epic: f.epic,
+  })]);
+  f.bd(['update', earlier, '--claim', '--actor', 'r-earlier']);
   f.save(f.terminal(f.name, f.bead), f.terminal(reviewer, review, { cwd: worktree }));
   const snapshot = () => ({
     bead: f.bd(['show', review, '--json']), comments: f.history(review), epic: f.history(f.epic), terminals: f.state(),
@@ -203,7 +207,8 @@ test('settle dry-run plans closing a review without changing the bead, checkout,
   assert.match(stdout, new RegExp(`^would close review ${review}$`, 'm'));
   assert.match(stdout, /^would stop and remove terminal r-preview /m);
   assert.match(stdout, /^would remove worktree .*review-preview$/m);
-  assert.match(stdout, new RegExp(`^would end scoped session ${f.epic} if no other review remains`, 'm'));
+  assert.match(stdout, new RegExp(`^would close review ${earlier}$`, 'm'));
+  assert.equal(stdout.match(new RegExp(`^would end scoped session ${f.epic} if no other review remains`, 'gm'))?.length, 1);
   assert.deepEqual(snapshot(), before);
   assert.ok(existsSync(worktree));
   assert.equal(f.calls('close', 'agent-browser').length, 0);

@@ -12,14 +12,14 @@ With `--track`:
 
 ## Import agreed work
 
-1. Resolve the canonical URL and run `orch task import <tracker-url> --key <key>`. Keep the returned ID: one bead per ticket via `external_ref` across sessions. Read the full ticket and blocking links through tracker MCP or `gh`; Jira's pulled description is an index, not the whole ticket.
-2. Import outside blockers with `orch task import <url> --key <key> --blocker`, outside the session epic. Import agreed prerequisites normally; add native `bd dep add <dependent> <prerequisite>` edges. The session epic remains the agreed task's parent. Keep planning-source links rather than importing parents as tasks.
-3. Claimed beads are never pulled. Another live session is a conflict. To adopt from a dead session use `orch task import <url> --key <key> --adopt <old-epic>` only with explicit user approval; uncertain terminal state is not proof of death.
+1. Resolve the canonical URL and run `orch task import <tracker-url> --key <slug>`. Keep the returned ID: one bead per ticket via `external_ref` across sessions. Read the full ticket and blocking links through tracker MCP or `gh`; Jira's pulled description is an index, not the whole ticket.
+2. Import outside blockers with `orch task import <url> --key <slug> --blocker`, outside the session epic. Import agreed prerequisites normally; add native `bd dep add <dependent> <prerequisite>` edges. The session epic remains the agreed task's parent. Keep planning-source links rather than importing parents as tasks.
+3. Claimed beads are never pulled. Another live session is a conflict. To adopt from a dead session use `orch task import <url> --key <slug> --adopt <old-epic>` only with explicit user approval; uncertain terminal state is not proof of death.
 4. For Lark or a local spec, read only agreed sources and blockers. Look up the exact `external_ref` before creating anything; keep one task per source, with canonical links, native dependencies and the same conflict/adoption boundary. Define it as local work below, then reread the source immediately before dispatch and update the existing definition; stop and ask on withdrawn work.
 
 ### Pull a published follow-up
 
-Only on user request, publish the approved canonical follow-up without remote parent/blocking relations and set the existing bead's `external_ref` to its canonical URL. Import via `orch task import <url> --key <key> --blocker` and verify the ID matches. Retain the deferred state, `follow-up` label, repo/session metadata and `discovered-from` links; no remote assignee or dispatch. On pull failure after publication, leave it deferred, report the URL and retry by URL, never by creating another ticket.
+Only on user request, publish the approved canonical follow-up without remote parent/blocking relations and set the existing bead's `external_ref` to its canonical URL. Import via `orch task import <url> --key <slug> --blocker` and verify the ID matches. Retain the deferred state, `follow-up` label, repo/session metadata and `discovered-from` links; no remote assignee or dispatch. On pull failure after publication, leave it deferred, report the URL and retry by URL, never by creating another ticket.
 
 ## Define and audit tasks
 

@@ -51,8 +51,20 @@ export function envelope(error: unknown, usageNext?: string): ErrorEnvelope {
   const fallback = exitCodes[exit] ?? (exit > 128 ? 'interrupted' : 'failed');
   const code = info.error ?? (exit === 2 ? 'usage' : own ?? fallback);
   const text = named ? named[2] ?? '' : message;
-  const next = info.next ?? (exit === 2 ? usageNext : undefined);
+  const next = info.next ?? (code === 'usage' ? usageNext : undefined);
   return { code, exit, message: text, next: next ?? null, retry: exit === 4 || exit === 6 };
+}
+
+/**
+ * Info to carry when a catch rethrows another error under a different exit or meaning: the inner `next`,
+ * plus the inner code only when it names the refusal itself rather than an exit class.
+ */
+export function carriedInfo(error: unknown, code?: string): ErrorInfo {
+  if (!(error instanceof CommandError)) return code === undefined ? {} : { error: code };
+  const { error: inner, next } = error.info;
+  const own = inner !== undefined && !classWords.has(inner) ? inner : undefined;
+  const chosen = code ?? own;
+  return { ...next === undefined ? {} : { next }, ...chosen === undefined ? {} : { error: chosen } };
 }
 
 export function formatEnvelope(value: ErrorEnvelope, json: boolean): string {

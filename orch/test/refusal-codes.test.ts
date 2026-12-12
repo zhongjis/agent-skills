@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'bun:test';
 import ts from 'typescript';
-import { codePrefix, envelope, refusalWords, CommandError } from '../src/exec.ts';
+import { carriedInfo, codePrefix, envelope, refusalWords, CommandError } from '../src/exec.ts';
+import { runInProcess } from './fixtures/orch-driver.ts';
 
 const src = new URL('../src/', import.meta.url);
 // Exit classes whose class name is itself the stable code; exit 1 (refused) needs a specific one.
@@ -57,4 +58,26 @@ test('error envelope keeps exit classes, labels crashes and subprocess failures,
   assert.equal(envelope(new CommandError('bd exploded', 1, '', { error: 'failed' })).code, 'failed');
   assert.equal(envelope(new CommandError('uncertain: hc said so', 1)).code, 'refused');
   assert.equal(envelope(new CommandError('role_denied: no', 1)).code, 'role_denied');
+});
+
+test('a rethrown uncertain effect reports uncertain and keeps only the inner next', () => {
+  const inner = new CommandError('git worktree remove failed', 128, '', { error: 'failed', next: 'orch agent w-a info' });
+  const value = envelope(new CommandError('uncertain: git worktree remove failed', 3, '', carriedInfo(inner, 'uncertain')));
+  assert.deepEqual(value, { code: 'uncertain', exit: 3, message: 'git worktree remove failed', next: 'orch agent w-a info', retry: false });
+  assert.deepEqual(carriedInfo(new CommandError('duplicate', 5, '', { error: 'duplicate_ref' }), 'claim_rejected'), { error: 'claim_rejected' });
+  assert.deepEqual(carriedInfo(new CommandError('bd failed', 1, '', { error: 'failed' })), {});
+  assert.deepEqual(carriedInfo(new CommandError('held', 1, '', { error: 'not_ready' })), { error: 'not_ready' });
+});
+
+test('the help next accompanies only usage errors', () => {
+  assert.equal(envelope(new CommandError('bd exited 2', 2, '', { error: 'failed' }), 'orch x y --help').next, null);
+  assert.equal(envelope(new CommandError('bad flag', 2), 'orch x y --help').next, 'orch x y --help');
+});
+
+test('loose boolean --json forms select the JSON error envelope', async () => {
+  for (const flag of ['--json=yes', '--json=ON', '--json=t']) {
+    const out = await runInProcess(['task', 'ack', 'bd-1', 'c-1', flag], { cwd: process.cwd(), env: { PATH: '', HOME: '/nonexistent/orch-codes-home' } });
+    assert.equal(out.status, 1);
+    assert.equal(JSON.parse(out.stderr).error.code, 'no_host', flag);
+  }
 });
