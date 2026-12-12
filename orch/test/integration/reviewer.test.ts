@@ -133,8 +133,13 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   assert.deepEqual(replacement.argv.slice(-3), ['--resume=copilot-session', '--model', 'gpt-6']);
   assert.ok(replacement.argv.includes(`ORCH_BEAD=${next.review}`));
   assert.ok(!f.state().some(({ address }) => address === out.address));
+  // The replacement reports through the real worker report path, in its own terminal environment.
+  const env = Object.fromEntries(replacement.argv.filter((arg) => /^(BEADS_ACTOR|ORCH_BEAD)=/.test(arg)).map((arg) => arg.split(/=(.*)/s).slice(0, 2)));
   f.bd(['update', next.review, '--notes', '## Findings\n- round two']);
-  reportDone(f, { review: next.review, name: out.name, head });
+  const reported = await f.run(['worker', 'report', '--kind', 'done', '--head', head, '--file', f.input('Round two done.')],
+    { ...env, HC_TERMINAL_ID: revived.address });
+  assert.equal(reported.stdout.trim(), next.review);
+  assert.deepEqual(env, { BEADS_ACTOR: out.name, ORCH_BEAD: next.review });
   assert.equal((await f.run(['reviewer', 'findings', next.review])).stdout, '## Findings\n- round two');
 
   // A steer of the finished reviewer relaunches it with the recorded model.

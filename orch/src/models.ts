@@ -30,13 +30,15 @@ const interactive = (kind: Kind, alias = '') =>
 const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[]; readonly parse: (out: string) => readonly Model[] | undefined; readonly hint: string }>>> = {
   pi: {
     args: ['--list-models'],
-    // A table under a `provider model …` header; anything else is unreadable.
+    // A table under a `provider model context …` header; every row fills each column with a size such as 200K
+    // under context, else the output is unreadable.
     parse: (out) => {
       const rows = out.split('\n').map((row) => row.trim().split(/\s+/)).filter(([first]) => first);
-      const header = rows.findIndex(([provider, id]) => provider === 'provider' && id === 'model');
-      if (header < 0) return undefined;
-      const found = rows.slice(header + 1).flatMap(([provider = '', id = '']) =>
-        id && !excludedProviders.has(provider) ? [model(`${provider}/${id}`)] : []);
+      const header = rows.findIndex(([provider, id, context]) => provider === 'provider' && id === 'model' && context === 'context');
+      const columns = rows[header]?.length;
+      const body = rows.slice(header + 1);
+      if (header < 0 || body.some((row) => row.length !== columns || !/^\d+(?:\.\d+)?[KM]?$/.test(row[2] ?? ''))) return undefined;
+      const found = body.flatMap(([provider = '', id = '']) => excludedProviders.has(provider) ? [] : [model(`${provider}/${id}`)]);
       return found.length ? found : undefined;
     },
     hint: 'pi --list-models failed: open pi and run /model to see its models, then pass the provider/model ID with --model',
@@ -52,7 +54,7 @@ const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[];
       const found: Model[] = [];
       for (const row of rows as unknown[]) {
         if (typeof row !== 'object' || row === null || !('slug' in row) || typeof row.slug !== 'string' || !row.slug
-          || !('visibility' in row) || typeof row.visibility !== 'string') return undefined;
+          || !('visibility' in row) || (row.visibility !== 'list' && row.visibility !== 'hide')) return undefined;
         if (row.visibility === 'list') found.push(model(row.slug, 'display_name' in row && typeof row.display_name === 'string' ? row.display_name : undefined));
       }
       return found;
