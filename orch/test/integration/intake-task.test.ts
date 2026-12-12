@@ -58,6 +58,14 @@ test('task show JSON projects task fields and only parsed events', async () => {
   });
 });
 
+test('task show refuses a missing bead with the bead_not_found envelope', async () => {
+  const f = intakeFixture(testContext());
+  const out = await f.run(['task', 'show', 'not-a-bead', '--json']);
+  assert.equal(out.status, 1, out.stderr);
+  assert.equal(out.stdout, '');
+  assert.deepEqual(JSON.parse(out.stderr), { error: { code: 'bead_not_found', exit: 1, message: 'Issue not-a-bead not found', next: 'bd history not-a-bead', retry: false } });
+});
+
 const addArgs = (dir: string | undefined) => ['task', 'add', '--file', `${dir}/task.md`];
 
 for (const [title, key, override] of [

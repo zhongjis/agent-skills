@@ -158,6 +158,21 @@ test('worker start answers folder trust only for its worktree; another dialog ex
   assert.equal(g.calls('keys').length, 0);
 });
 
+test('worker start answers Copilot folder trust once for its checkout and never chooses remember', async () => {
+  const ctx = testContext();
+  const f = setup(ctx);
+  const out = JSON.parse((await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-trust' })).stdout);
+  assert.equal(out.result, 'working');
+  assert.deepEqual(f.calls('keys').map((call) => call.slice(3)), [['enter']]);
+  // A foreign path, a remember-selected cursor, a hook notice or a plain idle screen is never answered.
+  for (const fault of ['copilot-trust-other', 'copilot-remember', 'copilot-hook', 'idle-blank']) {
+    const g = setup(ctx);
+    assert.match((await g.start(['--kind', 'copilot'], { ...g.fast, AGENT_FAULT: fault }, 3)).stderr, /unconfirmed/, fault);
+    assert.match(g.history(g.task).at(-1)?.text ?? '', /result=unconfirmed$/, fault);
+    assert.equal(g.calls('keys').length, 0, fault);
+  }
+});
+
 test('worker start exits 3 when the first turn is not confirmed and does not relaunch', async () => {
   const ctx = testContext();
   const f = setup(ctx);

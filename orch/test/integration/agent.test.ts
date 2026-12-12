@@ -245,6 +245,28 @@ test('steer exits 3 when delivery is not confirmed and never resends', async () 
   assert.match((await f.run(args, { AGENT_FAULT: 'send-gone' }, 3)).stderr, /uncertain/);
 });
 
+test('steer never answers a Copilot folder-trust dialog on a running agent', async () => {
+  const ctx = testContext();
+  const f = setup(ctx, 'w-agent', 'copilot');
+  f.save({ ...f.term, turn: 0 });
+  const args = ['agent', f.name, 'steer', '--file', f.input('work')];
+  assert.match((await f.run(args, { ...f.fast, AGENT_FAULT: 'copilot-trust' }, 3)).stderr, /not confirmed/);
+  assert.equal(f.calls('keys').length, 0);
+});
+
+test('agent info falls back to the model recorded on the current bead for its own kind', async () => {
+  const ctx = testContext();
+  const f = setup(ctx, 'r-agent', 'copilot');
+  const family = async () => JSON.parse((await f.run(['agent', f.name, 'info', '--json'])).stdout).family;
+  f.bd(['update', f.bead, '--set-metadata', 'reviewer=copilot', '--set-metadata', 'model_id=gpt-6.2-sol', '--set-metadata', 'model=gpt']);
+  assert.equal(await family(), 'gpt');
+  f.save({ ...f.term, labels: { ...f.term.labels, model: 'google-vertex/flash' } });
+  assert.equal(await family(), 'gemini');
+  f.save(f.term);
+  f.bd(['update', f.bead, '--set-metadata', 'reviewer=claude']);
+  assert.equal(await family(), 'unknown');
+});
+
 test('steer at the slot cap refuses an idle agent with exit 4 before recording it', async () => {
   const ctx = testContext();
   const f = setup(ctx);

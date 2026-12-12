@@ -13,6 +13,25 @@ const fail = (message: string, code = 1): ToolResult => ({ code, stdout: '', std
 const print = (value: unknown) => ok(`${JSON.stringify(value)}\n`);
 const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex'] as const;
 
+// Copilot 1.0's first-launch folder-trust dialog, captured from a real review checkout; it reports idle at turn 0.
+const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember', 'copilot-hook'];
+export function copilotTrustScreen(path: string, fault = 'copilot-trust'): string {
+  return [
+    '│ Confirm folder trust',
+    '│ ╭──────────────────────────────────────╮',
+    `│ │ ${fault === 'copilot-trust-other' ? `${path}-foreign` : path}`,
+    '│ ╰──────────────────────────────────────╯',
+    '│ Copilot can read files in this folder and, with your permission, edit them or run code and shell commands. It will remember your permissions for the rest …',
+    '│ Git commands run in this folder may use configuration from the enclosing repository and execute programs configured by that repository.',
+    ...(fault === 'copilot-hook' ? ['│ This folder defines startup hooks.'] : []),
+    '│ Do you trust the files in this folder?',
+    fault === 'copilot-remember' ? '│   1. Yes' : '│ ❯ 1. Yes',
+    fault === 'copilot-remember' ? '│ ❯ 2. Yes, and remember this folder for future sessions' : '│   2. Yes, and remember this folder for future sessions',
+    '│   3. No (Esc)',
+    '│ ↑/↓ to navigate · enter to select · esc to cancel',
+  ].join('\n');
+}
+
 export const agentPrograms = ['hc', ...launchedAgents, 'agent-browser', 'ss', 'docker', 'lsof', 'pgrep', 'herdr-app'] as const;
 
 export function agentTools(dir: string): ReadonlyMap<string, ToolFake> {
@@ -85,8 +104,8 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
         address, name: val('--name'), cwd: val('--cwd'), parent: args.includes('--parent') ? val('--parent') : null, labels,
         state: ['finished-launch', 'missing-program'].includes(fault ?? '') ? 'finished' : 'live',
         ...(fault === 'missing-program' ? { exit_code: 127 } : fault === 'finished-launch' ? { exit_code: 1 } : {}),
-        argv: args.slice(args.indexOf('--') + 1), turn: ['start-turn', 'idle', ...['trust', 'other-trust', 'hook', 'blocked']].includes(fault ?? '') ? 0 : 1,
-        status: { state: blocked ? 'blocked' : ['idle', 'start-turn'].includes(fault ?? '') ? 'idle' : 'working' }, screen: '',
+        argv: args.slice(args.indexOf('--') + 1), turn: ['start-turn', 'idle', 'idle-blank', ...copilotFaults, ...['trust', 'other-trust', 'hook', 'blocked']].includes(fault ?? '') ? 0 : 1,
+        status: { state: blocked ? 'blocked' : ['idle', 'idle-blank', 'start-turn', ...copilotFaults].includes(fault ?? '') ? 'idle' : 'working' }, screen: '',
       };
       state.push(t); save();
       return fault === 'after-launch' ? fail('lost launch response') : print({ address });
@@ -94,7 +113,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
     case 'send': {
       if (!term || fault === 'send-gone') return fail('gone', 3);
       term.delivered = true;
-      if (fault !== 'stuck') { term.turn++; term.status.state = 'working'; }
+      if (fault !== 'stuck' && !copilotFaults.includes(fault ?? '')) { term.turn++; term.status.state = 'working'; }
       save();
       return fault === 'after-send' ? fail('lost send response') : ok();
     }
@@ -116,6 +135,8 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
       if (context) return ok(`${term?.screen ?? ''}\n`);
       // Reading a trust prompt requires the terminal's cwd.
       if (!term) return fail(`TypeError: cannot read cwd of unknown terminal ${target}`);
+      if (fault === 'idle-blank') return ok('❯ \n');
+      if (copilotFaults.includes(fault ?? '')) return ok(`${copilotTrustScreen(term.cwd, fault)}\n`);
       return ok(`${[fault === 'hook' ? 'Trust startup hooks?' : 'Do you trust this folder?', fault === 'other-trust' ? `${term.cwd}-foreign` : term.cwd, '❯ 1. Yes, I trust this folder'].join('\n')}\n`);
     }
     case 'label': {

@@ -283,16 +283,22 @@ export function show(id: BeadId, mode: 'raw'): Promise<string>;
 export function show(id: BeadId, mode: 'exists'): Promise<void>;
 export function show(id: BeadId, mode: 'optional'): Promise<Bead | undefined>;
 export async function show(id: BeadId, mode?: 'raw' | 'exists' | 'optional'): Promise<Bead | string | void> {
-  if (mode === 'raw') return bd(['show', id, '--json']);
+  // bd exits 1 with this message for an unknown ID; classify it once here so every lookup refuses alike.
+  const notFound = (error: unknown) => error instanceof CommandError && error.message.startsWith(`Issue ${id} not found`);
+  const missing = (error: unknown): never => {
+    if (!notFound(error)) throw error;
+    throw new CommandError(`Issue ${id} not found`, 1, '', { error: 'bead_not_found', next: `bd history ${id}` });
+  };
+  if (mode === 'raw') return bd(['show', id, '--json']).catch(missing);
   if (mode === 'exists') {
-    await bd(['show', '--json', '--', id]);
+    await bd(['show', '--json', '--', id]).catch(missing);
     return;
   }
   if (mode === 'optional') {
-    const [bead] = await beads(['show', '--json', '--', id]);
-    return bead;
+    const found = await beads(['show', '--json', '--', id]).catch((error: unknown) => { if (notFound(error)) return []; throw error; });
+    return found[0];
   }
-  const [bead] = await readBeads(['show', id]);
+  const [bead] = await readBeads(['show', id]).catch(missing);
   if (bead?.id !== id) throw new CommandError(`bd show did not return ${id}`, 1, '', { error: 'bd_invalid_output' });
   return bead;
 }

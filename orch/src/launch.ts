@@ -53,7 +53,7 @@ export async function owned(target: string, owner: TerminalId, prefixes: RegExp)
   return term;
 }
 
-/** Ports model-family.sh: fixed kinds by kind; Pi and Copilot by `model` label, then Pi's session record. */
+/** Ports model-family.sh: fixed kinds by kind; Pi and Copilot by `model` label, then Pi's session record, then the model recorded on the agent's bead. */
 export async function familyOf(term: Terminal): Promise<Family | undefined> {
   const kind = kindOf(term);
   if (kind === 'claude') return 'claude';
@@ -73,7 +73,16 @@ export async function familyOf(term: Terminal): Promise<Family | undefined> {
       break;
     }
   }
-  return model ? familyOfModel(model) : undefined;
+  return model ? familyOfModel(model) : recordedFamily(term);
+}
+
+/** The family of the model recorded on a worker's or reviewer's current bead, when recorded for the terminal's kind. */
+async function recordedFamily(term: Terminal): Promise<Family | undefined> {
+  if (!/^[wr]-/.test(term.name)) return undefined;
+  const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD'));
+  const row = bead === undefined ? undefined : await show(bead, 'optional');
+  const id = row ? recordedModelArgs(kindOf(term), row.metadata)[1] : undefined;
+  return id ? familyOfModel(id) : undefined;
 }
 
 /** The latest `event=mode` of an open session epic. */
@@ -273,12 +282,14 @@ export async function relaunch(term: Terminal, args: { readonly cwd: string; rea
     ...(term.diesWithParent ? [] : ['--outlive-parent']), ...args.labels.flatMap(([k, v]) => ['--label', `${k}=${v}`]), '--', 'env', ...args.argv]);
 }
 
-// Approve only a recognized, selected folder-trust choice showing the exact canonical checkout.
+// Approve only a recognized, selected folder-trust choice showing the exact canonical checkout. Copilot's "Yes" trusts
+// this session only; its "remember" choice is never selected.
 function folderTrust(screen: string, l: Launch): boolean {
-  if (!['codex', 'agy', 'claude'].includes(l.kind) || /hook|plugin|(?:allow|approve) (?:command|tool)/i.test(screen)) return false;
+  if (!['codex', 'agy', 'claude', 'copilot'].includes(l.kind) || /hook|plugin|(?:allow|approve) (?:command|tool)/i.test(screen)) return false;
   const lines = screen.split('\n').map((s) => s.replace(/^[│┃\s]+|[│┃\s]+$/gu, ''));
-  return lines.some((s) => s === l.cwd || s === `Working directory: ${l.cwd}`)
-    && lines.some((s) => /^[❯›>]\s*(?:1[.)]\s*)?Yes, (?:I )?trust (?:this|the) (?:folder|directory|workspace)[.!]?$/i.test(s));
+  if (!lines.some((s) => s === l.cwd || s === `Working directory: ${l.cwd}`)) return false;
+  if (l.kind === 'copilot') return lines.includes('Confirm folder trust') && lines.some((s) => /^❯\s*1\.\s*Yes$/.test(s));
+  return lines.some((s) => /^[❯›>]\s*(?:1[.)]\s*)?Yes, (?:I )?trust (?:this|the) (?:folder|directory|workspace)[.!]?$/i.test(s));
 }
 
 export type Confirmation = 'working' | 'blocked' | 'unconfirmed';
@@ -294,9 +305,14 @@ export async function refuseMissingProgram(term: Terminal, kind: string): Promis
   }
 }
 
-/** Polls up to 60 s for a started turn. Answers folder trust once, only for the assigned worktree on first launch. */
+/**
+ * Polls up to 60 s for a started turn. Answers folder trust once, only for the assigned worktree on first launch;
+ * Copilot shows its trust dialog while reporting `idle` at turn 0, so that state is checked too.
+ */
 export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Terminal, 'status' | 'turn'>): Promise<Confirmation> {
   let answered = false;
+  const trust = async (t: Terminal) => previous === undefined && !answered && resolve(t.cwd) === l.cwd
+    && folderTrust(await hc(['read', address, '--lines', '0']), l);
   for (let n = 0; n < 30; n++) {
     const t = await maybeTerminal(address) ?? uncertain(`agent ${l.name}: terminal ${address} vanished`);
     if (t.state !== 'live') {
@@ -305,11 +321,15 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
         { error: 'uncertain', next: `orch agent ${l.name} read` });
     }
     if (t.status === 'blocked' || t.status === 'error') {
-      if (previous === undefined && t.status === 'blocked' && !answered && resolve(t.cwd) === l.cwd && folderTrust(await hc(['read', address, '--lines', '0']), l)) {
+      if (t.status === 'blocked' && await trust(t)) {
         await hc(['keys', address, 'enter']);
         answered = true;
       } else return 'blocked';
     } else if (t.turn > (previous?.turn ?? 0) || (t.status === 'working' && previous?.status !== 'working')) return 'working';
+    else if (l.kind === 'copilot' && t.status === 'idle' && t.turn === 0 && await trust(t)) {
+      await hc(['keys', address, 'enter']);
+      answered = true;
+    }
     if (n < 29) await timers.setTimeout(2000);
   }
   return 'unconfirmed';
