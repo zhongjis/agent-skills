@@ -166,7 +166,7 @@ test('worker start answers Copilot folder trust once for its checkout and never 
   // The dialog stays visible for another idle turn-0 poll after the key; the answered guard must not type again.
   const out = JSON.parse((await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-trust' })).stdout);
   assert.equal(out.result, 'working');
-  assert.deepEqual(f.calls('keys').map((call) => call.slice(3)), [['1']]);
+  assert.deepEqual(f.calls('keys').map((call) => call.slice(2)), [[out.address, '1']]);
   // Foreign path, remember selected, hook or plugin notice, a second tool prompt, or a blocked nonzero turn: manual.
   for (const fault of ['copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool', 'copilot-blocked-turn']) {
     const g = setup(ctx);
@@ -176,7 +176,8 @@ test('worker start answers Copilot folder trust once for its checkout and never 
   }
   // No dialog, a dialog cleared before the re-check, a missing or non-numeric turn, a resumed session, or an unreadable
   // screen: never answered, keeps polling and ends unconfirmed with the live address recorded.
-  for (const [fault, flags] of [['idle-blank', []], ['copilot-vanish', []], ['copilot-no-turn', []], ['copilot-turn-text', []],
+  // copilot-turn-flip has a valid turn 0 on the first snapshot and a non-numeric turn from the re-check on.
+  for (const [fault, flags] of [['idle-blank', []], ['copilot-vanish', []], ['copilot-no-turn', []], ['copilot-turn-text', []], ['copilot-turn-flip', []],
     ['copilot-trust', ['--resume', 'copilot-session']], ['copilot-read-fail', []]] as const) {
     const g = setup(ctx);
     const failed = await g.start(['--kind', 'copilot', ...flags], { ...g.fast, AGENT_FAULT: fault }, 3);
@@ -184,6 +185,13 @@ test('worker start answers Copilot folder trust once for its checkout and never 
     assert.match(g.history(g.task).at(-1)?.text ?? '', /terminal=new-\S+ .*result=unconfirmed$/, fault);
     assert.equal(g.calls('keys').length, 0, fault);
   }
+});
+
+test('worker start confirms a Copilot turn that starts after its trust dialog clears without typing', async () => {
+  const f = setup(testContext());
+  const out = JSON.parse((await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-clear-start' })).stdout);
+  assert.equal(out.result, 'working');
+  assert.equal(f.calls('keys').length, 0);
 });
 
 test('worker start records an unconfirmed launch when the Copilot trust key fails and never resends it', async () => {
@@ -202,6 +210,8 @@ test('Copilot trust binds to one dialog showing the checkout, whatever words its
   assert.equal(copilotTrust(`${screen}${screen}`, '/w/review'), 'manual');
   assert.equal(copilotTrust(screen.replace('│ ↑/↓ to navigate · enter to select · esc to cancel', '│ ❯ Ask Copilot'), '/w/review'), 'manual');
   assert.equal(copilotTrust('│ ❯ 1. Yes\n', '/w/review'), 'none');
+  // The same text missing the outer frame, the inner path-box borders, or any frame stays manual.
+  for (const layout of ['no-outer', 'no-inner', 'unframed']) assert.equal(copilotTrust(copilotTrustScreen('/w/review', layout), '/w/review'), 'manual', layout);
 });
 
 test('worker start exits 3 when the first turn is not confirmed and does not relaunch', async () => {

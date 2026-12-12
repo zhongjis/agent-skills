@@ -17,15 +17,24 @@ const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex'] as const;
 // `hc run --bg`, then `hc read`); it reports idle at turn 0. After the trust key the fake stays idle with the dialog
 // visible past the next poll and its re-check, so the answered-once guard is exercised.
 const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool',
-  'copilot-read-fail', 'copilot-blocked-turn', 'copilot-vanish', 'copilot-no-turn', 'copilot-turn-text', 'copilot-keys-fail'];
+  'copilot-read-fail', 'copilot-blocked-turn', 'copilot-vanish', 'copilot-no-turn', 'copilot-turn-text', 'copilot-keys-fail',
+  'copilot-turn-flip', 'copilot-clear-start'];
 const captured = readFileSync(new URL('./copilot-trust-screen.txt', import.meta.url), 'utf8');
+/** The live capture for `path`; other variants change one detail. `no-outer`, `no-inner` and `unframed` drop framing. */
 export function copilotTrustScreen(path: string, fault = 'copilot-trust'): string {
-  let screen = captured.replace('{{CWD}}', fault === 'copilot-trust-other' ? `${path}-foreign` : path);
+  let rows = captured.replace('{{CWD}}', fault === 'copilot-trust-other' ? `${path}-foreign` : path).trimEnd().split('\n');
+  const heading = rows.findIndex((row) => row.startsWith('│ Confirm folder trust'));
+  const row = (text: string) => `│ ${text.padEnd((rows[heading] ?? '').length - 4)} │`;
+  const question = rows.findIndex((r) => r.startsWith('│ Do you trust the files'));
   const notice = { 'copilot-hook': 'This folder defines startup hooks that run when you trust it.', 'copilot-plugin': 'Trusting this folder installs the plugins its settings enable.' }[fault];
-  if (notice) screen = screen.replace('│ Do you trust the files in this folder?', `│ ${notice}\n│ Do you trust the files in this folder?`);
-  if (fault === 'copilot-remember') screen = screen.replace('│ ❯ 1. Yes', '│   1. Yes').replace('│   2. Yes, and remember', '│ ❯ 2. Yes, and remember');
-  if (fault === 'copilot-tool') screen += 'Allow tool: shell(git push)?\n❯ 1. Yes\n  2. No\n';
-  return screen;
+  if (notice) rows.splice(question, 0, row(notice), row(''));
+  if (fault === 'copilot-remember') rows = rows.map((r) => r.replace('│ ❯ 1. Yes', '│   1. Yes').replace('│   2. Yes, and remember', '│ ❯ 2. Yes, and remember'));
+  if (fault === 'copilot-tool') rows.push('Allow tool: shell(git push)?', '❯ 1. Yes', '  2. No');
+  // Blank the frame rows in place, so only the frame check can reject these.
+  if (fault === 'no-outer') rows[heading - 1] = '';
+  if (fault === 'no-inner') rows.splice(heading + 2, 3, row(''), rows[heading + 3] ?? '', row(''));
+  if (fault === 'unframed') rows = [...rows.slice(0, heading - 1), ...rows.slice(heading, -1).map((r) => r.replace(/^[│\s]+|[│\s]+$/gu, '')).filter((r) => !/^[─╭╮╰╯\s]*$/u.test(r))];
+  return `${rows.join('\n')}\n`;
 }
 
 export const agentPrograms = ['hc', ...launchedAgents, 'agent-browser', 'ss', 'docker', 'lsof', 'pgrep', 'herdr-app'] as const;
@@ -92,7 +101,9 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
         if (term.gets >= 2) term.turn = 1;
         save();
       }
-      if (fault === 'copilot-no-turn' || fault === 'copilot-turn-text') return print({ ...term, turn: fault === 'copilot-no-turn' ? undefined : String(term.turn) });
+      if (fault === 'copilot-clear-start' && (term.reads ?? 0) >= 2 && !term.turn) { term.turn = 1; term.status.state = 'working'; save(); }
+      if (fault === 'copilot-turn-flip') { term.gets = (term.gets ?? 0) + 1; save(); }
+      if (fault === 'copilot-no-turn' || fault === 'copilot-turn-text' || (fault === 'copilot-turn-flip' && (term.gets ?? 0) > 1)) return print({ ...term, turn: fault === 'copilot-no-turn' ? undefined : String(term.turn) });
       return print(term);
     }
     case 'run': {
@@ -142,7 +153,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
       if (!term) return fail(`TypeError: cannot read cwd of unknown terminal ${target}`);
       if (fault === 'idle-blank') return ok('❯ \n');
       if (fault === 'copilot-read-fail') return fail('read failed');
-      if (fault === 'copilot-vanish') { term.reads = (term.reads ?? 0) + 1; save(); if (term.reads > 1) return ok('❯ \n'); }
+      if (fault === 'copilot-vanish' || fault === 'copilot-clear-start') { term.reads = (term.reads ?? 0) + 1; save(); if (term.reads > 1) return ok('❯ \n'); }
       if (copilotFaults.includes(fault ?? '')) return ok(copilotTrustScreen(term.cwd, fault));
       return ok(`${[fault === 'hook' ? 'Trust startup hooks?' : 'Do you trust this folder?', fault === 'other-trust' ? `${term.cwd}-foreign` : term.cwd, '❯ 1. Yes, I trust this folder'].join('\n')}\n`);
     }

@@ -291,20 +291,27 @@ function folderTrust(screen: string, l: Launch): boolean {
 }
 
 /**
- * Copilot's folder-trust modal (live 1.0.120 layout: outer box, separator, path box): `answer` only when the screen holds
- * exactly one such dialog, it is the last thing on screen, the line after its heading is exactly `cwd`, its notice names no
- * hook, plugin or tool, and the only cursor is on the session-only `1. Yes` (never "remember"). Any other visible dialog
- * is `manual`; no dialog heading is `none`.
+ * Copilot's folder-trust modal in its live 1.0.120 layout: an outer frame whose first row is the heading, a separator,
+ * then an inner path box whose top border, checkout row and bottom border are adjacent. `answer` only when the screen
+ * holds exactly one such dialog, its frame closes as the last row on screen, the path field is exactly `cwd`, its notice
+ * names no hook, plugin or tool, and the only cursor is on the session-only `1. Yes` (never "remember"). Any other or
+ * partially framed dialog is `manual`; no dialog heading is `none`.
  */
 export function copilotTrust(screen: string, cwd: string): 'answer' | 'manual' | 'none' {
-  const lines = screen.split('\n').map((s) => s.replace(/^[│┃\s]+|[│┃\s]+$/gu, '')).filter((s) => !/^[─━╭╮╰╯│┃\s]*$/u.test(s));
-  const heading = lines.indexOf('Confirm folder trust');
-  if (heading < 0) return 'none';
-  if (lines.lastIndexOf('Confirm folder trust') !== heading || lines.filter((s) => s.startsWith('❯')).length !== 1) return 'manual';
-  const [path, ...rest] = lines.slice(heading + 1);
-  const question = rest.indexOf('Do you trust the files in this folder?');
-  const ok = path === cwd && question >= 0 && !rest.slice(0, question).some((s) => /hook|plugin|tool|allow|approve/i.test(s))
-    && rest.slice(question + 1).join('\n') === ['❯ 1. Yes', '2. Yes, and remember this folder for future sessions', '3. No (Esc)',
+  if (!screen.includes('Confirm folder trust')) return 'none';
+  const rows = screen.split('\n').map((s) => s.trimEnd());
+  while (rows.at(-1) === '') rows.pop();
+  const heading = rows.findIndex((s) => /^│ Confirm folder trust\s*│$/.test(s));
+  if (heading < 1 || screen.split('Confirm folder trust').length !== 2 || screen.split('❯').length !== 2) return 'manual';
+  const framed = /^╭─+╮$/.test(rows[heading - 1] ?? '') && /^╰─+╯$/.test(rows.at(-1) ?? '') && /^│ ─+ │$/.test(rows[heading + 1] ?? '')
+    && /^│ ╭─+╮ │$/.test(rows[heading + 2] ?? '') && /^│ ╰─+╯ │$/.test(rows[heading + 4] ?? '');
+  const path = /^│ │ (.*?)\s*│ │$/.exec(rows[heading + 3] ?? '')?.[1];
+  const body = rows.slice(heading + 5, -1).map((s) => /^│(.*)│$/.exec(s)?.[1]?.trim());
+  if (!framed || path !== cwd || body.some((s) => s === undefined)) return 'manual';
+  const text = body.filter(Boolean);
+  const question = text.indexOf('Do you trust the files in this folder?');
+  const ok = question >= 0 && !text.slice(0, question).some((s) => /hook|plugin|tool|allow|approve/i.test(s ?? ''))
+    && text.slice(question + 1).join('\n') === ['❯ 1. Yes', '2. Yes, and remember this folder for future sessions', '3. No (Esc)',
       '↑/↓ to navigate · enter to select · esc to cancel'].join('\n');
   return ok ? 'answer' : 'manual';
 }

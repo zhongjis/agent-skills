@@ -104,7 +104,7 @@ test('reviewer start answers the captured Copilot folder-trust dialog once and c
   writeFileSync(clock, "import timers from 'node:timers/promises';timers.setTimeout=async()=>{};");
   const out = JSON.parse((await f.run(['reviewer', 'start', '--task', f.task, '--kind', 'copilot', '--model', 'gpt-6'],
     { ...f.env, BUN_OPTIONS: `--preload=${clock}`, AGENT_FAULT: 'copilot-trust' })).stdout);
-  assert.deepEqual(f.calls('keys').map((call) => call.slice(3)), [['1']]);
+  assert.deepEqual(f.calls('keys').map((call) => call.slice(2)), [[out.address, '1']]);
   assert.match(f.history(out.review).find((c) => c.text.startsWith('event=dispatched'))?.text ?? '', new RegExp(`terminal=${out.address} .*result=working$`));
 });
 
