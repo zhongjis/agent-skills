@@ -98,6 +98,16 @@ test('reviewer starts Pi with --model and its brief in one launch', async () => 
   assert.equal(f.calls('send').length, 0);
 });
 
+test('reviewer start answers the captured Copilot folder-trust dialog once and confirms the first turn', async () => {
+  const f = setup(testContext());
+  const clock = join(f.dir, 'fast-clock.mjs');
+  writeFileSync(clock, "import timers from 'node:timers/promises';timers.setTimeout=async()=>{};");
+  const out = JSON.parse((await f.run(['reviewer', 'start', '--task', f.task, '--kind', 'copilot', '--model', 'gpt-6'],
+    { ...f.env, BUN_OPTIONS: `--preload=${clock}`, AGENT_FAULT: 'copilot-trust' })).stdout);
+  assert.deepEqual(f.calls('keys').map((call) => call.slice(3)), [['1']]);
+  assert.match(f.history(out.review).find((c) => c.text.startsWith('event=dispatched'))?.text ?? '', new RegExp(`terminal=${out.address} .*result=working$`));
+});
+
 test('a Copilot reviewer starts with --model and serves findings, a round, steer and revive', async () => {
   const ctx = testContext();
   const f = setup(ctx);

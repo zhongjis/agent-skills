@@ -6,33 +6,26 @@ import type { Snapshot } from './agent.ts';
 
 // Both tiers share the terminals.json state, agent.log call log and AGENT_* switches.
 
-type Terminal = Omit<Snapshot, 'parent'> & { parent?: string | null; delivered?: boolean; gets?: number; exit_code?: number; entered?: number };
+type Terminal = Omit<Snapshot, 'parent'> & { parent?: string | null; delivered?: boolean; gets?: number; exit_code?: number; entered?: number; reads?: number };
 
 const ok = (stdout = ''): ToolResult => ({ code: 0, stdout, stderr: '' });
 const fail = (message: string, code = 1): ToolResult => ({ code, stdout: '', stderr: `${message}\n` });
 const print = (value: unknown) => ok(`${JSON.stringify(value)}\n`);
 const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex'] as const;
 
-// Copilot 1.0's first-launch folder-trust dialog, captured from a real review checkout; it reports idle at turn 0.
-// After Enter the fake stays idle with the dialog visible past the next poll and its re-check, so the answered-once guard is exercised.
-const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool', 'copilot-read-fail', 'copilot-blocked-turn'];
+// Copilot 1.0.120's first-launch folder-trust dialog, captured live (`copilot -i hello` in an untrusted folder via
+// `hc run --bg`, then `hc read`); it reports idle at turn 0. After the trust key the fake stays idle with the dialog
+// visible past the next poll and its re-check, so the answered-once guard is exercised.
+const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool',
+  'copilot-read-fail', 'copilot-blocked-turn', 'copilot-vanish', 'copilot-no-turn', 'copilot-turn-text', 'copilot-keys-fail'];
+const captured = readFileSync(new URL('./copilot-trust-screen.txt', import.meta.url), 'utf8');
 export function copilotTrustScreen(path: string, fault = 'copilot-trust'): string {
-  return [
-    '│ Confirm folder trust',
-    '│ ╭──────────────────────────────────────╮',
-    `│ │ ${fault === 'copilot-trust-other' ? `${path}-foreign` : path}`,
-    '│ ╰──────────────────────────────────────╯',
-    '│ Copilot can read files in this folder and, with your permission, edit them or run code and shell commands. It will remember your permissions for the rest …',
-    '│ Git commands run in this folder may use configuration from the enclosing repository and execute programs configured by that repository.',
-    ...(fault === 'copilot-hook' ? ['│ This folder defines startup hooks that run when you trust it.'] : []),
-    ...(fault === 'copilot-plugin' ? ['│ Trusting this folder installs the plugins its settings enable.'] : []),
-    '│ Do you trust the files in this folder?',
-    fault === 'copilot-remember' ? '│   1. Yes' : '│ ❯ 1. Yes',
-    fault === 'copilot-remember' ? '│ ❯ 2. Yes, and remember this folder for future sessions' : '│   2. Yes, and remember this folder for future sessions',
-    '│   3. No (Esc)',
-    '│ ↑/↓ to navigate · enter to select · esc to cancel',
-    ...(fault === 'copilot-tool' ? ['│ Allow tool: shell(git push)?', '│ ❯ 1. Yes', '│   2. No'] : []),
-  ].join('\n');
+  let screen = captured.replace('{{CWD}}', fault === 'copilot-trust-other' ? `${path}-foreign` : path);
+  const notice = { 'copilot-hook': 'This folder defines startup hooks that run when you trust it.', 'copilot-plugin': 'Trusting this folder installs the plugins its settings enable.' }[fault];
+  if (notice) screen = screen.replace('│ Do you trust the files in this folder?', `│ ${notice}\n│ Do you trust the files in this folder?`);
+  if (fault === 'copilot-remember') screen = screen.replace('│ ❯ 1. Yes', '│   1. Yes').replace('│   2. Yes, and remember', '│ ❯ 2. Yes, and remember');
+  if (fault === 'copilot-tool') screen += 'Allow tool: shell(git push)?\n❯ 1. Yes\n  2. No\n';
+  return screen;
 }
 
 export const agentPrograms = ['hc', ...launchedAgents, 'agent-browser', 'ss', 'docker', 'lsof', 'pgrep', 'herdr-app'] as const;
@@ -99,6 +92,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
         if (term.gets >= 2) term.turn = 1;
         save();
       }
+      if (fault === 'copilot-no-turn' || fault === 'copilot-turn-text') return print({ ...term, turn: fault === 'copilot-no-turn' ? undefined : String(term.turn) });
       return print(term);
     }
     case 'run': {
@@ -134,7 +128,10 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
         else term.screen = 'New session started\nctx: 2%';
       } else if (context && typed.startsWith('/handoff ')) {
         term.screen = context === 'claude' ? 'Handoff document written to `/tmp/fixture-handoff.md`' : `Handoff ready. Press Enter to start.\n${typed.slice('/handoff '.length)}`;
-      } else if (copilotFaults.includes(fault ?? '')) term.entered = 0;
+      } else if (copilotFaults.includes(fault ?? '')) {
+        term.entered = 0;
+        if (fault === 'copilot-keys-fail') { save(); return fail('lost keys response'); }
+      }
       else { term.status.state = 'working'; term.turn++; }
       save();
       return context === 'lost-enter' && rest.length === 1 ? fail('lost context submit response') : ok();
@@ -145,7 +142,8 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
       if (!term) return fail(`TypeError: cannot read cwd of unknown terminal ${target}`);
       if (fault === 'idle-blank') return ok('❯ \n');
       if (fault === 'copilot-read-fail') return fail('read failed');
-      if (copilotFaults.includes(fault ?? '')) return ok(`${copilotTrustScreen(term.cwd, fault)}\n`);
+      if (fault === 'copilot-vanish') { term.reads = (term.reads ?? 0) + 1; save(); if (term.reads > 1) return ok('❯ \n'); }
+      if (copilotFaults.includes(fault ?? '')) return ok(copilotTrustScreen(term.cwd, fault));
       return ok(`${[fault === 'hook' ? 'Trust startup hooks?' : 'Do you trust this folder?', fault === 'other-trust' ? `${term.cwd}-foreign` : term.cwd, '❯ 1. Yes, I trust this folder'].join('\n')}\n`);
     }
     case 'label': {

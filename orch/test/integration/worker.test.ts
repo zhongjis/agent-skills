@@ -163,10 +163,10 @@ test('worker start answers folder trust only for its worktree; another dialog ex
 test('worker start answers Copilot folder trust once for its checkout and never chooses remember', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  // The dialog stays visible for another idle turn-0 poll after Enter; the answered guard must not type again.
+  // The dialog stays visible for another idle turn-0 poll after the key; the answered guard must not type again.
   const out = JSON.parse((await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-trust' })).stdout);
   assert.equal(out.result, 'working');
-  assert.deepEqual(f.calls('keys').map((call) => call.slice(3)), [['enter']]);
+  assert.deepEqual(f.calls('keys').map((call) => call.slice(3)), [['1']]);
   // Foreign path, remember selected, hook or plugin notice, a second tool prompt, or a blocked nonzero turn: manual.
   for (const fault of ['copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool', 'copilot-blocked-turn']) {
     const g = setup(ctx);
@@ -174,8 +174,10 @@ test('worker start answers Copilot folder trust once for its checkout and never 
     assert.match(g.history(g.task).at(-1)?.text ?? '', /result=blocked$/, fault);
     assert.equal(g.calls('keys').length, 0, fault);
   }
-  // An idle screen without the dialog, a resumed session, or an unreadable screen is never answered and stays unconfirmed.
-  for (const [fault, flags] of [['idle-blank', []], ['copilot-trust', ['--resume', 'copilot-session']], ['copilot-read-fail', []]] as const) {
+  // No dialog, a dialog cleared before the re-check, a missing or non-numeric turn, a resumed session, or an unreadable
+  // screen: never answered, keeps polling and ends unconfirmed with the live address recorded.
+  for (const [fault, flags] of [['idle-blank', []], ['copilot-vanish', []], ['copilot-no-turn', []], ['copilot-turn-text', []],
+    ['copilot-trust', ['--resume', 'copilot-session']], ['copilot-read-fail', []]] as const) {
     const g = setup(ctx);
     const failed = await g.start(['--kind', 'copilot', ...flags], { ...g.fast, AGENT_FAULT: fault }, 3);
     assert.match(failed.stderr, /launched as new-\S+ but its first turn is unconfirmed; read it with orch agent w-\S+ read/, fault);
@@ -184,11 +186,20 @@ test('worker start answers Copilot folder trust once for its checkout and never 
   }
 });
 
+test('worker start records an unconfirmed launch when the Copilot trust key fails and never resends it', async () => {
+  const f = setup(testContext());
+  const failed = await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-keys-fail' }, 3);
+  assert.match(failed.stderr, /warning: sending the trust key to w-\S+ at new-\S+ failed: lost keys response/);
+  assert.match(failed.stderr, /launched as new-\S+ but its first turn is unconfirmed/);
+  assert.match(f.history(f.task).at(-1)?.text ?? '', /terminal=new-\S+ .*result=unconfirmed$/);
+  assert.equal(f.calls('keys').length, 1);
+});
+
 test('Copilot trust binds to one dialog showing the checkout, whatever words its path holds', () => {
   for (const path of ['/w/plugin-hook/allow-tool', '/w/review']) assert.equal(copilotTrust(copilotTrustScreen(path), path), 'answer', path);
   const screen = copilotTrustScreen('/w/review');
   assert.equal(copilotTrust(screen, '/w/review-2'), 'manual');
-  assert.equal(copilotTrust(`${screen}\n${screen}`, '/w/review'), 'manual');
+  assert.equal(copilotTrust(`${screen}${screen}`, '/w/review'), 'manual');
   assert.equal(copilotTrust(screen.replace('│ ↑/↓ to navigate · enter to select · esc to cancel', '│ ❯ Ask Copilot'), '/w/review'), 'manual');
   assert.equal(copilotTrust('│ ❯ 1. Yes\n', '/w/review'), 'none');
 });

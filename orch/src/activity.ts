@@ -22,7 +22,7 @@ function terminal(raw: unknown) {
     status: object(status) ? str(status['state']) : str(status), app: object(status) ? str(status['app']) : '',
     createdMs: typeof raw['created_ms'] === 'number' ? raw['created_ms'] : null,
     program: object(raw['program']) ? str(raw['program']['name']) : str(raw['program']),
-    turn: typeof raw['turn'] === 'number' ? raw['turn'] : 0, screen: str(raw['screen']), argv,
+    turn: typeof raw['turn'] === 'number' ? raw['turn'] : 0, turnZero: raw['turn'] === 0, screen: str(raw['screen']), argv,
     exitCode: typeof raw['exit_code'] === 'number' ? raw['exit_code'] : undefined,
     parent: str(raw['parent']), diesWithParent: raw['die_with_parent'] === true, labels };
 }

@@ -291,20 +291,19 @@ function folderTrust(screen: string, l: Launch): boolean {
 }
 
 /**
- * Copilot's folder-trust modal: `answer` only when the screen holds exactly one such dialog, it is the last thing on
- * screen, its own box shows exactly `cwd`, its notice names no hook, plugin or tool, and the only cursor is on the
- * session-only `1. Yes` (never "remember"). Any other visible dialog is `manual`; no dialog heading is `none`.
+ * Copilot's folder-trust modal (live 1.0.120 layout: outer box, separator, path box): `answer` only when the screen holds
+ * exactly one such dialog, it is the last thing on screen, the line after its heading is exactly `cwd`, its notice names no
+ * hook, plugin or tool, and the only cursor is on the session-only `1. Yes` (never "remember"). Any other visible dialog
+ * is `manual`; no dialog heading is `none`.
  */
 export function copilotTrust(screen: string, cwd: string): 'answer' | 'manual' | 'none' {
-  const lines = screen.split('\n').map((s) => s.replace(/^[│┃\s]+|[│┃\s]+$/gu, '')).filter(Boolean);
+  const lines = screen.split('\n').map((s) => s.replace(/^[│┃\s]+|[│┃\s]+$/gu, '')).filter((s) => !/^[─━╭╮╰╯│┃\s]*$/u.test(s));
   const heading = lines.indexOf('Confirm folder trust');
   if (heading < 0) return 'none';
   if (lines.lastIndexOf('Confirm folder trust') !== heading || lines.filter((s) => s.startsWith('❯')).length !== 1) return 'manual';
-  const [top, path, bottom, ...rest] = lines.slice(heading + 1);
+  const [path, ...rest] = lines.slice(heading + 1);
   const question = rest.indexOf('Do you trust the files in this folder?');
-  const notice = rest.slice(0, Math.max(question, 0));
-  const ok = top?.startsWith('╭') && bottom?.startsWith('╰') && path === cwd && question >= 0
-    && !notice.some((s) => /hook|plugin|tool|allow|approve/i.test(s))
+  const ok = path === cwd && question >= 0 && !rest.slice(0, question).some((s) => /hook|plugin|tool|allow|approve/i.test(s))
     && rest.slice(question + 1).join('\n') === ['❯ 1. Yes', '2. Yes, and remember this folder for future sessions', '3. No (Esc)',
       '↑/↓ to navigate · enter to select · esc to cancel'].join('\n');
   return ok ? 'answer' : 'manual';
@@ -325,21 +324,36 @@ export async function refuseMissingProgram(term: Terminal, kind: string): Promis
 
 /**
  * Polls up to 60 s for a started turn. Answers folder trust once, only for the assigned worktree on first launch.
- * Copilot reports its trust modal as idle at turn 0; it is answered only with `assigned` (a fresh dispatch by
- * `worker start` or `reviewer start`), re-checked just before Enter, and left for manual approval when ambiguous.
+ * Copilot reports its trust modal as idle at an explicit turn 0; it is answered only with `assigned` (a fresh dispatch by
+ * `worker start` or `reviewer start`), re-checked just before the key, and left for manual approval when ambiguous. The
+ * key is `1`, which selects the session-only option itself (verified live on Copilot 1.0.120). hc has no conditional
+ * submit; the redraw race between the re-check and the key is accepted.
  */
 export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Terminal, 'status' | 'turn'>, options?: { readonly assigned?: boolean }): Promise<Confirmation> {
   let answered = false;
   const copilot = l.kind === 'copilot' && options?.assigned === true && previous === undefined;
-  const dialog = async (): Promise<'answer' | 'manual' | 'none' | 'unread'> => {
-    try { return copilotTrust(await hc(['read', address, '--lines', '0']), l.cwd); }
-    catch (error) {
-      if (!(error instanceof CommandError)) throw error;
-      console.error(`warning: cannot read ${l.name}'s screen at ${address}: ${error.message}`);
-      return 'unread';
-    }
+  // Fail closed: an unreadable screen or a failed key send ends unconfirmed with the adapter error, never retried.
+  const failed = (what: string, error: unknown): 'unconfirmed' => {
+    if (!(error instanceof CommandError)) throw error;
+    console.error(`warning: ${what} ${l.name} at ${address} failed: ${error.message}`);
+    return 'unconfirmed';
   };
-  const trustable = (u: Terminal) => u.turn === 0 && (u.status === 'idle' || u.status === 'blocked') && resolve(u.cwd) === l.cwd;
+  const dialog = () => hc(['read', address, '--lines', '0']).then((screen) => copilotTrust(screen, l.cwd), (error: unknown) => failed('reading the screen of', error));
+  const trustable = (u: Terminal) => u.turnZero && (u.status === 'idle' || u.status === 'blocked') && resolve(u.cwd) === l.cwd;
+  // A visible manual dialog, or a blocked status without one, is `blocked`; an idle screen without one keeps polling.
+  const unanswered = (seen: 'manual' | 'none' | 'unconfirmed', status: string) =>
+    seen === 'manual' || (seen === 'none' && status === 'blocked') ? 'blocked' : seen === 'none' ? 'poll' : seen;
+  const copilotStep = async (t: Terminal): Promise<Confirmation | 'poll'> => {
+    const seen = await dialog();
+    if (seen !== 'answer') return unanswered(seen, t.status);
+    // Re-check the terminal and screen immediately before typing.
+    const now = await maybeTerminal(address);
+    if (now?.state !== 'live' || !trustable(now)) return 'poll';
+    const again = await dialog();
+    if (again !== 'answer') return unanswered(again, now.status);
+    answered = true;
+    return hc(['keys', address, '1']).then(() => 'poll' as const, (error: unknown) => failed('sending the trust key to', error));
+  };
   for (let n = 0; n < 30; n++) {
     const t = await maybeTerminal(address) ?? uncertain(`agent ${l.name}: terminal ${address} vanished`);
     if (t.state !== 'live') {
@@ -348,19 +362,8 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
         { error: 'uncertain', next: `orch agent ${l.name} read` });
     }
     if (copilot && !answered && trustable(t)) {
-      const seen = await dialog();
-      if (seen === 'unread') return 'unconfirmed';
-      if (seen === 'manual') return 'blocked';
-      if (seen === 'answer') {
-        // hc has no conditional submit: re-read the terminal and screen immediately before typing.
-        const now = await maybeTerminal(address);
-        if (now?.state !== 'live' || !trustable(now)) continue;
-        const again = await dialog();
-        if (again === 'unread') return 'unconfirmed';
-        if (again !== 'answer') return 'blocked';
-        await hc(['keys', address, 'enter']);
-        answered = true;
-      } else if (t.status === 'blocked') return 'blocked';
+      const step = await copilotStep(t);
+      if (step !== 'poll') return step;
     } else if (t.status === 'blocked' || t.status === 'error') {
       if (previous === undefined && t.status === 'blocked' && !answered && resolve(t.cwd) === l.cwd && folderTrust(await hc(['read', address, '--lines', '0']), l)) {
         await hc(['keys', address, 'enter']);
