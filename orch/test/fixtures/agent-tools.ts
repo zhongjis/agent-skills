@@ -20,11 +20,15 @@ const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember
   'copilot-read-fail', 'copilot-blocked-turn', 'copilot-vanish', 'copilot-no-turn', 'copilot-turn-text', 'copilot-keys-fail',
   'copilot-turn-flip', 'copilot-clear-start'];
 const captured = readFileSync(new URL('./copilot-trust-screen.txt', import.meta.url), 'utf8');
-/** The live capture for `path`; other variants change one detail. `no-outer`, `no-inner` and `unframed` drop framing. */
+/** The live capture for `path`; other variants change one detail. `no-outer`, `no-inner` and `unframed` drop framing; `shifted*` move one edge a column. */
 export function copilotTrustScreen(path: string, fault = 'copilot-trust'): string {
-  let rows = captured.replace('{{CWD}}', fault === 'copilot-trust-other' ? `${path}-foreign` : path).trimEnd().split('\n');
+  let rows = captured.trimEnd().split('\n');
   const heading = rows.findIndex((row) => row.startsWith('│ Confirm folder trust'));
-  const row = (text: string) => `│ ${text.padEnd((rows[heading] ?? '').length - 4)} │`;
+  const width = Bun.stringWidth(rows[heading] ?? '');
+  const pad = (text: string, room: number) => `${text}${' '.repeat(room - Bun.stringWidth(text))}`;
+  const row = (text: string) => `│ ${pad(text, width - 4)} │`;
+  // The path field keeps the live frame width for any path, measured in display columns.
+  rows[heading + 3] = `│ │ ${pad(fault === 'copilot-trust-other' ? `${path}-foreign` : path, width - 8)} │ │`;
   const question = rows.findIndex((r) => r.startsWith('│ Do you trust the files'));
   const notice = { 'copilot-hook': 'This folder defines startup hooks that run when you trust it.', 'copilot-plugin': 'Trusting this folder installs the plugins its settings enable.' }[fault];
   if (notice) rows.splice(question, 0, row(notice), row(''));
@@ -33,6 +37,8 @@ export function copilotTrustScreen(path: string, fault = 'copilot-trust'): strin
   // Blank the frame rows in place, so only the frame check can reject these.
   if (fault === 'no-outer') rows[heading - 1] = '';
   if (fault === 'no-inner') rows.splice(heading + 2, 3, row(''), rows[heading + 3] ?? '', row(''));
+  if (fault === 'shifted') rows[question] = rows[question]?.replace(/ │$/, '  │') ?? '';
+  if (fault === 'shifted-separator') rows[heading + 1] = rows[heading + 1]?.replace('─ │', '── │') ?? '';
   if (fault === 'unframed') rows = [...rows.slice(0, heading - 1), ...rows.slice(heading, -1).map((r) => r.replace(/^[│\s]+|[│\s]+$/gu, '')).filter((r) => !/^[─╭╮╰╯\s]*$/u.test(r))];
   return `${rows.join('\n')}\n`;
 }

@@ -204,14 +204,15 @@ test('worker start records an unconfirmed launch when the Copilot trust key fail
 });
 
 test('Copilot trust binds to one dialog showing the checkout, whatever words its path holds', () => {
-  for (const path of ['/w/plugin-hook/allow-tool', '/w/review']) assert.equal(copilotTrust(copilotTrustScreen(path), path), 'answer', path);
+  for (const path of ['/w/plugin-hook/allow-tool', '/w/review', '/w/Confirm folder trust ❯ 1. Yes', '/w/界面']) assert.equal(copilotTrust(copilotTrustScreen(path), path), 'answer', path);
   const screen = copilotTrustScreen('/w/review');
   assert.equal(copilotTrust(screen, '/w/review-2'), 'manual');
   assert.equal(copilotTrust(`${screen}${screen}`, '/w/review'), 'manual');
   assert.equal(copilotTrust(screen.replace('│ ↑/↓ to navigate · enter to select · esc to cancel', '│ ❯ Ask Copilot'), '/w/review'), 'manual');
   assert.equal(copilotTrust('│ ❯ 1. Yes\n', '/w/review'), 'none');
   // The same text missing the outer frame, the inner path-box borders, or any frame stays manual.
-  for (const layout of ['no-outer', 'no-inner', 'unframed']) assert.equal(copilotTrust(copilotTrustScreen('/w/review', layout), '/w/review'), 'manual', layout);
+  // Every border present but one edge a column off stays manual too.
+  for (const layout of ['no-outer', 'no-inner', 'unframed', 'shifted', 'shifted-separator']) assert.equal(copilotTrust(copilotTrustScreen('/w/review', layout), '/w/review'), 'manual', layout);
 });
 
 test('worker start exits 3 when the first turn is not confirmed and does not relaunch', async () => {
