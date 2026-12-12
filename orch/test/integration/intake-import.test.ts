@@ -34,6 +34,15 @@ test('task import JSON recognizes a draft that already holds the key', async () 
   assert.deepEqual(JSON.parse(f.ok(await f.run([...args, '--json']))), { bead: draft, key: 'test-1', created: false });
 });
 
+test('task import JSON reports a new blocker bead even when a draft holds the key', async () => {
+  const f = intakeFixture(testContext());
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1"}');
+  const out: unknown = JSON.parse(f.ok(await f.run([...args, '--blocker', '--json'])));
+  const [ticket] = f.lookup(url);
+  assert.ok(ticket && ticket['id'] !== draft);
+  assert.deepEqual(out, { bead: ticket['id'], key: 'test-1', created: true });
+});
+
 test('task import duplicate references name both beads and point to the first match', async () => {
   const f = intakeFixture(testContext());
   const older = f.create('Older ticket', '--external-ref', url);
@@ -85,7 +94,7 @@ test('task import holds a second skipped pull when the bead is written between p
   f.write('pulls', '');
   const out = await f.run(args, { INTAKE_MODE: 'write-between' });
   assert.equal(out.status, 1, out.stderr);
-  assert.match(out.stderr, /second pull skipped/);
+  assert.match(out.stderr, /^error=pull_skipped_after_write message=.*second pull skipped/);
   assert.ok(records(f.beads('comments', id, '--json')).some((row) => row['text'] === 'event=blocked reason=pull-skipped'));
 });
 
@@ -96,7 +105,7 @@ test('task import holds a ticket the tracker reports not found', async () => {
   f.write('pulls', '');
   const out = await f.run(args, { INTAKE_MODE: 'not-found' });
   assert.equal(out.status, 1, out.stderr);
-  assert.match(out.stderr, /not found/);
+  assert.match(out.stderr, /^error=tracker_ticket_not_found message=.*not found/);
   assert.equal(f.read('pulls').split('\n').length, 1);
   assert.match(JSON.stringify(f.show(id)['metadata']), /"blocked_reason":"pull-not-found"/);
   assert.ok(records(f.beads('comments', id, '--json')).some((row) => row['text'] === 'event=blocked reason=pull-not-found'));

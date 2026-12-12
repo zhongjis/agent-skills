@@ -122,7 +122,7 @@ test('summary refuses no mode or conflicting views and totals blocked and unsett
   const batch = bead('batch', { parent: epic.id });
   const children = ['first', 'second', 'third'].map((key) => bead(key, { parent: batch.id, metadata: { key } }));
   const f = sessionFixture(ctx, { beads: [epic, completed, batch, ...children, bead('open', { parent: epic.id })] });
-  assert.match((await f.run(['session', 'status', epic.id, '--summary'])).stderr, /no event=mode/);
+  assert.match((await f.run(['session', 'status', epic.id, '--summary'])).stderr, /^error=session_mode_missing message="no event=mode/);
   assert.match((await f.run(['session', 'status', epic.id, '--live', '--summary'])).stderr, /usage/);
   f.save({ ...f.read(), comments: {
     [epic.id]: [comment('1', 'event=mode flags=--auto max=none'), comment('2', 'event=note prs_agreed=2')],

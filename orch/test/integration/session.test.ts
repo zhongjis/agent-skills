@@ -49,6 +49,17 @@ test('doctor rejects a bd version below the minimum', async () => {
   assert.match(out.stderr, /^error=doctor_failed message="bd >= 1\.3\.4 required/);
 });
 
+test('doctor keeps the exit code of a failing bd --version', async () => {
+  const ctx = testContext();
+  const f = sessionFixture(ctx);
+  const bd = f.fakes.get('bd');
+  assert.ok(bd);
+  f.fakes.set('bd', (args, options) => args[0] === '--version' ? { code: 9, stdout: '', stderr: 'bd: broken install' } : bd(args, options));
+  const out = await f.run(['session', 'doctor']);
+  assert.equal(out.status, 9);
+  assert.match(out.stderr, /^error=doctor_failed message="bd: broken install"/);
+});
+
 test('doctor requires bd on caller PATH', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
@@ -226,7 +237,7 @@ test('init refuses an ordinary task as the handoff source without creating an ep
   const f = sessionFixture(ctx, { beads: [bead('source', { assignee: 'w-worker', status: 'in_progress' })] });
   const out = await f.run(['session', 'init', 'peer', '--mode', '--watch', '--from', 'source']);
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /not an active handoff task/);
+  assert.match(out.stderr, /^error=handoff_not_active message=".*not an active handoff task/);
   assert.equal(f.read().beads.length, 1);
 });
 

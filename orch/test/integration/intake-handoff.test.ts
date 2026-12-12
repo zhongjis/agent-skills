@@ -10,7 +10,7 @@ for (const role of ['w', 'r']) {
     f.write('handoff.md', '# Follow up\n## Description\nSeparate work');
     f.write('fleet', JSON.stringify([{ name: `${role}-source-cache`, state: 'live' }]));
     const out = await f.run(['task', 'handoff', '--file', `${f.env['INTAKE_FIXTURE']}/handoff.md`, '--task', source]);
-    assert.equal(out.status, 1); assert.match(out.stderr, /handoff overlap/); assert.equal(f.read('launches'), '');
+    assert.equal(out.status, 1); assert.match(out.stderr, /^error=handoff_overlap message=.*handoff overlap/); assert.equal(f.read('launches'), '');
     assert.equal(f.show(source)['status'], 'open');
   });
 }

@@ -13,11 +13,11 @@ export async function followUp(title: string, body: string): Promise<BeadId> {
   const terminal = hostTerminal();
   if (!(await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: follow-up requires a worker terminal');
   const actor = process.env['BEADS_ACTOR'];
-  if (!actor) throw new CommandError('follow-up requires BEADS_ACTOR');
+  if (!actor) throw new CommandError('follow-up requires BEADS_ACTOR', 1, '', { error: 'missing_beads_actor' });
   const assigned = (await readBeads(['list', '--status', 'in_progress', '--assignee', actor, '--limit', '0']))
     .toSorted((a, b) => a.updated.localeCompare(b.updated)).at(-1);
   const id = assigned?.id ?? process.env['ORCH_BEAD'];
-  if (!isBeadId(id) || (await show(id)).assignee !== actor) throw new CommandError('follow-up requires an assigned bead');
+  if (!isBeadId(id) || (await show(id)).assignee !== actor) throw new CommandError('follow-up requires an assigned bead', 1, '', { error: 'assigned_bead_required' });
   return create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
     deps: `discovered-from:${id}`, actor, body });
 }
@@ -42,22 +42,25 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
   const fields = new Map<string, string>();
   if (verb === 'note') {
     const { name, inputs } = request;
-    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name');
+    if (name === 'acked') {
+      throw new CommandError('acknowledge a report with orch task ack', 1, '', { error: 'use_task_ack', next: `orch task ack ${id} <report-id>` });
+    }
+    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name' });
     for (const input of inputs) {
       const match = /^([a-z][a-z0-9_-]*)=(.*)$/s.exec(input);
       const key = match?.[1], value = match?.[2];
-      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field');
+      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field', 1, '', { error: 'invalid_event_field' });
       if (/[\r\n]/.test(value) || value.length > 200) usage(`refused: ${key}= must be one line of at most 200 characters; put long text in the body with --file`);
       fields.set(key, value);
     }
-    if (name === 'blocked' && fields.get('reason') === 'needs-user') throw new CommandError('needs-user requires orch task ask');
+    if (name === 'blocked' && fields.get('reason') === 'needs-user') throw new CommandError('needs-user requires orch task ask', 1, '', { error: 'use_task_ask', next: `orch task ask ${id} --file <path|->` });
     if (name === 'ready' || name === 'claims') {
-      if (!/^[a-f0-9]{7,40}$/.test(fields.get('head') ?? '')) throw new CommandError(`${name} requires head=<sha>`);
-      if (name === 'claims' && !['clear', 'open'].includes(fields.get('result') ?? '')) throw new CommandError('claims requires result=clear|open');
-      if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local');
+      if (!/^[a-f0-9]{7,40}$/.test(fields.get('head') ?? '')) throw new CommandError(`${name} requires head=<sha>`, 1, '', { error: 'invalid_event_head' });
+      if (name === 'claims' && !['clear', 'open'].includes(fields.get('result') ?? '')) throw new CommandError('claims requires result=clear|open', 1, '', { error: 'invalid_claims_result' });
+      if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
     }
     if (name === 'decided' && (fields.get('by') !== 'orchestrator' || !fields.get('q')?.trim() || !fields.get('a')?.trim() || fields.has('question'))) {
-      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer');
+      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event' });
     }
   } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   let owner = await show(id);
@@ -65,7 +68,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
   const group = { kind: 'epic', id: owner.id } as const;
   await withLocks({ group, repo: await databaseLock() }, async () => {
     const current = await show(id);
-    if (field(owner.metadata, 'session') && field(owner.metadata, 'session') !== terminal) throw new CommandError('task must belong to the owning orchestration session');
+    if (field(owner.metadata, 'session') && field(owner.metadata, 'session') !== terminal) throw new CommandError('task must belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
     switch (request.verb) {
       case 'note': {
         const { name } = request;
@@ -83,7 +86,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
         return;
       }
       case 'ask': {
-        if (current.metadata['blocked_reason'] === 'needs-user') throw new CommandError('one open question per task');
+        if (current.metadata['blocked_reason'] === 'needs-user') throw new CommandError('one open question per task', 1, '', { error: 'question_already_open' });
         const question = randomUUID();
         await addComment(id, actor, `event=blocked reason=needs-user question=${question}\n\n${body}`);
         await update(id, { actor, set: { blocked_reason: 'needs-user', blocked_question: question } });

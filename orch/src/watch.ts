@@ -53,9 +53,9 @@ async function observe(target: TerminalId, signal?: AbortSignal): Promise<Termin
 export async function observeTerminals(session: TerminalId | undefined, targets: readonly TerminalId[], signal?: AbortSignal) {
   if (session === undefined) return Promise.all(targets.map((target) => observe(target, signal)));
   const listing = json(await hc(['ls', '--all', '--label', `orch=${session}`, '--json'], signal ? { signal } : undefined), 'hc ls');
-  if (!object(listing) || !Array.isArray(listing['terminals'])) throw new CommandError('Invalid hc terminal list');
+  if (!object(listing) || !Array.isArray(listing['terminals'])) throw new CommandError('Invalid hc terminal list', 1, '', { error: 'hc_invalid_output' });
   return Promise.all(listing['terminals'].map((terminal: unknown) => {
-    if (!object(terminal) || !isTerminalId(terminal['address'])) throw new CommandError('Invalid hc terminal address');
+    if (!object(terminal) || !isTerminalId(terminal['address'])) throw new CommandError('Invalid hc terminal address', 1, '', { error: 'hc_invalid_output' });
     return observe(terminal['address'], signal);
   }));
 }
@@ -70,7 +70,7 @@ export async function assignedBead(target: TerminalId, signal: AbortSignal): Pro
     if (error instanceof CommandError && error.code === 3 && !signal.aborted) return;
     throw error;
   }
-  if (!object(raw)) throw new CommandError('Invalid hc terminal snapshot');
+  if (!object(raw)) throw new CommandError('Invalid hc terminal snapshot', 1, '', { error: 'hc_invalid_output' });
   const argv = Array.isArray(raw['argv']) ? raw['argv'].filter((arg: unknown): arg is string => typeof arg === 'string') : [];
   const prefix = 'ORCH_BEAD=';
   const launchedFor = argvParts(argv).env.find(arg => arg.startsWith(prefix))?.slice(prefix.length);
@@ -95,7 +95,7 @@ export async function observeBeads(ids: readonly BeadId[], options: {
   const byIds = async (requested: readonly BeadId[]) => {
     const rows = await readBeads([...listing, '--id', requested.join(',')], runOptions);
     const extra = rows.filter(({ id }) => !requested.includes(id)).map(({ id }) => id);
-    if (extra.length) throw new CommandError(`bd returned unrequested watch bead(s): ${extra.join(', ')}`);
+    if (extra.length) throw new CommandError(`bd returned unrequested watch bead(s): ${extra.join(', ')}`, 1, '', { error: 'bd_invalid_output' });
     return rows;
   };
   const take = (beads: readonly Bead[]) => {
@@ -181,7 +181,7 @@ export async function bounded<T>(timeout: number | undefined, timeoutError: Comm
   const controller = new AbortController();
   const timer = timeout === undefined ? undefined : setTimeout(() => controller.abort(timeoutError), timeout);
   const signals = Object.entries(termination).map(([signal, code]) => {
-    const stop = () => controller.abort(new CommandError(`interrupted by ${signal}`, code));
+    const stop = () => controller.abort(new CommandError(`interrupted by ${signal}`, code, '', { error: 'watch_interrupted' }));
     process.on(signal, stop);
     return { signal, stop };
   });
@@ -214,7 +214,7 @@ export async function follow(args: readonly string[], notify: () => void, signal
         child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
         // Events are hints, not facts. A fresh snapshot handles both missed events and EOF.
         child.stdout.on('data', notify);
-        child.once('error', (error) => { if (!signal.aborted) reject(new CommandError(`hc events: ${error.message}`)); });
+        child.once('error', (error) => { if (!signal.aborted) reject(new CommandError(`hc events: ${error.message}`, 1, '', { error: 'hc_events_spawn_error' })); });
         child.once('close', (code, termination) => resolve({ code, termination, stderr }));
       });
     }
@@ -293,7 +293,7 @@ export class TerminalWatch {
       const excerpt = lines.filter((line) => line.trim()).slice(status === 'idle' || status === 'done' ? -8 : -20).map((line) => line.slice(0, 200));
       return { reason: 'settled', ...anchor, detail: `status=${status} turn=${fact.turn}`, screen: excerpt };
     }
-    if (!['working', ''].includes(fact.status) && !bg) throw new CommandError(`Unexpected terminal status ${fact.status} on ${target}`);
+    if (!['working', ''].includes(fact.status) && !bg) throw new CommandError(`Unexpected terminal status ${fact.status} on ${target}`, 1, '', { error: 'terminal_status_unexpected' });
     const elapsed = this.#elapsed(target, { kind: 'quiet', key: `${fact.address}/${fact.created_ms}/${fact.fingerprint}`, start: now });
     const remaining = 15 * 60_000 - elapsed;
     if (remaining > 0) return Math.min(remaining, quietInterval);
@@ -426,10 +426,10 @@ export async function watch(flags: WatchFlags): Promise<void> {
   const timeout = rawTimeout === undefined ? undefined : duration(rawTimeout);
   const raw = process.env['HC_TERMINAL_ID'];
   const caller = isTerminalId(raw) ? raw : undefined;
-  if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --terminal/--bead');
-  const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 3), async (signal) => {
+  if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --terminal/--bead', 1, '', { error: 'watch_target_required' });
+  const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 3, '', { error: 'watch_timeout' }), async (signal) => {
     const session = !standalone && caller ? await owningSession(caller) : undefined;
-    if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead');
+    if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead', 1, '', { error: 'session_not_active' });
     return watchFacts({ caller, session, terminals, beads, after, once: flags.once }, signal);
   });
   if (!wake) {

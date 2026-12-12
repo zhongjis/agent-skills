@@ -26,31 +26,31 @@ async function ticket(tracker: string, ref: string): Promise<Ticket> {
   switch (tracker) {
     case 'linear': {
       const [, team, key] = /^https:\/\/linear\.app\/([^/?#]+)\/issue\/([A-Za-z0-9]+-\d+)(?:\/[^/?#]+)?$/.exec(ref) ?? [];
-      if (!team || !key) throw new CommandError('expected Linear ticket URL');
+      if (!team || !key) throw new CommandError('expected Linear ticket URL', 1, '', { error: 'invalid_tracker_url' });
       const identifier = key.toUpperCase();
       return { tracker, ref: `https://linear.app/${team}/issue/${identifier}`, identifier, owner: '', repo: '' };
     }
     case 'jira': {
       const [, site, key] = /^(https:\/\/[^/?#]+)\/browse\/([A-Za-z0-9]+-\d+)$/.exec(ref) ?? [];
-      if (!site || !key) throw new CommandError('expected Jira ticket URL');
+      if (!site || !key) throw new CommandError('expected Jira ticket URL', 1, '', { error: 'invalid_tracker_url' });
       const config = json(await bd(['config', 'get', 'jira.url', '--json']), 'bd config');
       const configured = object(config) ? field(config, 'value').replace(/\/$/, '') : '';
-      if (site !== configured) throw new CommandError(`Jira URL must be on configured jira.url (${configured || 'unset'})`);
+      if (site !== configured) throw new CommandError(`Jira URL must be on configured jira.url (${configured || 'unset'})`, 1, '', { error: 'jira_site_mismatch' });
       const identifier = key.toUpperCase();
       return { tracker, ref: `${configured}/browse/${identifier}`, identifier, owner: '', repo: '' };
     }
     case 'github': {
       const [, owner, repo, identifier] = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/issues\/(\d+)$/.exec(ref) ?? [];
-      if (!owner || !repo || !identifier) throw new CommandError('expected GitHub issue URL');
+      if (!owner || !repo || !identifier) throw new CommandError('expected GitHub issue URL', 1, '', { error: 'invalid_tracker_url' });
       return { tracker, ref, identifier, owner, repo };
     }
-    default: throw new CommandError(`unsupported tracker: ${tracker}`);
+    default: throw new CommandError(`unsupported tracker: ${tracker}`, 1, '', { error: 'unsupported_tracker' });
   }
 }
 
 function checkWorker(worker: string, key: string): void {
   if (!intakeImportSlug(worker) || (worker !== `w-${key}` && !worker.startsWith(`w-${key}-`))) {
-    throw new CommandError('dispatch worker must be w-<key> or w-<key>-<slug>');
+    throw new CommandError('dispatch worker must be w-<key> or w-<key>-<slug>', 1, '', { error: 'invalid_dispatch_worker' });
   }
 }
 
@@ -59,14 +59,14 @@ async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<Be
     ...process.env, GITHUB_TOKEN: (await run('gh', ['auth', 'token'])).trim(), GITHUB_OWNER: input.owner, GITHUB_REPO: input.repo,
   } : undefined;
   const args = [input.tracker, 'pull', input.identifier, '--json', ...(input.tracker === 'linear' ? ['--relations'] : [])];
-  const hold = async (reason: string, message: string): Promise<never> => {
+  const hold = async (reason: string, message: string, error: string): Promise<never> => {
     const held = await byRef(input.ref);
     if (held) {
       requireUnclaimed(held);
       await addComment(held.id, actor, `event=blocked reason=${reason}`);
       await update(held.id, { actor, set: { blocked_reason: reason } });
     }
-    throw new CommandError(message);
+    throw new CommandError(message, 1, '', { error });
   };
   // bd counts both "local edit since last sync" and "remote equals local" as skipped, and every pull moves
   // last_sync forward. So a second skip with no bead write since the first pull means the ticket is unchanged.
@@ -75,16 +75,16 @@ async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<Be
   let firstUpdated: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const current = await byRef(input.ref);
-    if (expected && current?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13);
+    if (expected && current?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13, '', { error: 'reference_identity_changed' });
     if (current) requireUnclaimed(current);
     const result = json(await bd(args, env ? { env } : undefined), 'pull');
     const stats = object(result) ? result['stats'] : undefined;
     if (!object(result) || !object(stats) || typeof stats['skipped'] !== 'number' || (stats['errors'] ?? 0) !== 0) {
-      throw new CommandError(`pull failed: ${input.ref}`);
+      throw new CommandError(`pull failed: ${input.ref}`, 1, '', { error: 'tracker_pull_failed' });
     }
     const warnings = Array.isArray(result['warnings']) ? result['warnings'] : [];
     if (warnings.some((warning) => typeof warning === 'string' && /\bnot found\b/i.test(warning))) {
-      await hold('pull-not-found', `held: ${input.ref} not found in ${input.tracker}; no dispatch`);
+      await hold('pull-not-found', `held: ${input.ref} not found in ${input.tracker}; no dispatch`, 'tracker_ticket_not_found');
     }
     if (stats['skipped'] === 0) break;
     if (attempt === 0) {
@@ -93,10 +93,10 @@ async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<Be
     }
     const second = await byRef(input.ref);
     if (second && firstUpdated !== undefined && second.updated === firstUpdated) break;
-    await hold('pull-skipped', `held: second pull skipped ${input.ref} after local changes; no dispatch`);
+    await hold('pull-skipped', `held: second pull skipped ${input.ref} after local changes; no dispatch`, 'pull_skipped_after_write');
   }
   const after = await byRef(input.ref);
-  if (!after) throw new CommandError(`pull did not produce external_ref=${input.ref}`);
+  if (!after) throw new CommandError(`pull did not produce external_ref=${input.ref}`, 1, '', { error: 'pull_missing_ref' });
   requireUnclaimed(after);
   return show(after.id);
 }
@@ -128,7 +128,7 @@ async function claim(bead: Bead, key: string, { worker, mode }: Claim): Promise<
     } });
   } catch (error) {
     if (!(error instanceof CommandError)) throw error;
-    throw new CommandError(`race: claim failed for ${bead.id}: ${error.message}`, error.code);
+    throw new CommandError(`race: claim failed for ${bead.id}: ${error.message}`, error.code, '', { ...error.info, error: 'claim_failed' });
   }
   return bead.id;
 }
@@ -146,20 +146,19 @@ async function restoreFollowUp(before: Bead, actor: string): Promise<void> {
 async function importLocked(input: Ticket, epic: Bead, context: ImportContext): Promise<{ readonly bead: BeadId; readonly created: boolean }> {
   const expected = context.dispatch?.bead;
   const exact = await byRef(input.ref);
-  if (expected !== undefined && exact?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13);
-  const keyed = await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
-    ...metadataField('key', context.key)]);
-  const drafts = context.blocker ? [] : keyed.filter((row) => !row.ref);
-  const created = !exact && keyed.length === 0;
-  if (drafts.length > 1) throw new CommandError(`ambiguous local key: ${context.key}`);
+  if (expected !== undefined && exact?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13, '', { error: 'reference_identity_changed' });
+  const drafts = context.blocker ? [] : (await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
+    ...metadataField('key', context.key)])).filter((row) => !row.ref);
+  if (drafts.length > 1) throw new CommandError(`ambiguous local key: ${context.key}`, 1, '', { error: 'ambiguous_task_key' });
   const [draft] = drafts;
-  if (exact && draft) throw new CommandError(`reconciliation conflict: ${draft.id} and ${exact.id}; resolve duplicate identity before pulling`);
+  if (exact && draft) throw new CommandError(`reconciliation conflict: ${draft.id} and ${exact.id}; resolve duplicate identity before pulling`, 1, '', { error: 'reconciliation_conflict' });
   const found = exact ?? draft;
+  const created = found === undefined;
   const before = found && await show(found.id);
   if (before) {
     requireUnclaimed(before);
-    if (before.issueType === 'epic') throw new CommandError(`cannot import or adopt epic ${before.id}`);
-    if (context.worker && before.metadata['batch'] === true) throw new CommandError('batch parents are never claimed');
+    if (before.issueType === 'epic') throw new CommandError(`cannot import or adopt epic ${before.id}`, 1, '', { error: 'cannot_import_epic' });
+    if (context.worker && before.metadata['batch'] === true) throw new CommandError('batch parents are never claimed', 1, '', { error: 'cannot_claim_batch' });
     await inspectParents(before, context);
   }
   if (draft) await update(draft.id, { externalRef: input.ref, actor: context.actor });
@@ -170,7 +169,7 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   } finally {
     if (followUp) await restoreFollowUp(followUp, context.actor);
   }
-  if (expected !== undefined && after.id !== expected) throw new CommandError(`pull changed bead identity for ${expected}`, 13);
+  if (expected !== undefined && after.id !== expected) throw new CommandError(`pull changed bead identity for ${expected}`, 13, '', { error: 'pull_identity_changed' });
   if (before) await auditBodyChange(before, after, context.actor);
   if (context.blocker) return { bead: after.id, created };
   if (!context.dispatch) await attachToSession(after, epic, context);
@@ -180,11 +179,11 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   if (current.status === 'closed') {
     await update(current.id, { status: 'blocked', ifStatus: current.status, ifAssignee: current.assignee, actor: context.actor });
     await addComment(current.id, context.actor, 'event=blocked reason=remote-closed');
-    throw new CommandError(`remote closed: ${current.id} blocked; ask user before dispatch`);
+    throw new CommandError(`remote closed: ${current.id} blocked; ask user before dispatch`, 1, '', { error: 'remote_closed' });
   }
   const [parent] = current.parents;
   const batch = parent && parent !== epic.id ? await show(parent) : undefined;
-  if (!await isFirstDispatchReady(current, epic.id, batch)) throw new CommandError(`not ready: ${current.id}; no claim`);
+  if (!await isFirstDispatchReady(current, epic.id, batch)) throw new CommandError(`not ready: ${current.id}; no claim`, 1, '', { error: 'not_ready' });
   const previousMode = before?.metadata['mode'];
   // A native pull can remove local metadata. Restore the pre-pull mode as part of the claim.
   const mode = context.dispatch && (typeof previousMode === 'string' ? previousMode : context.dispatch.mode);
@@ -196,7 +195,7 @@ type ImportFlags = { readonly key: string; readonly adopt?: string; readonly blo
 
 async function importTicket(flags: ImportFlags, url: string): Promise<void> {
   await requireOrchestrator();
-  if (!url) taskUsage('orch task import <tracker-url> --key <key>');
+  if (!url) taskUsage('orch task import <tracker-url> --key <slug>');
   if (!flags.key || flags.key.startsWith('--')) taskUsage('missing value for --key');
   if (flags.adopt !== undefined && (!flags.adopt || flags.adopt.startsWith('--'))) taskUsage('missing value for --adopt');
   if (flags.adopt && !isBeadId(flags.adopt)) taskUsage('invalid adoption epic ID');
@@ -231,12 +230,12 @@ export async function refreshBatchParentLocked(parent: Bead, epic: Bead, source:
   if (receipt?.phase === 'pending') throw new CommandError(`batch refresh completion is uncertain for ${parent.id}; inspect tracker state before resolving the receipt`, 2);
   const marker = batchRefreshKey(parent.id);
   const key = receipt?.key ?? field(parent.metadata, 'key');
-  if (!intakeImportSlug(key)) throw new CommandError(`missing batch key on ${parent.id}`);
-  if (!receipt && (parent.status === 'closed' || parent.metadata['blocked_reason'])) throw new CommandError(`batch parent ${parent.id} is closed or held`);
+  if (!intakeImportSlug(key)) throw new CommandError(`missing batch key on ${parent.id}`, 1, '', { error: 'missing_batch_key' });
+  if (!receipt && (parent.status === 'closed' || parent.metadata['blocked_reason'])) throw new CommandError(`batch parent ${parent.id} is closed or held`, 1, '', { error: 'batch_not_ready' });
   if (!receipt && parent.metadata['orch_batch_refreshed'] === parent.ref) return;
   const input = await ticket(tracker, parent.ref);
   if (input.ref !== parent.ref || (await byRef(input.ref))?.id !== parent.id) {
-    throw new CommandError(`batch parent ${parent.id} must own its canonical tracker reference ${input.ref}`);
+    throw new CommandError(`batch parent ${parent.id} must own its canonical tracker reference ${input.ref}`, 1, '', { error: 'batch_ref_mismatch' });
   }
   const context = { epic: epic.id, actor, key, worker: '', blocker: false, adopt: '' };
   await inspectParents(parent, context);
@@ -244,7 +243,7 @@ export async function refreshBatchParentLocked(parent: Bead, epic: Bead, source:
   if (!receipt) {
     await update(epic.id, { actor, set: { [marker]: `pending ${key} ${input.ref}` } });
     refreshed = await pull(input, actor, parent.id);
-    if (refreshed.id !== parent.id) throw new CommandError(`pull changed bead identity for ${parent.id}`);
+    if (refreshed.id !== parent.id) throw new CommandError(`pull changed bead identity for ${parent.id}`, 1, '', { error: 'pull_identity_changed' });
     await auditBodyChange(parent, refreshed, actor);
     await update(epic.id, { actor, set: { [marker]: `pulled ${key} ${input.ref}` } });
   }
@@ -256,18 +255,18 @@ export async function refreshBatchParentLocked(parent: Bead, epic: Bead, source:
     ...(held ? {} : { orch_batch_refreshed: input.ref }),
   } });
   await update(epic.id, { actor, unset: [marker] });
-  if (held) throw new CommandError(`batch parent ${parent.id} is closed or held after refresh`);
+  if (held) throw new CommandError(`batch parent ${parent.id} is closed or held after refresh`, 1, '', { error: 'batch_not_ready' });
 }
 
 export async function claimLocalTaskLocked(bead: Bead, epic: BeadId, assignment: Claim): Promise<BeadId> {
   const parent = bead.parents[0];
   const batch = parent && parent !== epic ? await show(parent) : undefined;
-  if (!await isFirstDispatchReady(bead, epic, batch)) throw new CommandError(`not ready: ${bead.id}; no claim`);
+  if (!await isFirstDispatchReady(bead, epic, batch)) throw new CommandError(`not ready: ${bead.id}; no claim`, 1, '', { error: 'not_ready' });
   const key = field(bead.metadata, 'key');
-  if (!intakeImportSlug(key)) throw new CommandError(`missing task key on ${bead.id}`);
+  if (!intakeImportSlug(key)) throw new CommandError(`missing task key on ${bead.id}`, 1, '', { error: 'missing_task_key' });
   checkWorker(assignment.worker, key);
   if (bead.ref && /^https:\/\/(linear\.app\/|github\.com\/)|\/browse\/[A-Z0-9]+-\d+$/.test(bead.ref)) {
-    throw new CommandError('tracker work must be re-pulled before claim');
+    throw new CommandError('tracker work must be re-pulled before claim', 1, '', { error: 'tracker_refresh_required' });
   }
   return claim(bead, key, typeof bead.metadata['mode'] === 'string' ? { worker: assignment.worker } : assignment);
 }
@@ -293,19 +292,19 @@ function definition(row: JsonObject, base?: Definition): Definition {
     throw new CommandError(`${subject} must be a lowercase slug (a-z, 0-9, - and _) of at most ${dispatchKeyLimit} characters, e.g. a2a-885`, 2);
   }
   if (base && !intakeImportSlug(localKey)) throw new CommandError(`invalid target key: ${localKey}`, 2);
-  if (!title.trim()) throw new CommandError('task needs a nonempty title');
-  if (!acceptance) throw new CommandError('task acceptance criteria must not be empty');
-  if (Buffer.byteLength(acceptance) > 32_768) throw new CommandError('task acceptance criteria exceed 32 KiB');
+  if (!title.trim()) throw new CommandError('task needs a nonempty title', 1, '', { error: 'missing_task_title' });
+  if (!acceptance) throw new CommandError('task acceptance criteria must not be empty', 1, '', { error: 'missing_acceptance' });
+  if (Buffer.byteLength(acceptance) > 32_768) throw new CommandError('task acceptance criteria exceed 32 KiB', 1, '', { error: 'acceptance_too_large' });
   const blockers = idList(row['blockers'] ?? [], 'blockers');
   return { key, title, description, acceptance, design, blockers };
 }
 
 async function byKey(parent: BeadId, { key, title }: Definition): Promise<Bead | undefined> {
   const matches = await readBeads(['list', '--all', '--limit', '0', '--brief', '--parent', parent, ...metadataField('key', key)]);
-  if (matches.length > 1) throw new CommandError(`ambiguous local key: ${key}`);
+  if (matches.length > 1) throw new CommandError(`ambiguous local key: ${key}`, 1, '', { error: 'ambiguous_task_key' });
   const existing = matches[0];
   if (existing && existing.title !== title) {
-    throw new CommandError(`key "${key}" already belongs to ${existing.id}: "${existing.title}" conflicts with "${title}"`);
+    throw new CommandError(`key "${key}" already belongs to ${existing.id}: "${existing.title}" conflicts with "${title}"`, 1, '', { error: 'task_key_conflict' });
   }
   return existing;
 }
@@ -335,9 +334,9 @@ async function saveTask(def: Definition, { parent, actor, ref, batch, existing }
   let id: BeadId;
   if (existing) {
     requireUnclaimed(existing);
-    if (existing.issueType !== 'task' || existing.status === 'closed') throw new CommandError(`cannot redefine ${existing.id}`);
-    if ((existing.metadata['batch'] === true) !== Boolean(batch)) throw new CommandError(`cannot change batch role of ${existing.id}`);
-    if (def.blockers.includes(existing.id)) throw new CommandError('a task cannot block itself');
+    if (existing.issueType !== 'task' || existing.status === 'closed') throw new CommandError(`cannot redefine ${existing.id}`, 1, '', { error: 'task_not_redefinable' });
+    if ((existing.metadata['batch'] === true) !== Boolean(batch)) throw new CommandError(`cannot change batch role of ${existing.id}`, 1, '', { error: 'batch_role_conflict' });
+    if (def.blockers.includes(existing.id)) throw new CommandError('a task cannot block itself', 1, '', { error: 'self_dependency' });
     await update(existing.id, { ...fields, set: { key: def.key }, ...(ref && !existing.ref ? { externalRef: ref } : {}) });
     for (const previous of existing.parents) {
       if (previous !== parent) await dep.remove(existing.id, previous, { actor });
@@ -359,15 +358,15 @@ async function addTask(row: JsonObject): Promise<void> {
   const base = definition(row);
   const ref = textField(row, 'external_ref', '').trim();
   const adopt = textField(row, 'adopt', '');
-  if (adopt && !isBeadId(adopt)) throw new CommandError('invalid adoption epic ID');
+  if (adopt && !isBeadId(adopt)) throw new CommandError('invalid adoption epic ID', 1, '', { error: 'invalid_adoption_epic' });
   const rawTargets: unknown = row['targets'] ?? [];
-  if (!Array.isArray(rawTargets)) throw new CommandError('targets must be an array');
+  if (!Array.isArray(rawTargets)) throw new CommandError('targets must be an array', 1, '', { error: 'invalid_batch_targets' });
   const targets = rawTargets.map((entry: unknown) => {
-    if (!object(entry)) throw new CommandError('expected a target object');
+    if (!object(entry)) throw new CommandError('expected a target object', 1, '', { error: 'invalid_batch_target' });
     const target = definition(entry, base);
     return { ...target, blockers: [...new Set([...base.blockers, ...target.blockers])] };
   });
-  if (new Set(targets.map((target) => target.key)).size !== targets.length) throw new CommandError('duplicate target key');
+  if (new Set(targets.map((target) => target.key)).size !== targets.length) throw new CommandError('duplicate target key', 1, '', { error: 'duplicate_target_key' });
   const epic = await sessionId();
   const { actor, terminal } = await caller();
   const result = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
@@ -376,7 +375,7 @@ async function addTask(row: JsonObject): Promise<void> {
     const keyed = await byKey(epic, base);
     const referenced = ref ? await byRef(ref) : undefined;
     if (keyed && ((keyed.ref && keyed.ref !== ref) || (referenced && keyed.id !== referenced.id))) {
-      throw new CommandError(`reconciliation conflict for key ${base.key}`);
+      throw new CommandError(`reconciliation conflict for key ${base.key}`, 1, '', { error: 'reconciliation_conflict' });
     }
     const match = referenced ?? keyed;
     const existing = match && await show(match.id);
@@ -407,7 +406,7 @@ type Pointers = { readonly actor: string; readonly tasks: readonly BeadId[]; rea
 
 function kindOf(value: string): Kind {
   for (const [name, kind] of Object.entries(kinds)) if (value === name) return kind;
-  throw new CommandError(`unsupported handoff agent kind: ${value || 'unknown'}`);
+  throw new CommandError(`unsupported handoff agent kind: ${value || 'unknown'}`, 1, '', { error: 'unsupported_handoff_agent' });
 }
 
 function peerFlags(value: string): string {
@@ -416,14 +415,14 @@ function peerFlags(value: string): string {
   for (let i = 0; i < flags.length; i++) {
     const flag = flags[i];
     if (flag !== '--watch' && flag !== '--auto' && flag !== '--track' && flag !== '--max') {
-      throw new CommandError(`unsupported peer flag: ${flag}`);
+      throw new CommandError(`unsupported peer flag: ${flag}`, 1, '', { error: 'unsupported_peer_flag' });
     }
-    if (seen.has(flag)) throw new CommandError(`duplicate peer flag: ${flag}`);
+    if (seen.has(flag)) throw new CommandError(`duplicate peer flag: ${flag}`, 1, '', { error: 'duplicate_peer_flag' });
     seen.add(flag);
-    if (flag === '--max' && !/^[1-9]\d*$/.test(flags[++i] ?? '')) throw new CommandError('--max requires a positive integer');
+    if (flag === '--max' && !/^[1-9]\d*$/.test(flags[++i] ?? '')) throw new CommandError('--max requires a positive integer', 1, '', { error: 'invalid_peer_max' });
   }
-  if (seen.has('--watch') && seen.has('--auto')) throw new CommandError('--watch and --auto are mutually exclusive');
-  if (seen.has('--max') && !seen.has('--watch') && !seen.has('--auto')) throw new CommandError('--max requires --watch or --auto');
+  if (seen.has('--watch') && seen.has('--auto')) throw new CommandError('--watch and --auto are mutually exclusive', 1, '', { error: 'conflicting_peer_modes' });
+  if (seen.has('--max') && !seen.has('--watch') && !seen.has('--auto')) throw new CommandError('--max requires --watch or --auto', 1, '', { error: 'missing_peer_mode' });
   return flags.join(' ');
 }
 
@@ -443,11 +442,11 @@ const hostId = /^[A-Za-z0-9._:-]+$/;
 async function layout(): Promise<readonly Space[]> {
   const inventory = json(await run('herdr-app', ['ls']), 'herdr-app ls');
   const spaces = object(inventory) ? inventory['spaces'] : undefined;
-  if (!Array.isArray(spaces)) throw new CommandError('herdr-app ls: invalid spaces');
+  if (!Array.isArray(spaces)) throw new CommandError('herdr-app ls: invalid spaces', 1, '', { error: 'herdr_layout_invalid' });
   return spaces.map((space: unknown) => {
-    if (!object(space) || !hostId.test(field(space, 'id')) || !Array.isArray(space['tabs'])) throw new CommandError('herdr-app ls: invalid space');
+    if (!object(space) || !hostId.test(field(space, 'id')) || !Array.isArray(space['tabs'])) throw new CommandError('herdr-app ls: invalid space', 1, '', { error: 'herdr_layout_invalid' });
     const tabs = space['tabs'].map((tab: unknown) => {
-      if (!object(tab) || !hostId.test(field(tab, 'id')) || !Array.isArray(tab['terminals'])) throw new CommandError('herdr-app ls: invalid tab');
+      if (!object(tab) || !hostId.test(field(tab, 'id')) || !Array.isArray(tab['terminals'])) throw new CommandError('herdr-app ls: invalid tab', 1, '', { error: 'herdr_layout_invalid' });
       const terminals = tab['terminals'].flatMap((entry: unknown) => object(entry) && isTerminalId(entry['terminal']) ? [entry['terminal']] : []);
       return { id: field(tab, 'id'), name: field(tab, 'name'), terminals };
     });
@@ -459,40 +458,40 @@ async function verifyOverlap(tasks: readonly Bead[]): Promise<void> {
   if (!tasks.length) return;
   const fleet = json(await hc(['ls', '--json']), 'hc ls');
   const terminals = object(fleet) ? fleet['terminals'] : undefined;
-  if (!Array.isArray(terminals)) throw new CommandError('hc ls: invalid terminals');
+  if (!Array.isArray(terminals)) throw new CommandError('hc ls: invalid terminals', 1, '', { error: 'hc_invalid_output' });
   const liveNames = terminals.flatMap((terminal: unknown) => {
-    if (!object(terminal) || typeof terminal['state'] !== 'string') throw new CommandError('hc ls: invalid terminal');
+    if (!object(terminal) || typeof terminal['state'] !== 'string') throw new CommandError('hc ls: invalid terminal', 1, '', { error: 'hc_invalid_output' });
     return terminal['state'] === 'finished' ? [] : [field(terminal, 'name')];
   });
   for (const item of tasks) {
     const key = field(item.metadata, 'key');
-    if (!intakeImportSlug(key)) throw new CommandError(`cannot check overlap on ${item.id} without a task key`);
+    if (!intakeImportSlug(key)) throw new CommandError(`cannot check overlap on ${item.id} without a task key`, 1, '', { error: 'missing_task_key' });
     const live = liveNames.find((name) => ['w', 'r'].some((role) => name === `${role}-${key}` || name.startsWith(`${role}-${key}-`)));
     if (!live) continue;
     const history = (await comments(item.id)).filter((comment) => comment.author.startsWith('o-')).toSorted(byCommentCreation);
     const last = history.map((comment) => eventField(comment.text.split('\n')[0] ?? '', 'event'))
       .findLast((event) => event === 'dispatched' || event === 'settled');
-    if (last !== 'settled') throw new CommandError(`handoff overlap: ${item.id} has live worker or reviewer ${live}`);
+    if (last !== 'settled') throw new CommandError(`handoff overlap: ${item.id} has live worker or reviewer ${live}`, 1, '', { error: 'handoff_overlap' });
   }
 }
 
 async function checkPeer(terminal: TerminalId, tab: string): Promise<Peer | undefined> {
   const snapshot = json(await hc(['get', terminal, '--json']), 'hc get');
   if (!hostId.test(terminal) || !object(snapshot) || field(snapshot, 'address') !== terminal || !Object.hasOwn(snapshot, 'parent')) {
-    throw new CommandError('handoff peer cannot be verified');
+    throw new CommandError('handoff peer cannot be verified', 1, '', { error: 'handoff_peer_unverified' });
   }
-  if (snapshot['parent'] !== null && snapshot['parent'] !== '') throw new CommandError(`handoff peer ${terminal} is not top-level`);
+  if (snapshot['parent'] !== null && snapshot['parent'] !== '') throw new CommandError(`handoff peer ${terminal} is not top-level`, 1, '', { error: 'handoff_peer_not_top_level' });
   const status = object(snapshot['status']) ? field(snapshot['status'], 'state') : field(snapshot, 'status');
   if (snapshot['state'] === 'live' && status === 'working') return { tab, terminal };
   if (snapshot['state'] === 'finished' || status === 'blocked' || status === 'error') {
-    throw new CommandError(`handoff peer ${terminal} did not start (${status || field(snapshot, 'state')})`);
+    throw new CommandError(`handoff peer ${terminal} did not start (${status || field(snapshot, 'state')})`, 1, '', { error: 'handoff_peer_not_started' });
   }
 }
 
 async function locatePeer(name: string): Promise<Peer | undefined> {
   const tabs = (await layout()).flatMap((space) => space.tabs.filter((tab) => tab.name === name));
   const [tab] = tabs;
-  if (tabs.length > 1 || (tab && tab.terminals.length > 1)) throw new CommandError('ambiguous handoff peer tab');
+  if (tabs.length > 1 || (tab && tab.terminals.length > 1)) throw new CommandError('ambiguous handoff peer tab', 1, '', { error: 'ambiguous_handoff_tab' });
   const terminal = tab?.terminals[0];
   if (tab && terminal) return checkPeer(terminal, tab.id);
 }
@@ -505,7 +504,7 @@ function proof(metadata: JsonObject): Peer | undefined {
 
 async function openSourceTasks(bead: Bead, epic: BeadId | undefined): Promise<readonly Bead[]> {
   if (!epic || !bead.parents.includes(epic) || bead.status === 'closed' || bead.issueType !== 'task') {
-    throw new CommandError(`${bead.id} is not an open task under ${epic}`);
+    throw new CommandError(`${bead.id} is not an open task under ${epic}`, 1, '', { error: 'invalid_handoff_task' });
   }
   if (bead.metadata['batch'] !== true) return [bead];
   const children = await readBeads(['list', '--parent', bead.id, '--all', '--limit', '0']);
@@ -534,31 +533,31 @@ async function handoff(input: JsonObject): Promise<void> {
   const title = textField(input, 'title');
   const description = textField(input, 'description');
   const request = textField(input, 'request', name);
-  if (!intakeImportSlug(name) || !intakeImportSlug(request) || !title.trim() || !description.trim()) throw new CommandError('handoff needs a valid slug, request, title and description');
+  if (!intakeImportSlug(name) || !intakeImportSlug(request) || !title.trim() || !description.trim()) throw new CommandError('handoff needs a valid slug, request, title and description', 1, '', { error: 'invalid_handoff_definition' });
   const flags = peerFlags(textField(input, 'flags', ''));
   const tasks = idList(input['tasks'] ?? [], 'tasks');
-  if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: unsupported host');
+  if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: unsupported host', 1, '', { error: 'unsupported_host' });
   const { terminal, actor, snapshot } = await caller();
   const status = snapshot['status'];
   const kind = kindOf(textField(input, 'kind', field(snapshot, 'agent') || (object(status) ? field(status, 'app') : '')));
   const configured = process.env['ORCH_EPIC'];
-  if (configured && !isBeadId(configured)) throw new CommandError('invalid ORCH_EPIC');
+  if (configured && !isBeadId(configured)) throw new CommandError('invalid ORCH_EPIC', 1, '', { error: 'invalid_session_epic' });
   await bd(['ping']);
   const epic = isBeadId(configured) ? configured : (await activeEpics(terminal))[0]?.id;
-  if (tasks.length && !epic) throw new CommandError('handoff task beads require an active epic');
+  if (tasks.length && !epic) throw new CommandError('handoff task beads require an active epic', 1, '', { error: 'active_epic_required' });
   const receipt = `${epic ?? terminal}:handoff:${request}`;
   const signature = sha256(JSON.stringify({ name, title, description, kind, flags, tasks: [...tasks].sort() }));
   const result = await withLocks({ session: terminal, ...(epic ? { group: { kind: 'epic' as const, id: epic } } : {}),
     ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     if (epic) await openEpic(epic, terminal);
     const [existing, ...duplicates] = await readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('handoff_receipt', receipt)]);
-    if (duplicates.length) throw new CommandError(`ambiguous handoff receipt ${receipt}`);
+    if (duplicates.length) throw new CommandError(`ambiguous handoff receipt ${receipt}`, 1, '', { error: 'ambiguous_handoff_receipt' });
     if (existing) {
-      if (existing.metadata['handoff_signature'] !== signature) throw new CommandError(`handoff request ${request} already has a different definition`);
+      if (existing.metadata['handoff_signature'] !== signature) throw new CommandError(`handoff request ${request} already has a different definition`, 1, '', { error: 'handoff_request_conflict' });
       const confirmed = proof(existing.metadata);
       if (confirmed && !existing.metadata['orch_intent']) return { bead: existing.id, ...confirmed };
       const peer = confirmed ?? await locatePeer(`${name} (${existing.id})`);
-      if (!peer) throw new CommandError(`unknown-state: unresolved handoff ${existing.id}; inspect the peer before retrying`);
+      if (!peer) throw new CommandError(`unknown-state: unresolved handoff ${existing.id}; inspect the peer before retrying`, 1, '', { error: 'handoff_unresolved' });
       if (!confirmed) await saveProof(existing.id, actor, peer);
       await recordCut(existing.id, peer, { actor, tasks, epic });
       return { bead: existing.id, ...peer };
@@ -570,7 +569,7 @@ async function handoff(input: JsonObject): Promise<void> {
     }
     await verifyOverlap(sources);
     const space = (await layout()).find((candidate) => candidate.tabs.some((tab) => tab.terminals.includes(terminal)));
-    if (!space) throw new CommandError(`herdr-app ls does not show the caller ${terminal} in a space`);
+    if (!space) throw new CommandError(`herdr-app ls does not show the caller ${terminal} in a space`, 1, '', { error: 'caller_space_missing' });
     const folder = await sourceFolder();
     const links = tasks.length ? tasks : epic ? [epic] : [];
     const id = await create({ type: 'task', actor, title, body: description,
@@ -590,7 +589,7 @@ async function handoff(input: JsonObject): Promise<void> {
       }
       await delay(500, undefined, { signal });
     }
-    throw new CommandError(`unknown-state: handoff ${id} did not show a working top-level peer after 60s`);
+    throw new CommandError(`unknown-state: handoff ${id} did not show a working top-level peer after 60s`, 1, '', { error: 'handoff_peer_timeout' });
   });
   console.log(JSON.stringify(result));
 }
@@ -651,7 +650,7 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
   try {
     await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags: flags ?? '' });
   } catch (error) {
-    if (error instanceof CommandError && /unknown-state|peer.*(verified|top-level|start)|ambiguous handoff|launch connection lost|cannot open tab/.test(error.message)) uncertain(error.message);
+    if (error instanceof CommandError && /unknown-state|peer.*(verified|top-level|start)|ambiguous handoff|launch connection lost|cannot open tab/.test(error.message)) uncertain(error.message, error.info);
     throw error;
   }
 }
@@ -692,7 +691,11 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
       return event ? [{ ...Object.fromEntries(event.fields), id: comment.id, event: event.name,
         author: comment.author, created_at: comment.created_at, body: event.body }] : [];
     });
-    emit(true, { ...bead, assignee: bead.assignee || null, parent: bead.parent ?? null, events });
+    emit(true, { id: bead.id, title: bead.title, status: bead.status, issue_type: bead.issueType, assignee: bead.assignee || null,
+      external_ref: bead.ref || null, parent: bead.parent ?? null, parents: bead.parents, labels: bead.labels,
+      dependencies: bead.deps, created_at: bead.created_at, updated_at: bead.updated, closed_at: bead.closedAt || null,
+      description: bead.description, acceptance: bead.acceptance, design: bead.design, notes: bead.notes,
+      metadata: bead.metadata, events });
   },
   parameters: { flags: { json: jsonFlag }, positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } },
   docs: { brief: 'Show the task bead and its recorded events.', ...usageLine('<task> [--json]') },

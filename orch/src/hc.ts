@@ -13,10 +13,10 @@ export function hc(args: readonly string[], options?: RunOptions): Promise<strin
 }
 
 export async function callerTerminal(terminal = process.env['HC_TERMINAL_ID']) {
-  if (!isTerminalId(terminal)) throw new CommandError('needs HC_TERMINAL_ID');
+  if (!isTerminalId(terminal)) throw new CommandError('needs HC_TERMINAL_ID', 1, '', { error: 'terminal_id_required' });
   const snapshot: unknown = JSON.parse(await hc(['get', terminal, '--json']));
   if (!record(snapshot) || !record(snapshot['labels'])) {
-    throw new CommandError('hc get: cannot verify calling terminal labels');
+    throw new CommandError('hc get: cannot verify calling terminal labels', 1, '', { error: 'caller_labels_unverified' });
   }
   return { terminal, actor: `o-${terminal}` as const, snapshot, isWorker: Object.hasOwn(snapshot['labels'], 'orch') };
 }

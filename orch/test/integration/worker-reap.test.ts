@@ -12,7 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync, statSync, symlinkSync } from 'node:fs';
 import { url } from '../fixtures/settle-github.ts';
 
-for (const keep of [false, true]) test(`worker reap dry-run previews ${keep ? 'keep-agent' : 'full'} cleanup without mutations`, async () => {
+async function previewReap(keep: boolean) {
   const ctx = testContext();
   const f = setup(ctx);
   const child = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 60_000)']);
@@ -50,7 +50,10 @@ for (const keep of [false, true]) test(`worker reap dry-run previews ${keep ? 'k
   for (const kind of ['volume', 'network']) assert.ok(f.calls(kind, 'docker').every(call => call[2] === 'ls'));
   assert.ok(f.calls('ps', 'docker').some(call => call.includes('label=com.docker.compose.project=mine')));
   assert.ok(process.kill(child.pid, 0));
-});
+}
+
+test('worker reap dry-run previews full cleanup without mutations', () => previewReap(false));
+test('worker reap dry-run previews keep-agent cleanup without mutations', () => previewReap(true));
 
 test('worker reap JSON records the deleted branches and stopped steps', async () => {
   const f = setup(testContext());
@@ -512,7 +515,7 @@ test('reap refuses new uncommitted work before retrying resource cleanup', async
   const args = [...f.args, '--keep-remote'];
   await f.run(args, { REAP_BREAK: 'worktree' }, 3);
   writeFileSync(join(f.wt, 'keep-me'), 'uncommitted');
-  assert.match((await f.run(args, {}, 1)).stderr, /uncommitted work/);
+  assert.match((await f.run(args, {}, 1)).stderr, /^error=uncommitted_work message="refusing: uncommitted work/);
   assert.ok(existsSync(join(f.wt, 'keep-me')) && f.local('feature'));
 });
 
@@ -525,7 +528,7 @@ test('full reap refuses when a v2 reap journal is present and ignores unrelated 
   fixtureClosedAt(f, new Date((Math.floor(birth / 1000) + 1) * 1000).toISOString());
   const file = v2Plan(f);
   const args = [...f.args, '--keep-remote'];
-  assert.match((await f.run(args, {}, 1)).stderr, /v2 reap journal present: inspect .*\.json/);
+  assert.match((await f.run(args, {}, 1)).stderr, /^error=legacy_reap_journal message="v2 reap journal present: inspect .*\.json/);
   assert.ok(existsSync(file) && existsSync(f.wt) && f.local('feature'));
   rmSync(file);
   writeFileSync(join(f.dir, 'state', 'reap', 'corrupt.json'), '{not-json');

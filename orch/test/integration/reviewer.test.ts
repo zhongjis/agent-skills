@@ -68,7 +68,7 @@ test('reviewer start refuses the author model family', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   assert.match((await f.start(['--kind', 'claude'], 1)).stderr, /same_family/);
-  assert.match((await f.start(['--kind', 'pi', '--model', 'anthropic/claude-x'], 1)).stderr, /same_family/);
+  assert.match((await f.start(['--kind', 'pi', '--model', 'anthropic/claude-x'], 1)).stderr, /^error=ineligible_pi_model /);
   assert.equal(f.calls('run').length, 0);
   assert.ok(!existsSync(f.root) || !existsSync(join(f.root, 'r-claude-topic-1')));
 });
@@ -341,7 +341,7 @@ test('reviewer round --repin --base HEAD resolves the base from the source check
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
   const args = ['reviewer', 'round', first.review, '--target', head, '--repin'];
   assert.match((await f.run(args, f.env, 1)).stderr, /no review base ref/);
-  assert.match((await f.run([...args, '--base', 'missing-base'], f.env, 1)).stderr, /not a commit: missing-base/);
+  assert.match((await f.run([...args, '--base', 'missing-base'], f.env, 1)).stderr, /^error=invalid_commit message="not a commit: missing-base/);
   assert.equal(f.show(first.review).status, 'in_progress');
   const next = JSON.parse((await f.run([...args, '--base', 'HEAD'], f.env)).stdout);
   assert.deepEqual([f.show(next.review).metadata.review_from, f.show(next.review).metadata.review_base_ref], [original, 'HEAD']);

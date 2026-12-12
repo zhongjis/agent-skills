@@ -53,7 +53,7 @@ test('worker resume preserves the dispatch pin after source HEAD moves', async (
   f.save();
   f.git(f.repo, 'commit', '--allow-empty', '-qm', 'advance source');
   const changed = f.git(f.repo, 'rev-parse', 'HEAD');
-  assert.match((await f.start(['--base', changed], {}, 1)).stderr, /base override disagrees/);
+  assert.match((await f.start(['--base', changed], {}, 1)).stderr, /^error=dispatch_base_mismatch message="base override disagrees/);
   await f.start(['--base', 'HEAD']);
   const resumed = f.show(f.task).metadata;
   assert.equal(resumed.base, initial.base);
@@ -162,7 +162,7 @@ test('task ready and worker start share batch child eligibility', async () => {
   const task = f.bd(['create', 'Batch target', '--silent', '--parent', f.task, '--metadata', '{"key":"target"}']);
   const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","blocked_reason":"needs-user"}']);
   assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), task);
-  await f.start([], {}, 1);
+  assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
   assert.match((await f.run(['worker', 'start', held, '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
   const out = JSON.parse((await f.run(['worker', 'start', task, '--base', 'main'])).stdout);
   assert.equal(out.name, 'w-target');

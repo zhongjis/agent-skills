@@ -117,17 +117,17 @@ const evidenceKeys = ['pr_url', 'head_sha', 'merged_sha', 'review_round', 'block
 
 function rows(output: string): readonly unknown[] {
   const value: unknown = JSON.parse(output);
-  if (!Array.isArray(value)) throw new CommandError('bd returned an invalid JSON list');
+  if (!Array.isArray(value)) throw new CommandError('bd returned an invalid JSON list', 1, '', { error: 'bd_invalid_output' });
   return value;
 }
 
 export async function comments(id: BeadId, options?: RunOptions): Promise<readonly BeadComment[]> {
   return rows(await bd(['comments', '--json', '--', id], options)).map((row) => {
-    if (!object(row)) throw new CommandError('bd returned an invalid comment');
+    if (!object(row)) throw new CommandError('bd returned an invalid comment', 1, '', { error: 'bd_invalid_output' });
     const { id: raw, author, text, created_at } = row;
     const id = typeof raw === 'string' ? raw : typeof raw === 'number' ? String(raw) : '';
     if (!isCommentId(id) || typeof author !== 'string' || typeof text !== 'string' || typeof created_at !== 'string') {
-      throw new CommandError('bd returned an invalid comment');
+      throw new CommandError('bd returned an invalid comment', 1, '', { error: 'bd_invalid_output' });
     }
     return { id, author, text, created_at };
   });
@@ -149,7 +149,7 @@ export async function addComment(id: BeadId, actor: string, text: string): Promi
     await writeFile(file, text, { mode: 0o600 });
     const added = json(await bd(['comments', 'add', '--json', '--actor', actor, '--file', file, '--', id]), 'bd comments add');
     const comment = object(added) ? added['id'] : undefined;
-    if (typeof comment !== 'string' || !isCommentId(comment)) throw new CommandError('bd comments add returned no comment ID');
+    if (typeof comment !== 'string' || !isCommentId(comment)) throw new CommandError('bd comments add returned no comment ID', 1, '', { error: 'bd_invalid_output' });
     return comment;
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -167,7 +167,7 @@ export function json(text: string, source: string): unknown {
     return JSON.parse(text);
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
-    throw new CommandError(`${source}: invalid JSON`);
+    throw new CommandError(`${source}: invalid JSON`, 1, '', { error: 'invalid_json' });
   }
 }
 
@@ -178,7 +178,7 @@ export function field(row: JsonObject, name: string): string {
 
 export function textField(row: JsonObject, name: string, defaultValue?: string): string {
   const value = row[name] ?? defaultValue;
-  if (typeof value !== 'string' || value.includes('\0')) throw new CommandError(`expected a string for ${name}`);
+  if (typeof value !== 'string' || value.includes('\0')) throw new CommandError(`expected a string for ${name}`, 1, '', { error: 'invalid_text_field' });
   return value;
 }
 
@@ -193,7 +193,7 @@ export function isDispatchKey(value: string): boolean {
 }
 
 export function idList(value: unknown, name: string): readonly BeadId[] {
-  if (!Array.isArray(value) || !value.every(isBeadId)) throw new CommandError(`expected bead IDs in ${name}`);
+  if (!Array.isArray(value) || !value.every(isBeadId)) throw new CommandError(`expected bead IDs in ${name}`, 1, '', { error: 'invalid_bead_ids' });
   return [...new Set(value)];
 }
 
@@ -230,12 +230,12 @@ export async function readBeads(args: readonly string[], options?: RunOptions): 
 }
 
 function decodeDeps(raw: unknown, id: BeadId): readonly Dependency[] {
-  if (!Array.isArray(raw)) throw new CommandError(`invalid dependencies on ${id}`);
+  if (!Array.isArray(raw)) throw new CommandError(`invalid dependencies on ${id}`, 1, '', { error: 'bd_invalid_output' });
   return raw.map((dep: unknown) => {
-    if (!object(dep)) throw new CommandError('invalid dependency');
+    if (!object(dep)) throw new CommandError('invalid dependency', 1, '', { error: 'bd_invalid_output' });
     const depId = dep['id'] ?? dep['depends_on_id'];
     const type = dep['dependency_type'] ?? dep['type'];
-    if (!isBeadId(depId) || typeof type !== 'string') throw new CommandError('invalid dependency identity');
+    if (!isBeadId(depId) || typeof type !== 'string') throw new CommandError('invalid dependency identity', 1, '', { error: 'bd_invalid_output' });
     return { id: depId, type, status: field(dep, 'status') };
   });
 }
@@ -243,26 +243,26 @@ function decodeDeps(raw: unknown, id: BeadId): readonly Dependency[] {
 export async function beads(args: readonly string[], options?: RunOptions): Promise<readonly Bead[]> {
   return rows(await bd(args, options)).map((row) => {
     if (!object(row) || !isBeadId(row['id']) || typeof row['title'] !== 'string' || typeof row['status'] !== 'string' || !row['status']) {
-      throw new CommandError('bd returned an invalid bead');
+      throw new CommandError('bd returned an invalid bead', 1, '', { error: 'bd_invalid_output' });
     }
     const id = row['id'];
     const { assignee = '', issue_type: issueType = '', updated_at: updated = '', comment_count: commentCount = 0 } = row;
     if (typeof assignee !== 'string' || typeof issueType !== 'string' || typeof updated !== 'string') {
-      throw new CommandError(`invalid assignee, issue type or update time on ${id}`);
+      throw new CommandError(`invalid assignee, issue type or update time on ${id}`, 1, '', { error: 'bd_invalid_output' });
     }
     if (typeof commentCount !== 'number' || !Number.isSafeInteger(commentCount) || commentCount < 0) {
-      throw new CommandError(`invalid comment count on ${id}`);
+      throw new CommandError(`invalid comment count on ${id}`, 1, '', { error: 'bd_invalid_output' });
     }
     const deps = decodeDeps(row['dependencies'] ?? [], id);
     const parent = row['parent'];
-    if (parent != null && !isBeadId(parent)) throw new CommandError(`invalid parent ID on ${id}`);
+    if (parent != null && !isBeadId(parent)) throw new CommandError(`invalid parent ID on ${id}`, 1, '', { error: 'bd_invalid_output' });
     const parents = [...new Set([...deps.filter((d) => d.type === 'parent-child').map((d) => d.id), ...(parent != null ? [parent] : [])])];
     const labels: unknown = row['labels'] ?? [];
-    if (!Array.isArray(labels) || !labels.every((l: unknown): l is string => typeof l === 'string')) throw new CommandError('invalid bead labels');
+    if (!Array.isArray(labels) || !labels.every((l: unknown): l is string => typeof l === 'string')) throw new CommandError('invalid bead labels', 1, '', { error: 'bd_invalid_output' });
     const metadata = row['metadata'] ?? {};
-    if (!object(metadata)) throw new CommandError('invalid bead metadata');
+    if (!object(metadata)) throw new CommandError('invalid bead metadata', 1, '', { error: 'bd_invalid_output' });
     const session = metadata['session'];
-    if (session !== undefined && !isTerminalId(session)) throw new CommandError(`invalid session on ${id}`);
+    if (session !== undefined && !isTerminalId(session)) throw new CommandError(`invalid session on ${id}`, 1, '', { error: 'bd_invalid_output' });
     return {
       id, title: row['title'], status: row['status'], deps, parents, labels, metadata,
       description: field(row, 'description'), acceptance: field(row, 'acceptance_criteria'), design: field(row, 'design'),
@@ -293,7 +293,7 @@ export async function show(id: BeadId, mode?: 'raw' | 'exists' | 'optional'): Pr
     return bead;
   }
   const [bead] = await readBeads(['show', id]);
-  if (bead?.id !== id) throw new CommandError(`bd show did not return ${id}`);
+  if (bead?.id !== id) throw new CommandError(`bd show did not return ${id}`, 1, '', { error: 'bd_invalid_output' });
   return bead;
 }
 
@@ -338,7 +338,7 @@ export function batchRefresh(epic: Bead, parent: Bead) {
   if (!receipt) return;
   const [phase, key, ref] = receipt.split(' ');
   if ((phase !== 'pending' && phase !== 'pulled') || !key || !slug(key) || !ref || ref !== parent.ref) {
-    throw new CommandError(`batch refresh receipt disagrees with ${parent.id}`);
+    throw new CommandError(`batch refresh receipt disagrees with ${parent.id}`, 1, '', { error: 'batch_refresh_mismatch' });
   }
   return { phase, key };
 }
@@ -353,41 +353,41 @@ export async function byRef(ref: string): Promise<Bead | undefined> {
 }
 
 export function requireUnclaimed(bead: Bead): void {
-  if (/^[owrh]-/.test(bead.assignee)) throw new CommandError(`claimed bead: ${bead.id}; no pull`);
+  if (/^[owrh]-/.test(bead.assignee)) throw new CommandError(`claimed bead: ${bead.id}; no pull`, 1, '', { error: 'bead_claimed' });
 }
 
 export async function caller(): Promise<{ readonly terminal: TerminalId; readonly actor: string; readonly snapshot: JsonObject }> {
   const { terminal, actor, snapshot, isWorker } = await callerTerminal().catch((error: unknown) => {
-    if (error instanceof SyntaxError) throw new CommandError('hc get: invalid JSON');
+    if (error instanceof SyntaxError) throw new CommandError('hc get: invalid JSON', 1, '', { error: 'invalid_json' });
     throw error;
   });
-  if (isWorker) throw new CommandError('orch cannot run from a worker or reviewer terminal');
+  if (isWorker) throw new CommandError('orch cannot run from a worker or reviewer terminal', 1, '', { error: 'role_denied' });
   return { terminal, actor, snapshot };
 }
 
 export async function sessionId(): Promise<BeadId> {
   const epic = process.env['ORCH_EPIC'];
   if (epic) {
-    if (!isBeadId(epic)) throw new CommandError('invalid session epic ID');
+    if (!isBeadId(epic)) throw new CommandError('invalid session epic ID', 1, '', { error: 'invalid_session_epic' });
     return epic;
   }
   const terminal = process.env['HC_TERMINAL_ID'];
   const active = isTerminalId(terminal) ? (await activeEpics(terminal))[0]?.id : undefined;
-  if (!active) throw new CommandError('needs ORCH_EPIC');
+  if (!active) throw new CommandError('needs ORCH_EPIC', 1, '', { error: 'session_epic_required' });
   return active;
 }
 
 export async function openEpic(id: BeadId, terminal: TerminalId): Promise<Bead> {
   const epic = await show(id);
-  if (epic.issueType !== 'epic' || epic.status !== 'open') throw new CommandError('ORCH_EPIC must be an open epic');
-  if (epic.metadata['session'] !== terminal) throw new CommandError(`epic ${id} is not owned by calling terminal ${terminal}`);
+  if (epic.issueType !== 'epic' || epic.status !== 'open') throw new CommandError('ORCH_EPIC must be an open epic', 1, '', { error: 'session_epic_not_open' });
+  if (epic.metadata['session'] !== terminal) throw new CommandError(`epic ${id} is not owned by calling terminal ${terminal}`, 1, '', { error: 'session_epic_not_owned' });
   return epic;
 }
 
 export async function databaseLock(): Promise<string> {
   // Beads are machine-wide: distinct worktrees and repos can import the same URL.
   const where = json(await bd(['where', '--json']), 'bd where');
-  if (!object(where) || typeof where['path'] !== 'string') throw new CommandError('bd where: expected the active database path');
+  if (!object(where) || typeof where['path'] !== 'string') throw new CommandError('bd where: expected the active database path', 1, '', { error: 'bd_invalid_output' });
   return realpath(where['path']);
 }
 
@@ -416,10 +416,15 @@ export async function inspectParents(bead: Bead, context: { readonly epic: BeadI
       state = object(terminal) ? field(terminal, 'state') : '';
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
-      if (error.code !== 3) throw new CommandError(`cannot inspect session ${session}: ${error.message}`);
+      if (error.code !== 3) {
+        const info = error.info;
+        throw new CommandError(`cannot inspect session ${session}: ${error.message}`, 1, '', {
+          ...info, error: info.error && info.error !== 'failed' ? info.error : 'session_inspection_unavailable',
+        });
+      }
     }
     if (state === 'live') throw new CommandError(`conflict: ${bead.id} belongs to live session ${parentId} (${session})`);
-    if (state !== 'finished') throw new CommandError(`cannot inspect session ${session}: ${state || 'missing terminal state'}`);
+    if (state !== 'finished') throw new CommandError(`cannot inspect session ${session}: ${state || 'missing terminal state'}`, 1, '', { error: 'session_inspection_unavailable' });
     if (context.adopt !== parentId) throw new CommandError(`orphan: ${bead.id} under ${parentId}; ask user, then --adopt ${parentId}`);
   }
   return previousSessions;
@@ -442,6 +447,6 @@ export async function create(issue: Create): Promise<BeadId> {
       ...flag('--acceptance', issue.acceptance), ...flag('--design-file', issue.designFile), ...metadata,
       ...flag('--deps', issue.deps), ...flag('--external-ref', issue.externalRef)];
   const id = (await bd(['create', ...args], issue.body === undefined ? undefined : { input: issue.body })).trim();
-  if (!isBeadId(id)) throw new CommandError(`bd create did not return ${issue.type === 'epic' ? 'an epic' : 'a bead'} ID`);
+  if (!isBeadId(id)) throw new CommandError(`bd create did not return ${issue.type === 'epic' ? 'an epic' : 'a bead'} ID`, 1, '', { error: 'bd_invalid_output' });
   return id;
 }

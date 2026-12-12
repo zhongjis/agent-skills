@@ -48,9 +48,11 @@ test('task show JSON projects task fields and only parsed events', async () => {
   assert.ok(report);
   const value: unknown = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
   assert.ok(object(value));
+  assert.deepEqual(Object.keys(value).toSorted(), ['acceptance', 'assignee', 'closed_at', 'created_at', 'dependencies', 'description', 'design', 'events',
+    'external_ref', 'id', 'issue_type', 'labels', 'metadata', 'notes', 'parent', 'parents', 'status', 'title', 'updated_at']);
   const { title, status, assignee, metadata, description, acceptance, design, notes, parent, parents, events } = value;
-  assert.deepEqual({ id: value['id'], title, status, assignee, metadata, description, acceptance, design, notes, parent, parents, events }, {
-    id, title: 'Audit', status: 'in_progress', assignee: 'w-audit', metadata: { key: 'audit' },
+  assert.deepEqual({ id: value['id'], title, status, issue_type: value['issue_type'], closed_at: value['closed_at'], assignee, metadata, description, acceptance, design, notes, parent, parents, events }, {
+    id, title: 'Audit', status: 'in_progress', issue_type: 'task', closed_at: null, assignee: 'w-audit', metadata: { key: 'audit' },
     description: 'Inspect events', acceptance: 'Name owner', design: 'Read only', notes: 'Keep history', parent: f.epic, parents: [f.epic],
     events: [{ id: String(report['id']), event: 'report', author: 'w-audit', created_at: report['created_at'], kind: 'ready-local', head: 'abcdef0', body: 'Ready for review' }],
   });
@@ -102,6 +104,7 @@ test('task add refuses a derived key collision without redefining the existing b
   f.write('task.md', `# ${conflicting}\n## Acceptance\nWorks`);
   const out = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
   assert.equal(out.status, 1, out.stderr);
+  assert.match(out.stderr, /^error=task_key_conflict /);
   for (const value of [id, title, conflicting]) assert.ok(out.stderr.includes(value), out.stderr);
   assert.equal(f.show(id)['title'], title);
 });
@@ -132,7 +135,9 @@ test('task follow-up requires a worker and assigned actor then creates one defer
   const f = intakeFixture(ctx); f.write('follow.md', '# Discovered issue\n## Description\nInvestigate');
   const args = ['task', 'follow-up', '--file', `${f.env['INTAKE_FIXTURE']}/follow.md`];
   assert.equal((await f.run(args)).status, 1);
-  assert.equal((await f.run(args, { INTAKE_MODE: 'worker' })).status, 1);
+  const unassigned = await f.run(args, { INTAKE_MODE: 'worker' });
+  assert.equal(unassigned.status, 1);
+  assert.match(unassigned.stderr, /^error=assigned_bead_required /);
   const source = f.create('Assigned', '--assignee', 'w-assigned', '--status', 'in_progress');
   const id = f.ok(await f.run(args, { INTAKE_MODE: 'worker', BEADS_ACTOR: 'w-assigned', ORCH_BEAD: source }));
   const row = f.show(id); assert.equal(row['status'], 'deferred'); assert.equal(row['parent'] ?? null, null);

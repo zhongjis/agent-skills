@@ -233,11 +233,11 @@ for (const [verb, args, flag] of [
   });
 }
 
-test('CLI task help lists all ten verbs with briefs', async () => {
+test('CLI task help lists every verb with a brief', async () => {
   const out = await run(['task', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['import', 'add', 'show', 'ready', 'note', 'ask', 'answer', 'settle', 'follow-up', 'handoff']) {
+  for (const verb of ['import', 'add', 'show', 'ready', 'note', 'ack', 'ask', 'answer', 'settle', 'follow-up', 'handoff']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });

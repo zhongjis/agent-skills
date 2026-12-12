@@ -9,7 +9,13 @@ import { actor, decisionFixture } from '../fixtures/decision-db.ts';
 test('task notes validate event names, fields, head, claims and long input before writing', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx), id = f.create('Notes');
-  for (const fields of [['unknown'], ['note', 'broken'], ['note', 'event=x'], ['note', 'x=a', 'x=b'], ['blocked', 'reason=needs-user'], ['ready'], ['ready', 'head=no'], ['claims', 'head=abcdef0', 'result=bad'], ['decided', 'by=user', 'q=Q', 'a=A']]) {
+  const invalidName = await f.run(['task', 'note', id, 'unknown']);
+  assert.equal(invalidName.status, 1);
+  assert.match(invalidName.stderr, /^error=invalid_event_name /);
+  const invalidField = await f.run(['task', 'note', id, 'note', 'broken']);
+  assert.equal(invalidField.status, 1);
+  assert.match(invalidField.stderr, /^error=invalid_event_field /);
+  for (const fields of [['note', 'event=x'], ['note', 'x=a', 'x=b'], ['blocked', 'reason=needs-user'], ['ready'], ['ready', 'head=no'], ['claims', 'head=abcdef0', 'result=bad'], ['decided', 'by=user', 'q=Q', 'a=A']]) {
     assert.equal((await f.run(['task', 'note', id, ...fields])).status, 1, fields.join(' '));
   }
   for (const value of ['line\nbreak', 'x'.repeat(201)]) {
@@ -31,7 +37,9 @@ test('task questions refuse concurrent asks, stale answers, superseded answers a
   const ask = () => f.run(['task', 'ask', id, '--file', file]);
   const first = await ask(); assert.equal(first.status, 0, first.stderr);
   const question = first.stdout.trim().slice('question='.length);
-  assert.equal((await ask()).status, 1);
+  const concurrent = await ask();
+  assert.equal(concurrent.status, 1);
+  assert.match(concurrent.stderr, /^error=question_already_open /);
   const answer = (q: string, extra = {}) => f.run(['task', 'answer', id, '--question', q, '--by', 'user', '--file', file], extra);
   assert.equal((await answer('stale')).status, 1);
   assert.equal((await answer(question, { HC_TERMINAL_ID: 't-worker' })).status, 1);
@@ -53,6 +61,10 @@ test('task ack acknowledges only a report on the same bead', async () => {
   f.bd(['comments', 'add', foreign, 'event=report kind=done head=abcdef1', '--actor', 'w-other']);
   const report = f.history(foreign).at(-1);
   assert.ok(report);
+  const legacy = await f.run(['task', 'note', foreign, 'acked', `report=${report.id}`, '--json']);
+  assert.equal(legacy.status, 1);
+  assert.deepEqual(JSON.parse(legacy.stderr), { error: { code: 'use_task_ack', exit: 1, message: 'acknowledge a report with orch task ack',
+    next: `orch task ack ${foreign} <report-id>`, retry: false } });
   const wrongTask = await f.run(['task', 'ack', task, String(report.id)]);
   assert.equal(wrongTask.status, 1);
   assert.match(wrongTask.stderr, /error=not_a_report.*report comment on this bead/);

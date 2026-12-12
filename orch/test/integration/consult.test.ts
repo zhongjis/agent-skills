@@ -85,7 +85,7 @@ test('consult start refuses dispatched callers, unsupported hosts and non-Git cw
   assert.match((await f.attempt([], { HC_TERMINAL_ID: worker.address }, 1)).stderr, /role_denied/);
   assert.match((await f.attempt([], { HC_TERMINAL_ID: '' }, 1)).stderr, /no supported orchestration host/);
   assert.match((await f.attempt([], { T3_MCP_URL: 'fixture' }, 1)).stderr, /T3 Code/);
-  assert.match((await f.runIn(f.dir, ['consult', 'start', '--brief-file', f.file], { HC_TERMINAL_ID: f.author.address }, 1)).stderr, /needs a Git repository/);
+  assert.match((await f.runIn(f.dir, ['consult', 'start', '--brief-file', f.file], { HC_TERMINAL_ID: f.author.address }, 1)).stderr, /^error=invalid_consult_checkout message="consult needs a Git repository/);
   assert.equal(f.bdCalls(), 0);
 });
 
@@ -176,7 +176,7 @@ test('consult wait and ask refuse idle without an answer, blocked, and gone', as
     assert.deepEqual(JSON.parse((await f.run(['wait', name, '--json'], {}, 1)).stderr), {
       error: { code, exit: 1, message, next, retry: false },
     });
-    assert.match((await f.run(['ask', name, '--file', f.file], {}, 1)).stderr, new RegExp(why));
+    assert.match((await f.run(['ask', name, '--file', f.file], {}, 1)).stderr, new RegExp(`^error=${code} message=".*${why}`));
   }
   assert.equal(f.bdCalls(), 0);
 });
@@ -232,7 +232,7 @@ test('consult close refuses a foreign owner, removes its resources, and keeps an
   const before = f.worktrees();
   const { name, term, answer } = await f.start();
   writeFileSync(answer, 'Keep me');
-  assert.match((await f.run(['close', name], { HC_TERMINAL_ID: caller }, 1)).stderr, /does not belong/);
+  assert.match((await f.run(['close', name], { HC_TERMINAL_ID: caller }, 1)).stderr, /^error=consult_owner_mismatch message=".*does not belong/);
   assert.ok(existsSync(term.cwd));
   await f.run(['close', name]);
   await f.run(['close', name]);

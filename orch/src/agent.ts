@@ -21,12 +21,12 @@ type SteerFlags = { readonly file: string; readonly newContext: boolean; readonl
 
 /** Read-only verbs: any caller with hc; an orchestrator sees only its own agents. */
 async function readable(target: string, prefixes: RegExp): Promise<Terminal> {
-  if (target === 'self') refused('self is only accepted by agent info');
-  if (!executable('hc')) refused('hc not found on PATH');
-  const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`);
-  if (!prefixes.test(term.name) || !term.labels['orch']) refused(`${target} is not an orchestrated agent`);
+  if (target === 'self') refused('self is only accepted by agent info', { error: 'self_requires_info' });
+  if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
+  const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`, { error: 'terminal_not_found' });
+  if (!prefixes.test(term.name) || !term.labels['orch']) refused(`${target} is not an orchestrated agent`, { error: 'not_orchestrated_agent' });
   const caller = process.env['HC_TERMINAL_ID'];
-  if (isTerminalId(caller) && !(await callerTerminal(caller)).isWorker && term.labels['orch'] !== caller) refused(`agent ${target} belongs to ${term.labels['orch']}`);
+  if (isTerminalId(caller) && !(await callerTerminal(caller)).isWorker && term.labels['orch'] !== caller) refused(`agent ${target} belongs to ${term.labels['orch']}`, { error: 'agent_owner_mismatch' });
   return term;
 }
 
@@ -70,13 +70,13 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
   const agy = anchor.state === 'finished' && kindOf(anchor) === 'agy';
   await withLocks({ session: owner, ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
     const term = await owned(anchor.address, owner, /^[wr]-/);
-    if (term.state === 'finished' && kindOf(term) === 'agy' && !agy) refused('agent state changed; retry steer');
+    if (term.state === 'finished' && kindOf(term) === 'agy' && !agy) refused('agent state changed; retry steer', { error: 'agent_state_changed' });
     if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog; read it with orch agent ${term.name} read`,
       { error: 'agent_blocked', next: `orch agent ${term.name} read` });
     const name = term.name;
-    const bead = await currentBead(name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${name}`);
+    const bead = await currentBead(name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${name}`, { error: 'current_bead_missing' });
     const ack = flags.ack;
-    if (ack !== undefined && !hasReport(await comments(bead), ack)) refused('--ack must identify a report on the current bead');
+    if (ack !== undefined && !hasReport(await comments(bead), ack)) refused('--ack must identify a report on the current bead', { error: 'ack_report_mismatch' });
     const current = await show(bead);
     const kind = kindOf(term);
     if (name.startsWith('r-') && (kind === 'pi' || kind === 'copilot')) {
@@ -90,7 +90,7 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
     if (term.state === 'finished') {
       const resumed = resumeOf(term);
       refuseUnverifiedReviewerResume(name, resumed.kind);
-      if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry steer');
+      if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry steer', { error: 'resume_program_changed' });
       const l: Launch = { name, cwd: await realpath(term.cwd), kind: resumed.kind, bead, session: resumed.session };
       await launchGuards(l, owner);
       await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
@@ -156,7 +156,7 @@ function temporaryPath(lines: readonly string[]): string {
 
 /** Pi's /new can exit Pi: remove the finished terminal and start fresh with the bead bootstrap. */
 async function restartPi(term: Terminal, owner: TerminalId): Promise<TerminalId> {
-  const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${term.name}`);
+  const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${term.name}`, { error: 'current_bead_missing' });
   const l: Launch = { name: term.name, cwd: await realpath(term.cwd), kind: 'pi', bead };
   await hc(['rm', term.address]);
   await launchGuards(l, owner);
@@ -174,17 +174,17 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
   const [epic] = await activeEpics(owner);
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}) }, async () => {
     const term = await owned(anchor.address, owner, /^[wr]-/);
-    if (!live(term)) refused(`${term.name} is ${term.state}; revive it first`);
+    if (!live(term)) refused(`${term.name} is ${term.state}; revive it first`, { error: 'agent_not_live' });
     if ((await effectiveStatus(term)).status === 'working') refused(`working: ${term.name} is mid-turn; orch agent ${term.name} interrupt first`);
     if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog`,
       { error: 'agent_blocked', next: `orch agent ${term.name} read` });
     const kind = kindOf(term);
     if (verb !== 'compact') refuseUnverifiedReviewerResume(term.name, kind);
-    if (kind !== 'pi' && kind !== 'claude') refused(`no verified ${verb} flow for ${kind || 'this agent kind'}`);
+    if (kind !== 'pi' && kind !== 'claude') refused(`no verified ${verb} flow for ${kind || 'this agent kind'}`, { error: 'context_flow_unverified' });
     const before = await screen(term.address);
-    if (!before.length || compacting(before)) refused(`${term.name} has no readable, settled screen`);
+    if (!before.length || compacting(before)) refused(`${term.name} has no readable, settled screen`, { error: 'screen_not_settled' });
     if (verb === 'compact') {
-      if (/[\r\n]/.test(text)) refused('compact --file must hold one line of keep instructions');
+      if (/[\r\n]/.test(text)) refused('compact --file must hold one line of keep instructions', { error: 'multiline_compact_instructions' });
       await typeCommand(term.address, text ? `/compact ${text}` : '/compact');
       await settle(term, before, /\b(?:Compacted|Conversation compacted)\b/);
       emit(json, { agent: term.name, context: 'compacted' }, `agent ${term.name}: compacted`);
@@ -198,7 +198,7 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
       return;
     }
     if (!text) usage('empty handoff file');
-    const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${term.name}`);
+    const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${term.name}`, { error: 'current_bead_missing' });
     await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address} handoff=true`, text);
     if (kind === 'pi') {
       const request = `Run bd prime and bd show ${bead}. Read bd comments ${bead} and follow the latest event=re-instructed comment with agent=${term.name}.`;
@@ -230,7 +230,7 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
 
 async function interrupt({ json }: { readonly json: boolean }, target: string): Promise<void> {
   const term = await owned(target, await requireOrchestrator(), /^[wrc]-/);
-  if (!live(term)) refused(`${term.name} is ${term.state}`);
+  if (!live(term)) refused(`${term.name} is ${term.state}`, { error: 'agent_not_live' });
   await hc(['interrupt', term.address]);
   emit(json, { agent: term.name, status: 'idle' }, `agent ${term.name}: interrupted`);
 }
@@ -252,15 +252,15 @@ async function stop({ json }: { readonly json: boolean }, target: string): Promi
 
 /** herdr-app revives an `orch-context=orch:worker` terminal by address and uses the returned address. */
 async function revive(target: string): Promise<void> {
-  if (target === 'self') refused('self is only accepted by agent info');
-  if (!executable('hc')) refused('hc not found on PATH');
+  if (target === 'self') refused('self is only accepted by agent info', { error: 'self_requires_info' });
+  if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
   const caller = process.env['HC_TERMINAL_ID'];
   if (isTerminalId(caller) && (await callerTerminal(caller)).isWorker) refused('role_denied: a worker or reviewer terminal cannot revive agents');
-  const anchor = await maybeTerminal(target) ?? refused('finished orchestrated terminal not found');
-  if (anchor.name.startsWith('c-')) refused(`consultant ${anchor.name} cannot be revived`);
-  if (anchor.address !== target) refused('revive needs the finished terminal address, not its name');
+  const anchor = await maybeTerminal(target) ?? refused('finished orchestrated terminal not found', { error: 'terminal_not_found' });
+  if (anchor.name.startsWith('c-')) refused(`consultant ${anchor.name} cannot be revived`, { error: 'consultant_cannot_revive' });
+  if (anchor.address !== target) refused('revive needs the finished terminal address, not its name', { error: 'revive_requires_address' });
   const owner = anchor.labels['orch'];
-  if (!isTerminalId(owner) || anchor.labels['orch-context'] !== 'orch:worker') refused('not an orchestrated worker or reviewer');
+  if (!isTerminalId(owner) || anchor.labels['orch-context'] !== 'orch:worker') refused('not an orchestrated worker or reviewer', { error: 'not_orchestrated_agent' });
   const saved = argvParts(anchor.argv).env.length ? argvParts(anchor.argv).env : argvParts(str(anchor.labels['resume']).trim().split(/\s+/)).env;
   const value = (key: string) => saved.find((entry) => entry.startsWith(`${key}=`))?.slice(key.length + 1);
   const bead = beadId(value('ORCH_BEAD'));
@@ -275,10 +275,10 @@ async function revive(target: string): Promise<void> {
   const [epic] = await activeEpics(owner);
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
     const old = await snapshot(target);
-    if (old.state !== 'finished') refused('terminal is still running');
+    if (old.state !== 'finished') refused('terminal is still running', { error: 'terminal_still_running' });
     const resumed = resumeOf(old);
     refuseUnverifiedReviewerResume(old.name, resumed.kind);
-    if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry revive');
+    if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry revive', { error: 'resume_program_changed' });
     const name = agentName(old.name), cwd = await realpath(old.cwd), savedPath = value('PATH');
     await launchGuards({ name, cwd, kind: resumed.kind, bead, session: resumed.session, program: resumed.program, ...(savedPath === undefined ? {} : { savedPath }) }, owner);
     const resumeArgv = argvParts(str(old.labels['resume']).trim().split(/\s+/)).cmd;

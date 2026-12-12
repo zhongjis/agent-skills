@@ -42,12 +42,12 @@ export async function currentBead(name: string, launchedFor?: string): Promise<B
 
 /** A terminal of the allowed prefixes launched by `owner` (by name or address). */
 export async function owned(target: string, owner: TerminalId, prefixes: RegExp): Promise<Terminal> {
-  if (target === 'self') refused('self is only accepted by agent info');
-  const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`);
-  if (term.labels['orch'] !== owner) refused(`agent ${target} is not an orchestrated agent of ${owner}`);
+  if (target === 'self') refused('self is only accepted by agent info', { error: 'self_requires_info' });
+  const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`, { error: 'agent_not_found' });
+  if (term.labels['orch'] !== owner) refused(`agent ${target} is not an orchestrated agent of ${owner}`, { error: 'agent_not_owned' });
   if (!prefixes.test(term.name)) {
-    if (term.name.startsWith('c-')) refused(`consultant ${term.name}: use orch consult ask for follow-ups`);
-    refused(`agent ${target} is not an orchestrated agent of ${owner}`);
+    if (term.name.startsWith('c-')) refused(`consultant ${term.name}: use orch consult ask for follow-ups`, { error: 'consultant_requires_ask' });
+    refused(`agent ${target} is not an orchestrated agent of ${owner}`, { error: 'agent_not_owned' });
   }
   return term;
 }
@@ -92,7 +92,7 @@ export async function sessionMode(owner: TerminalId): Promise<{ readonly epic: B
 export async function slot(owner: TerminalId, name?: string, options?: { readonly max?: string | undefined; readonly terminals?: readonly Terminal[] }): Promise<void> {
   const max = (options && 'max' in options ? options.max : (await sessionMode(owner))?.max) ?? process.env['ORCH_MAX'];
   if (!max || max === 'none') return;
-  if (!/^[1-9][0-9]*$/.test(max)) refused(`invalid max ${max}`);
+  if (!/^[1-9][0-9]*$/.test(max)) refused(`invalid max ${max}`, { error: 'invalid_session_max' });
   const listed = options?.terminals ? options.terminals.filter((t) => t.labels['orch'] === owner) : await fleet(`orch=${owner}`);
   const agents = listed.filter((t) => t.state === 'live' && /^[wrc]-/.test(t.name));
   const held = new Set((await Promise.all(agents.map(async (t) => ({ t, ...await effectiveStatus(t) })))).filter((a) => a.status === 'working').map((a) => a.t.name));
@@ -124,7 +124,7 @@ function resumeArgs(kind: string, session: string): readonly string[] {
     case 'claude': return ['--resume', session];
     case 'agy': return [`--conversation=${session}`];
     case 'copilot': return [`--resume=${session}`];
-    default: return refused(`cannot resume a ${kind} agent`);
+    default: return refused(`cannot resume a ${kind} agent`, { error: 'resume_unsupported' });
   }
 }
 
@@ -133,12 +133,12 @@ export function resumeOf(term: Terminal) {
   const parts = argvParts(str(term.labels['resume']).trim().split(/\s+/));
   const program = parts.cmd[0] ?? '';
   const kind = program.split('/').at(-1) ?? '';
-  if (kind === 'codex' || kindOf(term) === 'codex') refused(`${term.name}: never revives Codex`);
+  if (kind === 'codex' || kindOf(term) === 'codex') refused(`${term.name}: never revives Codex`, { error: 'resume_unsupported' });
   const flags: Readonly<Record<string, string>> = { pi: '--session', claude: '--resume', agy: '--conversation', copilot: '--resume' };
-  const flag = flags[kind] ?? refused(`${term.name}: finished without a resumable session label`);
+  const flag = flags[kind] ?? refused(`${term.name}: finished without a resumable session label`, { error: 'resume_session_missing' });
   const at = parts.cmd.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
   const session = at > 0 ? parts.cmd[at]?.slice(flag.length + 1) || parts.cmd[at + 1] : '';
-  if (!session || session.startsWith('-')) refused(`${term.name}: finished without a resumable session`);
+  if (!session || session.startsWith('-')) refused(`${term.name}: finished without a resumable session`, { error: 'resume_session_missing' });
   return { kind, session, program, env: parts.env };
 }
 
@@ -175,7 +175,7 @@ export async function launchGuards(l: Launch, owner: TerminalId, options?: { rea
     }
   }
   const directory = await stat(l.cwd).then((s) => s.isDirectory(), () => false);
-  if (!directory) refused(`no worktree ${l.cwd}`);
+  if (!directory) refused(`no worktree ${l.cwd}`, { error: 'worktree_missing' });
   const terminals = await fleet();
   if (terminals.some((t) => t.name === l.name && t.state === 'live')) refused(`name_taken: ${l.name} is live`);
   await requireAgyExclusive(l.kind, terminals);
@@ -195,10 +195,10 @@ export async function launchGuards(l: Launch, owner: TerminalId, options?: { rea
       found = await access(file, constants.X_OK).then(() => stat(file)).then((s) => s.isFile(), () => false);
       if (found) break;
     }
-    if (!found) refused(`agent program ${program} not found on saved PATH`);
+    if (!found) refused(`agent program ${program} not found on saved PATH`, { error: 'agent_program_missing' });
   } else if (!executable(program)) {
     if (l.bead === undefined) throw new AgentNotInstalled(l.kind, l.name);
-    refused(`agent program ${program} not found on PATH`);
+    refused(`agent program ${program} not found on PATH`, { error: 'agent_program_missing' });
   }
   await slot(owner, l.name, { terminals, ...(options && 'max' in options ? { max: options.max } : {}) });
 }
@@ -291,12 +291,12 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
 
 /** Translates a slash command into `hc keys` names; refuses (before typing) any character with no key. */
 export function keys(text: string): readonly string[] {
-  if (!/^\/\S/.test(text) || /[\r\n]/.test(text)) refused('only a one-line slash command can be typed');
+  if (!/^\/\S/.test(text) || /[\r\n]/.test(text)) refused('only a one-line slash command can be typed', { error: 'invalid_slash_command' });
   return [...text].map((c) => {
     if (c === ' ') return 'space';
     if (/^[A-Z]$/.test(c)) return `shift+${c.toLowerCase()}`;
     if (/^[a-z0-9',./;=[\\\]`-]$/.test(c)) return c;
-    return refused(`cannot type ${JSON.stringify(c)} as a key`);
+    return refused(`cannot type ${JSON.stringify(c)} as a key`, { error: 'unsupported_terminal_key' });
   });
 }
 

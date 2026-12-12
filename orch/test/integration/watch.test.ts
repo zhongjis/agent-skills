@@ -221,6 +221,20 @@ test('watch JSON separates report fields from the wake reason', async () => {
   assert.deepEqual(JSON.parse(out.stdout), { wake: 'report', target: task.id, comment: '7', kind: 'pr-opened', head, pr, detail: null, screen: [] });
 });
 
+test('watch without a caller or explicit targets refuses with a target-required code', async () => {
+  const f = sessionFixture(testContext());
+  const out = await f.run(['session', 'watch', '--once'], { HC_TERMINAL_ID: '' });
+  assert.equal(out.status, 1, out.stderr);
+  assert.match(out.stderr, /^error=watch_target_required /);
+});
+
+test('watch without an active session refuses with a session code', async () => {
+  const f = sessionFixture(testContext());
+  const out = await f.run(['session', 'watch', '--once'], { ORCH_EPIC: undefined });
+  assert.equal(out.status, 1, out.stderr);
+  assert.match(out.stderr, /^error=session_not_active /);
+});
+
 test('watch JSON emits a null wake on quiet --once', async () => {
   const f = sessionFixture(testContext(), { beads: [sessionEpic] });
   const out = await f.run(['session', 'watch', '--bead', sessionEpic.id, '--once', '--json']);
@@ -369,6 +383,7 @@ test.serial('watch resubscription backs off exponentially after short failed str
   });
   const out = await f.run(['session', 'watch', '--terminal', address, '--timeout', '4s'], { ORCH_FIXTURE_STREAM: 'fail' });
   assert.equal(out.status, 3, out.stderr);
+  assert.match(out.stderr, /^error=watch_timeout /);
   assert.ok(times.length >= 4, JSON.stringify(times));
   for (const [index, minimum] of [250, 500, 1000].entries()) {
     assert.ok((times[index + 1] ?? 0) - (times[index] ?? 0) >= minimum, JSON.stringify(times));

@@ -45,7 +45,7 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
   const hint = helpHint(routes, args);
   // `pr wait` keeps the Python pr-wait error output; every other verb reports the error envelope.
   const plain = args[0] === 'pr';
-  const json = args.includes('--json');
+  const json = args.some((arg) => arg === '--json' || /^--json=(?:true|1)$/.test(arg));
   const app = buildApplication(routes, {
     name: 'orch',
     scanner: { caseStyle: 'allow-kebab-for-camel' },

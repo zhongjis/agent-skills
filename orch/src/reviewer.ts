@@ -29,7 +29,7 @@ const basePin = /@([0-9a-f]{40})$/;
 async function commit(cwd: string, ref: string): Promise<string> {
   if (!ref || ref.startsWith('-')) usage(`not a commit: ${ref}`);
   try { return (await git(['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], { cwd })).trim(); }
-  catch (error) { if (error instanceof CommandError) refused(`not a commit: ${ref}`); throw error; }
+  catch (error) { if (error instanceof CommandError) refused(`not a commit: ${ref}`, { error: 'invalid_commit' }); throw error; }
 }
 
 /** HEAD refers to the source checkout, not the worker or detached reviewer. */
@@ -43,7 +43,7 @@ async function sourceRef(repo: string, ref: string): Promise<string> {
 }
 
 async function reviewBase(cwd: string, ref: string, head: string): Promise<string> {
-  if (!ref || ref.startsWith('-')) refused(`invalid review base ref: ${ref}`);
+  if (!ref || ref.startsWith('-')) refused(`invalid review base ref: ${ref}`, { error: 'invalid_review_base' });
   const tracking = ref.replace(/^refs\/remotes\//, '');
   const remotes = tracking.includes('/') ? (await git(['remote'], { cwd })).trim().split('\n') : [];
   const remote = remotes.find((name) => name && tracking.startsWith(`${name}/`));
@@ -55,7 +55,7 @@ async function reviewBase(cwd: string, ref: string, head: string): Promise<strin
       assertValidRef(branch);
       await git(['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-recurse-submodules', '--refmap=', '--', remote, branch], { cwd });
     } catch (error) {
-      if (error instanceof CommandError) refused(`cannot fetch review base ${ref}: ${error.message}`);
+      if (error instanceof CommandError) refused(`cannot fetch review base ${ref}: ${error.message}`, { error: 'review_base_fetch_failed' });
       throw error;
     }
     tip = await commit(cwd, 'FETCH_HEAD');
@@ -64,7 +64,7 @@ async function reviewBase(cwd: string, ref: string, head: string): Promise<strin
   }
   try { return (await git(['--no-replace-objects', 'merge-base', tip, head], { cwd })).trim(); }
   catch (error) {
-    if (error instanceof CommandError && error.code === 1) refused(`no merge base between ${ref} and ${head}`);
+    if (error instanceof CommandError && error.code === 1) refused(`no merge base between ${ref} and ${head}`, { error: 'no_merge_base' });
     throw error;
   }
 }
@@ -83,8 +83,8 @@ async function review(id: BeadId, owner?: TerminalId): Promise<Review> {
   const m = bead.metadata;
   const head = field(m, 'review_head'), worktree = field(m, 'worktree'), repo = field(m, 'repo');
   const name = /^r-/.test(bead.assignee) ? bead.assignee : field(m, 'review_agent');
-  if (!head || !sha.test(head) || !worktree || !repo || !/^r-/.test(name)) refused(`${id} is not a review bead`);
-  if (owner && m['session'] !== owner) refused(`review ${id} belongs to session ${String(m['session'])}`);
+  if (!head || !sha.test(head) || !worktree || !repo || !/^r-/.test(name)) refused(`${id} is not a review bead`, { error: 'invalid_review_bead' });
+  if (owner && m['session'] !== owner) refused(`review ${id} belongs to session ${String(m['session'])}`, { error: 'review_owner_mismatch' });
   return { bead, name, head, worktree, repo, round: Number(m['round'] ?? 1), task: field(m, 'review_task'), brief: withoutGenerated(field(m, 'review_brief') || bead.design) };
 }
 
@@ -111,7 +111,7 @@ export async function pick(input: { readonly kind?: string; readonly model?: str
     if (kind === 'copilot') refused('model_unverified: copilot hook does not emit model label');
     if (fixedFamily(kind) === excluded) refused(`same_family: ${kind} is the author's family ${excluded}`);
     if (kind === 'pi' && model !== undefined && !(await piModels()).some((candidate) => candidate.id === model && candidate.family !== excluded)) {
-      refused(`invalid or same_family Pi model ${model}`);
+      refused(`invalid or same_family Pi model ${model}`, { error: 'ineligible_pi_model' });
     }
     return { kind, excluded, ...(model === undefined ? {} : { model }) };
   }
@@ -121,7 +121,7 @@ export async function pick(input: { readonly kind?: string; readonly model?: str
     if (!executable(kind) || fixedFamily(kind) === excluded || (kind === 'agy' && await agyActive())) continue;
     return { kind, excluded };
   }
-  return refused(`no installed ${input.role ?? 'reviewer'} kind with a family other than ${excluded}`);
+  return refused(`no installed ${input.role ?? 'reviewer'} kind with a family other than ${excluded}`, { error: 'no_eligible_agent' });
 }
 
 async function nextName(owner: TerminalId, slot: { readonly kind: string; readonly stem: string; readonly root: string }): Promise<string> {
@@ -135,7 +135,7 @@ async function nextName(owner: TerminalId, slot: { readonly kind: string; readon
     const name = `${prefix}${stem.slice(0, 32 - prefix.length - suffix.length).replace(/-+$/, '')}${suffix}`;
     if (!used.has(name) && !existsSync(join(root, name))) return name;
   }
-  return refused('no free reviewer name');
+  return refused('no free reviewer name', { error: 'reviewer_names_exhausted' });
 }
 
 function liveModel(term: Terminal) {
@@ -272,7 +272,7 @@ type StartFlags = {
   readonly model?: string; readonly base?: string;
 };
 
-const startUsage = '(--task <task> | --target <commit> --brief-file <path|-> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]';
+const startUsage = '(--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]';
 
 async function start(v: StartFlags): Promise<void> {
   const shape = `usage: orch reviewer start ${startUsage}`;
@@ -292,7 +292,7 @@ async function start(v: StartFlags): Promise<void> {
     try {
       const brief = v.briefFile ? (await readInput(v.briefFile)).trim() : '';
       const task = v.task === undefined ? undefined : await show(beadId(v.task));
-      const source = task ? field(task.metadata, 'worktree') || refused(`${task.id} records no worktree`) : process.cwd();
+      const source = task ? field(task.metadata, 'worktree') || refused(`${task.id} records no worktree`, { error: 'task_worktree_missing' }) : process.cwd();
       const repo = await sourceCheckout(source);
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');
       let excluded = v.not;
@@ -300,7 +300,7 @@ async function start(v: StartFlags): Promise<void> {
         const author = await maybeTerminal(task.assignee);
         excluded = author && author.labels['orch'] === owner ? await familyOf(author) : undefined;
       } else if (!excluded) excluded = await familyOf(await snapshot(owner));
-      if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>');
+      if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>', { error: 'model_family_unknown' });
       await slot(owner, undefined, { max });
       const chosen = await pick({ ...(v.kind === undefined ? {} : { kind: v.kind }), ...(v.model === undefined ? {} : { model: v.model }), excluded, visual: v.visual });
       let baseRef = v.base;
@@ -316,13 +316,13 @@ async function start(v: StartFlags): Promise<void> {
       await prepareDirenv(repo, worktree);
       let from = standaloneFrom, size: unknown = undefined, body = withoutGenerated(brief);
       if (task) {
-        const declaredBase = field(task.metadata, 'base') || refused(`${task.id} records no base`);
+        const declaredBase = field(task.metadata, 'base') || refused(`${task.id} records no base`, { error: 'task_base_missing' });
         baseRef = declaredBase.replace(basePin, '');
         const base = await commit(repo, declaredBase.match(basePin)?.[1] ?? await sourceRef(repo, baseRef));
         const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
         try {
           const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [worktree, '--base', base, '--head', head, '--out', out]), 'review-diff');
-          if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !object(scope['size'])) refused('review-diff returned no range');
+          if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !object(scope['size'])) refused('review-diff returned no range', { error: 'review_range_missing' });
           from = scope['from'];
           size = scope['size'];
           body = [taskBrief(task), body].filter(Boolean).join('\n\n');
@@ -377,7 +377,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
   await withLocks({ session: owner, ...(group ? { group: { kind: 'epic', id: group } } : {}),
     ...(previousKind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const prev = await review(id, owner);
-    if (prev.bead.status === 'closed') refused('review round is already closed');
+    if (prev.bead.status === 'closed') refused('review round is already closed', { error: 'review_round_closed' });
     if (previousKind === 'agy') {
       const previous = await maybeTerminal(prev.name);
       if (previous?.state !== 'live') await requireAgyExclusive('agy');
@@ -386,12 +386,12 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     const kind = str(prev.bead.metadata['reviewer']);
     const excluded = prev.bead.metadata['review_excluded'];
     if (kind === 'copilot' || (kind === 'pi' && !isFamily(excluded))) refused('model_unverified: start a fresh review with an excluded family');
-    if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`);
+    if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
     const head = await commit(prev.worktree, target);
     const baseRef = flags.base ?? field(prev.bead.metadata, 'review_base_ref');
     let base = prev.head;
     if (flags.repin) {
-      if (!baseRef) refused(`${prev.bead.id} records no review base ref; pass --base <ref>`);
+      if (!baseRef) refused(`${prev.bead.id} records no review base ref; pass --base <ref>`, { error: 'review_base_missing' });
       base = await reviewBase(prev.repo, await sourceRef(prev.repo, baseRef), head);
     } else {
       try { await git(['--no-replace-objects', 'merge-base', '--is-ancestor', prev.head, head], { cwd: prev.worktree }); }
@@ -403,9 +403,9 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       }
     }
     const term = await maybeTerminal(prev.name);
-    if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`);
-    if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`);
-    if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`);
+    if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
+    if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
+    if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent ${prev.name} read` });
     const max = (await sessionMode(owner))?.max;
     await slot(owner, undefined, { max });
     if (prev.bead.status !== 'closed') await closeBead(prev.bead.id, { actor: prev.name });
@@ -502,6 +502,7 @@ async function findings({ json }: { readonly json: boolean }, subject: string): 
   const { notes } = r.bead;
   const text = notes.trim() ? notes : done.body;
   if (!text.trim()) refused(`review_incomplete: no findings recorded on ${r.bead.id}`);
+  // Verbatim notes, without the newline emit() adds: text output stays byte-compatible.
   if (!json) process.stdout.write(text);
   const acked = await markDelivered(r, history);
   emit(json, { review: r.bead.id, head: r.head, findings: text, acked });
@@ -548,30 +549,26 @@ export function closeReviewUnlocked(input: ReviewClose, signal: AbortSignal) {
   return finishReview({ ...input, json: false }, signal);
 }
 
+const endScoped = (epic: BeadId) => `end scoped session ${epic} if no other review remains (comment event=mode flags=--off, close the epic when its children are closed)`;
+
 async function finishReview({ owner, id, json, dryRun = false, quiet = false }: ReviewClose & { readonly json: boolean }, signal: AbortSignal) {
   const r = await review(id, owner);
   const scoped = r.bead.metadata['scoped_epic'];
   const finish = async (stopped: readonly string[], text?: string) => {
-    if (dryRun) return;
     if (!json && !quiet) emit(false, undefined, text);
-    let scopedEpicClosed = false;
-    if (isBeadId(scoped)) {
-      const wasOpen = json && (await show(scoped)).status !== 'closed';
-      await closeScopedSessionUnlocked(owner, scoped, signal);
-      scopedEpicClosed = wasOpen && (await show(scoped)).status === 'closed';
-    }
+    const scopedEpicClosed = isBeadId(scoped) && await closeScopedSessionUnlocked(owner, scoped, signal);
     if (json) emit(true, { review: id, stopped, scoped_epic_closed: scopedEpicClosed });
   };
   if (r.bead.status === 'closed' && (await comments(id)).some((comment) =>
     comment.author === `o-${owner}` && parseEvent(comment)?.name === 'reaped')) {
-    await finish([]);
-    return { stopped: [], actions: [], closed: false };
+    if (!dryRun) await finish([]);
+    return { stopped: [], actions: isBeadId(scoped) ? [endScoped(scoped)] : [], closed: false };
   }
   const serving = (await readBeads(['list', '--assignee', r.name, '--status', 'in_progress', '--limit', '0', '--brief'])).find((b) => b.id !== r.bead.id);
   if (serving) refused(`reviewer_serving: ${r.name} is on newer round ${serving.id}`);
   const present = await detachedCheckout(r.repo, r.worktree);
   const terms = (await fleet()).filter((t: Terminal) => t.name === r.name);
-  for (const t of terms) if (t.labels['orch'] !== owner || !inside(r.worktree, t.cwd)) refused(`${t.address} named ${r.name} is not this reviewer`);
+  for (const t of terms) if (t.labels['orch'] !== owner || !inside(r.worktree, t.cwd)) refused(`${t.address} named ${r.name} is not this reviewer`, { error: 'reviewer_identity_mismatch' });
   const actions: string[] = [];
   const stopped = dryRun ? (executable('agent-browser') ? ['browser'] : []) : await closeBrowser(r.name);
   if (dryRun && stopped.length) actions.push(`stop browser for ${r.name}`);
@@ -593,7 +590,9 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   const receipt = `event=reaped stopped=${stopped.join(',') || 'none'}`;
   if (dryRun) actions.push(`comment on ${r.bead.id}: ${receipt}`);
   else await record(r.bead.id, owner, receipt);
-  await finish(stopped, `review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
+  if (dryRun) {
+    if (isBeadId(scoped)) actions.push(endScoped(scoped));
+  } else await finish(stopped, `review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
   return { stopped, actions, closed };
 }
 

@@ -77,7 +77,7 @@ test('agent self info reads any caller without beads and reserves self for info'
     assert.deepEqual(JSON.parse((await f.run(['agent', 'self', 'info', '--json'], env)).stdout), {
       name: term.name, address: term.address, kind, model, family, state: term.state, status: term.status.state,
     });
-    await f.run(['agent', 'self', 'read'], env, 1);
+    assert.match((await f.run(['agent', 'self', 'read'], env, 1)).stderr, /^error=self_requires_info /);
   }
   assert.equal(calls, 0);
 });
@@ -105,7 +105,7 @@ test('agent read caps the screen and refuses an agent of another orchestrator', 
   await f.run(['agent', f.name, 'read', '--lines', '9000']);
   assert.deepEqual(f.calls('read').at(-1)?.slice(2), [f.term.address, '--lines', '500']);
   f.save({ ...f.term, labels: { ...f.term.labels, orch: 't-someone-else' } });
-  assert.match((await f.run(['agent', f.name, 'read'], {}, 1)).stderr, /belongs to t-someone-else/);
+  assert.match((await f.run(['agent', f.name, 'read'], {}, 1)).stderr, /^error=agent_owner_mismatch message=".*belongs to t-someone-else/);
 });
 
 test('steer records the full instruction once and delivers only a pointer', async () => {
@@ -134,7 +134,7 @@ test('steer acknowledges a report only after confirmed delivery', async () => {
   const report = f.history(f.bead).at(-1);
   assert.ok(report);
   const args = ['agent', f.name, 'steer', '--file', f.input('work'), '--ack'];
-  assert.match((await f.run([...args, 'missing'], {}, 1)).stderr, /report on the current bead/);
+  assert.match((await f.run([...args, 'missing'], {}, 1)).stderr, /^error=ack_report_mismatch message=".*report on the current bead/);
   f.save({ ...f.term, status: { state: 'working', app: 'pi' } });
   assert.match((await f.run([...args, String(report.id)], { ...f.fast, AGENT_FAULT: 'stuck' }, 3)).stderr, /not confirmed/);
   assert.equal(f.history(f.bead).filter(({ text }) => text.startsWith('event=acked')).length, 0);

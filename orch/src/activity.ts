@@ -2,22 +2,22 @@ import { realpath } from 'node:fs/promises';
 import { dirname, basename, resolve } from 'node:path';
 import { object } from './bd.ts';
 import { CommandError } from './exec.ts';
-import type { RunOptions } from './exec.ts';
+import type { ErrorInfo, RunOptions } from './exec.ts';
 import { git } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
 
-export function refuse(message: string, code = 1): never { throw new CommandError(message, code); }
+export function refuse(message: string, code = 1, info?: ErrorInfo): never { throw new CommandError(message, code, '', info); }
 function strings(value: unknown): value is string[] { return Array.isArray(value) && value.every(x => typeof x === 'string'); }
 export function str(value: unknown): string { return typeof value === 'string' ? value : ''; }
 export function encode(value: string): string { return /[\r\n\t"]| [a-z][a-z0-9_-]*=/.test(value) ? JSON.stringify(value) : value; }
 
 function terminal(raw: unknown) {
-  if (!object(raw) || !isTerminalId(raw['address']) || !['live', 'finished'].includes(str(raw['state']))) refuse('invalid hc terminal snapshot');
+  if (!object(raw) || !isTerminalId(raw['address']) || !['live', 'finished'].includes(str(raw['state']))) refuse('invalid hc terminal snapshot', 1, { error: 'hc_invalid_snapshot' });
   const status = raw['status'];
   const labels = raw['labels'] ?? {};
-  if (!object(labels) || !Object.values(labels).every(v => typeof v === 'string')) refuse('invalid hc labels');
+  if (!object(labels) || !Object.values(labels).every(v => typeof v === 'string')) refuse('invalid hc labels', 1, { error: 'hc_invalid_snapshot' });
   const argv = raw['argv'] ?? [];
-  if (!strings(argv)) refuse('invalid hc argv');
+  if (!strings(argv)) refuse('invalid hc argv', 1, { error: 'hc_invalid_snapshot' });
   return { address: raw['address'], name: str(raw['name']), cwd: str(raw['cwd']), state: str(raw['state']),
     status: object(status) ? str(status['state']) : str(status), app: object(status) ? str(status['app']) : '',
     createdMs: typeof raw['created_ms'] === 'number' ? raw['created_ms'] : null,
@@ -36,7 +36,7 @@ export async function maybeTerminal(target: string, options?: RunOptions): Promi
 }
 export async function fleet(label?: string): Promise<readonly Terminal[]> {
   const raw: unknown = JSON.parse(await hc(['ls', '--all', ...(label ? ['--label', label] : []), '--json']));
-  if (!object(raw) || !Array.isArray(raw['terminals'])) refuse('invalid hc terminal list');
+  if (!object(raw) || !Array.isArray(raw['terminals'])) refuse('invalid hc terminal list', 1, { error: 'hc_invalid_list' });
   // hc ls omits labels, argv and the status app; only hc get returns the full record. Skip terminals removed since the list.
   const listed = raw['terminals'].map(terminal);
   return (await Promise.all(listed.map(t => maybeTerminal(t.address)))).filter(t => t !== undefined);

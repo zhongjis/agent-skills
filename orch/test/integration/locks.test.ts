@@ -5,7 +5,7 @@ import { closeSync, constants, existsSync, openSync, readFileSync, writeFileSync
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
-import { sha256 } from '../../src/exec.ts';
+import { sha256, withLocks } from '../../src/exec.ts';
 import { flockNonBlocking } from '../../src/lock.ts';
 import { fixture } from '../fixtures/session.ts';
 
@@ -35,6 +35,12 @@ function busy(path: string): boolean {
     closeSync(fd);
   }
 }
+
+test('lock acquisition reports invalid_lock_scope for an empty scope set', async () => {
+  await assert.rejects(() => withLocks({}, async () => assert.fail('action must not run')), {
+    code: 1, info: { error: 'invalid_lock_scope' },
+  });
+});
 
 test('lock acquisition ignores Python modules supplied by the checkout', () => {
   const ctx = testContext();

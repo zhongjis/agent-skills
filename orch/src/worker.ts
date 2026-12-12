@@ -28,7 +28,7 @@ function taskKey(bead: Bead): string {
   const tracker = trackerOf(bead.ref);
   const match = bead.ref.match(tracker === 'github' ? /\/issues\/(\d+)$/ : /\/(?:issue|browse)\/([a-z0-9]+-\d+)(?:\/[^/?#]+)?$/i)?.[1];
   const key = stored || (match && tracker ? `${tracker === 'github' ? 'gh-' : ''}${match.toLowerCase()}` : '');
-  if (!isDispatchKey(key)) refused(`no valid dispatch key on ${bead.id}`);
+  if (!isDispatchKey(key)) refused(`no valid dispatch key on ${bead.id}`, { error: 'dispatch_key_invalid' });
   return key;
 }
 
@@ -37,7 +37,7 @@ async function sessionTask(id: BeadId, epic: Bead): Promise<{ readonly bead: Bea
   const bead = await show(id);
   const [parent] = bead.parents;
   const batch = bead.parents.length === 1 && parent && parent !== epic.id ? await show(parent) : undefined;
-  if (!isSessionTask(bead, epic.id, batch)) refused(`${bead.id} is not an open task of session ${epic.id}`);
+  if (!isSessionTask(bead, epic.id, batch)) refused(`${bead.id} is not an open task of session ${epic.id}`, { error: 'task_not_in_session' });
   return batch ? { bead, batch } : { bead };
 }
 
@@ -60,7 +60,9 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
     return bead.assignee;
   }
   if (!await isFirstDispatchReady(bead, epic.id, batch)) {
-    refused((await dispatchHold(bead)) ?? `not ready: ${bead.id} is ${bead.status}${bead.assignee ? ` for ${bead.assignee}` : ''}`);
+    const hold = await dispatchHold(bead);
+    if (hold) refused(hold);
+    refused(`not ready: ${bead.id} is ${bead.status}${bead.assignee ? ` for ${bead.assignee}` : ''}`, { error: 'not_ready' });
   }
   const key = taskKey(bead), root = await worktreeRoot(repo);
   const [terminals, registered, tasks] = await Promise.all([fleet(), worktrees(repo), readBeads(['list', '--all', '--limit', '0', '--brief'])]);
@@ -69,7 +71,7 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
   let worker = requested;
   for (let index = 0; !worker; index++) {
     const candidate = index ? `w-${key}-${index + 1}` : `w-${key}`;
-    if (candidate.length > 32) refused(`no unique worker name fits w-${key}`);
+    if (candidate.length > 32) refused(`no unique worker name fits w-${key}`, { error: 'worker_name_exhausted' });
     if (!used.has(candidate) && !await present(join(root, candidate))) worker = candidate;
   }
   if (requested && (used.has(requested) || await present(join(root, requested)))) refused(`name_taken: ${requested}`);
@@ -82,7 +84,7 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
     if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id, mode: flags }, epic, actor);
     else await claimLocalTaskLocked(current, epic.id, { worker, mode: flags });
   } catch (error) {
-    if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`);
+    if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`, { error: 'claim_rejected', ...error.info });
     throw error;
   }
   return worker;
@@ -106,16 +108,16 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
-  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`);
+  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`, { error: 'session_not_active', next: 'orch session init <slug> --mode <flags>' });
   const epic = await openEpic(mode.epic, owner);
-  if (!executable(kind)) refused(`agent program ${kind} not found on PATH`);
+  if (!executable(kind)) refused(`agent program ${kind} not found on PATH`, { error: 'agent_program_missing' });
   const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
   await withLocks({ session: owner, group: { kind: 'epic', id: epic.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     await requireAgyExclusive(kind);
     await slot(owner, undefined, { max: mode.max });
     const worker = await claimUnlocked({ owner, epic, task, repo, flags: mode.flags, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
-    if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`);
+    if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`, { error: 'claim_lost' });
     await liveAgentGuard(claimed);
     const worktree = join(await worktreeRoot(repo), worker);
     const branch = field(claimed.metadata, 'branch') || worker;
@@ -123,15 +125,15 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
     const pin = /@([0-9a-f]{40})$/;
     const previousPin = claimed.metadata['worktree'] ? recordedBase.match(pin)?.[1] : undefined;
     if (previousPin && baseOverride !== undefined && ![recordedBase, recordedBase.replace(pin, ''), previousPin].includes(baseOverride)) {
-      refused(`base override disagrees with the dispatched base ${recordedBase}`);
+      refused(`base override disagrees with the dispatched base ${recordedBase}`, { error: 'dispatch_base_mismatch' });
     }
     const base = baseOverride ?? (recordedBase || usage(`--base <ref> is required for ${task}`));
-    if (claimed.metadata['worktree'] && claimed.metadata['worktree'] !== worktree) refused(`${task} records another worktree: ${String(claimed.metadata['worktree'])}`);
+    if (claimed.metadata['worktree'] && claimed.metadata['worktree'] !== worktree) refused(`${task} records another worktree: ${String(claimed.metadata['worktree'])}`, { error: 'worktree_mismatch' });
     const baseHead = previousPin ?? base.match(pin)?.[1] ?? (await git(['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${base}^{commit}`], { cwd: repo })
-      .catch((error: unknown) => { if (error instanceof CommandError) refused(`base ${base} is not a commit`); throw error; })).trim();
+      .catch((error: unknown) => { if (error instanceof CommandError) refused(`base ${base} is not a commit`, { error: 'base_not_commit' }); throw error; })).trim();
     const pinnedBase = previousPin ? recordedBase : `${base.replace(pin, '')}@${baseHead}`;
     const expectedIdentity = claimed.metadata['checkout_identity'];
-    if (expectedIdentity !== undefined && !await present(worktree)) refused('recorded worktree is missing; cannot resume dispatch');
+    if (expectedIdentity !== undefined && !await present(worktree)) refused('recorded worktree is missing; cannot resume dispatch', { error: 'recorded_worktree_missing' });
     await provision(repo, worktree, { branch, base: baseHead });
     const identity = await bindCheckoutIdentity(worktree, task, expectedIdentity);
     await prepareDirenv(repo, worktree);
@@ -186,7 +188,7 @@ async function report(v: ReportFlags): Promise<void> {
         const event = parseEvent(comment);
         return comment.author === actor && event?.name === 'report' && event.fields.get('pr') === v.replaces;
       });
-      if (!known && !reported) refused('--replaces does not name a PR of this task');
+      if (!known && !reported) refused('--replaces does not name a PR of this task', { error: 'replacement_pr_unknown' });
     }
     const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${v.kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : [])];
     const comment = await addComment(bead, actor, `event=report ${fields.join(' ')}${message ? `\n\n${message}` : ''}`);

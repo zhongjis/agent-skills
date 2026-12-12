@@ -40,7 +40,7 @@ export async function readActiveSession(terminal: TerminalId): Promise<ActiveSes
       && 'mode' in value && isActiveMode(value.mode)) {
       return { epic: value.epic, mode: value.mode };
     }
-    throw new CommandError('Invalid local orch session state');
+    throw new CommandError('Invalid local orch session state', 1, '', { error: 'invalid_session_state' });
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
     throw error;
@@ -74,12 +74,14 @@ async function doctor({ json }: JsonFlags): Promise<void> {
   const hasHc = executable('hc');
   let rawVersion = '';
   let versionError: string | undefined;
+  let versionExit = 1;
   if (hasBd) {
     try {
       rawVersion = (await bd(['--version'])).trim();
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
       versionError = error.message;
+      versionExit = error.code;
     }
     const [, major = '0', minor = '0', patch = '0', prerelease] = /^bd version (\d+)\.(\d+)\.(\d+)(-[\w.-]+)?\b/.exec(rawVersion) ?? [];
     if (+major < 1 || (+major === 1 && (+minor < 3 || (+minor === 3 && (+patch < 4 || (+patch === 4 && prerelease)))))) {
@@ -94,7 +96,7 @@ async function doctor({ json }: JsonFlags): Promise<void> {
     try {
       const modeSkill = name === 'ORCH_MODE_SKILL_DIR';
       const file = await stat(path);
-      if (modeSkill ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`);
+      if (modeSkill ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`, 1, '', { error: 'invalid_helper_path' });
       await access(modeSkill ? join(path, 'SKILL.md') : path, name === 'ORCH_REVIEW_DIFF' ? constants.X_OK : constants.R_OK);
       return { name, path, ok: true };
     } catch (error) {
@@ -109,7 +111,9 @@ async function doctor({ json }: JsonFlags): Promise<void> {
   ];
   const failure = (hasBd ? hcMessage ?? versionError : bdMessage) ?? helpers.find((check) => !check.ok)?.message;
   emit(json, { ok: failure === undefined, checks }, failure === undefined ? `orch session doctor: ${rawVersion}; hc and helper paths available` : undefined);
-  if (failure !== undefined) throw new CommandError(failure, 1, '', { error: 'doctor_failed' });
+  // A failing `bd --version` keeps bd's own exit code, as before.
+  const exit = hasBd && hasHc && failure === versionError ? versionExit : 1;
+  if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
 }
 
 type InitFlags = JsonFlags & {
@@ -129,14 +133,14 @@ async function initOptions(flags: InitFlags, slug: string) {
   }
   const mode = (await readTextFlag('mode', rawMode, modeFile))?.trim() || 'none';
   const words = mode.split(/\s+/);
-  if (words.includes('--off')) throw new CommandError('Use orch session off to end orchestration');
+  if (words.includes('--off')) throw new CommandError('Use orch session off to end orchestration', 1, '', { error: 'mode_requires_session_off', next: 'orch session off' });
   let max = 'none';
   for (const [i, word] of words.entries()) {
     if (word !== '--max') continue;
     const value = words[i + 1] ?? '';
-    if (!/^[1-9][0-9]*$/.test(value)) throw new CommandError(`--max needs a positive integer, got ${value || 'nothing'}`);
+    if (!/^[1-9][0-9]*$/.test(value)) throw new CommandError(`--max needs a positive integer, got ${value || 'nothing'}`, 1, '', { error: 'invalid_session_max' });
     if (!words.includes('--watch') && !words.includes('--auto')) {
-      throw new CommandError('--max needs --watch or --auto: without supervision nothing frees a slot');
+      throw new CommandError('--max needs --watch or --auto: without supervision nothing frees a slot', 1, '', { error: 'max_requires_supervision' });
     }
     max = value;
   }
@@ -147,7 +151,7 @@ async function pingBeads(): Promise<void> {
   try {
     await bd(['ping']);
   } catch (error) {
-    if (error instanceof CommandError) throw new CommandError('shared blocker: bd ping failed; restore the beads service before dispatch');
+    if (error instanceof CommandError) throw new CommandError('shared blocker: bd ping failed; restore the beads service before dispatch', 1, '', { error: 'bd_unreachable' });
     throw error;
   }
 }
@@ -239,11 +243,11 @@ async function init(flags: InitFlags, slug: string): Promise<void> {
     if (options.from) {
       const handoff = await show(options.from, 'optional');
       if (!handoff || handoff.status !== 'in_progress' || !handoffActor(handoff)) {
-        throw new CommandError(`${options.from} is not an active handoff task`);
+        throw new CommandError(`${options.from} is not an active handoff task`, 1, '', { error: 'handoff_not_active' });
       }
     }
     const [existing] = await activeEpics(terminal);
-    if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before init; retry');
+    if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before init; retry', 1, '', { error: 'session_epic_changed' });
     if (options.scoped && existing && !existsSync(offFence(terminal)) && isActiveMode(latestMode(await comments(existing.id)))) {
       emit(flags.json, { epic: existing.id, scoped: true, reused: true, env: { ORCH_EPIC: existing.id } },
         `epic=${shellWord(existing.id)}\nexport ORCH_EPIC=${shellWord(existing.id)}`);
@@ -308,15 +312,18 @@ function scopedReviews(epic: BeadId) {
   return readBeads(['list', '--status', 'open,in_progress,blocked', '--limit', '0', ...metadataField('scoped_epic', epic)]);
 }
 
-export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: BeadId, signal: AbortSignal): Promise<void> {
+/** Ends a scoped session once its last review is gone; returns whether this closed the epic. */
+export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: BeadId, signal: AbortSignal): Promise<boolean> {
   const session = await show(epic);
-  if (session.metadata['scoped'] !== true || session.metadata['session'] !== terminal || session.status === 'closed') return;
-  if ((await scopedReviews(epic)).length) return;
+  if (session.metadata['scoped'] !== true || session.metadata['session'] !== terminal || session.status === 'closed') return false;
+  if ((await scopedReviews(epic)).length) return false;
   await clearSession(terminal, signal);
   const actor = `o-${terminal}`;
   await addComment(epic, actor, 'event=mode flags=--off max=none');
-  if ((await children(epic)).every((child) => child.status === 'closed')) await close(epic, { actor });
+  const closed = (await children(epic)).every((child) => child.status === 'closed');
+  if (closed) await close(epic, { actor });
   await rm(offFence(terminal), { force: true });
+  return closed;
 }
 
 async function off({ json }: JsonFlags): Promise<void> {
@@ -335,7 +342,7 @@ async function off({ json }: JsonFlags): Promise<void> {
       throw error;
     });
     const epic = current[0];
-    if (epic && epic.id !== pinned?.id) throw new CommandError('session epic changed before off; retry');
+    if (epic && epic.id !== pinned?.id) throw new CommandError('session epic changed before off; retry', 1, '', { error: 'session_epic_changed' });
     await clearSession(terminal, signal);
     await pingBeads();
     let openChildren = 0;
@@ -373,7 +380,7 @@ function byCreation(a: Bead, b: Bead): number {
 async function sessionEpic(explicit?: BeadId): Promise<BeadId | undefined> {
   const epic = explicit || process.env['ORCH_EPIC'];
   if (epic) {
-    if (!isBeadId(epic)) throw new CommandError('invalid session epic ID');
+    if (!isBeadId(epic)) throw new CommandError('invalid session epic ID', 1, '', { error: 'invalid_session_epic' });
     return epic;
   }
   const terminal = process.env['HC_TERMINAL_ID'];
@@ -502,7 +509,7 @@ async function summary(epic: BeadId) {
   }
   const modes = epicEvents.filter(({ name }) => name === 'mode');
   const firstMode = modes[0];
-  if (!firstMode) throw new CommandError('no event=mode comment on the epic');
+  if (!firstMode) throw new CommandError('no event=mode comment on the epic', 1, '', { error: 'session_mode_missing' });
   const max = eventField(modes.at(-1)?.line ?? '', 'max');
   const agreed = epicEvents.filter(({ name }) => name === 'note')
     .map(({ line }) => eventField(line, 'prs_agreed')).findLast((value) => value !== undefined);
@@ -563,7 +570,8 @@ async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undef
   }
   const epic = await sessionEpic(explicit);
   if (!epic) {
-    throw new CommandError(process.env['HC_TERMINAL_ID'] ? 'no session epic' : 'no session epic: set ORCH_EPIC or HC_TERMINAL_ID');
+    throw new CommandError(process.env['HC_TERMINAL_ID'] ? 'no session epic' : 'no session epic: set ORCH_EPIC or HC_TERMINAL_ID', 1, '',
+      { error: 'session_epic_missing' });
   }
   await show(epic, 'exists');
   if (mode === '--summary') {
@@ -686,7 +694,7 @@ async function workerContext(): Promise<string> {
 
 async function context(_flags: Record<never, never>, role: string): Promise<void> {
   if (role !== 'orchestrator' && role !== 'worker') usage('usage: orch session context orchestrator|worker');
-  if (!executable('hc')) throw new CommandError('hc is not on PATH');
+  if (!executable('hc')) throw new CommandError('hc is not on PATH', 1, '', { error: 'hc_missing' });
   try {
     const text = await (role === 'orchestrator' ? orchestratorContext() : workerContext());
     if (text) process.stdout.write(text);
@@ -745,7 +753,7 @@ export const routes = buildRouteMap({
         flags: {
           terminal: { kind: 'parsed', variadic: true, default: [], placeholder: 'name', parse: String, brief: 'Watch this terminal.' },
           bead: { kind: 'parsed', variadic: true, default: [], placeholder: 'id', parse: String, brief: 'Watch this bead and its assigned terminal.' },
-          timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'duration'),
+          timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'dur'),
           after: { kind: 'parsed', variadic: true, default: [], placeholder: 'comment-id', parse: String, brief: 'Defer this report comment for this invocation.' },
           once: { kind: 'boolean', default: false, brief: 'Check once without waiting.' },
           json: jsonFlag,

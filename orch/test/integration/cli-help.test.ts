@@ -72,7 +72,7 @@ const usageLines = [
   'orch worker start <task> [--task-file <path|->] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]',
   'orch worker report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]',
   'orch worker reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]',
-  'orch reviewer start (--task <task> | --target <commit> --brief-file <path|-> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]',
+  'orch reviewer start (--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]',
   'orch reviewer round <review> --target <commit> [--repin [--base <ref>]]',
   'orch reviewer findings <review> [--json]',
   'orch reviewer close <review> [--json]',
@@ -100,6 +100,8 @@ test('CLI help shows each verb its own usage line', async () => {
     const out = await run([...args, '--help']);
     assert.equal(out.status, 0, `${line}: ${out.stderr}`);
     assert.equal(out.stdout.split('\n')[1], `  ${line}`);
+    const flags = (text: string) => [...new Set(text.match(/--[a-z][a-z-]*/g) ?? [])].filter((flag) => flag !== '--help').toSorted();
+    assert.deepEqual(flags(/\nFLAGS\n([\s\S]*?)(?:\n\n|$)/.exec(out.stdout)?.[1] ?? ''), flags(line), line);
   }
 });
 
@@ -122,4 +124,11 @@ test('CLI refuses a flag that belongs to another verb as a usage error', async (
   assert.equal(out.status, 2);
   assert.equal(out.stdout, '');
   assert.match(out.stderr, /--kind[\s\S]*\nrun: orch task add --help\n$/);
+});
+
+test('CLI session status refuses the retired --ready flag with its help hint', async () => {
+  const out = await run(['session', 'status', '--ready']);
+  assert.equal(out.status, 2);
+  assert.equal(out.stdout, '');
+  assert.match(out.stderr, /^No flag registered for --ready[^\n]*\nrun: orch session status --help\n$/);
 });

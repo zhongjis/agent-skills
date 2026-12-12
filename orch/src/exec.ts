@@ -26,22 +26,30 @@ export class CommandError extends Error {
 }
 
 const exitCodes: Readonly<Record<number, string>> = {
-  1: 'refused', 2: 'usage', 3: 'uncertain', 4: 'no_slot', 5: 'duplicate_ref', 6: 'pending', 7: 'not_installed', 13: 'race',
+  1: 'refused', 2: 'usage', 3: 'uncertain', 4: 'no_slot', 5: 'duplicate_ref', 6: 'pending', 7: 'not_installed', 13: 'race', 125: 'failed',
 };
+const classWords = new Set(Object.values(exitCodes));
 
-// Single-word message prefixes that already name a refusal; any `snake_case:` prefix does too.
-const prefixes = new Set(['refused', 'uncertain', 'pending', 'held', 'race', 'claimed', 'working', 'orphan', 'conflict']);
+// Single-word message prefixes that name a refusal; any `snake_case:` prefix does too.
+export const refusalWords = new Set(['refused', 'uncertain', 'pending', 'held', 'race', 'claimed', 'working', 'orphan', 'conflict']);
+export const codePrefix = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)*): ([\s\S]*)$/;
 
 export type ErrorEnvelope = { readonly code: string; readonly exit: number; readonly message: string; readonly next: string | null; readonly retry: boolean };
 
-/** One stable shape for every refusal: an explicit code, else a leading `snake_code:` message prefix, else the exit class. */
+/**
+ * One stable shape for every refusal: an explicit code, else a leading `snake_code:` message prefix, else the exit class.
+ * A usage error is always `usage`, a prefix that names another exit class yields to the actual one, and a crash is `internal`.
+ */
 export function envelope(error: unknown, usageNext?: string): ErrorEnvelope {
   const message = error instanceof Error ? error.message : String(error);
-  const exit = error instanceof CommandError ? error.code : 1;
-  const info = error instanceof CommandError ? error.info : {};
-  const prefix = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)*): ([\s\S]*)$/.exec(message);
-  const named = prefix?.[1]?.includes('_') || prefixes.has(prefix?.[1] ?? '') ? prefix : undefined;
-  const code = info.error ?? named?.[1] ?? exitCodes[exit] ?? (exit > 128 ? 'interrupted' : 'failed');
+  if (!(error instanceof CommandError)) return { code: 'internal', exit: 1, message, next: null, retry: false };
+  const { code: exit, info } = error;
+  const prefix = codePrefix.exec(message);
+  const named = prefix?.[1]?.includes('_') || refusalWords.has(prefix?.[1] ?? '') ? prefix : undefined;
+  const word = named?.[1];
+  const own = word !== undefined && !(classWords.has(word) && exitCodes[exit] !== word) ? word : undefined;
+  const fallback = exitCodes[exit] ?? (exit > 128 ? 'interrupted' : 'failed');
+  const code = info.error ?? (exit === 2 ? 'usage' : own ?? fallback);
   const text = named ? named[2] ?? '' : message;
   const next = info.next ?? (exit === 2 ? usageNext : undefined);
   return { code, exit, message: text, next: next ?? null, retry: exit === 4 || exit === 6 };
@@ -105,7 +113,7 @@ async function runFake(command: string, fake: ToolFake, args: readonly string[],
   const { code, stdout, stderr } = await fake(args, { cwd: options.cwd ?? process.cwd(), env: options.env ?? { ...process.env }, input: options.input, signal });
   signal?.throwIfAborted();
   if (code === 0) return stdout;
-  throw new CommandError(stderr.trim() || stdout.trim() || `${command} exited with ${code}`, code, stdout);
+  throw new CommandError(stderr.trim() || stdout.trim() || `${command} exited with ${code}`, code, stdout, { error: 'failed' });
 }
 
 export function run(command: string, args: readonly string[], options: RunOptions = {}): Promise<string> {
@@ -132,7 +140,7 @@ export function run(command: string, args: readonly string[], options: RunOption
     let failure: Error | undefined;
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => { output += chunk; });
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
-    child.once('error', (error) => { failure = new CommandError(`${command}: ${error.message}`, 125); });
+    child.once('error', (error) => { failure = new CommandError(`${command}: ${error.message}`, 125, '', { error: 'failed' }); });
     child.stdin.on('error', (error) => {
       if (!('code' in error && error.code === 'EPIPE')) failure ??= error;
     });
@@ -142,7 +150,7 @@ export function run(command: string, args: readonly string[], options: RunOption
       if (signal?.aborted) fail(signal.reason);
       else if (failure) fail(failure);
       else if (code === 0) done(output);
-      else fail(new CommandError(stderr.trim() || output.trim() || `${command} exited with ${termination ?? code}`, code ?? 125, output));
+      else fail(new CommandError(stderr.trim() || output.trim() || `${command} exited with ${termination ?? code}`, code ?? 125, output, { error: 'failed' }));
     });
     child.stdin.end(options.input);
   });
@@ -192,7 +200,7 @@ export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSig
     ...(repo ? [`repo-${sha256(repo)}`] : []),
     ...(exclusive ? [`exclusive-${sha256(exclusive)}`] : []),
   ];
-  if (names.length === 0 || lockScope.getStore()) throw new CommandError('Specify all lock scopes in a single acquisition');
+  if (names.length === 0 || lockScope.getStore()) throw new CommandError('Specify all lock scopes in a single acquisition', 1, '', { error: 'invalid_lock_scope' });
   const dir = join(stateDir(), 'locks');
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const controller = new AbortController();

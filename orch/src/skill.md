@@ -37,7 +37,7 @@ Every verb with text output accepts `--json` and then prints exactly one JSON ob
 
 ## reviewer: verify the model and pin the range
 
-- `orch reviewer start --task <task> [--kind <kind>] [--not <family>] [--model <id>] [--visual]` pins a detached checkout. For a standalone review, use `--target <commit> --brief-file <brief.md> [--base <ref>]` instead of `--task`.
+- `orch reviewer start --task <task> [--brief-file <brief.md>] [--kind <kind>] [--not <family>] [--model <id>] [--visual]` pins a detached checkout; `--brief-file` adds instructions to the task review. For a standalone review, use `--target <commit> --brief-file <brief.md> [--base <ref>]` instead of `--task`.
 - Pi starts without the brief and verifies its live model label. Use the default when outside the author family; otherwise the CLI stops it before briefing and retries with an eligible native model. `--model` explicitly selects a verified model. Copilot has no reliable model label and cannot review on this host.
 - `orch reviewer round <review> --target <commit>` asks the same reviewer to inspect the delta. After a rewrite or for a fresh full range, add `--repin [--base <ref>]`; remote-tracking base refs refresh without moving local branches.
 - `orch reviewer findings <review>` returns the notes verbatim or the pinned done report body, and marks the reviewer's done reports delivered (`acked`) when the review's orchestrator reads it (`--json` lists them under `acked`); blocked and other reports keep manual handling. If marking fails it warns on stderr with the manual `orch task ack` command. While the reviewer works it exits 6 (`error=pending`). Missing completion or unverified any-family models are refused. `orch reviewer close <review>` releases the reviewer and its checkout, not the worker’s.
@@ -65,7 +65,7 @@ Use a consult for an open question about a committed snapshot. Use `orch reviewe
 
 ## Exit codes and authority
 
-- Core: `0` success, `1` refused, `2` usage, `3` uncertain, `4` slot unavailable (`no_slot`) or quiet one-shot watch, `5` duplicate external reference (`duplicate_ref`), `6` review findings or consult answer pending (`pending`), `7` program not installed, `13` claim or identity race. Inspect before retrying an uncertain effect. A refusal without a specific code uses its exit class as the code (`refused`, `usage`, `uncertain`).
+- Core: `0` success, `1` refused, `2` usage, `3` uncertain, `4` slot unavailable (`no_slot`) or quiet one-shot watch, `5` duplicate external reference (`duplicate_ref`), `6` review findings or consult answer pending (`pending`), `7` program not installed, `13` claim or identity race. Inspect before retrying an uncertain effect. Every exit-1 refusal has its own code; a usage error is always `usage`, an uncertain effect `uncertain`, a failed tool call (`bd`, `hc`, `git`, `gh`) `failed`, and an unexpected crash `internal`.
 - PR wait: `0` ready/merged (or matching watch exit), `1` blocked/closed/failed, `2` invalid input/error/duplicate watcher, `3` bot timeout, `4` waiting (single shot).
 - Worker/reviewer terminals can report, create a follow-up, or run read-only commands. `orch` never merges, posts remote comments, or publishes code; only guarded branch cleanup can delete remote refs.
 

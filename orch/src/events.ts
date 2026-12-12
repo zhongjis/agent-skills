@@ -72,10 +72,10 @@ export async function owningSession(owner: TerminalId) {
   if (existsSync(offFence(owner))) return;
   const actor = `o-${owner}`;
   const explicit = process.env['ORCH_EPIC'];
-  if (explicit !== undefined && !isBeadId(explicit)) throw new CommandError('invalid ORCH_EPIC');
+  if (explicit !== undefined && !isBeadId(explicit)) throw new CommandError('invalid ORCH_EPIC', 1, '', { error: 'invalid_session_epic' });
   const candidates = explicit ? [await show(explicit)] : await activeEpics(owner);
   if (candidates.some((candidate) => candidate.issueType !== 'epic' || candidate.metadata['session'] !== owner)) {
-    throw new CommandError('orch requires an epic owned by the calling terminal');
+    throw new CommandError('orch requires an epic owned by the calling terminal', 1, '', { error: 'session_epic_not_owned' });
   }
   const active = (await Promise.all(candidates.map(async (epic) => {
     if (epic.status !== 'open') return;
@@ -84,10 +84,10 @@ export async function owningSession(owner: TerminalId) {
     if (!mode || !flags || !isActiveMode(mode.comment.text.split('\n')[0])) return;
     const rawMax = mode.fields.get('max') ?? 'none';
     const max = rawMax === 'none' ? Infinity : Number(rawMax);
-    if (rawMax !== 'none' && (!/^[1-9]\d*$/.test(rawMax) || !Number.isSafeInteger(max))) throw new CommandError(`invalid max on ${epic.id}`);
+    if (rawMax !== 'none' && (!/^[1-9]\d*$/.test(rawMax) || !Number.isSafeInteger(max))) throw new CommandError(`invalid max on ${epic.id}`, 1, '', { error: 'invalid_session_max' });
     return { epic, owner, actor, flags, max };
   }))).filter((session) => session !== undefined);
-  if (active.length > 1) throw new CommandError(`multiple active orchestration epics for ${owner}`);
+  if (active.length > 1) throw new CommandError(`multiple active orchestration epics for ${owner}`, 1, '', { error: 'multiple_active_epics' });
   return active[0];
 }
 export type Session = NonNullable<Awaited<ReturnType<typeof owningSession>>>;
@@ -97,10 +97,10 @@ export async function taskFacts(id: string) {
   const [task, events] = await Promise.all([show(id), history(id)]);
   const urls = new Set<string>();
   const raw: unknown = typeof task.metadata['prs'] === 'string' ? JSON.parse(task.metadata['prs']) : task.metadata['prs'] ?? [];
-  if (!Array.isArray(raw)) throw new CommandError('invalid prs');
+  if (!Array.isArray(raw)) throw new CommandError('invalid prs', 1, '', { error: 'invalid_pr_metadata' });
   for (const entry of raw) {
     const url = typeof entry === 'string' ? entry : object(entry) ? entry['url'] ?? entry['pr'] : undefined;
-    if (typeof url !== 'string') throw new CommandError('invalid PR URL');
+    if (typeof url !== 'string') throw new CommandError('invalid PR URL', 1, '', { error: 'invalid_pr_url' });
     urls.add(url);
   }
   // Reports count from every worker an orchestrator dispatched on this task, not only the current
