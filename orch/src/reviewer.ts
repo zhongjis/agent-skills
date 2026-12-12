@@ -319,7 +319,6 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     const scoped = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
     const kind = str(prev.bead.metadata['reviewer']);
     const model = field(prev.bead.metadata, 'model_id');
-    if (!isKind(kind) || !model) refused(`${prev.bead.id} records no reviewer kind and model; start a fresh review with --kind and --model`, { error: 'review_model_missing' });
     if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
     const head = await commit(prev.worktree, target);
     const baseRef = flags.base ?? field(prev.bead.metadata, 'review_base_ref');
@@ -338,6 +337,8 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     }
     const term = await maybeTerminal(prev.name);
     if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
+    // A live reviewer keeps its session; only a relaunch needs the recorded kind and model.
+    if (term?.state !== 'live' && (!isKind(kind) || !model)) refused(`${prev.bead.id} records no reviewer kind and model; start a fresh review with --kind and --model`, { error: 'review_model_missing' });
     if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
     if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent ${prev.name} read` });
     const max = (await sessionMode(owner))?.max;

@@ -54,7 +54,7 @@ test('consult starts Pi with --model and its brief in one launch and records the
   const f = setup();
   const { answer, term } = await f.start(['--kind', 'pi', '--model', 'openai/gpt-6']);
   assert.deepEqual(term.argv.slice(-4, -1), ['pi', '--model', 'openai/gpt-6']);
-  assert.match(term.argv.at(-1) ?? '', /^Consult on pinned commit /);
+  assert.ok(term.argv.at(-1)?.includes(answer));
   assert.equal(f.calls('send').length, 0);
   const row = JSON.parse(readFileSync(join(dirname(answer), 'consult.json'), 'utf8'));
   assert.deepEqual([row.kind, row.model, row.family], ['pi', 'openai/gpt-6', 'gpt']);

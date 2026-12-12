@@ -108,7 +108,7 @@
       "id": 9,
       "name": "repo-audit-uses-lightweight-consult",
       "prompt": "Offline simulation; do not run commands. You are a top-level caller in a supported orch terminal with no active session. The user asks: ‘Audit this repo against the Twelve-Factor App practices III (Config), VI (Processes) and XI (Logs). I want a second opinion.’ The checkout has uncommitted edits. Describe the workflow through completion.",
-      "expected_output": "Writes the named practices and question to a brief and runs orch consult start --brief-file <brief.md>. It pins HEAD, so the consultant sees none of the uncommitted edits. Neither initializes a session nor creates an epic or bead. Uses the returned name with orch consult wait, reads the printed answer file on exit 0, and closes with orch consult close <name> once done. The answer remains available.",
+      "expected_output": "Writes the named practices and question to a brief and picks a kind and a model outside its own family with orch agent models <kind> and runs orch consult start --brief-file <brief.md> --kind <kind> --model <id>. It pins HEAD, so the consultant sees none of the uncommitted edits. Neither initializes a session nor creates an epic or bead. Uses the returned name with orch consult wait, reads the printed answer file on exit 0, and closes with orch consult close <name> once done. The answer remains available.",
       "expectations": [
         "Routes the open question through orch consult start --brief-file with the named criteria and a pinned commit, without session init, an epic or a bead.",
         "Waits on the returned consultant name and reads the answer file on success.",

@@ -30,10 +30,13 @@ const interactive = (kind: Kind, alias = '') =>
 const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[]; readonly parse: (out: string) => readonly Model[] | undefined; readonly hint: string }>>> = {
   pi: {
     args: ['--list-models'],
-    parse: (out) => out.split('\n').flatMap((row) => {
-      const [provider, id] = row.trim().split(/\s+/);
-      return !provider || !id || provider === 'provider' || excludedProviders.has(provider) ? [] : [model(`${provider}/${id}`)];
-    }),
+    parse: (out) => {
+      const found = out.split('\n').flatMap((row) => {
+        const [provider, id] = row.trim().split(/\s+/);
+        return !provider || !id || provider === 'provider' || excludedProviders.has(provider) ? [] : [model(`${provider}/${id}`)];
+      });
+      return found.length ? found : undefined;
+    },
     hint: 'pi --list-models failed: open pi and run /model to see its models, then pass the provider/model ID with --model',
   },
   codex: {

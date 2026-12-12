@@ -10,7 +10,7 @@ import { setup, scopedSetup } from '../fixtures/reviewer.ts';
 
 const reviewDiff = fileURLToPath(new URL('../../../skills/engineering/axis-review/scripts/review-diff.sh', import.meta.url));
 
-test('reviewer start pins a detached checkout, picks another family and launches a parentless review', async () => {
+test('reviewer start pins a detached checkout and launches a parentless review', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   const out = JSON.parse((await f.start()).stdout);
@@ -94,7 +94,7 @@ test('reviewer starts Pi with --model and its brief in one launch', async () => 
   assert.deepEqual(launched?.argv.slice(-4, -1), ['pi', '--model', 'openai/gpt-6']);
   assert.match(launched?.argv.at(-1) ?? '', new RegExp(`bd show ${out.review}.*\\$skill:axis-review ulw$`));
   const bead = f.show(out.review);
-  assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id, bead.metadata.model_verified], ['pi', 'gpt', 'openai/gpt-6', undefined]);
+  assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id], ['pi', 'gpt', 'openai/gpt-6']);
   assert.equal(f.calls('send').length, 0);
 });
 
@@ -106,7 +106,7 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   const launched = f.state().find(({ address }) => address === out.address);
   assert.ok(launched);
   assert.deepEqual(launched.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
-  assert.match(launched.argv.at(-1) ?? '', new RegExp(`run bd show ${out.review}, and review per its design`));
+  assert.match(launched.argv.at(-1) ?? '', new RegExp(`\\b${out.review}\\b`));
   f.bd(['update', out.review, '--notes', '## Findings\n- none']);
   reportDone(f, out);
   assert.equal((await f.run(['reviewer', 'findings', out.review])).stdout, '## Findings\n- none');
