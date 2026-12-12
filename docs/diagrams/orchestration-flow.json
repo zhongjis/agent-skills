@@ -77,12 +77,12 @@
   ],
   "cards": [
     { "dot": "cyan", "title": "orch session", "items": ["doctor: check tools", "init <slug> --mode \"<flags>\" | --scoped", "status --live | --summary", "watch [--terminal|--bead] [--after] [--once]", "context orchestrator|worker", "off"] },
-    { "dot": "emerald", "title": "orch task", "items": ["import <tracker-url> --key <slug>", "add --file <task.md> [--key]", "show <task> · ready [--epic]", "note <task> <event> [k=v…]", "ask --file · answer --question --by user|orchestrator", "settle --result succeeded|failed|blocked|uncertain", "follow-up --file · handoff --file [--flags]"] },
-    { "dot": "violet", "title": "orch worker", "items": ["start <task> [--task-file] [--kind] [--resume] [--base]", "report --kind ready-local|pushed|pr-opened|blocked|done --head <sha>", "reap <task> --keep-agent | --full <branch>"] },
+    { "dot": "emerald", "title": "orch task", "items": ["import <tracker-url> --key <slug>", "add --file <task.md> [--key]", "show <task> · ready [--epic]", "note <task> <event> [k=v…] · ack <task> <report-id>", "ask --file · answer --question --by user|orchestrator", "settle --result succeeded|failed|blocked|uncertain [--dry-run]", "follow-up --file · handoff --file [--flags]"] },
+    { "dot": "violet", "title": "orch worker", "items": ["start <task> [--task-file] [--kind] [--resume] [--base]", "report --kind ready-local|pushed|pr-opened|blocked|done --head <sha>", "reap <task> --keep-agent | --full <branch> [--dry-run]"] },
     { "dot": "amber", "title": "orch reviewer", "items": ["start --task <task> | --target <commit> --brief-file", "round <review> --target <commit> [--repin]", "findings <review>: exit 6 while pending", "close <review>"] },
     { "dot": "orange", "title": "orch consult", "items": ["start --brief-file [--not] [--at <commit-ish>]", "wait <name> · ask <name> --file", "list [--json] · close <name>"] },
-    { "dot": "slate", "title": "orch agent", "items": ["models [kind] · self info", "<name> info | read | steer --file [--ack]", "<name> compact | new | handoff | interrupt | stop | revive | model"] },
+    { "dot": "slate", "title": "orch agent", "items": ["models [kind] · self info", "<name> info | read | steer --file [--ack]", "<name> compact | new [--handoff-file] | interrupt | stop | revive"] },
     { "dot": "rose", "title": "orch pr", "items": ["wait <pr-or-task> [--until green|ready|any-change]", "wait --once --json: head-pinned snapshot", "Never merges, comments or publishes"] },
-    { "dot": "slate", "title": "orch exit codes", "items": ["0 ok · 1 refused · 2 usage · 3 uncertain", "4 slot or quiet · 5 duplicate ref · 6 pending", "7 not installed · 13 claim race"] }
+    { "dot": "slate", "title": "orch exit codes", "items": ["0 ok · 1 refused · 2 usage · 3 uncertain", "4 slot or quiet · 5 duplicate ref · 6 pending", "7 not installed · 13 claim race", "--json: one result · error=<code> next=…"] }
   ]
 }

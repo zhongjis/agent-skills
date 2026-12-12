@@ -51,8 +51,10 @@ if (tool === 'bd') {
     const [id] = positional();
     bead(id);
     state.comments[id] ??= [];
-    state.comments[id].push({ id: String(state.comments[id].length), author: option('--actor'), created_at: '2026-01-01T00:04:00Z', text: readFileSync(option('--file'), 'utf8') });
+    const comment = { id: String(state.comments[id].length), author: option('--actor'), created_at: '2026-01-01T00:04:00Z', text: readFileSync(option('--file'), 'utf8') };
+    state.comments[id].push(comment);
     save();
+    if (args.includes('--json')) print({ ...comment, issue_id: id });
   } else if (command === 'comments') {
     const id = args.includes('--') ? positional()[0] : sub;
     bead(id);

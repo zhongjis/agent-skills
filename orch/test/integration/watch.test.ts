@@ -212,6 +212,29 @@ test('watch --once exits quiet when only closed or acknowledged beads have repor
   assert.equal(f.subscriptions(), 0);
 });
 
+test('watch JSON separates report fields from the wake reason', async () => {
+  const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
+  const pr = 'https://github.com/fixture/repo/pull/42';
+  const f = sessionFixture(testContext(), { beads: [task], comments: { task: [report('7', 'w-task', `kind=pr-opened pr=${pr}`)] } });
+  const out = await f.run(['session', 'watch', '--bead', task.id, '--once', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { wake: 'report', target: task.id, comment: '7', kind: 'pr-opened', head, pr, detail: null, screen: [] });
+});
+
+test('watch JSON emits a null wake on quiet --once', async () => {
+  const f = sessionFixture(testContext(), { beads: [sessionEpic] });
+  const out = await f.run(['session', 'watch', '--bead', sessionEpic.id, '--once', '--json']);
+  assert.deepEqual(out, { status: 4, stdout: '{"wake":null}\n', stderr: '' });
+});
+
+test('watch JSON separates terminal detail and screen lines', async () => {
+  const f = sessionFixture(testContext(), { terminals: [{ address, state: 'live', status: { state: 'blocked' }, turn: 3, screen: 'first\nsecond' }] });
+  const out = await f.run(['session', 'watch', '--terminal', address, '--once', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { wake: 'settled', target: address, comment: null, kind: null, head: null,
+    pr: null, detail: 'status=blocked turn=3', screen: ['first', 'second'] });
+});
+
 test('watch --once immediately wakes on a finished standalone terminal', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { terminals: [{ address, state: 'finished', name: 'plain' }] });

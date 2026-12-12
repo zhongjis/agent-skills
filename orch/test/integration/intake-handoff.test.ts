@@ -15,6 +15,17 @@ for (const role of ['w', 'r']) {
   });
 }
 
+test('task handoff refuses combined inline and file flags before launching', async () => {
+  const f = intakeFixture(testContext());
+  f.write('handoff.md', '# Follow up\n## Description\nSeparate work');
+  f.write('flags.txt', '--watch');
+  const dir = f.env['INTAKE_FIXTURE'];
+  const out = await f.run(['task', 'handoff', '--file', `${dir}/handoff.md`, '--flags', '--auto', '--flags-file', `${dir}/flags.txt`]);
+  assert.equal(out.status, 2);
+  assert.match(out.stderr, /error=usage.*give --flags or --flags-file, not both/);
+  assert.equal(f.read('launches'), '');
+});
+
 test('task handoff confirms a top-level working peer before superseding only named tasks', async () => {
   const ctx = testContext();
   const f = intakeFixture(ctx), source = f.create('Source', '--parent', f.epic, '--metadata', '{"key":"source"}');

@@ -198,8 +198,9 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
         const file = option('--file'), author = option('--actor');
         assert.ok(file && author, `unexpected bd ${args.join(' ')}`);
         const text = file === '-' ? call.input ?? '' : readFileSync(file, 'utf8');
-        state = { ...state, comments: { ...state.comments, [row.id]: [...history, { ...comment(String(history.length), text, '2026-01-01T00:04:00Z'), author }] } };
-        return ok();
+        const added = { ...comment(String(history.length), text, '2026-01-01T00:04:00Z'), author };
+        state = { ...state, comments: { ...state.comments, [row.id]: [...history, added] } };
+        return args.includes('--json') ? json({ ...added, issue_id: row.id }) : ok();
       }
       case 'update': {
         if (!row) return fail(`${id} not found`);

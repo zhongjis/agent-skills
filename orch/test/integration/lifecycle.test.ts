@@ -25,6 +25,39 @@ test('settle closes the worker-claimed task after a squash merge and cleans up w
   assert.equal(f.bd(['comments', f.bead, '--json']).match(/event=settled/g)?.length, 1);
 });
 
+test('settle dry-run proves the merge and plans cleanup without closing or changing resources', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const merged = f.squash();
+  const tree = f.git(f.repo, 'rev-parse', 'HEAD^{tree}');
+  const fresh = f.git(f.host.remote, 'commit-tree', tree, '-p', merged, '-m', 'uncached authoritative tip');
+  f.git(f.host.remote, 'update-ref', 'refs/heads/main', fresh, merged);
+  const snapshot = () => ({
+    bead: f.bd(['show', f.bead, '--json']), comments: f.history(f.bead), terminals: f.state(),
+    local: f.git(f.repo, 'show-ref'), upstream: f.git(f.host.remote, 'show-ref'),
+    objects: f.git(f.repo, 'cat-file', '--batch-check', '--batch-all-objects'),
+    worktrees: f.git(f.repo, 'worktree', 'list', '--porcelain'),
+  });
+  const before = snapshot();
+  assert.ok(!before.objects.includes(fresh));
+  const args = ['task', 'settle', f.bead, '--result', 'succeeded', '--dry-run'];
+  const { stdout } = await f.run(args);
+  assert.match(stdout, new RegExp(`verified merge ${merged} in main`));
+  assert.match(stdout, new RegExp(`would close ${f.bead}`));
+  assert.match(stdout, /would comment on .*event=merged/);
+  assert.match(stdout, /^would remove worktree .+$/m);
+  assert.match(stdout, /dry run: no changes\n$/);
+  const json = await f.run([...args, '--json']);
+  assert.deepEqual(JSON.parse(json.stdout), {
+    task: f.bead, result: 'succeeded', dry_run: true,
+    merged: [{ pr: url, merge_sha: merged, head: f.tip, target: 'main', in_target: true }],
+    closed: [f.bead], cleanup: { done: ['remote-branch', 'browser', 'worker', 'branch', 'worktree'], pending: [] }, next: null,
+  });
+  assert.equal(f.status(), 'in_progress');
+  assert.deepEqual(snapshot(), before);
+  assert.ok(existsSync(f.wt));
+  assert.equal(f.calls('close', 'agent-browser').length, 0);
+});
+
 test('settle and reap use the authoritative slash-named landing branch', async () => {
   const ctx = testContext();
   const f = await setupSettlement(agentHarness(ctx)), target = 'release/train%2Fnext';
@@ -145,9 +178,52 @@ test('non-success settlement closes its open review without releasing the worker
   f.git(f.repo,'worktree','add','--detach',worktree,f.tip);
   const review=f.bd(['create','Review','--silent','--parent',f.epic,'--metadata',JSON.stringify({session:caller,review_agent:'r-review',review_task:f.bead,review_head:f.tip,repo:f.repo,worktree})]);
   f.bd(['update',review,'--claim','--actor','r-review']);
-  assert.match((await f.run(['task','settle',f.bead,'--result','blocked'])).stdout,/cleanup done/);
+  const { stdout } = await f.run(['task','settle',f.bead,'--result','blocked','--json']);
+  assert.deepEqual(JSON.parse(stdout).closed, [review]);
   assert.equal(JSON.parse(f.bd(['show',review,'--json']))[0].status,'closed');
   assert.ok(!existsSync(worktree) && existsSync(f.wt)); assert.equal(f.status(),'in_progress');
+});
+
+test('settle dry-run plans closing a review without changing the bead, checkout, or terminal', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const worktree = join(f.dir, 'review-preview');
+  const reviewer = 'r-preview';
+  f.git(f.repo, 'worktree', 'add', '--detach', worktree, f.tip);
+  const review = f.bd(['create', 'Review', '--silent', '--parent', f.epic, '--metadata', JSON.stringify({
+    session: caller, review_agent: reviewer, review_task: f.bead, review_head: f.tip, repo: f.repo, worktree,
+  })]);
+  f.bd(['update', review, '--claim', '--actor', reviewer]);
+  f.save(f.terminal(f.name, f.bead), f.terminal(reviewer, review, { cwd: worktree }));
+  const snapshot = () => ({
+    bead: f.bd(['show', review, '--json']), comments: f.history(review), terminals: f.state(),
+    worktrees: f.git(f.repo, 'worktree', 'list', '--porcelain'),
+  });
+  const before = snapshot();
+  const { stdout } = await f.run(['task', 'settle', f.bead, '--result', 'blocked', '--dry-run']);
+  assert.match(stdout, new RegExp(`^would close review ${review}$`, 'm'));
+  assert.match(stdout, /^would stop and remove terminal r-preview /m);
+  assert.match(stdout, /^would remove worktree .*review-preview$/m);
+  assert.deepEqual(snapshot(), before);
+  assert.ok(existsSync(worktree));
+  assert.equal(f.calls('close', 'agent-browser').length, 0);
+  assert.equal(f.calls('kill').length + f.calls('rm').length, 0);
+});
+
+test('settle dry-run checks review checkout ownership without closing the review', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const review = f.bd(['create', 'Review', '--silent', '--parent', f.epic, '--metadata', JSON.stringify({
+    session: caller, review_agent: 'r-review', review_task: f.bead, review_head: f.tip, repo: f.repo, worktree: f.wt,
+  })]);
+  f.bd(['update', review, '--claim', '--actor', 'r-review']);
+  const before = f.bd(['show', review, '--json']);
+  const { stdout } = await f.run(['task', 'settle', f.bead, '--result', 'blocked', '--dry-run', '--json']);
+  assert.deepEqual(JSON.parse(stdout).cleanup.pending, [{
+    guard: 'shared_checkout', branch: null, step: review,
+    message: `${f.wt} is on a branch, not a detached review checkout`,
+  }]);
+  assert.equal(f.bd(['show', review, '--json']), before);
+  assert.deepEqual(f.history(review), []);
+  assert.ok(existsSync(f.wt));
 });
 
 test('settle resumes cleanup for a closed review without an owner reaped receipt', async () => {
@@ -187,10 +263,28 @@ test('settle reconciles completed ref deletion after an interruption before the 
   assert.equal(f.history(f.bead).filter(e=>e.text.startsWith('event=reaped')).length,1);
 });
 
+test('settle JSON reports kept branches as pending and provides a rerun command', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  f.squash();
+  f.git(f.wt, 'switch', '-qc', 'unmerged');
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'unmerged');
+  const tip = f.git(f.wt, 'rev-parse', 'HEAD');
+  f.git(f.wt, 'switch', '-q', 'feature');
+  const { stdout } = await f.run(['task', 'settle', f.bead, '--result', 'succeeded', '--json']);
+  const result = JSON.parse(stdout);
+  assert.deepEqual(result.cleanup.pending, [{
+    guard: 'not_merged_head', branch: 'unmerged', step: null, message: `kept branch unmerged: tip ${tip} is no merged ready head`,
+  }]);
+  assert.equal(result.next, `orch task settle ${f.bead} --result succeeded`);
+});
+
 test('dirty merged work stays intact and cleanup resumes after the settled receipt', async () =>{
   const ctx = testContext();
   const f=await setupSettlement(agentHarness(ctx)); f.squash();const file=join(f.wt,'dirty'), args=['task','settle',f.bead,'--result','succeeded'];
-  writeFileSync(file,'not committed'); assert.match((await f.run(args)).stdout,/cleanup pending/);
+  writeFileSync(file,'not committed');
+  const { stdout } = await f.run([...args, '--json']);
+  assert.deepEqual(JSON.parse(stdout).cleanup.pending, [{ guard: 'refused', branch: null, step: 'worker', message: 'refusing: uncommitted work' }]);
+  assert.equal(JSON.parse(stdout).next, `orch task settle ${f.bead} --result succeeded`);
   assert.equal(f.status(),'closed'); assert.ok(existsSync(file) && f.upstream('feature'));
   rmSync(file);assert.match((await f.run(args)).stdout,/cleanup done/); assert.ok(!existsSync(f.wt));
   assert.equal(f.history(f.bead).filter(e=>e.text.startsWith('event=settled')).length,1);

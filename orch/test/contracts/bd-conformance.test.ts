@@ -191,6 +191,7 @@ const scenarios: Readonly<Record<string, (run: Run) => Promise<void>>> = {
     const id = await bd(['create', 'Commented', '--silent']);
     await bd(['comments', 'add', '--actor', 'o-t', '--file', file(dir, 'comment', 'event=note\n\nLong\nbody\n'), '--', id]);
     await bd(['comments', 'add', id, 'event=report kind=done', '--actor', 'w-x']);
+    await bd(['comments', 'add', '--json', '--actor', 'o-t', '--file', join(dir, 'comment'), '--', id]);
     await bd(['comments', '--json', '--', id]);
     await bd(['comments', id, '--json']);
     await bd(['list', '--id', id, '--json']);

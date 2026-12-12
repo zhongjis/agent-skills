@@ -7,7 +7,7 @@ import { buildCommand } from '@stricli/core';
 import { isBeadId, object } from './bd.ts';
 import { taskFacts } from './events.ts';
 import { CommandError, gh, home, setExitCode, sha256, usage } from './exec.ts';
-import { stringFlag } from './flags.ts';
+import { stringFlag, usageLine } from './flags.ts';
 import { tryLockFd } from './lock.ts';
 
 const BOT_WINDOW = 900;
@@ -854,5 +854,5 @@ export const wait = buildCommand({
       json: { kind: 'boolean', withNegated: false, default: false, brief: 'Print the snapshot as JSON; requires --once.' },
     },
   },
-  docs: { brief: 'Watch a pull request or read a single snapshot.' },
+  docs: { brief: 'Watch a pull request or read a single snapshot.', ...usageLine('<pr-or-task> [--repo <owner/name>] (--once --json | [--until <green|ready|any-change>] [--interval <sec>])') },
 });

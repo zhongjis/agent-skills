@@ -17,7 +17,7 @@ Open [`diagrams/orchestration-flow.html`](diagrams/orchestration-flow.html) for 
 | [beads (`bd`)](https://github.com/steveyegge/beads) | Local issue database | The system of record: session epics, task beads, review beads, report and event comments |
 | Herdr (`hc`) | Terminal host | Hidden agent terminals; only `orch` talks to it ([ADR 0001](adr/0001-orch-thin-host-wrapper.md)) |
 
-Skills decide; `orch` executes. Every `orch` command rebuilds state from `bd`, `hc`, `git` and `gh`, so nothing lives only in an agent's memory. Vocabulary (epic, task bead, sticky versus scoped session, consult, report, brief) is defined in the [orchestration glossary](../skills/productivity/orchestrate-mode/GLOSSARY.md).
+Skills decide; `orch` executes. Every `orch` command rebuilds state from `bd`, `hc`, `git` and `gh`, so nothing lives only in an agent's memory. Each verb's `--help` shows only its own flags, `--json` returns one JSON result, and a refusal names a stable error code and the next command to run. Vocabulary (epic, task bead, sticky versus scoped session, consult, report, brief) is defined in the [orchestration glossary](../skills/productivity/orchestrate-mode/GLOSSARY.md).
 
 ## Life of a task
 

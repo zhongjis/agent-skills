@@ -2,7 +2,7 @@ import { ArgumentParseError, buildApplication, buildRouteMap, run, text_en } fro
 import type { CommandContext, RouteMap, StricliProcess } from '@stricli/core';
 import { routes as agentRoutes } from './agent.ts';
 import { routes as consultRoutes } from './consult.ts';
-import { CommandError } from './exec.ts';
+import { CommandError, envelope, formatEnvelope } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
 import { wait } from './pr-wait.ts';
 import { routes as reviewerRoutes } from './reviewer.ts';
@@ -43,6 +43,9 @@ function helpHint(root: RouteMap<CommandContext>, args: readonly string[]): stri
 
 export async function runOrch(args: readonly string[], streams: CommandContext['process'], routes = root): Promise<number> {
   const hint = helpHint(routes, args);
+  // `pr wait` keeps the Python pr-wait error output; every other verb reports the error envelope.
+  const plain = args[0] === 'pr';
+  const json = args.includes('--json');
   const app = buildApplication(routes, {
     name: 'orch',
     scanner: { caseStyle: 'allow-kebab-for-camel' },
@@ -55,7 +58,10 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
         if (error instanceof ArgumentParseError && error.exception instanceof CommandError) return error.exception.message;
         return `${text_en.exceptionWhileParsingArguments(error, ansiColor)}\n${hint}`;
       },
-      exceptionWhileRunningCommand: error => error instanceof Error ? error.message : String(error),
+      exceptionWhileRunningCommand(error) {
+        if (plain) return error instanceof Error ? error.message : String(error);
+        return formatEnvelope(envelope(error, hint.replace(/^run: /, '')), json);
+      },
     } },
   });
   // Keep the raw code off process.exitCode until after mapping Stricli's negatives.

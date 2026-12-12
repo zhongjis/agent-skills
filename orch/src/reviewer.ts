@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { stringFlag } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { fixedFamily, piModels } from './models.ts';
 import type { Kind } from './models.ts';
 import { closeScopedSessionUnlocked } from './session.ts';
@@ -272,8 +272,10 @@ type StartFlags = {
   readonly model?: string; readonly base?: string;
 };
 
+const startUsage = '(--task <task> | --target <commit> --brief-file <path|-> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]';
+
 async function start(v: StartFlags): Promise<void> {
-  const shape = 'usage: orch reviewer start (--task <task> | --target <commit> --brief-file <b.md> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]';
+  const shape = `usage: orch reviewer start ${startUsage}`;
   if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v.briefFile) || (v.task !== undefined && v.base !== undefined)) usage(shape);
   if (v.not !== undefined && !isFamily(v.not)) usage('--not takes claude, gpt or gemini');
   const owner = await requireOrchestrator();
@@ -361,11 +363,11 @@ async function start(v: StartFlags): Promise<void> {
 
 const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Read its design with bd show ${bead}, then read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
-type RoundFlags = { readonly target?: string; readonly repin: boolean; readonly base?: string };
+type RoundFlags = { readonly target: string; readonly repin: boolean; readonly base?: string };
 
 async function round(flags: RoundFlags, subject: string): Promise<void> {
   const target = flags.target;
-  if (!target) usage('usage: orch reviewer round <review> --target <commit> [--repin] [--base <ref>]');
+  if (flags.base !== undefined && !flags.repin) usage('--base requires --repin');
   const owner = await requireOrchestrator();
   const id = beadId(subject);
   const initial = await review(id, owner);
@@ -475,7 +477,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
   });
 }
 
-async function findings(_flags: Record<never, never>, subject: string): Promise<void> {
+async function findings({ json }: { readonly json: boolean }, subject: string): Promise<void> {
   const r = await review(beadId(subject));
   const history = await comments(r.bead.id);
   const reports = history.flatMap((c) => {
@@ -490,7 +492,8 @@ async function findings(_flags: Record<never, never>, subject: string): Promise<
     const session = r.bead.metadata['session'];
     if (reports.at(-1)?.fields.get('kind') !== 'blocked' && r.bead.status === 'in_progress' && r.bead.assignee === r.name && term?.state === 'live'
       && ['', 'working'].includes((await effectiveStatus(term)).status) && isTerminalId(session) && term.labels['orch'] === session && inside(r.worktree, term.cwd)) {
-      throw new CommandError(`pending: ${r.name} has not reported at ${r.head} on ${r.bead.id}`, exit.pending);
+      throw new CommandError(`pending: ${r.name} has not reported at ${r.head} on ${r.bead.id}`, exit.pending, '',
+        { error: 'pending', next: `orch session watch --bead ${r.bead.id}` });
     }
     refused(`review_incomplete: ${r.name} cannot report at ${r.head} on ${r.bead.id}`);
   }
@@ -499,14 +502,15 @@ async function findings(_flags: Record<never, never>, subject: string): Promise<
   const { notes } = r.bead;
   const text = notes.trim() ? notes : done.body;
   if (!text.trim()) refused(`review_incomplete: no findings recorded on ${r.bead.id}`);
-  process.stdout.write(text);
-  await markDelivered(r, history);
+  if (!json) process.stdout.write(text);
+  const acked = await markDelivered(r, history);
+  emit(json, { review: r.bead.id, head: r.head, findings: text, acked });
 }
 
 /** The review's own orchestrator has read the findings: mark every unacknowledged done report from this reviewer delivered (other kinds keep their own handling), so the watcher stops waking on any of them. An acknowledgement counts only when it follows its report, as in the watcher. */
-async function markDelivered(r: Review, history: readonly BeadComment[]): Promise<void> {
+async function markDelivered(r: Review, history: readonly BeadComment[]): Promise<readonly string[]> {
   const owner = await requireOrchestrator().catch(() => undefined);
-  if (!owner || r.bead.metadata['session'] !== owner) return;
+  if (!owner || r.bead.metadata['session'] !== owner) return [];
   const ordered = history.toSorted(byCommentCreation);
   const pending = ordered.flatMap((c, index) => {
     const event = parseEvent(c);
@@ -514,50 +518,83 @@ async function markDelivered(r: Review, history: readonly BeadComment[]): Promis
     const acked = ordered.slice(index + 1).some((later) => later.author === `o-${owner}` && parseEvent(later)?.name === 'acked' && parseEvent(later)?.fields.get('report') === c.id);
     return acked ? [] : [c.id];
   });
+  const acked: string[] = [];
   for (const report of pending) {
     try {
       await record(r.bead.id, owner, `event=acked report=${encode(report)}`);
+      acked.push(report);
     } catch (error) {
-      process.stderr.write(`warning: findings printed but not marked delivered; run orch task note ${r.bead.id} acked report=${report}: ${error instanceof Error ? error.message : String(error)}\n`);
-      return;
+      process.stderr.write(`warning: findings printed but not marked delivered; run orch task ack ${r.bead.id} ${report}: ${error instanceof Error ? error.message : String(error)}\n`);
+      break;
     }
   }
+  return acked;
 }
 
-async function close(_flags: Record<never, never>, subject: string): Promise<void> {
+async function close({ json }: { readonly json: boolean }, subject: string): Promise<void> {
   const owner = await requireOrchestrator();
   const id = beadId(subject);
   const initial = await review(id, owner);
   const scoped = initial.bead.metadata['scoped_epic'];
   const group = isBeadId(scoped) ? scoped : (await activeEpics(owner))[0]?.id;
   await withLocks({ session: owner, ...(group ? { group: { kind: 'epic', id: group } } : {}) }, async (signal) => {
-    await closeReviewUnlocked(owner, id, signal);
+    await finishReview({ owner, id, json }, signal);
   });
 }
 
-export async function closeReviewUnlocked(owner: TerminalId, id: BeadId, signal: AbortSignal): Promise<void> {
+type ReviewClose = { readonly owner: TerminalId; readonly id: BeadId; readonly dryRun?: boolean; readonly quiet?: boolean };
+
+export function closeReviewUnlocked(input: ReviewClose, signal: AbortSignal) {
+  return finishReview({ ...input, json: false }, signal);
+}
+
+async function finishReview({ owner, id, json, dryRun = false, quiet = false }: ReviewClose & { readonly json: boolean }, signal: AbortSignal) {
   const r = await review(id, owner);
   const scoped = r.bead.metadata['scoped_epic'];
+  const finish = async (stopped: readonly string[], text?: string) => {
+    if (dryRun) return;
+    if (!json && !quiet) emit(false, undefined, text);
+    let scopedEpicClosed = false;
+    if (isBeadId(scoped)) {
+      const wasOpen = json && (await show(scoped)).status !== 'closed';
+      await closeScopedSessionUnlocked(owner, scoped, signal);
+      scopedEpicClosed = wasOpen && (await show(scoped)).status === 'closed';
+    }
+    if (json) emit(true, { review: id, stopped, scoped_epic_closed: scopedEpicClosed });
+  };
   if (r.bead.status === 'closed' && (await comments(id)).some((comment) =>
     comment.author === `o-${owner}` && parseEvent(comment)?.name === 'reaped')) {
-    if (isBeadId(scoped)) await closeScopedSessionUnlocked(owner, scoped, signal);
-    return;
+    await finish([]);
+    return { stopped: [], actions: [], closed: false };
   }
   const serving = (await readBeads(['list', '--assignee', r.name, '--status', 'in_progress', '--limit', '0', '--brief'])).find((b) => b.id !== r.bead.id);
   if (serving) refused(`reviewer_serving: ${r.name} is on newer round ${serving.id}`);
   const present = await detachedCheckout(r.repo, r.worktree);
   const terms = (await fleet()).filter((t: Terminal) => t.name === r.name);
   for (const t of terms) if (t.labels['orch'] !== owner || !inside(r.worktree, t.cwd)) refused(`${t.address} named ${r.name} is not this reviewer`);
-  const stopped = await closeBrowser(r.name);
-  for (const t of terms) { await removeTerm(t); stopped.push('reviewer'); }
+  const actions: string[] = [];
+  const stopped = dryRun ? (executable('agent-browser') ? ['browser'] : []) : await closeBrowser(r.name);
+  if (dryRun && stopped.length) actions.push(`stop browser for ${r.name}`);
+  for (const t of terms) {
+    if (dryRun) actions.push(`stop and remove terminal ${t.name} (${t.address})`);
+    else await removeTerm(t);
+    stopped.push('reviewer');
+  }
   if (present) {
-    await git(['worktree', 'remove', '--force', '--', r.worktree], { cwd: r.repo });
+    if (dryRun) actions.push(`remove worktree ${r.worktree}`);
+    else await git(['worktree', 'remove', '--force', '--', r.worktree], { cwd: r.repo });
     stopped.push('worktree');
   }
-  if (r.bead.status !== 'closed') await closeBead(r.bead.id, { actor: r.name });
-  await record(r.bead.id, owner, `event=reaped stopped=${stopped.join(',') || 'none'}`);
-  console.log(`review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
-  if (isBeadId(scoped)) await closeScopedSessionUnlocked(owner, scoped, signal);
+  const closed = r.bead.status !== 'closed';
+  if (closed) {
+    if (dryRun) actions.push(`close review ${r.bead.id}`);
+    else await closeBead(r.bead.id, { actor: r.name });
+  }
+  const receipt = `event=reaped stopped=${stopped.join(',') || 'none'}`;
+  if (dryRun) actions.push(`comment on ${r.bead.id}: ${receipt}`);
+  else await record(r.bead.id, owner, receipt);
+  await finish(stopped, `review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
+  return { stopped, actions, closed };
 }
 
 const reviewArgument = { placeholder: 'review', brief: 'Review bead ID.', parse: String } as const;
@@ -580,29 +617,29 @@ export const routes = buildRouteMap({
           visual: { kind: 'boolean', default: false, brief: 'Prefer a reviewer suited to visual work.' },
         },
       },
-      docs: { brief: 'Start a review in a detached checkout.' },
+      docs: { brief: 'Start a review in a detached checkout.', ...usageLine(startUsage) },
     }),
     round: buildCommand({
       func: round,
       parameters: {
         positional: reviewPositionals,
         flags: {
-          target: stringFlag('Commit to review next (required).', 'commit'),
+          target: requiredFlag('Commit to review next.', 'commit'),
           repin: { kind: 'boolean', default: false, brief: 'Review the full range again after a rewrite.' },
           base: stringFlag('Override the saved base ref when repinning.', 'ref'),
         },
       },
-      docs: { brief: 'Review a new commit in the same checkout.' },
+      docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<review> --target <commit> [--repin [--base <ref>]]') },
     }),
     findings: buildCommand({
       func: findings,
-      parameters: { positional: reviewPositionals },
-      docs: { brief: 'Print the completed review findings.' },
+      parameters: { positional: reviewPositionals, flags: { json: jsonFlag } },
+      docs: { brief: 'Print the completed review findings.', ...usageLine('<review> [--json]') },
     }),
     close: buildCommand({
       func: close,
-      parameters: { positional: reviewPositionals },
-      docs: { brief: 'Close the review and remove its detached checkout.' },
+      parameters: { positional: reviewPositionals, flags: { json: jsonFlag } },
+      docs: { brief: 'Close the review and remove its detached checkout.', ...usageLine('<review> [--json]') },
     }),
   },
 });

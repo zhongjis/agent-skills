@@ -12,6 +12,63 @@ import { createHash, randomUUID } from 'node:crypto';
 import { realpathSync, statSync, symlinkSync } from 'node:fs';
 import { url } from '../fixtures/settle-github.ts';
 
+for (const keep of [false, true]) test(`worker reap dry-run previews ${keep ? 'keep-agent' : 'full'} cleanup without mutations`, async () => {
+  const ctx = testContext();
+  const f = setup(ctx);
+  const child = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 60_000)']);
+  ctx.after(async () => { child.kill(); await child.exited; });
+  f.tools.set('python3', () => ({ code: 0, stdout: `${child.pid}\n`, stderr: '' }));
+  const tip = f.git(f.repo, 'rev-parse', 'feature');
+  if (!keep) {
+    f.close();
+    f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
+  }
+  f.save(f.terminal(f.name, f.b));
+  const snapshot = () => ({
+    bead: f.bd(['show', f.b, '--json']), comments: f.history(f.b), terminals: f.state(),
+    local: f.git(f.repo, 'show-ref'), upstream: f.git(f.remote, 'show-ref'),
+    worktrees: f.git(f.repo, 'worktree', 'list', '--porcelain'),
+  });
+  const before = snapshot();
+  const args = keep ? ['worker', 'reap', f.b, '--keep-agent'] : f.args;
+  const { stdout } = await f.run([...args, '--dry-run'], { AGENT_COMPOSE: f.wt, AGENT_LISTENER: `pid=${child.pid}` });
+  for (const step of ['browser', 'compose', 'processes']) assert.match(stdout, new RegExp(`^would stop ${step} for ${f.name}$`, 'm'));
+  assert.match(stdout, /would comment on .*event=reaped/);
+  assert.match(stdout, /dry run: no changes\n$/);
+  if (keep) assert.match(stdout, /would label terminal w-topic hibernate=ok/);
+  else {
+    assert.match(stdout, /would push deletion of origin\/feature/);
+    assert.match(stdout, /would stop and remove terminal w-topic/);
+    assert.match(stdout, /would remove worktree /);
+    assert.match(stdout, /would delete local branch feature/);
+  }
+  assert.deepEqual(snapshot(), before);
+  assert.ok(existsSync(f.wt));
+  assert.equal(f.calls('close', 'agent-browser').length, 0);
+  assert.equal(f.calls('kill').length + f.calls('rm').length + f.calls('label').length, 0);
+  assert.equal(f.calls('rm', 'docker').length, 0);
+  for (const kind of ['volume', 'network']) assert.ok(f.calls(kind, 'docker').every(call => call[2] === 'ls'));
+  assert.ok(f.calls('ps', 'docker').some(call => call.includes('label=com.docker.compose.project=mine')));
+  assert.ok(process.kill(child.pid, 0));
+});
+
+test('worker reap JSON records the deleted branches and stopped steps', async () => {
+  const f = setup(testContext());
+  f.close();
+  const tip = f.git(f.repo, 'rev-parse', 'feature');
+  f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
+  f.git(f.wt, 'switch', '-qc', 'unmerged');
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'unmerged');
+  f.git(f.wt, 'switch', '-q', 'feature');
+  f.save(f.terminal(f.name, f.b));
+  const { stdout } = await f.run([...f.args, '--json']);
+  assert.deepEqual(JSON.parse(stdout), {
+    task: f.b, dry_run: false, stopped: ['remote-branch', 'browser', 'worker', 'branch', 'worktree'],
+    deleted: ['origin/feature', 'feature'], kept: [{ branch: 'unmerged', reason: 'not_merged_head' }],
+  });
+  assert.match(f.history(f.b).at(-1)?.text ?? '', /^event=reaped stopped=remote-branch,browser,worker,branch,worktree$/);
+});
+
 test('worker reap --full refuses before close and checks root/home, metadata/branch/repo/terminal binding and assignee before any destructive action',async () =>{
   const ctx = testContext();
  const f=setup(ctx),args=f.args;await f.run(args,{},1);f.close();await f.run(args,{HC_TERMINAL_ID:''},1);await f.run(['worker','reap'],{},2);
@@ -179,7 +236,12 @@ test('ported cleanup requires closed/succeeded, distinct destination and reverse
   const ctx = testContext();
  const f=setup(ctx),args=[...f.args,'--ported',f.repo]; await f.run(args,{},1);f.close();await f.run(args,{},1);
  f.comment('event=settled result=succeeded');await f.run(args,{},1);writeFileSync(join(f.wt,'patch.txt'),'result');await f.run(args,{},1);
- await f.run([...f.args,'--ported',f.wt],{},1);writeFileSync(join(f.repo,'patch.txt'),'result');await f.run(args);
+ await f.run([...f.args,'--ported',f.wt],{},1);writeFileSync(join(f.repo,'patch.txt'),'result');
+ const objects = () => f.git(f.repo, 'cat-file', '--batch-check', '--batch-all-objects');
+ const before = objects();
+ assert.match((await f.run([...args, '--dry-run'])).stdout, /would remove worktree/);
+ assert.equal(objects(), before);
+ await f.run(args);
  assert.ok(!existsSync(f.wt)&&!f.local('feature')&&f.upstream('feature')&&existsSync(join(f.repo,'patch.txt')));
 });
 
@@ -188,7 +250,9 @@ test('ported patch alone does not authorize deleting unpublished commits',async 
   const f=setup(ctx); f.close();f.comment('event=settled result=succeeded');
   writeFileSync(join(f.wt,'feature.txt'),'unique');f.git(f.wt,'add','.');f.git(f.wt,'commit','-qm','unported commit');
   for (const cwd of [f.wt,f.repo]) writeFileSync(join(cwd,'patch'),'ported');
-  assert.match((await f.run([...f.args,'--ported',f.repo],{},1)).stderr,/lacks committed work/);
+  for (const flags of [[], ['--dry-run']]) {
+    assert.match((await f.run([...f.args,'--ported',f.repo,...flags],{},1)).stderr,/lacks committed work/);
+  }
   assert.ok(existsSync(f.wt) && f.local('feature'));
 });
 

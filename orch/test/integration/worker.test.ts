@@ -64,7 +64,7 @@ test('worker start refuses a duplicate while a live agent holds the task', async
   const ctx = testContext();
   const f = setup(ctx);
   await f.start();
-  assert.match((await f.start([], {}, 1)).stderr, /agent_live: w-ship/);
+  assert.match((await f.start([], {}, 1)).stderr, /error=agent_live message="w-ship .* already holds/);
   assert.equal(f.calls('run').length, 1);
 });
 
@@ -72,7 +72,7 @@ test('worker start refuses a live agent bound to the task only by its launch ORC
   const ctx = testContext();
   const f = setup(ctx);
   f.save(f.terminal('w-elsewhere', f.task));
-  assert.match((await f.start([], {}, 1)).stderr, /agent_live: w-elsewhere/);
+  assert.match((await f.start([], {}, 1)).stderr, /error=agent_live message="w-elsewhere .* already holds/);
   assert.equal(f.calls('run').length, 0);
 });
 
@@ -80,7 +80,7 @@ test('worker start runs the host check and refuses a worker terminal', async () 
   const ctx = testContext();
   const f = setup(ctx);
   assert.match((await f.start([], { T3_MCP_URL: 'http://t3.invalid' }, 1)).stderr, /T3 Code/);
-  assert.match((await f.start([], { HC_TERMINAL_ID: '' }, 1)).stderr, /no supported orchestration host/);
+  assert.match((await f.start([], { HC_TERMINAL_ID: '' }, 1)).stderr, /^error=no_host message="no supported orchestration host/);
   const worker = f.terminal('w-caller', f.task, { address: 't-worker-caller' });
   f.save(worker);
   assert.match((await f.start([], { HC_TERMINAL_ID: worker.address }, 1)).stderr, /role_denied/);
@@ -92,7 +92,7 @@ test('worker start exits 4 without claiming when no slot is free', async () => {
   const f = setup(ctx);
   f.save(f.terminal('w-busy', f.create('w-busy'), { status: { state: 'working' } }));
   f.bd(['comments', 'add', f.epic, 'event=mode flags="--watch --max 1" max=1', '--actor', actor]);
-  assert.match((await f.start([], {}, 4)).stderr, /no free slot/);
+  assert.match((await f.start([], {}, 4)).stderr, /error=no_slot message="1 of max 1 working: w-busy" next="orch session watch"/);
   assert.equal(f.show(f.task).assignee ?? '', '');
 });
 
@@ -163,7 +163,7 @@ test('task ready and worker start share batch child eligibility', async () => {
   const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","blocked_reason":"needs-user"}']);
   assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), task);
   await f.start([], {}, 1);
-  assert.match((await f.run(['worker', 'start', held, '--base', 'main'], {}, 1)).stderr, /held:/);
+  assert.match((await f.run(['worker', 'start', held, '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
   const out = JSON.parse((await f.run(['worker', 'start', task, '--base', 'main'])).stdout);
   assert.equal(out.name, 'w-target');
 });
@@ -195,6 +195,31 @@ test('worker report writes to the newest assigned bead from a worker terminal on
   assert.match((await f.run(args, { ...env, HC_TERMINAL_ID: caller }, 1)).stderr, /role_denied/);
   assert.equal((await f.run(args, env)).stdout.trim(), bead);
   assert.deepEqual(f.history(bead).map(({ author, text }) => [author, text]), [[name, 'event=report kind=ready-local head=abcdef1\n\nevidence\nsecond']]);
+});
+
+test('worker report requires a supported kind before touching the bead', async () => {
+  const f = setup(testContext());
+  const args = ['worker', 'report', '--head', 'abcdef1', '--file', f.input('proof')];
+  for (const [kind, message] of [[[], /--kind/], [['--kind', 'bogus'], /"bogus"/]] as const) {
+    const out = await f.run([...args, ...kind], {}, 2);
+    assert.equal(out.stdout, '');
+    assert.match(out.stderr, message);
+    assert.match(out.stderr, /run: orch worker report --help/);
+  }
+  assert.equal(f.history(f.task).length, 0);
+});
+
+test('worker report JSON identifies the recorded comment and optional PR', async () => {
+  const f = setup(testContext());
+  const name = 'w-report', bead = f.create(name), terminal = f.terminal(name, bead);
+  f.save(terminal);
+  const out = await f.run(
+    ['worker', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', f.input('proof'), '--json'],
+    { HC_TERMINAL_ID: terminal.address, BEADS_ACTOR: name, ORCH_BEAD: bead },
+  );
+  const [comment] = f.history(bead);
+  assert.ok(comment);
+  assert.deepEqual(JSON.parse(out.stdout), { bead, comment: comment.id, kind: 'done', head: 'abcdef1', pr: null });
 });
 
 test('worker report refuses an actor not assigned to the bead', async () => {

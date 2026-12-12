@@ -8,13 +8,13 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { showStatus } from './session.ts';
-import { eventField, byCommentCreation } from './events.ts';
+import { readyTasks } from './session.ts';
+import { eventField, byCommentCreation, parseEvent } from './events.ts';
 import { requireAgyExclusive } from './launch.ts';
 import { settle } from './settle.ts';
 import { encode } from './activity.ts';
-import { answer, ask, followUp, note } from './records.ts';
-import { readTextFlag, stringFlag, textFlags } from './flags.ts';
+import { ack, answer, ask, followUp, note } from './records.ts';
+import { emit, jsonFlag, readTextFlag, requiredFlag, stringFlag, textFlags, usageLine } from './flags.ts';
 
 type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
@@ -143,12 +143,14 @@ async function restoreFollowUp(before: Bead, actor: string): Promise<void> {
     set: { ...(repo ? { repo } : {}), ...(session ? { session } : {}) } });
 }
 
-async function importLocked(input: Ticket, epic: Bead, context: ImportContext): Promise<BeadId> {
+async function importLocked(input: Ticket, epic: Bead, context: ImportContext): Promise<{ readonly bead: BeadId; readonly created: boolean }> {
   const expected = context.dispatch?.bead;
   const exact = await byRef(input.ref);
   if (expected !== undefined && exact?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13);
-  const drafts = context.blocker ? [] : (await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
-    ...metadataField('key', context.key)])).filter((row) => !row.ref);
+  const keyed = await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
+    ...metadataField('key', context.key)]);
+  const drafts = context.blocker ? [] : keyed.filter((row) => !row.ref);
+  const created = !exact && keyed.length === 0;
   if (drafts.length > 1) throw new CommandError(`ambiguous local key: ${context.key}`);
   const [draft] = drafts;
   if (exact && draft) throw new CommandError(`reconciliation conflict: ${draft.id} and ${exact.id}; resolve duplicate identity before pulling`);
@@ -170,9 +172,9 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   }
   if (expected !== undefined && after.id !== expected) throw new CommandError(`pull changed bead identity for ${expected}`, 13);
   if (before) await auditBodyChange(before, after, context.actor);
-  if (context.blocker) return after.id;
+  if (context.blocker) return { bead: after.id, created };
   if (!context.dispatch) await attachToSession(after, epic, context);
-  if (!context.worker) return after.id;
+  if (!context.worker) return { bead: after.id, created };
   const current = await show(after.id);
   requireUnclaimed(current);
   if (current.status === 'closed') {
@@ -186,38 +188,34 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   const previousMode = before?.metadata['mode'];
   // A native pull can remove local metadata. Restore the pre-pull mode as part of the claim.
   const mode = context.dispatch && (typeof previousMode === 'string' ? previousMode : context.dispatch.mode);
-  return claim(current, context.key, { worker: context.worker, ...(mode === undefined ? {} : { mode }) });
+  const bead = await claim(current, context.key, { worker: context.worker, ...(mode === undefined ? {} : { mode }) });
+  return { bead, created };
 }
 
-async function runImport(tracker: string, ref: string, options: ImportOptions): Promise<BeadId> {
-  const input = await ticket(tracker, ref);
-  const key = normalizeKey(options.key || input.identifier);
-  if (options.worker) checkWorker(options.worker, key);
-  if (options.blocker && options.worker) throw new CommandError('--blocker cannot dispatch');
-  const { actor, terminal } = await caller();
-  const epic = await sessionId();
-  return withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () =>
-    importLocked(input, await openEpic(epic, terminal), { ...options, key, epic, actor }));
-}
-
-type ImportFlags = { readonly key?: string; readonly adopt?: string; readonly blocker: boolean };
+type ImportFlags = { readonly key: string; readonly adopt?: string; readonly blocker: boolean; readonly json: boolean };
 
 async function importTicket(flags: ImportFlags, url: string): Promise<void> {
   await requireOrchestrator();
-  const key = flags.key;
-  if (!url || key === undefined) taskUsage('orch task import <tracker-url> --key <key>');
-  if (!key || key.startsWith('--')) taskUsage('missing value for --key');
+  if (!url) taskUsage('orch task import <tracker-url> --key <key>');
+  if (!flags.key || flags.key.startsWith('--')) taskUsage('missing value for --key');
   if (flags.adopt !== undefined && (!flags.adopt || flags.adopt.startsWith('--'))) taskUsage('missing value for --adopt');
   if (flags.adopt && !isBeadId(flags.adopt)) taskUsage('invalid adoption epic ID');
   const tracker = url.startsWith('https://linear.app/') ? 'linear' : url.startsWith('https://github.com/') ? 'github' : 'jira';
-  console.log(`bead=${await runImport(tracker, url, { key, worker: '', adopt: flags.adopt ?? '', blocker: flags.blocker })}`);
+  const input = await ticket(tracker, url);
+  const key = normalizeKey(flags.key);
+  const { actor, terminal } = await caller();
+  const epic = await sessionId();
+  const { bead, created } = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () =>
+    importLocked(input, await openEpic(epic, terminal), { key, worker: '', adopt: flags.adopt ?? '', blocker: flags.blocker, epic, actor }));
+  emit(flags.json, { bead, key, created }, `bead=${bead}`);
 }
 
 // Caller holds the epic and database locks and has verified the epic owner.
 export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string; readonly bead: BeadId; readonly mode: string }, epic: Bead, actor: string): Promise<BeadId> {
   checkWorker(input.worker, input.key);
-  return importLocked(await ticket(input.tracker, input.url), epic,
+  const { bead } = await importLocked(await ticket(input.tracker, input.url), epic,
     { key: input.key, worker: input.worker, epic: epic.id, actor, adopt: '', blocker: false, dispatch: input });
+  return bead;
 }
 
 async function auditBodyChange(before: Bead, after: Bead, actor: string): Promise<void> {
@@ -605,8 +603,8 @@ function slug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
-type DocumentFlags = {
-  readonly file?: string;
+type HandoffFlags = {
+  readonly file: string;
   readonly task?: readonly string[];
   readonly kind?: string;
   readonly flags?: string;
@@ -615,10 +613,8 @@ type DocumentFlags = {
 
 const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections';
 
-async function addFromFile(values: DocumentFlags & { readonly key?: string }): Promise<void> {
-  const file = values.file;
-  if (!file) taskUsage('orch task add --file <path|-> [--key <slug>]');
-  const doc = sections(await readInput(file));
+async function addFromFile(values: { readonly file: string; readonly key?: string }): Promise<void> {
+  const doc = sections(await readInput(values.file));
   if (!doc.title) taskUsage(taskTitleUsage);
   await requireOrchestrator();
   const key = slug(doc.title);
@@ -636,24 +632,20 @@ async function addFromFile(values: DocumentFlags & { readonly key?: string }): P
     acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets });
 }
 
-async function followUpFromFile(values: DocumentFlags): Promise<void> {
-  const file = values.file;
-  if (!file) taskUsage('orch task follow-up --file <path|->  (file: "# Title" line, then the gap, its size and area)');
-  const body = await readInput(file);
+async function followUpFromFile(values: { readonly file: string; readonly json: boolean }): Promise<void> {
+  const body = await readInput(values.file);
   const { title } = sections(body);
   if (!slug(title)) taskUsage('file needs a "# Title" first line, then the gap, its size and area (for example under "## Description")');
-  await followUp(title, body);
+  const bead = await followUp(title, body);
+  emit(values.json, { bead, status: 'deferred' }, bead);
 }
 
-async function handoffFromFile(values: DocumentFlags): Promise<void> {
+async function handoffFromFile(values: HandoffFlags): Promise<void> {
   await requireOrchestrator();
-  const file = values.file;
-  if (!file) taskUsage('orch task handoff --file <path|->');
-  const body = await readInput(file);
+  const body = await readInput(values.file);
   const { title } = sections(body);
   const key = slug(title);
   if (!key) taskUsage(taskTitleUsage);
-  await requireOrchestrator();
   const flags = await readTextFlag('flags', values.flags, values.flagsFile);
   const kind = values.kind;
   try {
@@ -664,67 +656,79 @@ async function handoffFromFile(values: DocumentFlags): Promise<void> {
   }
 }
 
-const keyFlag = stringFlag('Dispatch key for the task.', 'key');
+const documentFile = requiredFlag('Read the task document from a file or stdin (-).', 'path|-');
 const flagText = textFlags('flags', 'Short orchestration flags for the peer.');
-const documentFlags = {
-  file: stringFlag('Read the task document from a file or stdin (-).', 'path|-'),
-  task: { ...stringFlag('Source task bead ID; repeat for each task.', 'task'), variadic: true },
-  kind: stringFlag('Agent kind for the handoff peer.', 'kind'),
-  flags: flagText.inline,
-  flagsFile: flagText.file,
-} as const;
 
 const importCommand = buildCommand({
   func: importTicket,
   parameters: {
     positional: { kind: 'tuple', parameters: [{ placeholder: 'tracker-url', brief: 'Tracker ticket URL.', parse: String }] },
     flags: {
-      key: keyFlag,
+      key: requiredFlag('Dispatch key for the task.', 'slug'),
+      json: jsonFlag,
       blocker: { kind: 'boolean', default: false, brief: 'Import the ticket as a blocker.' },
       adopt: stringFlag('Epic ID authorizing adoption from another session.', 'epic'),
     },
   },
-  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.' },
+  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.', ...usageLine('<tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--json]') },
 });
 
 const addCommand = buildCommand({
   func: addFromFile,
-  parameters: { flags: { ...documentFlags, key: keyFlag } },
-  docs: { brief: 'Add or reconcile a task from a Markdown document.' },
+  parameters: { flags: { file: documentFile, key: stringFlag('Dispatch key for the task.', 'slug') } },
+  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine('--file <path|-> [--key <slug>]') },
 });
 
-const showCommand = buildCommand<Record<never, never>, readonly [string]>({
-  async func(_flags, id: string) {
+const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>({
+  async func(flags: { readonly json: boolean }, id: string) {
     if (!isBeadId(id)) taskUsage('orch task show <task>');
-    console.log(await show(id, 'raw'));
+    if (!flags.json) {
+      emit(false, null, `${await show(id, 'raw')}\n`);
+      return;
+    }
+    const bead = await show(id);
+    const events = (await comments(id)).flatMap((comment) => {
+      const event = parseEvent(comment);
+      return event ? [{ ...Object.fromEntries(event.fields), id: comment.id, event: event.name,
+        author: comment.author, created_at: comment.created_at, body: event.body }] : [];
+    });
+    emit(true, { ...bead, assignee: bead.assignee || null, parent: bead.parent ?? null, events });
   },
-  parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } },
-  docs: { brief: 'Show the raw task bead.' },
+  parameters: { flags: { json: jsonFlag }, positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } },
+  docs: { brief: 'Show the task bead and its recorded events.', ...usageLine('<task> [--json]') },
 });
 
 const readyCommand = buildCommand({
-  func: async ({ epic }: { readonly epic?: string }) =>
-    showStatus('--ready', epic === undefined ? await sessionId() : isBeadId(epic) ? epic : taskUsage(`expected a bead id for --epic, got ${epic}`)),
-  parameters: { flags: { epic: stringFlag('Epic to inspect (default = current session).', 'id') } },
-  docs: { brief: 'List dispatchable tasks in an epic.' },
+  func: async ({ epic, json }: { readonly epic?: string; readonly json: boolean }) => {
+    const tasks = await readyTasks(epic === undefined ? await sessionId() : isBeadId(epic) ? epic : taskUsage(`expected a bead id for --epic, got ${epic}`));
+    emit(json, tasks, tasks.map(({ id }) => `${id}\n`).join(''));
+  },
+  parameters: { flags: { epic: stringFlag('Epic to inspect (default = current session).', 'id'), json: jsonFlag } },
+  docs: { brief: 'List dispatchable tasks in an epic.', ...usageLine('[--epic <id>] [--json]') },
 });
 
 const followUpCommand = buildCommand({
   func: followUpFromFile,
-  parameters: { flags: documentFlags },
-  docs: { brief: 'File a deferred follow-up from a worker terminal.' },
+  parameters: { flags: { file: documentFile, json: jsonFlag } },
+  docs: { brief: 'File a deferred follow-up from a worker terminal.', ...usageLine('--file <path|-> [--json]') },
 });
 
 const handoffCommand = buildCommand({
   func: handoffFromFile,
-  parameters: { flags: documentFlags },
-  docs: { brief: 'Hand work off to a verified peer terminal.' },
+  parameters: { flags: {
+    file: documentFile,
+    task: { ...stringFlag('Source task bead ID; repeat for each task.', 'task'), variadic: true },
+    kind: stringFlag('Agent kind for the handoff peer.', 'kind'),
+    flags: flagText.inline,
+    flagsFile: flagText.file,
+  } },
+  docs: { brief: 'Hand work off to a verified peer terminal.', ...usageLine('--file <path|-> [--task <task>]… [--kind <kind>] [--flags <flags> | --flags-file <path|->]') },
 });
 
 export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
     import: importCommand, add: addCommand, show: showCommand, ready: readyCommand,
-    note, ask, answer, settle, followUp: followUpCommand, handoff: handoffCommand,
+    note, ack, ask, answer, settle, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

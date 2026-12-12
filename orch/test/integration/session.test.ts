@@ -39,21 +39,81 @@ test('doctor names an unreadable helper path', async () => {
   const f = sessionFixture(ctx);
   const out = await f.run(['session', 'doctor'], { ORCH_WORKER_SKILL: join(f.dir, 'missing') });
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /ORCH_WORKER_SKILL/);
+  assert.match(out.stderr, /^error=doctor_failed message="ORCH_WORKER_SKILL:/);
 });
 
 test('doctor rejects a bd version below the minimum', async () => {
   const ctx = testContext();
   const out = await sessionFixture(ctx, { version: '1.3.3' }).run(['session', 'doctor']);
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /bd >= 1\.3\.4 required/);
+  assert.match(out.stderr, /^error=doctor_failed message="bd >= 1\.3\.4 required/);
 });
 
 test('doctor requires bd on caller PATH', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
   f.fakes.delete('bd');
-  assert.deepEqual(await f.run(['session', 'doctor'], { PATH: f.bin }), { status: 1, stdout: '', stderr: 'bd not found on PATH\n' });
+  assert.deepEqual(await f.run(['session', 'doctor'], { PATH: f.bin }), { status: 1, stdout: '', stderr: 'error=doctor_failed message="bd not found on PATH"\n' });
+});
+
+test('doctor JSON lists every successful check', async () => {
+  const f = sessionFixture(testContext());
+  const out = await f.run(['session', 'doctor', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { ok: true, checks: [
+    { name: 'bd', version: '1.3.4', ok: true }, { name: 'hc', ok: true },
+    ...['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'].map((name) => ({ name, path: f.env[name], ok: true })),
+  ] });
+});
+
+test('doctor JSON continues through missing tools and helpers', async () => {
+  const f = sessionFixture(testContext());
+  f.fakes.delete('bd');
+  const out = await f.run(['session', 'doctor', '--json'], { PATH: f.bin, ORCH_REVIEW_DIFF: undefined, ORCH_MODE_SKILL_DIR: undefined });
+  assert.equal(out.status, 1);
+  assert.deepEqual(JSON.parse(out.stdout), { ok: false, checks: [
+    { name: 'bd', version: null, ok: false, message: 'bd not found on PATH' }, { name: 'hc', ok: true },
+    { name: 'ORCH_REVIEW_DIFF', path: null, ok: false, message: 'ORCH_REVIEW_DIFF is not configured' },
+    { name: 'ORCH_WORKER_SKILL', path: f.env['ORCH_WORKER_SKILL'], ok: true },
+    { name: 'ORCH_MODE_SKILL_DIR', path: null, ok: false, message: 'ORCH_MODE_SKILL_DIR is not configured' },
+  ] });
+  assert.deepEqual(JSON.parse(out.stderr), { error: { code: 'doctor_failed', exit: 1, message: 'bd not found on PATH', next: null, retry: false } });
+});
+
+for (const options of [
+  { flags: ['--mode', '--watch --max 3'], scoped: false, max: '3' },
+  { flags: ['--scoped'], scoped: true, max: null },
+]) test(`init JSON describes ${options.scoped ? 'scoped' : 'mode'} activation`, async () => {
+  const f = sessionFixture(testContext());
+  const out = await f.run(['session', 'init', 'example', ...options.flags, '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { epic: 'toy-epic', scoped: options.scoped, reused: false,
+    env: { ORCH_EPIC: 'toy-epic', ORCH_MAX: options.max } });
+});
+
+test('scoped init JSON does not change ORCH_MAX on reuse', async () => {
+  const f = sessionFixture(testContext(), { beads: [a], comments: { [a.id]: [activeMode] } });
+  const out = await f.run(['session', 'init', 'review', '--scoped', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { epic: a.id, scoped: true, reused: true, env: { ORCH_EPIC: a.id } });
+});
+
+for (const outcome of ['closed', 'pending', 'absent']) test(`off JSON reports the ${outcome} session outcome`, async () => {
+  const f = sessionFixture(testContext(), { beads: outcome === 'absent' ? [] : outcome === 'closed' ? [a] : [a, bead('child', { parent: a.id })] });
+  const out = await f.run(['session', 'off', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { epic: outcome === 'absent' ? null : a.id, closed: outcome === 'closed',
+    open_children: outcome === 'pending' ? 1 : 0, unset: ['ORCH_EPIC', 'ORCH_MAX'] });
+});
+
+for (const flags of [[], ['--scoped', '--mode', 'none']]) test(`init rejects ${flags.length ? 'multiple modes' : 'a missing mode'} as a usage error`, async () => {
+  const f = sessionFixture(testContext());
+  const out = await f.run(['session', 'init', 'example', ...flags, '--json']);
+  assert.equal(out.status, 2);
+  assert.equal(out.stdout, '');
+  const { error } = JSON.parse(out.stderr);
+  assert.equal(error.code, 'usage');
+  assert.equal(error.next, 'orch session init --help');
 });
 
 test('init creates the terminal epic, links handoff, records mode and marks the pane', async () => {
@@ -126,7 +186,7 @@ test('init refuses supervision without exactly one supported GitHub origin befor
   f.git('remote', 'remove', 'origin');
   const missing = await f.run(['session', 'init', 'missing', '--mode', '--watch']);
   assert.equal(missing.status, 1);
-  assert.match(missing.stderr, /no_pr_host: .* origin none is not a supported PR host/);
+  assert.match(missing.stderr, /^error=no_pr_host message=".* origin none is not a supported PR host/);
   f.git('remote', 'add', 'origin', 'https://github.enterprise.invalid/team/repo.git');
   const enterprise = await f.run(['session', 'init', 'enterprise', '--mode', '--auto']);
   assert.equal(enterprise.status, 1);
@@ -135,7 +195,11 @@ test('init refuses supervision without exactly one supported GitHub origin befor
   f.git('config', '--local', '--add', 'remote.origin.url', 'ssh://git@github.com/other/repo.git');
   const multiple = await f.run(['session', 'init', 'multiple', '--mode', '--watch']);
   assert.equal(multiple.status, 1);
-  assert.match(multiple.stderr, /^no_pr_host:/);
+  assert.match(multiple.stderr, /^error=no_pr_host message=/);
+  const structured = await f.run(['session', 'init', 'multiple', '--mode', '--watch', '--json']);
+  assert.equal(structured.status, 1);
+  assert.equal(structured.stdout, '');
+  assert.equal(JSON.parse(structured.stderr).error.code, 'no_pr_host');
   assert.deepEqual(f.read(), before);
 });
 

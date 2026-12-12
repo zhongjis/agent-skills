@@ -3,7 +3,7 @@ import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { decisionFixture } from '../fixtures/decision-db.ts';
 
-test('status --ready reads embedded beads and releases tasks blocked by local or external prerequisites', async () => {
+test('task ready reads embedded beads and releases tasks blocked by local or external prerequisites', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx, { real: true });
   const epic = f.create('Readiness', ['--type', 'epic']);
@@ -14,21 +14,21 @@ test('status --ready reads embedded beads and releases tasks blocked by local or
   f.bd(['dep', 'add', local, first]);
   f.bd(['dep', 'add', external, out]);
   const ready = async (args: readonly string[], extra?: NodeJS.ProcessEnv) => {
-    const result = await f.run(['session', 'status', ...args, '--ready'], extra);
+    const result = await f.run(['task', 'ready', ...args], extra);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim().split('\n');
   };
-  assert.deepEqual(await ready([epic]), [first]);
+  assert.deepEqual(await ready(['--epic', epic]), [first]);
   f.bd(['update', first, '--status', 'in_progress']);
-  assert.deepEqual(await ready([epic]), ['']);
+  assert.deepEqual(await ready(['--epic', epic]), ['']);
   f.bd(['close', first, out]);
-  assert.deepEqual(await ready([epic]), [local, external]);
+  assert.deepEqual(await ready(['--epic', epic]), [local, external]);
   assert.deepEqual(await ready([], { ORCH_EPIC: epic }), [local, external]);
-  const unknown = await f.run(['session', 'status', '--ready', '--all']);
+  const json = await f.run(['task', 'ready', '--epic', epic, '--json']);
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual((JSON.parse(json.stdout) as { readonly id: string }[]).map(({ id }) => id), [local, external]);
+  const unknown = await f.run(['task', 'ready', '--all']);
   assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /^No flag registered for --all[^\n]*\nrun: orch session status --help\n$/);
-  const extra = await f.run(['session', 'status', '--ready', epic, 'extra']);
-  assert.equal(extra.status, 2);
-  assert.equal(extra.stderr, 'Too many arguments, expected 1 but encountered "extra"\nrun: orch session status --help\n');
-  assert.equal((await f.run(['session', 'status', '--ready', 'decision-nonexistent'])).status, 1);
+  assert.match(unknown.stderr, /^No flag registered for --all[^\n]*\nrun: orch task ready --help\n$/);
+  assert.equal((await f.run(['task', 'ready', '--epic', 'decision-nonexistent'])).status, 1);
 });

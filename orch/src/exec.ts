@@ -10,15 +10,47 @@ import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { acquireLocks } from './lock.ts';
 
+export type ErrorInfo = { readonly error?: string; readonly next?: string };
+
 export class CommandError extends Error {
   readonly code: number;
   readonly stdout: string;
+  readonly info: ErrorInfo;
 
-  constructor(message: string, code = 1, stdout = '') {
+  constructor(message: string, code = 1, stdout = '', info: ErrorInfo = {}) {
     super(message);
     this.code = code;
     this.stdout = stdout;
+    this.info = info;
   }
+}
+
+const exitCodes: Readonly<Record<number, string>> = {
+  1: 'refused', 2: 'usage', 3: 'uncertain', 4: 'no_slot', 5: 'duplicate_ref', 6: 'pending', 7: 'not_installed', 13: 'race',
+};
+
+// Single-word message prefixes that already name a refusal; any `snake_case:` prefix does too.
+const prefixes = new Set(['refused', 'uncertain', 'pending', 'held', 'race', 'claimed', 'working', 'orphan', 'conflict']);
+
+export type ErrorEnvelope = { readonly code: string; readonly exit: number; readonly message: string; readonly next: string | null; readonly retry: boolean };
+
+/** One stable shape for every refusal: an explicit code, else a leading `snake_code:` message prefix, else the exit class. */
+export function envelope(error: unknown, usageNext?: string): ErrorEnvelope {
+  const message = error instanceof Error ? error.message : String(error);
+  const exit = error instanceof CommandError ? error.code : 1;
+  const info = error instanceof CommandError ? error.info : {};
+  const prefix = /^([a-z][a-z0-9]*(?:_[a-z0-9]+)*): ([\s\S]*)$/.exec(message);
+  const named = prefix?.[1]?.includes('_') || prefixes.has(prefix?.[1] ?? '') ? prefix : undefined;
+  const code = info.error ?? named?.[1] ?? exitCodes[exit] ?? (exit > 128 ? 'interrupted' : 'failed');
+  const text = named ? named[2] ?? '' : message;
+  const next = info.next ?? (exit === 2 ? usageNext : undefined);
+  return { code, exit, message: text, next: next ?? null, retry: exit === 4 || exit === 6 };
+}
+
+export function formatEnvelope(value: ErrorEnvelope, json: boolean): string {
+  if (json) return JSON.stringify({ error: value });
+  return [`error=${value.code}`, `message=${JSON.stringify(value.message)}`,
+    ...value.next === null ? [] : [`next=${JSON.stringify(value.next)}`], ...value.exit === 3 ? ['retry=false'] : []].join(' ');
 }
 
 export type RunOptions = {
@@ -198,16 +230,16 @@ export function usage(message: string): never {
   throw new CommandError(message, exit.usage);
 }
 
-export function uncertain(message: string): never {
-  throw new CommandError(`uncertain: ${message}`, exit.uncertain);
+export function uncertain(message: string, info: ErrorInfo = {}): never {
+  throw new CommandError(`uncertain: ${message}`, exit.uncertain, '', info);
 }
 
 /** Ports detect-host.sh: refuse T3 Code first, then require a herdr-core terminal. */
 export function hostTerminal(): TerminalId {
-  if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: not supported yet (supported hosts: herdr)');
+  if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: not supported yet (supported hosts: herdr)', exit.refused, '', { error: 'unsupported_host' });
   const terminal = process.env['HC_TERMINAL_ID'];
   if (!isTerminalId(terminal) || !executable('hc')) {
-    throw new CommandError('no supported orchestration host (supported hosts: herdr, inside a herdr-core terminal)');
+    throw new CommandError('no supported orchestration host (supported hosts: herdr, inside a herdr-core terminal)', exit.refused, '', { error: 'no_host' });
   }
   return terminal;
 }

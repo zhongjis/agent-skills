@@ -28,7 +28,7 @@ test('status --all-sessions includes only tagged epics whose newest orchestrator
   assert.deepEqual(out.stdout.match(/^Epic: .+$/gm), [`Epic: ${epic.id}`]);
 });
 
-test('status --ready lists only dispatchable children with closed blocking prerequisites', async () => {
+test('task ready lists only dispatchable children with closed blocking prerequisites', async () => {
   const ctx = testContext();
   const blocks = (depends_on_id: string) => ({ type: 'blocks', depends_on_id });
   const f = sessionFixture(ctx, { beads: [epic,
@@ -42,19 +42,30 @@ test('status --ready lists only dispatchable children with closed blocking prere
     bead('closed-external', { status: 'closed', dependencies: [blocks('open-external')] }),
     bead('open-external'),
   ] });
-  assert.deepEqual(await f.run(['session', 'status', epic.id, '--ready']), {
+  assert.deepEqual(await f.run(['task', 'ready', '--epic', epic.id]), {
     status: 0, stdout: 'open-status\n', stderr: '',
   });
 });
 
-test('status --ready refuses a child with an unclassifiable dependency', async () => {
+test('task ready refuses a child with an unclassifiable dependency', async () => {
   const ctx = testContext();
   const task = bead('task', { parent: epic.id, dependencies: [{ depends_on_id: 'outside' }] });
   const f = sessionFixture(ctx, { beads: [epic, task, bead('outside')] });
-  const out = await f.run(['session', 'status', '--ready']);
+  const out = await f.run(['task', 'ready']);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, '');
   assert.match(out.stderr, /invalid dependency identity/);
+});
+
+test('task ready emits dispatchable task data in creation order', async () => {
+  const first = bead('z-first', { parent: epic.id, title: 'First task' });
+  const second = bead('a-second', { parent: epic.id, title: 'Second task', created_at: '2026-01-02T00:00:00Z', metadata: { key: 'next-task' } });
+  const f = sessionFixture(testContext(), { beads: [epic, second, first, bead('done', { parent: epic.id, status: 'closed' })] });
+  const out = await f.run(['task', 'ready', '--epic', epic.id, '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), [
+    { id: first.id, key: null, title: first.title }, { id: second.id, key: 'next-task', title: second.title },
+  ]);
 });
 
 test('orchestrator context restores persisted mode and skill paths when bd is down', async () => {

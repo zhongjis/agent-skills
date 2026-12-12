@@ -6,45 +6,48 @@
 
 `orch session doctor` checks tool availability, not whether you are on a supported host. `orch session init`, `orch worker start` and `orch consult start` require `hc` and a Herdr terminal (`HC_TERMINAL_ID`) and refuse T3 Code (`T3_MCP_URL`). Bead-backed commands also need the local beads service; consults do not.
 
-`orch --skill` and `orch <noun> [<verb>] --help` do not mutate state. `orch agent <name> <verb> --help` includes the terminal subject. A parse error (unknown command or flag, missing or repeated argument) exits 2 and ends with `run: orch <route> --help`. Use `--file <path|->` for long or multiline input.
+`orch --skill` and `orch <noun> [<verb>] --help` do not mutate state. Each verb's help shows only its own flags; required flags appear without brackets and `( a | b )` marks a required choice. `orch agent <name> <verb> --help` includes the terminal subject. A parse error (unknown command or flag, a flag of another verb, missing or repeated argument) exits 2 and ends with `run: orch <route> --help`. Use `--file <path|->` for long or multiline input.
+
+Every verb with text output accepts `--json` and then prints exactly one JSON object or array on stdout; verbs whose usage shows no `--json` already print one JSON value, except `agent read` (screen text) and `session context` (recovery text). A refusal prints one line on stderr, `error=<code> message="…"`, plus `next="orch …"` when a next command exists and `retry=false` when the effect is uncertain. With `--json` the refusal is `{"error":{"code","exit","message","next","retry"}}` on stderr. Branch on `code`, not on message text; exit codes are listed below. `orch pr wait` keeps its own output and errors.
 
 ## session: own the work and watch local changes
 
-- `orch session init <slug> --mode "<flags>" [--from <handoff>]` opens or updates a sticky session. End it explicitly with `orch session off`.
+- `orch session init <slug> --mode "<flags>" [--from <handoff>]` opens or updates a sticky session and prints `epic=` and `export`/`unset` lines to apply (`--json`: `{"epic","scoped","reused","env"}`, where a `null` value means unset). End it explicitly with `orch session off`.
 - `orch session init <slug> --scoped` opens a review-only session or reuses a sticky session unchanged. Parentless review beads link to the scoped epic. Closing the last review ends it. A confirmed failed sole launch rolls it back; exit 3 preserves it for inspection.
-- `orch session status --live` shows task and terminal state. Use `--summary` for results or `--all-sessions` to inspect other sessions.
-- `orch session watch [--terminal <name>…] [--bead <id>…] [--timeout <dur>] [--after <comment-id>…] [--once]` watches local terminals and beads. Without subjects it watches the session. A report wake names its bead and exact comment ID. `--after` defers only those IDs for this invocation; `--once` exits 4 if quiet. Watch each PR separately.
-- `orch session context orchestrator|worker` reads recovery context. `orch:orchestrator` and `orch:worker` are the terminal’s `orch-context` labels; worker/reviewer terminals also carry `orch=<owner>`.
+- `orch session status --live` shows task and terminal state and the attention list. Use `--summary` for results or `--all-sessions` to inspect other sessions; `--json` gives the tasks and `attention` items (`task`, `reason`, `comment`) as data.
+- `orch session watch [--terminal <name>…] [--bead <id>…] [--timeout <dur>] [--after <comment-id>…] [--once]` watches local terminals and beads. Without subjects it watches the session. A report wake names its bead and exact comment ID (`--json`: `wake`, `target`, `comment`, `kind`, `head`, `screen`). `--after` defers only those IDs for this invocation; `--once` exits 4 if quiet. Watch each PR separately.
+- `orch session doctor [--json]` names each checked tool and helper path. `orch session context orchestrator|worker` reads recovery context. `orch:orchestrator` and `orch:worker` are the terminal’s `orch-context` labels; worker/reviewer terminals also carry `orch=<owner>`.
 
 ## task: define and handle delivery work
 
 - `orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>]` imports locally; it does not publish or sync back.
 - `orch task add --file <task.md> [--key <slug>]` defines a task. Start the file with `# Title`, then `## Description`, `## Acceptance`, and `## Design`. `## Targets` lists batch targets, one `- <target>` per line.
-- `orch task show <task>` reads the task. `orch task ready [--epic <id>]` lists first-dispatchable work, including open unheld batch targets whose blocking prerequisites are closed.
-- `orch task note <task> <event> [k=v…] [--file <body.md>]` records an event. After handling a report, use `orch task note <task> acked report=<comment-id>` on the same bead; a review's done reports are marked by `orch reviewer findings` once it returns findings, so ack a stale-head done report manually while findings are still pending.
-- `orch task ask <task> --file <question.md>` holds a task for one answer. `orch task answer <task> --question <id> --file <answer.md> --by user|orchestrator` resolves the matching question.
-- `orch task settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>]` records the outcome. Published success requires current authoritative GitHub merge proof for every active PR. Local success retains the deliverable worktree; other outcomes retain the claim and worktree. Rerun on `cleanup pending` once the named guard is resolved.
-- `orch task follow-up --file <f.md>` lets a dispatched agent record deferred, out-of-scope work. `orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>"]` starts a peer: a plain agent without `--flags`, an orchestrator with them.
+- `orch task show <task>` reads the task (`--json` adds its parsed events). `orch task ready [--epic <id>]` is the dispatch list: first-dispatchable work, including open unheld batch targets whose blocking prerequisites are closed.
+- `orch task note <task> <event> [k=v…] [--file <body.md>]` records an event (`--json` returns the comment ID).
+- `orch task ack <task> <report-id>` acknowledges a handled report on the same bead. `orch agent <name> steer --ack <report-id>` acknowledges only after confirmed delivery, and `orch reviewer findings` marks a review's done reports once it returns findings, so ack a stale-head done report yourself while findings are still pending.
+- `orch task ask <task> --file <question.md>` holds a task for one answer. `orch task answer <task> --question <id> --by user|orchestrator --file <answer.md>` resolves the matching question; name who decided. An answer to a question that is no longer open fails with `stale_question`.
+- `orch task settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>] [--dry-run]` records the outcome. Published success requires current authoritative GitHub merge proof for every active PR. Local success retains the deliverable worktree; other outcomes retain the claim and worktree. `--dry-run` runs every check and prints the merge proof and cleanup plan without writing, closing or deleting anything. Rerun on `cleanup pending` once the named guard is resolved.
+- `orch task follow-up --file <f.md>` lets a dispatched agent record deferred, out-of-scope work. `orch task handoff --file <h.md> [--task <task>…] [--kind <kind>] [--flags "<flags>" | --flags-file <path|->]` starts a peer: a plain agent without `--flags`, an orchestrator with them.
 
 ## worker: dispatch, report, clean up
 
 - `orch worker start <task> [--task-file <task.md>] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]` claims, provisions and starts a worker. A first dispatch re-pulls tracker work; a dead worker’s same claim can resume without re-pull. Workers use the agent’s default model.
-- `orch worker report --kind ready-local|pushed|pr-opened|blocked|done --head <sha> [--pr <url>] [--replaces <url>] --file <report.md>` writes evidence to the current assignment. Record command, exit status, checked SHA and saved log paths. Follow the standing worker contract, then yield.
-- `orch worker reap <task> --keep-agent` stops task resources without removing the agent or worktree. Use `--full <branch> [--keep-remote | --ported <checkout>]` only with a closed task and the required deletion proof. Never bypass refusal for a dirty checkout, moved ref, or mismatched remote.
+- `orch worker report --kind ready-local|pushed|pr-opened|blocked|done --head <sha> --file <report.md> [--pr <url>] [--replaces <url>]` writes evidence to the current assignment. Record command, exit status, checked SHA and saved log paths. Follow the standing worker contract, then yield.
+- `orch worker reap <task> --keep-agent` stops task resources without removing the agent or worktree. Use `--full <branch> [--keep-remote | --ported <checkout>]` only with a closed task and the required deletion proof. Add `--dry-run` to preview what would be stopped, deleted and kept. Never bypass refusal for a dirty checkout, moved ref, or mismatched remote.
 
 ## reviewer: verify the model and pin the range
 
 - `orch reviewer start --task <task> [--kind <kind>] [--not <family>] [--model <id>] [--visual]` pins a detached checkout. For a standalone review, use `--target <commit> --brief-file <brief.md> [--base <ref>]` instead of `--task`.
 - Pi starts without the brief and verifies its live model label. Use the default when outside the author family; otherwise the CLI stops it before briefing and retries with an eligible native model. `--model` explicitly selects a verified model. Copilot has no reliable model label and cannot review on this host.
 - `orch reviewer round <review> --target <commit>` asks the same reviewer to inspect the delta. After a rewrite or for a fresh full range, add `--repin [--base <ref>]`; remote-tracking base refs refresh without moving local branches.
-- `orch reviewer findings <review>` returns the notes verbatim or the pinned done report body, and marks the reviewer's done reports delivered (`acked`) when the review's orchestrator reads it; blocked and other reports keep manual handling. If marking fails it warns on stderr with the manual command. While the reviewer works it exits 6. Missing completion or unverified any-family models are refused. `orch reviewer close <review>` releases the reviewer and its checkout, not the worker’s.
+- `orch reviewer findings <review>` returns the notes verbatim or the pinned done report body, and marks the reviewer's done reports delivered (`acked`) when the review's orchestrator reads it (`--json` lists them under `acked`); blocked and other reports keep manual handling. If marking fails it warns on stderr with the manual `orch task ack` command. While the reviewer works it exits 6 (`error=pending`). Missing completion or unverified any-family models are refused. `orch reviewer close <review>` releases the reviewer and its checkout, not the worker’s.
 
 ## consult: get a second opinion without a bead
 
 Use a consult for an open question about a committed snapshot. Use `orch reviewer` for code and plan review with recorded findings.
 
 - `orch consult start --brief-file <path|-> [--not <family>] [--kind <kind>] [--model <id>] [--at <commit-ish>]` picks another family, pins a detached checkout (default: caller `HEAD`) and prints the consultant name, answer path and head. By default it excludes your family; pass `--not` if it cannot determine yours. Uncommitted changes are not visible. No session init or bead is needed.
-- `orch consult wait <name> [--timeout <duration>]` prints the answer path and exits 0 when answered; read the file. Exit 6 means still working; wait again. Exit 1 means no answer, a dialog, or a gone terminal; inspect with `orch agent <name> read`. Exit 3 from start or ask is uncertain; inspect before retrying.
+- `orch consult wait <name> [--timeout <duration>]` prints the answer path and exits 0 when answered; read the file. Exit 6 means still working; wait again. Exit 1 names a known cause in its code (`no_answer`, `dialog` or `gone`); inspect with `orch agent <name> read`. Exit 3 from start or ask is uncertain; inspect before retrying.
 - `orch consult ask <name> --file <path|->` asks a follow-up in the same idle, answered session and prints the next numbered answer path.
 - `orch consult list [--json]` recovers your consultant names, current status, pinned heads and latest answer paths after compaction.
 - `orch consult close <name>` stops the terminal and removes the checkout, keeping its answers. It is safe to repeat. `agent info`, `read`, `interrupt` and `stop` also accept `c-` names; use `consult ask` rather than `agent steer`.
@@ -52,8 +55,8 @@ Use a consult for an open question about a committed snapshot. Use `orch reviewe
 ## agent: inspect and steer
 
 - `orch agent models [kind]` lists installed kinds and model-family information. Pi’s default family is unknown until the TUI starts; the list omits ineligible providers. `orch agent <name> info` reports the current family, lifecycle, bead and checkout. Use `read [--lines <n>]` for the screen. `orch agent self info [--json]` reads your terminal name, address, kind, model, family and status without beads.
-- `orch agent <name> steer --file <instructions.md> [--new-context] [--ack <comment-id>]` records instructions and sends a pointer. It acknowledges a report only after delivery is confirmed. It can revive a finished resumable worker. For a finished Pi reviewer use `orch reviewer round` to verify its model before briefing it. A slash command is not a work instruction.
-- Use `compact [--file <keep.md>]`, `new`, or `handoff --file <handoff.md>` for context operations after the current turn and any background work stop. Use `orch reviewer round` instead of `new` or `handoff` for Pi reviewers. Copilot cannot review on this host. Use `interrupt` to stop a turn but keep the session; `stop` removes the terminal. `revive` returns the replacement address; do not reuse the old address. `model <id>` changes an idle supported agent’s model on request.
+- `orch agent <name> steer --file <instructions.md> [--new-context] [--ack <report-id>]` records instructions and sends a pointer. It acknowledges a report only after delivery is confirmed. It can revive a finished resumable worker. For a finished Pi reviewer use `orch reviewer round` to verify its model before briefing it. A slash command is not a work instruction. A terminal on a dialog refuses with `agent_blocked`; read it first.
+- Use `compact [--file <keep.md>]` or `new [--handoff-file <handoff.md>]` for context operations after the current turn and any background work stop; `--handoff-file` carries a handoff document into the fresh context. Use `orch reviewer round` instead of `new` for Pi reviewers. Copilot cannot review on this host. Use `interrupt` to stop a turn but keep the session; `stop` removes the terminal (an unproven stop is `uncertain`; inspect with `info`, never retry blindly). `revive` returns the replacement address; do not reuse the old address.
 
 ## pr: observe a pull request
 
@@ -62,7 +65,7 @@ Use a consult for an open question about a committed snapshot. Use `orch reviewe
 
 ## Exit codes and authority
 
-- Core: `0` success, `1` refused, `2` usage, `3` uncertain, `4` slot unavailable or quiet one-shot watch, `5` duplicate external reference, `6` review findings or consult answer pending, `7` program not installed, `13` claim or identity race. Inspect before retrying an uncertain effect.
+- Core: `0` success, `1` refused, `2` usage, `3` uncertain, `4` slot unavailable (`no_slot`) or quiet one-shot watch, `5` duplicate external reference (`duplicate_ref`), `6` review findings or consult answer pending (`pending`), `7` program not installed, `13` claim or identity race. Inspect before retrying an uncertain effect. A refusal without a specific code uses its exit class as the code (`refused`, `usage`, `uncertain`).
 - PR wait: `0` ready/merged (or matching watch exit), `1` blocked/closed/failed, `2` invalid input/error/duplicate watcher, `3` bot timeout, `4` waiting (single shot).
 - Worker/reviewer terminals can report, create a follow-up, or run read-only commands. `orch` never merges, posts remote comments, or publishes code; only guarded branch cleanup can delete remote refs.
 

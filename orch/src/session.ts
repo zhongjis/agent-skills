@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { isBeadId, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
-import { CommandError, sha256, stateDir, executable, run, withLocks, hostTerminal, requireOrchestrator, usage } from './exec.ts';
+import { CommandError, sha256, stateDir, executable, run, withLocks, requireOrchestrator, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
@@ -11,7 +11,7 @@ import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { encode, effectiveStatus, maybeTerminal } from './activity.ts';
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent } from './events.ts';
 import { watch } from './watch.ts';
-import { readTextFlag, stringFlag, textFlags } from './flags.ts';
+import { emit, jsonFlag, readTextFlag, stringFlag, textFlags, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -64,36 +64,55 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
   return rm(activePath(terminal), { force: true });
 }
 
-const executableHelpers = ['ORCH_REVIEW_DIFF'] as const;
-const readableHelpers = ['ORCH_WORKER_SKILL'] as const;
-const initUsage = 'usage: orch session init <slug> (--mode <flags> | --scoped) [--from <handoff>]';
+const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'] as const;
+const initUsage = '<slug> (--mode <flags> | --mode-file <path|-> | --scoped) [--from <handoff>] [--json]';
 
-async function doctor(): Promise<void> {
-  for (const tool of ['bd', 'hc']) {
-    if (!executable(tool)) throw new CommandError(`${tool} not found on PATH`);
-  }
-  const version = (await bd(['--version'])).trim();
-  const [, major = '0', minor = '0', patch = '0', prerelease] = /^bd version (\d+)\.(\d+)\.(\d+)(-[\w.-]+)?\b/.exec(version) ?? [];
-  if (+major < 1 || (+major === 1 && (+minor < 3 || (+minor === 3 && (+patch < 4 || (+patch === 4 && prerelease)))))) {
-    throw new CommandError(`bd >= 1.3.4 required; found ${version || 'unknown version'}`);
-  }
-  for (const key of [...executableHelpers, ...readableHelpers, 'ORCH_MODE_SKILL_DIR']) {
-    const path = process.env[key];
-    if (!path) throw new CommandError(`${key} is not configured`);
+type JsonFlags = { readonly json: boolean };
+
+async function doctor({ json }: JsonFlags): Promise<void> {
+  const hasBd = executable('bd');
+  const hasHc = executable('hc');
+  let rawVersion = '';
+  let versionError: string | undefined;
+  if (hasBd) {
     try {
-      const modeSkill = key === 'ORCH_MODE_SKILL_DIR';
-      const file = await stat(path);
-      if (modeSkill ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${key} has an invalid path: ${path}`);
-      await access(modeSkill ? join(path, 'SKILL.md') : path, executableHelpers.some((name) => name === key) ? constants.X_OK : constants.R_OK);
+      rawVersion = (await bd(['--version'])).trim();
     } catch (error) {
-      if (error instanceof Error) throw new CommandError(`${key}: ${error.message}`);
-      throw error;
+      if (!(error instanceof CommandError)) throw error;
+      versionError = error.message;
+    }
+    const [, major = '0', minor = '0', patch = '0', prerelease] = /^bd version (\d+)\.(\d+)\.(\d+)(-[\w.-]+)?\b/.exec(rawVersion) ?? [];
+    if (+major < 1 || (+major === 1 && (+minor < 3 || (+minor === 3 && (+patch < 4 || (+patch === 4 && prerelease)))))) {
+      versionError ??= `bd >= 1.3.4 required; found ${rawVersion || 'unknown version'}`;
     }
   }
-  console.log(`orch session doctor: ${version}; hc and helper paths available`);
+  const bdMessage = hasBd ? versionError : 'bd not found on PATH';
+  const hcMessage = hasHc ? undefined : 'hc not found on PATH';
+  const helpers = await Promise.all(helperPaths.map(async (name) => {
+    const path = process.env[name] || null;
+    if (!path) return { name, path, ok: false, message: `${name} is not configured` };
+    try {
+      const modeSkill = name === 'ORCH_MODE_SKILL_DIR';
+      const file = await stat(path);
+      if (modeSkill ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`);
+      await access(modeSkill ? join(path, 'SKILL.md') : path, name === 'ORCH_REVIEW_DIFF' ? constants.X_OK : constants.R_OK);
+      return { name, path, ok: true };
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return { name, path, ok: false, message: `${name}: ${error.message}` };
+    }
+  }));
+  const checks = [
+    { name: 'bd', version: /^bd version (\S+)/.exec(rawVersion)?.[1] ?? null, ok: bdMessage === undefined, ...(bdMessage ? { message: bdMessage } : {}) },
+    { name: 'hc', ok: hasHc, ...(hcMessage ? { message: hcMessage } : {}) },
+    ...helpers,
+  ];
+  const failure = (hasBd ? hcMessage ?? versionError : bdMessage) ?? helpers.find((check) => !check.ok)?.message;
+  emit(json, { ok: failure === undefined, checks }, failure === undefined ? `orch session doctor: ${rawVersion}; hc and helper paths available` : undefined);
+  if (failure !== undefined) throw new CommandError(failure, 1, '', { error: 'doctor_failed' });
 }
 
-type InitFlags = {
+type InitFlags = JsonFlags & {
   readonly scoped: boolean;
   readonly mode?: string;
   readonly modeFile?: string;
@@ -105,8 +124,9 @@ async function initOptions(flags: InitFlags, slug: string) {
   if (rawMode !== undefined && modeFile !== undefined) usage('give --mode or --mode-file, not both');
   if (modeFile === '') usage('--mode-file requires a path');
   if (!scoped && rawMode === undefined && modeFile === undefined) usage('orch session init <slug> (--mode <flags> | --scoped)');
-  if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from))) usage(initUsage);
-  if (scoped && (rawMode !== undefined || modeFile !== undefined)) usage(initUsage);
+  if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from)) || (scoped && (rawMode !== undefined || modeFile !== undefined))) {
+    usage(`usage: orch session init ${initUsage}`);
+  }
   const mode = (await readTextFlag('mode', rawMode, modeFile))?.trim() || 'none';
   const words = mode.split(/\s+/);
   if (words.includes('--off')) throw new CommandError('Use orch session off to end orchestration');
@@ -225,7 +245,8 @@ async function init(flags: InitFlags, slug: string): Promise<void> {
     const [existing] = await activeEpics(terminal);
     if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before init; retry');
     if (options.scoped && existing && !existsSync(offFence(terminal)) && isActiveMode(latestMode(await comments(existing.id)))) {
-      console.log(`epic=${shellWord(existing.id)}\nexport ORCH_EPIC=${shellWord(existing.id)}`);
+      emit(flags.json, { epic: existing.id, scoped: true, reused: true, env: { ORCH_EPIC: existing.id } },
+        `epic=${shellWord(existing.id)}\nexport ORCH_EPIC=${shellWord(existing.id)}`);
       return;
     }
     const modeFlags = options.mode.split(/\s+/);
@@ -255,7 +276,9 @@ async function init(flags: InitFlags, slug: string): Promise<void> {
     await setContextLabel(terminal, 'orch:orchestrator', signal);
     await markPane(terminal, options.slug);
     signal.throwIfAborted();
-    console.log(`epic=${shellWord(epic)}\nexport ORCH_EPIC=${shellWord(epic)}\n${options.max === 'none' ? 'unset ORCH_MAX' : `export ORCH_MAX=${options.max}`}`);
+    const max = options.max === 'none' ? null : options.max;
+    emit(flags.json, { epic, scoped: options.scoped, reused: existing !== undefined, env: { ORCH_EPIC: epic, ORCH_MAX: max } },
+      `epic=${shellWord(epic)}\nexport ORCH_EPIC=${shellWord(epic)}\n${max === null ? 'unset ORCH_MAX' : `export ORCH_MAX=${max}`}`);
   });
 }
 
@@ -296,7 +319,7 @@ export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: Bea
   await rm(offFence(terminal), { force: true });
 }
 
-async function off(): Promise<void> {
+async function off({ json }: JsonFlags): Promise<void> {
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   const known = await activeEpics(terminal).catch((error: unknown) => {
@@ -315,20 +338,23 @@ async function off(): Promise<void> {
     if (epic && epic.id !== pinned?.id) throw new CommandError('session epic changed before off; retry');
     await clearSession(terminal, signal);
     await pingBeads();
+    let openChildren = 0;
     if (epic) {
       await addComment(epic.id, actor, 'event=mode flags=--off max=none');
-      if ((await children(epic.id)).every((child) => child.status === 'closed')) await close(epic.id, { actor });
+      openChildren = (await children(epic.id)).filter((child) => child.status !== 'closed').length;
+      if (openChildren === 0) await close(epic.id, { actor });
     }
     const closed = await beads(['list', '--type', 'epic', ...metadataField('session', terminal), '--status', 'closed', '--limit', '0', '--brief', '--json']);
     await closeHandoffs(closed.map(({ id }) => id));
     signal.throwIfAborted();
     await rm(offFence(terminal), { force: true });
     signal.throwIfAborted();
-    console.log('unset ORCH_EPIC\nunset ORCH_MAX');
+    emit(json, { epic: epic?.id ?? null, closed: epic !== undefined && openChildren === 0, open_children: openChildren,
+      unset: ['ORCH_EPIC', 'ORCH_MAX'] }, 'unset ORCH_EPIC\nunset ORCH_MAX');
   });
 }
 
-const statusUsage = 'usage: orch session status [<epic>] [--live | --summary | --ready] | orch session status --all-sessions';
+const statusUsage = '[<epic>] [--live | --summary | --all-sessions] [--json]';
 const eventPattern = /^event=[a-z-]+( |$)/;
 const skillsDir = resolve(import.meta.dirname, '../../skills/productivity');
 
@@ -361,12 +387,23 @@ async function terminalState(address: TerminalId): Promise<string> {
   return bg > 0 ? `working (bg=${bg})` : status || term.state;
 }
 
-async function* table(epic: BeadId, live: boolean, options: { readonly history?: readonly BeadComment[]; readonly attention?: boolean } = {}): AsyncGenerator<string> {
+const attentionText = {
+  agent_idle_no_report: 'agent idle with no report',
+  agent_gone_no_report: 'agent unavailable with no report',
+  merged_unsettled: 'merged but unsettled',
+  report_waiting: 'report waiting',
+  open_question: 'open question',
+  blocked: 'blocked',
+  uncertain_effect: 'uncertain effect',
+} as const;
+
+type Attention = { readonly task: BeadId; readonly reason: keyof typeof attentionText; readonly comment: string | null };
+
+async function statusView(epic: BeadId, live: boolean, options: { readonly history?: readonly BeadComment[]; readonly attention?: boolean }) {
   const tasks = (await children(epic)).toSorted(byCreation);
   const notes = (options.history ?? await comments(epic)).filter(({ text }) => /^event=note( |$)/.test(text)).length;
-  yield `| Task | Worker | Event | Result | Evidence | Since |${live ? ' Live |' : ''}\n`;
-  yield `| --- | --- | --- | --- | --- | --- |${live ? ' --- |' : ''}\n`;
-  const attention: string[] = [];
+  const attention: Attention[] = [];
+  const rows = [];
   const targets = options.attention ? (await Promise.all(tasks.map(({ id }) => children(id)))).flat() : [];
   const all = [...tasks, ...targets];
   const histories = await Promise.all(all.map((task) => comments(task.id)));
@@ -386,31 +423,52 @@ async function* table(epic: BeadId, live: boolean, options: { readonly history?:
       break;
     }
     const line = firstLine(latest?.text ?? '');
-    const evidence = [line.replace(/^event=[^ ]+ ?/, ''), ...task.evidence];
-    const cells = [task.key ?? task.id, (worker ?? '') + (terminal ? ` (${terminal})` : ''),
-      /(?:^| )event=([^ ]+)/.exec(line)?.[1] ?? '', task.status,
-      evidence.filter(Boolean).join(' '), latest?.created_at ?? task.created_at];
+    const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,
+      terminal: terminal ?? null, pr: field(task.metadata, 'pr_url') || null,
+      latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
     const activity = live && terminal ? await terminalState(terminal) : '';
     if (options.attention && task.status !== 'closed') {
-      const parsed = events.map(parseEvent).filter((event) => event !== undefined);
+      const parsed = events.flatMap((comment) => {
+        const event = parseEvent(comment);
+        return event ? [{ ...event, comment: comment.id }] : [];
+      });
       const dispatch = parsed.findLast((event) => event.name === 'dispatched');
       const last = parsed.at(-1);
+      const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });
       if (activity && !parsed.some((event) => event.name === 'report')) {
-        if (activity === 'idle' || activity === 'done') attention.push(`${task.id}: agent idle with no report`);
-        if (activity === 'gone') attention.push(`${task.id}: agent unavailable with no report`);
+        if (activity === 'idle' || activity === 'done') flag('agent_idle_no_report');
+        if (activity === 'gone') flag('agent_gone_no_report');
       }
-      if (parsed.findLastIndex(({ name }) => name === 'merged') > parsed.findLastIndex(({ name }) => name === 'settled')) attention.push(`${task.id}: merged but unsettled`);
-      if (last?.name === 'report') attention.push(`${task.id}: report waiting`);
-      if (task.blockedReason === 'needs-user') attention.push(`${task.id}: open question`);
-      else if (task.status === 'blocked' || task.blockedReason) attention.push(`${task.id}: blocked`);
-      if (last?.fields.get('result') === 'uncertain' || dispatch && dispatch.fields.get('result') !== 'working') attention.push(`${task.id}: uncertain effect`);
+      if (parsed.findLastIndex(({ name }) => name === 'merged') > parsed.findLastIndex(({ name }) => name === 'settled')) flag('merged_unsettled');
+      if (last?.name === 'report') flag('report_waiting', last.comment);
+      if (task.blockedReason === 'needs-user') flag('open_question');
+      else if (task.status === 'blocked' || task.blockedReason) flag('blocked');
+      if (last?.fields.get('result') === 'uncertain' || dispatch && dispatch.fields.get('result') !== 'working') flag('uncertain_effect');
     }
-    if (index >= tasks.length) continue;
-    if (live) cells.push(activity);
-    yield `| ${cells.map((cell) => cell.replace(/[\r\n\t]/g, ' ').replaceAll('|', '&#124;')).join(' | ')} |\n`;
+    if (index < tasks.length) rows.push({ task: { ...row, ...(live ? { live: activity } : {}) }, evidence: task.evidence });
   }
-  yield `\n${notes} notes (all).\n`;
-  if (attention.length) yield `\nNeeds attention:\n${attention.map((line) => `- ${line}`).join('\n')}\n`;
+  return { epic, rows, notes, attention, live };
+}
+
+type StatusView = Awaited<ReturnType<typeof statusView>>;
+
+function renderStatus({ rows, notes, attention, live }: StatusView): string {
+  let text = `| Task | Worker | Event | Result | Evidence | Since |${live ? ' Live |' : ''}\n`
+    + `| --- | --- | --- | --- | --- | --- |${live ? ' --- |' : ''}\n`;
+  for (const { task, evidence } of rows) {
+    const latest = task.latest ?? '';
+    const cells = [task.key ?? task.id, (task.agent ?? '') + (task.terminal ? ` (${task.terminal})` : ''),
+      latest.split(' ', 1)[0] ?? '', task.status, [latest.replace(/^[^ ]+ ?/, ''), ...evidence].filter(Boolean).join(' '), task.since];
+    if (task.live !== undefined) cells.push(task.live);
+    text += `| ${cells.map((cell) => cell.replace(/[\r\n\t]/g, ' ').replaceAll('|', '&#124;')).join(' | ')} |\n`;
+  }
+  text += `\n${notes} notes (all).\n`;
+  if (attention.length) text += `\nNeeds attention:\n${attention.map(({ task, reason }) => `- ${task}: ${attentionText[reason]}`).join('\n')}\n`;
+  return text;
+}
+
+function statusJson({ epic, rows, notes, attention }: StatusView) {
+  return { epic, tasks: rows.map(({ task }) => task), notes, attention };
 }
 
 function summaryEvents(history: readonly BeadComment[]) {
@@ -422,7 +480,7 @@ function summaryEvents(history: readonly BeadComment[]) {
   }).toSorted((a, b) => compareText(a.stamp, b.stamp) || byCommentId(a.id, b.id));
 }
 
-async function summary(epic: BeadId): Promise<string> {
+async function summary(epic: BeadId) {
   const tasks = (await children(epic)).toSorted(byCreation);
   const epicEvents = summaryEvents(await comments(epic));
   const taskEvents: ReturnType<typeof summaryEvents> = [];
@@ -461,46 +519,46 @@ async function summary(epic: BeadId): Promise<string> {
   const hours = Math.floor(duration / 3_600);
   const minutes = String(Math.floor((duration % 3_600) / 60)).padStart(2, '0');
   const count = (result: string) => results.filter((value) => value === result).length;
-  return [
-    `${results.length} tasks`, `${hours}h${minutes}m`,
-    ...['succeeded', 'failed', 'blocked'].map((result) => `${count(result)} ${result}`),
-    ...['abandoned', 'uncertain', 'unsettled'].filter((result) => count(result) > 0)
-      .map((result) => `${count(result)} ${result}`),
-    `PRs merged ${merged.size}${agreed === undefined ? ' (no agreed count)' : ` of ${agreed} agreed`}`,
-    ...(max === undefined || max === 'none' ? [] : [`max ${max} working`]),
-  ].join(', ');
+  return { epic, tasks: results.length, duration: `${hours}h${minutes}m`,
+    succeeded: count('succeeded'), failed: count('failed'), blocked: count('blocked'),
+    abandoned: count('abandoned'), uncertain: count('uncertain'), unsettled: count('unsettled'),
+    prs_merged: merged.size, prs_agreed: agreed === undefined ? null : Number(agreed), max: max === 'none' ? null : max ?? null,
+    agreedText: agreed };
 }
 
 function latestMode(history: readonly BeadComment[]): string | undefined {
   return summaryEvents(history).findLast(({ name }) => name === 'mode')?.line;
 }
 
-async function ready(epic: BeadId): Promise<void> {
+export async function readyTasks(epic: BeadId) {
+  await show(epic, 'exists');
+  const ready: { readonly id: BeadId; readonly key: string | null; readonly title: string }[] = [];
   const list = (parent: BeadId) => readBeads(['list', '--parent', parent, '--all', '--limit', '0']);
   const rows = await list(epic);
   const tasks = rows.map((bead) => ({ bead, batch: undefined }));
   const candidates = [...tasks, ...(await Promise.all(rows.filter((batch) => isBatchOf(batch, epic)).map(async (batch) =>
     (await list(batch.id)).map((bead) => ({ bead, batch }))))).flat()];
   for (const task of candidates.toSorted((a, b) => compareText(a.bead.created_at, b.bead.created_at) || compareText(a.bead.id, b.bead.id))) {
-    if (await isFirstDispatchReady(task.bead, epic, task.batch)) process.stdout.write(`${task.bead.id}\n`);
+    const { id, key, title } = task.bead;
+    if (await isFirstDispatchReady(task.bead, epic, task.batch)) ready.push({ id, key: key ?? null, title });
   }
+  return ready;
 }
 
-const statusModes = ['--live', '--summary', '--ready', '--all-sessions'] as const;
+const statusModes = ['--live', '--summary', '--all-sessions'] as const;
 type StatusMode = typeof statusModes[number];
 
-export async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undefined): Promise<void> {
+async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undefined, json: boolean): Promise<void> {
   if (mode === '--all-sessions') {
-    let shown = false;
+    const views: StatusView[] = [];
     for (const epic of (await activeEpics()).toSorted(byCreation)) {
       if (!epic.session || existsSync(offFence(epic.session))) continue;
       const history = await comments(epic.id);
       if (!isActiveMode(latestMode(history))) continue;
-      process.stdout.write(`${shown ? '\n' : ''}Epic: ${epic.id}\n`);
-      for await (const chunk of table(epic.id, false, { history, attention: true })) process.stdout.write(chunk);
-      shown = true;
+      views.push(await statusView(epic.id, false, { history, attention: true }));
     }
-    if (!shown) process.stdout.write('No active sessions.\n');
+    emit(json, json ? views.map(statusJson) : undefined,
+      json ? undefined : views.length ? views.map((view) => `Epic: ${view.epic}\n${renderStatus(view)}`).join('\n') : 'No active sessions.\n');
     return;
   }
   const epic = await sessionEpic(explicit);
@@ -508,21 +566,28 @@ export async function showStatus(mode: StatusMode | undefined, explicit: BeadId 
     throw new CommandError(process.env['HC_TERMINAL_ID'] ? 'no session epic' : 'no session epic: set ORCH_EPIC or HC_TERMINAL_ID');
   }
   await show(epic, 'exists');
-  if (mode === '--summary') process.stdout.write(`${await summary(epic)}\n`);
-  else if (mode === '--ready') await ready(epic);
-  else for await (const chunk of table(epic, mode === '--live', { attention: true })) process.stdout.write(chunk);
+  if (mode === '--summary') {
+    const { agreedText, ...data } = await summary(epic);
+    emit(json, data, [
+      `${data.tasks} tasks`, data.duration,
+      ...(['succeeded', 'failed', 'blocked'] as const).map((result) => `${data[result]} ${result}`),
+      ...(['abandoned', 'uncertain', 'unsettled'] as const).filter((result) => data[result] > 0).map((result) => `${data[result]} ${result}`),
+      `PRs merged ${data.prs_merged}${agreedText === undefined ? ' (no agreed count)' : ` of ${agreedText} agreed`}`,
+      ...(data.max === null ? [] : [`max ${data.max} working`]),
+    ].join(', '));
+  } else {
+    const view = await statusView(epic, mode === '--live', { attention: true });
+    emit(json, json ? statusJson(view) : undefined, json ? undefined : renderStatus(view));
+  }
 }
 
 async function contextTable(epic: BeadId, history: readonly BeadComment[]): Promise<string> {
-  let view = '';
   try {
-    for await (const chunk of table(epic, true, { history })) view += chunk;
+    return renderStatus(await statusView(epic, true, { history }));
   } catch (error) {
     if (!(error instanceof CommandError || error instanceof SyntaxError)) throw error;
-    view = '';
-    for await (const chunk of table(epic, false, { history })) view += chunk;
+    return renderStatus(await statusView(epic, false, { history }));
   }
-  return view;
 }
 
 function renderContext(epic: BeadId, line: string, view?: { readonly scoped: boolean; readonly table: string; readonly reviews: readonly Bead[] }): string {
@@ -647,31 +712,32 @@ export const routes = buildRouteMap({
           mode: { ...modeText.inline, placeholder: 'flags' },
           modeFile: modeText.file,
           from: stringFlag('Link an active handoff task.', 'handoff'),
+          json: jsonFlag,
         },
       },
-      docs: { brief: 'Activate an orchestration session.' },
+      docs: { brief: 'Activate an orchestration session.', ...usageLine(initUsage) },
     }),
-    off: buildCommand({ func: off, parameters: {}, docs: { brief: 'End the active orchestration session.' } }),
-    status: buildCommand<{
-      readonly live: boolean; readonly summary: boolean; readonly ready: boolean; readonly allSessions: boolean;
+    off: buildCommand({ func: off, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'End the active orchestration session.', ...usageLine('[--json]') } }),
+    status: buildCommand<JsonFlags & {
+      readonly live: boolean; readonly summary: boolean; readonly allSessions: boolean;
     }, readonly [string?]>({
-      async func({ live, summary, ready, allSessions }, epic) {
-        const enabled = { '--live': live, '--summary': summary, '--ready': ready, '--all-sessions': allSessions };
+      async func({ live, summary, allSessions, json }, epic) {
+        const enabled = { '--live': live, '--summary': summary, '--all-sessions': allSessions };
         const modes = statusModes.filter(mode => enabled[mode]);
         const [mode] = modes;
-        if (modes.length > 1 || (epic !== undefined && (!isBeadId(epic) || mode === '--all-sessions'))) usage(statusUsage);
-        await showStatus(mode, epic);
+        if (modes.length > 1 || (epic !== undefined && (!isBeadId(epic) || mode === '--all-sessions'))) usage(`usage: orch session status ${statusUsage}`);
+        await showStatus(mode, epic, json);
       },
       parameters: {
         positional: { kind: 'tuple', parameters: [{ placeholder: 'epic', brief: 'Epic to inspect instead of the active one.', parse: String, optional: true }] },
         flags: {
           live: { kind: 'boolean', default: false, brief: 'Include live terminal state.' },
           summary: { kind: 'boolean', default: false, brief: 'Summarize progress and outcomes.' },
-          ready: { kind: 'boolean', default: false, brief: 'List dispatchable tasks.' },
+          json: jsonFlag,
           allSessions: { kind: 'boolean', default: false, brief: 'Show all active sessions; do not specify an epic.' },
         },
       },
-      docs: { brief: 'Inspect session progress and attention items.' },
+      docs: { brief: 'Inspect session progress and attention items.', ...usageLine(statusUsage) },
     }),
     watch: buildCommand({
       func: watch,
@@ -682,15 +748,16 @@ export const routes = buildRouteMap({
           timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'duration'),
           after: { kind: 'parsed', variadic: true, default: [], placeholder: 'comment-id', parse: String, brief: 'Defer this report comment for this invocation.' },
           once: { kind: 'boolean', default: false, brief: 'Check once without waiting.' },
+          json: jsonFlag,
         },
       },
-      docs: { brief: 'Wait for session, terminal or bead activity.' },
+      docs: { brief: 'Wait for session, terminal or bead activity.', ...usageLine('[--terminal <name>]… [--bead <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
     }),
     context: buildCommand({
       func: context,
       parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'orchestrator|worker', brief: 'Role whose context to restore.', parse: String }] } },
-      docs: { brief: 'Restore context for an orchestrator or worker.' },
+      docs: { brief: 'Restore context for an orchestrator or worker.', ...usageLine('<orchestrator|worker>') },
     }),
-    doctor: buildCommand({ func: doctor, parameters: {}, docs: { brief: 'Check required tools and helper paths.' } }),
+    doctor: buildCommand({ func: doctor, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'Check required tools and helper paths.', ...usageLine('[--json]') } }),
   },
 });

@@ -57,7 +57,7 @@ test('reviewer launch exit 127 removes the dead terminal and releases the failed
   const ctx = testContext();
   const f = setup(ctx);
   const out = await f.run(['reviewer', 'start', '--task', f.task], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
-  assert.equal(out.stderr.trim(), 'not_installed: codex (r-codex-topic-1)');
+  assert.equal(out.stderr.trim(), 'error=not_installed message="codex (r-codex-topic-1)"');
   assert.deepEqual(f.state().map(({ address }) => address), [caller, f.worker.address]);
   const [failed] = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-codex-topic-1', '--json']));
   assert.equal(failed?.status, 'closed');
@@ -208,6 +208,14 @@ async function secondRound(f: ReturnType<typeof setup>, rewrite: boolean, status
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
   return { first, head, result: await f.run(['reviewer', 'round', first.review, '--target', head], f.env, status) };
 }
+
+test('reviewer round requires a target and accepts a base only when repinning', async () => {
+  const f = setup(testContext());
+  const args = ['reviewer', 'round', 'decision-999'];
+  assert.match((await f.run(args, {}, 2)).stderr, /target/);
+  assert.match((await f.run([...args, '--target', 'HEAD', '--base', 'main'], {}, 2)).stderr,
+    /error=usage message="--base requires --repin"/);
+});
 
 test('reviewer round refuses a target that does not descend from the reviewed head', async () => {
   const ctx = testContext();
@@ -364,9 +372,13 @@ test('the last scoped review closes its epic and clears the orchestration contex
   const one = JSON.parse((await f.startReview()).stdout), two = JSON.parse((await f.startReview()).stdout);
   assert.equal(f.show(one.review).metadata.scoped_epic, f.epic);
   assert.equal(f.show(two.review).parent, undefined);
-  await f.run(['reviewer', 'close', one.review]);
+  assert.deepEqual(JSON.parse((await f.run(['reviewer', 'close', one.review, '--json'])).stdout), {
+    review: one.review, stopped: ['browser', 'reviewer', 'worktree'], scoped_epic_closed: false,
+  });
   assert.equal(f.show(f.epic).status, 'open');
-  await f.run(['reviewer', 'close', two.review]);
+  assert.deepEqual(JSON.parse((await f.run(['reviewer', 'close', two.review, '--json'])).stdout), {
+    review: two.review, stopped: ['browser', 'reviewer', 'worktree'], scoped_epic_closed: true,
+  });
   assert.equal(f.show(f.epic).status, 'closed');
   assert.equal(f.state().find(({ address }) => address === caller)?.labels['orch-context'], '');
 });
@@ -391,10 +403,14 @@ test('reviewer findings require the assigned actor\'s done report at the round h
   const out = JSON.parse((await f.start()).stdout);
   const notes = '## Findings\n- the cache key ignores locale';
   f.bd(['update', out.review, '--notes', notes]);
-  assert.equal((await f.run(['reviewer', 'findings', out.review], {}, 6)).stderr.trim(), `pending: ${out.name} has not reported at ${out.head} on ${out.review}`);
+  const message = `${out.name} has not reported at ${out.head} on ${out.review}`;
+  const next = `orch session watch --bead ${out.review}`;
+  assert.equal((await f.run(['reviewer', 'findings', out.review], {}, 6)).stderr.trim(), `error=pending message="${message}" next="${next}"`);
   f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head}`, '--actor', 'w-topic']);
   f.bd(['comments', 'add', out.review, 'event=report kind=done head=abcdef1', '--actor', out.name]);
-  assert.match((await f.run(['reviewer', 'findings', out.review], {}, 6)).stderr, /^pending:/);
+  assert.deepEqual(JSON.parse((await f.run(['reviewer', 'findings', out.review, '--json'], {}, 6)).stderr), {
+    error: { code: 'pending', exit: 6, message, next, retry: true },
+  });
   f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head.slice(0, 12)}`, '--actor', out.name]);
   assert.equal((await f.run(['reviewer', 'findings', out.review])).stdout, notes);
 });
@@ -409,8 +425,10 @@ test('reviewer findings mark the done report delivered for the owning orchestrat
   const reports = f.history(out.review).filter((c) => c.text.startsWith('event=report'));
   f.bd(['comments', 'add', out.review, `event=report kind=blocked head=${out.head}`, '--actor', out.name]);
   const blocked = f.history(out.review).findLast((c) => c.text.includes('kind=blocked'));
-  await f.run(['reviewer', 'findings', out.review]);
-  await f.run(['reviewer', 'findings', out.review]);
+  const findings = ['reviewer', 'findings', out.review, '--json'];
+  const expected = { review: out.review, head: out.head, findings: '## Findings\n- one' };
+  assert.deepEqual(JSON.parse((await f.run(findings)).stdout), { ...expected, acked: reports.map(report => report.id) });
+  assert.deepEqual(JSON.parse((await f.run(findings)).stdout), { ...expected, acked: [] });
   for (const report of reports) {
     const acks = f.history(out.review).filter((c) => c.text === `event=acked report=${report.id}`);
     assert.equal(acks.length, 1);
@@ -426,7 +444,7 @@ test('reviewer findings refuse a finished reviewer with no done report', async (
   const launched = f.state().find(({ address }) => address === out.address);
   assert.ok(launched);
   f.save(f.worker, { ...launched, state: 'finished' });
-  assert.match((await f.run(['reviewer', 'findings', out.review], {}, 1)).stderr, /^review_incomplete:/);
+  assert.match((await f.run(['reviewer', 'findings', out.review], {}, 1)).stderr, /^error=review_incomplete message=".*cannot report/);
 });
 
 test('reviewer close removes only its terminal and detached checkout, never the worker checkout or branch', async () => {
@@ -473,7 +491,7 @@ test('reviewer findings refuse when both notes and the done report body are empt
   const out = JSON.parse((await f.start()).stdout);
   reportDone(f, out);
   const result = await f.run(['reviewer', 'findings', out.review], {}, 1);
-  assert.match(result.stderr, /^review_incomplete:/);
+  assert.match(result.stderr, /^error=review_incomplete message="no findings recorded/);
   assert.equal(result.stdout, '');
 });
 
@@ -488,9 +506,9 @@ test('reviewer findings require positive verification on each any-family review 
     f.bd(['update', review, '--claim', '--actor', name, '--notes', 'Verified review notes.']);
     reportDone(f, { review, name, head });
     const args = ['reviewer', 'findings', review];
-    assert.match((await f.run(args, {}, 1)).stderr, /^model_unverified:/);
+    assert.match((await f.run(args, {}, 1)).stderr, /^error=model_unverified message=/);
     f.bd(['update', review, '--set-metadata', 'model_verified=false']);
-    assert.match((await f.run(args, {}, 1)).stderr, /^model_unverified:/);
+    assert.match((await f.run(args, {}, 1)).stderr, /^error=model_unverified message=/);
     f.bd(['update', review, '--set-metadata', 'model_verified=true']);
     assert.equal((await f.run(args)).stdout, 'Verified review notes.');
   }

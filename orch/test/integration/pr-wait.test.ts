@@ -363,8 +363,15 @@ test('invalid flag combinations are rejected before tools run; task waits resolv
   const url2 = 'https://github.com/o/r/pull/2';
   const report = (id: string, author: string, text: string) => ({ id, author, text, created_at: '2026-01-01T00:00:00Z' });
   f.put(ready);
-  for (const args of [['--once'], ['--json'], [...once, '--until', 'ready'], [...once, '--interval', '5']]) {
-    assert.equal((await f.run('orch', [prUrl, ...args])).status, 2);
+  for (const [args, message] of [
+    [['--once'], '--once and --json must be used together'],
+    [['--json'], '--once and --json must be used together'],
+    [[...once, '--until', 'ready'], '--until and --interval apply only to watch mode'],
+    [[...once, '--interval', '5'], '--until and --interval apply only to watch mode'],
+  ] as const) {
+    const out = await f.run('orch', [prUrl, ...args]);
+    assert.equal(out.status, 2);
+    assert.equal(out.stderr.trim(), message);
   }
   assert.equal(existsSync(f.calls), false);
   const forged = report('1', 'w-outsider', `event=report pr=${url2}`);

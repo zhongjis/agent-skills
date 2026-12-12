@@ -4,6 +4,7 @@ import timers from 'node:timers/promises';
 import { activeEpics, addComment, beads, comments, isBeadId, object, show } from './bd.ts';
 import type { BeadId } from './bd.ts';
 import { CommandError, executable, home, run, exit, uncertain, usage } from './exec.ts';
+import type { ErrorInfo } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
@@ -22,7 +23,7 @@ export type { Terminal };
 export { familyOfModel, isFamily, isKind };
 export type { Family, Kind };
 
-export function refused(message: string): never { throw new CommandError(message, exit.refused); }
+export function refused(message: string, info?: ErrorInfo): never { throw new CommandError(message, exit.refused, '', info); }
 
 export function agentName(value: unknown): string {
   return typeof value === 'string' && /^[wr]-[a-z0-9][a-z0-9_-]{0,29}$/.test(value) ? value
@@ -96,7 +97,7 @@ export async function slot(owner: TerminalId, name?: string, options?: { readonl
   const agents = listed.filter((t) => t.state === 'live' && /^[wrc]-/.test(t.name));
   const held = new Set((await Promise.all(agents.map(async (t) => ({ t, ...await effectiveStatus(t) })))).filter((a) => a.status === 'working').map((a) => a.t.name));
   if (held.size >= Number(max) && !(name && held.has(name))) {
-    throw new CommandError(`no free slot: ${held.size} of max ${max} working: ${[...held].join(' ')}`, exit.noSlot);
+    throw new CommandError(`${held.size} of max ${max} working: ${[...held].join(' ')}`, exit.noSlot, '', { error: 'no_slot', next: 'orch session watch' });
   }
 }
 

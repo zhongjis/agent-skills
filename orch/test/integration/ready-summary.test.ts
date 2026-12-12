@@ -33,6 +33,51 @@ test('status resolves explicit, environment and terminal epics and shows authori
   assert.match(live.stdout, /^\| delta \|.*\|  \|$/m);
 });
 
+for (const mode of ['default', 'live', 'all-sessions']) test(`status JSON renders the ${mode} view`, async () => {
+  const epic = bead('json-session', { issue_type: 'epic', metadata: { session: terminal } });
+  const pr = 'https://github.com/fixture/repo/pull/42';
+  const reported = bead('reported', { parent: epic.id, status: 'in_progress', metadata: { key: 'submitted', pr_url: pr } });
+  const silent = bead('silent', { parent: epic.id });
+  const waiting = comment('9', 'event=report kind=ready-local\n\nlong body', '2026-01-01T00:01:00Z');
+  const dispatch = comment('7', 'event=dispatched agent=w-task terminal=t-gone result=working');
+  const f = sessionFixture(testContext(), { beads: [epic, reported, silent], comments: {
+    [epic.id]: [comment('1', 'event=mode flags=--watch max=none'), comment('2', 'event=note detail=example')],
+    [reported.id]: [dispatch, waiting], [silent.id]: [dispatch],
+  } });
+  const out = await f.run(['session', 'status', ...(mode === 'default' ? [] : [`--${mode}`]), '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  const live = mode === 'live' ? { live: 'gone' } : {};
+  const expected = { epic: epic.id, notes: 1, tasks: [
+    { id: reported.id, key: 'submitted', status: 'in_progress', agent: 'w-task', terminal: 't-gone', pr,
+      latest: 'report kind=ready-local', since: waiting.created_at, ...live },
+    { id: silent.id, key: null, status: 'open', agent: 'w-task', terminal: 't-gone', pr: null,
+      latest: 'dispatched agent=w-task terminal=t-gone result=working', since: dispatch.created_at, ...live },
+  ], attention: [
+    { task: reported.id, reason: 'report_waiting', comment: waiting.id },
+    ...(mode === 'live' ? [{ task: silent.id, reason: 'agent_gone_no_report', comment: null }] : []),
+  ] };
+  assert.deepEqual(JSON.parse(out.stdout), mode === 'all-sessions' ? [expected] : expected);
+});
+
+test('all-sessions JSON returns an empty list when no session is active', async () => {
+  const out = await sessionFixture(testContext()).run(['session', 'status', '--all-sessions', '--json']);
+  assert.deepEqual(out, { status: 0, stdout: '[]\n', stderr: '' });
+});
+
+test('summary JSON reports counts, elapsed time and the supervision cap', async () => {
+  const epic = bead('summary-json', { issue_type: 'epic', metadata: { session: terminal } });
+  const task = bead('merged-task', { parent: epic.id });
+  const f = sessionFixture(testContext(), { beads: [epic, task, bead('open-task', { parent: epic.id })], comments: {
+    [epic.id]: [comment('1', 'event=mode flags=--watch --max 2 max=2'), comment('2', 'event=note prs_agreed=3')],
+    [task.id]: [comment('3', 'event=merged pr=https://github.com/fixture/repo/pull/42'),
+      comment('4', 'event=settled result=succeeded', '2026-01-01T01:02:00Z')],
+  } });
+  const out = await f.run(['session', 'status', '--summary', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { epic: epic.id, tasks: 2, duration: '1h02m', succeeded: 1, failed: 0,
+    blocked: 0, abandoned: 0, uncertain: 0, unsettled: 1, prs_merged: 1, prs_agreed: 3, max: '2' });
+});
+
 test('status row and summary render a history larger than one argument', async () => {
   const ctx = testContext();
   const epic = bead('long-session', { issue_type: 'epic', metadata: { session: terminal } });

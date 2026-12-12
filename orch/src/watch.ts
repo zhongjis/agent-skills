@@ -9,6 +9,7 @@ import type { Session } from './events.ts';
 import { byCommentCreation } from './events.ts';
 import { spawn } from 'node:child_process';
 import timers from 'node:timers/promises';
+import { emit } from './flags.ts';
 
 type BeadFact = { readonly id: BeadId; readonly updated_at: string; readonly status: string; readonly comments: number };
 export type TerminalFact = {
@@ -157,7 +158,13 @@ const settleInterval = 5_000;
 const hour = 3_600_000;
 const timerLimit = 2_147_483_647;
 
-type Wake = { readonly reason: string; readonly target: string; readonly detail?: string; readonly screen?: readonly string[] };
+type Wake = {
+  readonly reason: string;
+  readonly target: string;
+  readonly detail?: string;
+  readonly screen?: readonly string[];
+  readonly report?: { readonly id: string; readonly kind: string; readonly head: string; readonly pr: string | undefined };
+};
 
 export function duration(input: string): number {
   const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)?$/.exec(input);
@@ -305,8 +312,7 @@ export class TerminalWatch {
 function reportWake(beads: Awaited<ReturnType<typeof observeBeads>>): Wake | undefined {
   const entry = beads.find(({ report }) => report);
   if (!entry?.report) return;
-  const { id, kind, head, pr } = entry.report;
-  return { reason: 'report', target: entry.fact.id, detail: `comment=${id} kind=${kind} head=${head}${pr ? ` pr=${pr}` : ''}` };
+  return { reason: 'report', target: entry.fact.id, report: entry.report };
 }
 
 async function watchFacts(options: {
@@ -407,6 +413,7 @@ type WatchFlags = {
   readonly timeout?: string;
   readonly after: readonly string[];
   readonly once: boolean;
+  readonly json: boolean;
 };
 
 export async function watch(flags: WatchFlags): Promise<void> {
@@ -425,7 +432,14 @@ export async function watch(flags: WatchFlags): Promise<void> {
     if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead');
     return watchFacts({ caller, session, terminals, beads, after, once: flags.once }, signal);
   });
-  if (!wake) { setExitCode(4); return; }
-  console.log(`wake ${wake.reason} ${wake.target}${wake.detail ? ` ${wake.detail}` : ''}`);
-  for (const line of wake.screen ?? []) console.log(line);
+  if (!wake) {
+    setExitCode(4);
+    emit(flags.json, { wake: null });
+    return;
+  }
+  const { reason, target, report, detail, screen = [] } = wake;
+  const suffix = report ? `comment=${report.id} kind=${report.kind} head=${report.head}${report.pr ? ` pr=${report.pr}` : ''}` : detail;
+  emit(flags.json, { wake: reason, target, comment: report?.id ?? null, kind: report?.kind || null,
+    head: report?.head || null, pr: report?.pr || null, detail: detail ?? null, screen },
+    [`wake ${reason} ${target}${suffix ? ` ${suffix}` : ''}`, ...screen, ''].join('\n'));
 }

@@ -82,14 +82,14 @@ test('CLI missing PR wait argument points to the command help', async () => {
 test('CLI PR wait help includes a generated usage line and flag briefs', async () => {
   const out = await run(['pr', 'wait', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch pr wait [^\n]*<pr-or-task>\n/);
+  assert.match(out.stdout, /^USAGE\n  orch pr wait <pr-or-task> [^\n]*\n/);
   assert.match(out.stdout, /\nFLAGS\n[\s\S]*--repo\]\s+\S[^\n]*\n/);
 });
 
 test('CLI agent stop help keeps the public subject-first syntax', async () => {
   const out = await run(['agent', 'w-x', 'stop', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch agent <name> stop\n/);
+  assert.match(out.stdout, /^USAGE\n  orch agent <name> stop \[--json\]\n/);
 });
 
 test('CLI agent routing swaps subject and verb without changing the remainder', () => {
@@ -111,7 +111,37 @@ test('CLI prints bare command errors and preserves their exit codes', async () =
   } });
   const io = streams();
   assert.equal(await runOrch(['claim', 'check'], io, withRoute('claim', 'check', command)), status);
-  assert.deepEqual(io.read(), { stdout: '', stderr: 'claim changed\n' });
+  assert.deepEqual(io.read(), { stdout: '', stderr: 'error=race message="claim changed"\n' });
+});
+
+test('CLI error envelope names a stable code, message, next command and retry safety', async () => {
+  const cases = [
+    [new CommandError('2 of max 2 working: w-a r-b', 4, '', { error: 'no_slot', next: 'orch session watch' }), 4,
+      'error=no_slot message="2 of max 2 working: w-a r-b" next="orch session watch"\n',
+      { code: 'no_slot', exit: 4, message: '2 of max 2 working: w-a r-b', next: 'orch session watch', retry: true }],
+    [new CommandError('uncertain: stop_unknown: w-a is still live', 3, '', { error: 'uncertain', next: 'orch agent w-a info' }), 3,
+      'error=uncertain message="stop_unknown: w-a is still live" next="orch agent w-a info" retry=false\n',
+      { code: 'uncertain', exit: 3, message: 'stop_unknown: w-a is still live', next: 'orch agent w-a info', retry: false }],
+    [new CommandError('role_denied: a worker or reviewer terminal cannot run this command'), 1,
+      'error=role_denied message="a worker or reviewer terminal cannot run this command"\n',
+      { code: 'role_denied', exit: 1, message: 'a worker or reviewer terminal cannot run this command', next: null, retry: false }],
+    [new CommandError('bad "value"', 2), 2,
+      'error=usage message="bad \\"value\\"" next="orch claim check --help"\n',
+      { code: 'usage', exit: 2, message: 'bad "value"', next: 'orch claim check --help', retry: false }],
+  ] as const;
+  for (const [error, status, text, json] of cases) {
+    const command = buildCommand({ parameters: { flags: { json: { kind: 'boolean', default: false, brief: 'JSON.' } } }, docs: { brief: 'Fail.' }, func() {
+      throw error;
+    } });
+    const io = streams();
+    assert.equal(await runOrch(['claim', 'check'], io, withRoute('claim', 'check', command)), status);
+    assert.deepEqual(io.read(), { stdout: '', stderr: text });
+    const jsonIo = streams();
+    assert.equal(await runOrch(['claim', 'check', '--json'], jsonIo, withRoute('claim', 'check', command)), status);
+    const output = jsonIo.read();
+    assert.equal(output.stdout, '');
+    assert.deepEqual(JSON.parse(output.stderr), { error: json });
+  }
 });
 
 for (const [noun, verb, flag] of [['session', 'init', 'mode'], ['task', 'handoff', 'flags']] as const) {
@@ -168,7 +198,7 @@ test('Stricli inline and file flag twins are mutually exclusive', async () => {
     },
   });
   assert.equal(await runOrch(['note', 'add', '--note-file', '-', '--note', 'hello'], io, withRoute('note', 'add', command)), 2);
-  assert.equal(io.read().stderr, 'give --note or --note-file, not both\n');
+  assert.equal(io.read().stderr, 'error=usage message="give --note or --note-file, not both" next="orch note add --help"\n');
 });
 
 test('CLI reviewer help lists each verb with a brief', async () => {
@@ -269,14 +299,14 @@ test('CLI worker reap rejects repeated --keep-agent', async () => {
 test('CLI worker reap treats an explicit zero keep-remote as a request to keep the remote', async () => {
   const out = await run(['worker', 'reap', 'task-1', '--full', 'w-task', '--keep-remote=0', '--ported', 'other-checkout']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /^usage: orch worker reap <task>/);
+  assert.match(out.stderr, /^error=usage message="usage: orch worker reap <task>[^\n]*next="orch worker reap --help"\n$/);
 });
 
 test('CLI agent help lists each verb with a brief', async () => {
   const out = await run(['agent', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['info', 'read', 'steer', 'compact', 'new', 'handoff', 'interrupt', 'stop', 'revive', 'models']) {
+  for (const verb of ['info', 'read', 'steer', 'compact', 'new', 'interrupt', 'stop', 'revive', 'models']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });

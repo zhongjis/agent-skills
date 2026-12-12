@@ -141,12 +141,16 @@ export function activeEpics(session?: TerminalId): Promise<readonly Bead[]> {
   return beads(['list', '--type', 'epic', ...(session === undefined ? ['--has-metadata-key', 'session'] : metadataField('session', session)), '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
 }
 
-export async function addComment(id: BeadId, actor: string, text: string): Promise<void> {
+/** Returns the new comment's ID. */
+export async function addComment(id: BeadId, actor: string, text: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'orch-comment-'));
   try {
     const file = join(dir, 'comment');
     await writeFile(file, text, { mode: 0o600 });
-    await bd(['comments', 'add', '--actor', actor, '--file', file, '--', id]);
+    const added = json(await bd(['comments', 'add', '--json', '--actor', actor, '--file', file, '--', id]), 'bd comments add');
+    const comment = object(added) ? added['id'] : undefined;
+    if (typeof comment !== 'string' || !isCommentId(comment)) throw new CommandError('bd comments add returned no comment ID');
+    return comment;
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -341,8 +345,11 @@ export function batchRefresh(epic: Bead, parent: Bead) {
 
 export async function byRef(ref: string): Promise<Bead | undefined> {
   const rows = await readBeads(['list', '--all', '--limit', '0', '--external-ref', ref]);
-  if (rows.length > 1) throw new CommandError(`duplicate external_ref: ${ref}`, 5);
-  return rows[0];
+  const [first, ...others] = rows;
+  if (first && others.length) throw new CommandError(`duplicate external_ref: ${ref} (${rows.map((row) => row.id).join(', ')})`, 5, '', {
+    error: 'duplicate_ref', next: `orch task show ${first.id}`,
+  });
+  return first;
 }
 
 export function requireUnclaimed(bead: Bead): void {

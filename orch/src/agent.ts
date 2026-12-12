@@ -8,17 +8,16 @@ import { activeEpics, comments, show } from './bd.ts';
 import { models } from './models.ts';
 import { hasReport } from './events.ts';
 import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { stringFlag } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, stringFlag } from './flags.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
 import { agentName, beadId, bootstrap, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
-// orch agent <name> info|read|steer|compact|new|handoff|interrupt|stop|revive (docs/specs/orch-v3-simplification.md).
+// orch agent <name> info|read|steer|compact|new|interrupt|stop|revive (docs/specs/orch-v3-simplification.md).
 
-type FileFlags = { readonly file?: string };
-type SteerFlags = FileFlags & { readonly newContext: boolean; readonly ack?: string };
+type SteerFlags = { readonly file: string; readonly newContext: boolean; readonly ack?: string };
 
 /** Read-only verbs: any caller with hc; an orchestrator sees only its own agents. */
 async function readable(target: string, prefixes: RegExp): Promise<Terminal> {
@@ -63,17 +62,17 @@ const savedLabels = (term: Terminal) => Object.entries(term.labels).flatMap(([k,
 
 async function steer(flags: SteerFlags, target: string): Promise<void> {
   const file = flags.file;
-  if (!file) usage('usage: orch agent <name> steer --file <instr.md|-> [--new-context] [--ack <comment-id>]');
   const owner = await requireOrchestrator();
   const text = await readInput(file);
   if (!text.trim()) usage('empty instruction');
-  if (/^\s*\//.test(text)) refused('slash_text: an instruction cannot start with /; use compact, new or handoff');
+  if (/^\s*\//.test(text)) refused('slash_text: an instruction cannot start with /; use compact or new');
   const anchor = await owned(target, owner, /^[wr]-/);
   const agy = anchor.state === 'finished' && kindOf(anchor) === 'agy';
   await withLocks({ session: owner, ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
     const term = await owned(anchor.address, owner, /^[wr]-/);
     if (term.state === 'finished' && kindOf(term) === 'agy' && !agy) refused('agent state changed; retry steer');
-    if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog; read it with orch agent ${term.name} read`);
+    if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog; read it with orch agent ${term.name} read`,
+      { error: 'agent_blocked', next: `orch agent ${term.name} read` });
     const name = term.name;
     const bead = await currentBead(name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${name}`);
     const ack = flags.ack;
@@ -168,9 +167,7 @@ async function restartPi(term: Terminal, owner: TerminalId): Promise<TerminalId>
 
 const newMarker = { pi: /\bNew session started\b/, claude: /\b(?:Conversation cleared|Claude Code v\d+\.)/ } as const;
 
-async function context(target: string, verb: 'compact' | 'new' | 'handoff', file: string | undefined): Promise<void> {
-  if (verb === 'new' && file !== undefined) usage('usage: orch agent <name> new');
-  if (verb === 'handoff' && !file) usage('usage: orch agent <name> handoff --file <h.md|->');
+async function context(target: string, verb: 'compact' | 'new' | 'handoff', { file, json }: { readonly file?: string | undefined; readonly json: boolean }): Promise<void> {
   const owner = await requireOrchestrator();
   const text = file ? (await readInput(file)).trim() : '';
   const anchor = await owned(target, owner, /^[wr]-/);
@@ -179,7 +176,8 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', file
     const term = await owned(anchor.address, owner, /^[wr]-/);
     if (!live(term)) refused(`${term.name} is ${term.state}; revive it first`);
     if ((await effectiveStatus(term)).status === 'working') refused(`working: ${term.name} is mid-turn; orch agent ${term.name} interrupt first`);
-    if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog`);
+    if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog`,
+      { error: 'agent_blocked', next: `orch agent ${term.name} read` });
     const kind = kindOf(term);
     if (verb !== 'compact') refuseUnverifiedReviewerResume(term.name, kind);
     if (kind !== 'pi' && kind !== 'claude') refused(`no verified ${verb} flow for ${kind || 'this agent kind'}`);
@@ -189,14 +187,14 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', file
       if (/[\r\n]/.test(text)) refused('compact --file must hold one line of keep instructions');
       await typeCommand(term.address, text ? `/compact ${text}` : '/compact');
       await settle(term, before, /\b(?:Compacted|Conversation compacted)\b/);
-      console.log(`agent ${term.name}: compacted`);
+      emit(json, { agent: term.name, context: 'compacted' }, `agent ${term.name}: compacted`);
       return;
     }
     if (verb === 'new') {
       await typeCommand(term.address, '/new');
       const after = await settle(term, before, newMarker[kind]);
       const address = after ? after.address : await restartPi(term, owner);
-      console.log(JSON.stringify({ address, context: 'new' }));
+      emit(json, { agent: term.name, address, context: 'new', handoff: false }, JSON.stringify({ address, context: 'new' }));
       return;
     }
     if (!text) usage('empty handoff file');
@@ -226,29 +224,30 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', file
       if (await confirm(fresh.address, { name: term.name, cwd: term.cwd, kind, bead }, fresh) !== 'working') uncertain('Claude handoff prompt did not start a turn');
     }
     await stamp(term.address, 're-instructed');
-    console.log(`agent ${term.name}: handed off`);
+    emit(json, { agent: term.name, address: term.address, context: 'new', handoff: true }, `agent ${term.name}: handed off`);
   });
 }
 
-async function interrupt(target: string): Promise<void> {
+async function interrupt({ json }: { readonly json: boolean }, target: string): Promise<void> {
   const term = await owned(target, await requireOrchestrator(), /^[wrc]-/);
   if (!live(term)) refused(`${term.name} is ${term.state}`);
   await hc(['interrupt', term.address]);
-  console.log(`agent ${term.name}: interrupted`);
+  emit(json, { agent: term.name, status: 'idle' }, `agent ${term.name}: interrupted`);
 }
 
-async function stop(target: string): Promise<void> {
+async function stop({ json }: { readonly json: boolean }, target: string): Promise<void> {
   const term = await owned(target, await requireOrchestrator(), /^[wrc]-/);
+  const info = { error: 'uncertain', next: `orch agent ${term.name} info` };
   if (live(term)) {
     try { await hc(['kill', term.address]); }
     catch (error) { if (!(error instanceof CommandError)) throw error; }
     const after = await maybeTerminal(term.address);
-    if (after?.state === 'live') uncertain(`stop_unknown: ${term.name} (${term.address}) is still live after hc kill`);
+    if (after?.state === 'live') uncertain(`stop_unknown: ${term.name} (${term.address}) is still live after hc kill`, info);
   }
   try { await hc(['rm', term.address]); }
-  catch (error) { if (!(error instanceof CommandError) || error.code !== 3) uncertain(`stop_unknown: hc rm ${term.address} failed`); }
-  if (await maybeTerminal(term.address)) uncertain(`stop_unknown: ${term.address} still exists`);
-  console.log(`agent ${term.name}: stopped`);
+  catch (error) { if (!(error instanceof CommandError) || error.code !== 3) uncertain(`stop_unknown: hc rm ${term.address} failed`, info); }
+  if (await maybeTerminal(term.address)) uncertain(`stop_unknown: ${term.address} still exists`, info);
+  emit(json, { agent: term.name, stopped: true }, `agent ${term.name}: stopped`);
 }
 
 /** herdr-app revives an `orch-context=orch:worker` terminal by address and uses the returned address. */
@@ -329,38 +328,34 @@ export const routes = buildRouteMap({
       parameters: { positional: subject, flags: { lines: { kind: 'parsed', parse: String, default: '60', placeholder: 'n', brief: 'Read this many lines (maximum = 500).' } } },
       docs: { brief: 'Read the terminal screen.' },
     }),
-    steer: subjectFirst('--file <instr.md|-> [--new-context] [--ack <comment-id>]', {
+    steer: subjectFirst('--file <path|-> [--new-context] [--ack <report-id>]', {
       func: steer,
       parameters: { positional: subject, flags: {
-        file: stringFlag('Read instructions from a file or stdin (-).', 'instr.md|-'),
+        file: requiredFlag('Read instructions from a file or stdin (-).', 'path|-'),
         newContext: { kind: 'boolean', default: false, brief: 'Deliver instructions for a fresh context.' },
-        ack: stringFlag('Acknowledge a report after confirmed delivery.', 'comment-id'),
+        ack: stringFlag('Acknowledge a report after confirmed delivery.', 'report-id'),
       } },
       docs: { brief: 'Deliver instructions to an agent.' },
     }),
-    compact: subjectFirst('[--file <keep.md|->]', {
-      func: (flags: FileFlags, target: string) => context(target, 'compact', flags.file),
-      parameters: { positional: subject, flags: { file: stringFlag('Read one line of keep instructions from a file or stdin (-).', 'keep.md|-') } },
+    compact: subjectFirst('[--file <path|->] [--json]', {
+      func: (flags: { readonly file?: string; readonly json: boolean }, target: string) => context(target, 'compact', flags),
+      parameters: { positional: subject, flags: { file: stringFlag('Read one line of keep instructions from a file or stdin (-).', 'path|-'), json: jsonFlag } },
       docs: { brief: 'Compact the active context.' },
     }),
-    new: subjectFirst('', {
-      func: (flags: FileFlags, target: string) => context(target, 'new', flags.file),
-      parameters: { positional: subject, flags: { file: { ...stringFlag('Not accepted when starting an empty context.', 'path'), hidden: true } } },
+    new: subjectFirst('[--handoff-file <path|->] [--json]', {
+      func: ({ handoffFile, json }: { readonly handoffFile?: string; readonly json: boolean }, target: string) =>
+        context(target, handoffFile === undefined ? 'new' : 'handoff', { file: handoffFile, json }),
+      parameters: { positional: subject, flags: { handoffFile: stringFlag('Read handoff instructions from a file or stdin (-).', 'path|-'), json: jsonFlag } },
       docs: { brief: 'Start a fresh context.' },
     }),
-    handoff: subjectFirst('--file <h.md|->', {
-      func: (flags: FileFlags, target: string) => context(target, 'handoff', flags.file),
-      parameters: { positional: subject, flags: { file: stringFlag('Read handoff instructions from a file or stdin (-).', 'h.md|-') } },
-      docs: { brief: 'Hand context to a fresh agent.' },
-    }),
-    interrupt: subjectFirst('', {
-      func: (_flags: Record<never, never>, target: string) => interrupt(target),
-      parameters: { positional: subject },
+    interrupt: subjectFirst('[--json]', {
+      func: interrupt,
+      parameters: { positional: subject, flags: { json: jsonFlag } },
       docs: { brief: 'Interrupt the active turn.' },
     }),
-    stop: subjectFirst('', {
-      func: (_flags: Record<never, never>, target: string) => stop(target),
-      parameters: { positional: subject },
+    stop: subjectFirst('[--json]', {
+      func: stop,
+      parameters: { positional: subject, flags: { json: jsonFlag } },
       docs: { brief: 'Stop the terminal.' },
     }),
     revive: subjectFirst('', {

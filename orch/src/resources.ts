@@ -25,26 +25,26 @@ export async function removeTerm(t:Terminal) {
   await hc(['rm',t.address]);
 }
 const words=(s:string)=>s.trim().split(/\s+/).filter(Boolean);
-async function compose(root:string) {
+async function compose(root:string, dryRun: boolean) {
   if (!executable('docker')) return [];
   const list=await run('docker',['ps','-a','--format','{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.project.working_dir"}}']);
   const projects=new Map<string,string[]>();
   for(const line of list.split('\n')) {
     const [p,cwd]=line.split('\t'); if(p && cwd) projects.set(p,[...projects.get(p)??[],cwd]);
   }
-  let removed=false;
+  let matched=false;
   for(const [p,paths] of projects) {
     if(!paths.every(path=>inside(root,path))) continue;
     const filter=['--filter',`label=com.docker.compose.project=${p}`];
     for(const [query,action] of [ [['ps','-aq'],['rm','-f','-v']], [['volume','ls','-q'],['volume','rm','-f']], [['network','ls','-q'],['network','rm']] ] as const) {
       const ids=words(await run('docker',[...query,...filter]));
       if(ids.length) {
-        await run('docker',[...action,...ids]);
-        removed=true;
+        if (!dryRun) await run('docker',[...action,...ids]);
+        matched=true;
       }
     }
   }
-  return removed?['compose']:[];
+  return matched?['compose']:[];
 }
 const markedProcesses = String.raw`
 import os, sys
@@ -138,19 +138,30 @@ function signal(pid:number,signum:NodeJS.Signals | 0) {
   try { return process.kill(pid,signum); }
   catch(error) { if(error instanceof Error && 'code' in error && error.code==='ESRCH') return false; throw error; }
 }
-export async function cleanResources(root:string, name:string, options: {
-  readonly bead: BeadId; readonly keep: boolean; readonly signal: AbortSignal;
-}) {
-  const { bead, keep, signal: cancellation } = options;
-  const stopped = [...await closeBrowser(name), ...await compose(root)];
+type ProcessScope = { readonly bead: BeadId; readonly keep: boolean };
+
+async function processesToStop({ bead, keep }: ProcessScope) {
   const listeners=keep ? new Set(await tcpListeners(process.platform==='darwin')) : undefined;
   // The scan excludes this CLI, its ancestors, and its own children (including the lock helper).
   const candidates=words(await run('python3',['-I','-c',markedProcesses,`ORCH_BEAD=${bead}`]));
-  const victims:number[]=[];
-  for(const entry of new Set(candidates)) {
-    const pid=Number(entry);
-    if(Number.isSafeInteger(pid) && pid>1 && (!listeners || listeners.has(entry))) { cancellation.throwIfAborted(); signal(pid,'SIGTERM'); victims.push(pid); }
-  }
+  return [...new Set(candidates)].flatMap(entry => {
+    const pid = Number(entry);
+    return Number.isSafeInteger(pid) && pid > 1 && (!listeners || listeners.has(entry)) ? [pid] : [];
+  });
+}
+
+export async function planResources(root: string, scope: ProcessScope): Promise<readonly string[]> {
+  const browser = executable('agent-browser') ? ['browser'] : [];
+  const containers = await compose(root, true);
+  const processes = (await processesToStop(scope)).length ? ['processes'] : [];
+  return [...browser, ...containers, ...processes];
+}
+
+export async function cleanResources(root:string, name:string, options: ProcessScope & { readonly signal: AbortSignal }) {
+  const { bead, signal: cancellation } = options;
+  const stopped = [...await closeBrowser(name), ...await compose(root, false)];
+  const victims = await processesToStop(options);
+  for (const pid of victims) { cancellation.throwIfAborted(); signal(pid, 'SIGTERM'); }
   let alive = victims;
   const noteProcess = () => { if (!stopped.includes('processes')) stopped.push('processes'); };
   const deadline = performance.now() + 5_000;
@@ -168,6 +179,5 @@ export async function cleanResources(root:string, name:string, options: {
     alive = pending;
   }
   for(const pid of alive) { cancellation.throwIfAborted(); signal(pid,'SIGKILL'); noteProcess(); }
-  console.log(`processes for ${bead}: ${victims.length} stopped`);
-  return stopped;
+  return { stopped, summary: `processes for ${bead}: ${victims.length} stopped` };
 }

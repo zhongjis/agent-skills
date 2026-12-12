@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { executable, run, usage } from './exec.ts';
+import { usageLine } from './flags.ts';
 
 export type Family = 'claude' | 'gpt' | 'gemini';
 export const kinds = ['pi', 'claude', 'codex', 'agy', 'copilot'] as const;
@@ -43,5 +44,5 @@ async function listModels(_flags: Record<never, never>, kind?: string): Promise<
 export const models = buildCommand({
   func: listModels,
   parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'kind', brief: 'Agent kind (default = all kinds).', parse: String, optional: true }] } },
-  docs: { brief: 'List agent models.' },
+  docs: { brief: 'List agent models.', ...usageLine('[<kind>]') },
 });

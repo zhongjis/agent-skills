@@ -10,7 +10,7 @@ import { argvParts, fleet } from './activity.ts';
 import { reap } from './settle.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
-import { stringFlag } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
 import type { Launch } from './launch.ts';
 
@@ -153,21 +153,22 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
 
 function httpUrl(value: string) { return /^https?:\/\/\S+$/.test(value) && URL.canParse(value); }
 
+const reportKinds = ['ready-local', 'pushed', 'pr-opened', 'blocked', 'done'] as const;
+
 type ReportFlags = {
-  readonly kind?: string;
-  readonly head?: string;
+  readonly kind: (typeof reportKinds)[number];
+  readonly head: string;
   readonly pr?: string;
   readonly replaces?: string;
-  readonly file?: string;
+  readonly file: string;
+  readonly json: boolean;
 };
 
 async function report(v: ReportFlags): Promise<void> {
   const terminal = process.env['HC_TERMINAL_ID'];
   if (!isTerminalId(terminal) || !executable('hc') || !(await callerTerminal(terminal)).isWorker) refused('role_denied: only a worker or reviewer terminal reports');
   const actor = agentName(process.env['BEADS_ACTOR']);
-  if (!v.kind || !['ready-local', 'pushed', 'pr-opened', 'blocked', 'done'].includes(v.kind)) usage('--kind ready-local|pushed|pr-opened|blocked|done is required');
-  if (!v.head || !/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
-  if (!v.file) usage('--file <r.md|-> is required');
+  if (!/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
   if (v.pr !== undefined && !httpUrl(v.pr)) usage('invalid --pr URL');
   if (v.kind === 'pr-opened' && !v.pr) usage('pr-opened needs --pr');
   if (v.replaces !== undefined && (!httpUrl(v.replaces) || !v.pr || v.pr === v.replaces)) usage('--replaces needs a distinct --pr');
@@ -188,8 +189,8 @@ async function report(v: ReportFlags): Promise<void> {
       if (!known && !reported) refused('--replaces does not name a PR of this task');
     }
     const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${v.kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : [])];
-    await addComment(bead, actor, `event=report ${fields.join(' ')}${message ? `\n\n${message}` : ''}`);
-    console.log(bead);
+    const comment = await addComment(bead, actor, `event=report ${fields.join(' ')}${message ? `\n\n${message}` : ''}`);
+    emit(v.json, { bead, comment, kind: v.kind, head: v.head, pr: v.pr ?? null }, bead);
   });
 }
 
@@ -210,18 +211,19 @@ export const routes = buildRouteMap({
           name: stringFlag('Choose the worker name.', 'name'),
         },
       },
-      docs: { brief: 'Start a worker in a task worktree.' },
+      docs: { brief: 'Start a worker in a task worktree.', ...usageLine('<task> [--task-file <path|->] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]') },
     }),
     report: buildCommand({
       func: report,
       parameters: { flags: {
-        kind: stringFlag('Report kind: ready-local, pushed, pr-opened, blocked or done (required).', 'kind'),
-        head: stringFlag('Head commit SHA (required).', 'sha'),
+        kind: { kind: 'enum', values: reportKinds, brief: 'Report kind.' },
+        head: requiredFlag('Head commit SHA.', 'sha'),
         pr: stringFlag('Pull request URL; required for pr-opened.', 'url'),
         replaces: stringFlag('URL of the previous pull request replaced by --pr.', 'url'),
-        file: stringFlag('Read the report from a file or stdin (-); required.', 'path|-'),
+        file: requiredFlag('Read the report from a file or stdin (-).', 'path|-'),
+        json: jsonFlag,
       } },
-      docs: { brief: 'Record progress on the assigned task.' },
+      docs: { brief: 'Record progress on the assigned task.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]') },
     }),
     reap: buildCommand({
       func: reap,
@@ -232,9 +234,11 @@ export const routes = buildRouteMap({
           full: stringFlag('Reap the checkout and the given branch.', 'branch'),
           keepRemote: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the remote branch; requires --full and excludes --ported.' },
           ported: stringFlag('Verify changes were ported to this checkout before cleanup; requires --full.', 'checkout'),
+          dryRun: { kind: 'boolean', default: false, withNegated: false, brief: 'Check and preview cleanup without changing anything.' },
+          json: jsonFlag,
         },
       },
-      docs: { brief: 'Clean up resources for a worker task.' },
+      docs: { brief: 'Clean up resources for a worker task.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
     }),
   },
 });

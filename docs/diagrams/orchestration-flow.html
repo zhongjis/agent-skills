@@ -6919,9 +6919,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>import &lt;tracker-url&gt; --key &lt;slug&gt;</li>
           <li>add --file &lt;task.md&gt; [--key]</li>
           <li>show &lt;task&gt; · ready [--epic]</li>
-          <li>note &lt;task&gt; &lt;event&gt; [k=v…]</li>
+          <li>note &lt;task&gt; &lt;event&gt; [k=v…] · ack &lt;task&gt; &lt;report-id&gt;</li>
           <li>ask --file · answer --question --by user|orchestrator</li>
-          <li>settle --result succeeded|failed|blocked|uncertain</li>
+          <li>settle --result succeeded|failed|blocked|uncertain [--dry-run]</li>
           <li>follow-up --file · handoff --file [--flags]</li>
         </ul>
       </div>
@@ -6934,7 +6934,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>start &lt;task&gt; [--task-file] [--kind] [--resume] [--base]</li>
           <li>report --kind ready-local|pushed|pr-opened|blocked|done --head &lt;sha&gt;</li>
-          <li>reap &lt;task&gt; --keep-agent | --full &lt;branch&gt;</li>
+          <li>reap &lt;task&gt; --keep-agent | --full &lt;branch&gt; [--dry-run]</li>
         </ul>
       </div>
 
@@ -6971,7 +6971,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <ul>
           <li>models [kind] · self info</li>
           <li>&lt;name&gt; info | read | steer --file [--ack]</li>
-          <li>&lt;name&gt; compact | new | handoff | interrupt | stop | revive | model</li>
+          <li>&lt;name&gt; compact | new [--handoff-file] | interrupt | stop | revive</li>
         </ul>
       </div>
 
@@ -6996,6 +6996,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <li>0 ok · 1 refused · 2 usage · 3 uncertain</li>
           <li>4 slot or quiet · 5 duplicate ref · 6 pending</li>
           <li>7 not installed · 13 claim race</li>
+          <li>--json: one result · error=&lt;code&gt; next=…</li>
         </ul>
       </div>
     </div>

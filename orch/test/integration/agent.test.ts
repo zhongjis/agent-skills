@@ -90,7 +90,7 @@ test('consultant terminals accept inspection and stopping but refuse bead-backed
   assert.equal(JSON.parse((await f.run(['agent', f.name, 'info', '--json'])).stdout).bead, '');
   assert.match((await f.run(['agent', f.name, 'read'], { AGENT_CONTEXT: 'screen' })).stdout, /consultant screen/);
   const file = f.input('answer this');
-  for (const verb of [['steer', '--file', file], ['compact'], ['new'], ['handoff', '--file', file], ['revive']]) {
+  for (const verb of [['steer', '--file', file], ['compact'], ['new'], ['new', '--handoff-file', file], ['revive']]) {
     assert.match((await f.run(['agent', f.term.address, ...verb], {}, 1)).stderr, /consultant/);
   }
   await f.run(['agent', f.name, 'interrupt']);
@@ -176,7 +176,19 @@ test('steer refuses an agent blocked on a dialog before recording it', async () 
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, status: { state: 'blocked', app: 'pi' } });
-  assert.match((await f.run(['agent', f.name, 'steer', '--file', f.input('continue')], {}, 1)).stderr, /blocked/);
+  const prefix = ['agent', f.name];
+  const next = `orch agent ${f.name} read`;
+  const message = `blocked: ${f.name} is blocked on a dialog`;
+  assert.match((await f.run([...prefix, 'steer'], {}, 2)).stderr, /file/);
+  assert.equal((await f.run([...prefix, 'steer', '--file', f.input('continue')], {}, 1)).stderr.trim(),
+    `error=agent_blocked message="${message}; read it with ${next}" next="${next}"`);
+  for (const flags of [['compact'], ['new'], ['new', '--handoff-file', f.input('handoff')]]) {
+    assert.equal((await f.run([...prefix, ...flags], {}, 1)).stderr.trim(),
+      `error=agent_blocked message="${message}" next="${next}"`);
+    assert.deepEqual(JSON.parse((await f.run([...prefix, ...flags, '--json'], {}, 1)).stderr), {
+      error: { code: 'agent_blocked', exit: 1, message, next, retry: false },
+    });
+  }
   assert.equal(f.history(f.bead).length, 0);
   assert.equal(f.calls('send').length, 0);
 });
@@ -217,7 +229,7 @@ test('steer preserves a failed replacement terminal when the launch exit was not
   const f = setup(ctx);
   f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
   const out = await f.run(['agent', f.name, 'steer', '--file', f.input('resume the fix')], { AGENT_FAULT: 'finished-launch' }, 3);
-  assert.match(out.stderr, /^uncertain: .*terminal finished/);
+  assert.match(out.stderr, /^error=uncertain message=".*terminal finished/);
   assert.deepEqual(f.state().filter(({ name }) => name === f.name).map(({ state }) => state), ['finished', 'finished']);
 });
 
@@ -225,12 +237,13 @@ test('context changes refuse a working agent until it is interrupted', async () 
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, status: { state: 'working', app: 'pi' }, screen: 'Previous response\nctx: 63%' });
-  for (const verb of [['compact'], ['new'], ['handoff', '--file', f.input('next phase')]]) {
+  for (const verb of [['compact'], ['new'], ['new', '--handoff-file', f.input('next phase')]]) {
     assert.match((await f.run(['agent', f.name, ...verb], { AGENT_CONTEXT: 'pi' }, 1)).stderr, /interrupt first/);
   }
-  await f.run(['agent', f.name, 'interrupt']);
+  assert.deepEqual(JSON.parse((await f.run(['agent', f.name, 'interrupt', '--json'])).stdout), { agent: f.name, status: 'idle' });
   assert.equal(f.calls('interrupt').length, 1);
-  assert.match((await f.run(['agent', f.name, 'compact', '--file', f.input('keep the failing test')], { AGENT_CONTEXT: 'pi' })).stdout, /compacted/);
+  const compact = await f.run(['agent', f.name, 'compact', '--file', f.input('keep the failing test'), '--json'], { AGENT_CONTEXT: 'pi' });
+  assert.deepEqual(JSON.parse(compact.stdout), { agent: f.name, context: 'compacted' });
   assert.deepEqual(f.calls('keys').at(-1)?.slice(3, 11), [...'/compact']);
 });
 
@@ -238,7 +251,7 @@ test('Pi background work blocks compact, new, and handoff changes', async () => 
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, labels: { ...f.term.labels, bg: '1', model: 'openai/gpt-5' } });
-  for (const verb of [['compact'], ['new'], ['handoff', '--file', f.input('next')]]) {
+  for (const verb of [['compact'], ['new'], ['new', '--handoff-file', f.input('next')]]) {
     assert.match((await f.run(['agent', f.name, ...verb], {}, 1)).stderr, /interrupt first/);
   }
   assert.equal(f.calls('keys').length, 0);
@@ -249,9 +262,9 @@ test('Pi and Copilot reviewers refuse new and handoff before touching the termin
   const f = setup(ctx, 'r-context');
   for (const app of ['pi', 'copilot']) {
     f.save({ ...f.term, argv: ['env', app], status: { state: 'idle', app } });
-    for (const verb of [['new'], ['handoff', '--file', f.input('next')]]) {
+    for (const verb of [['new'], ['new', '--handoff-file', f.input('next')]]) {
       assert.match((await f.run(['agent', f.name, ...verb], {}, 1)).stderr, app === 'pi'
-        ? /model_unverified:.*orch reviewer round/ : /model_unverified:.*Copilot reviewers are unsupported/);
+        ? /error=model_unverified message=".*orch reviewer round/ : /error=model_unverified message=".*Copilot reviewers are unsupported/);
     }
   }
   assert.equal(f.calls('keys').length, 0);
@@ -269,25 +282,31 @@ test('Pi new restarts with the bead bootstrap when /new exits Pi', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
-  const out = JSON.parse((await f.run(['agent', f.name, 'new'], { AGENT_CONTEXT: 'pi-exit' })).stdout);
+  const out = JSON.parse((await f.run(['agent', f.name, 'new', '--json'], { AGENT_CONTEXT: 'pi-exit' })).stdout);
   assert.notEqual(out.address, f.term.address);
   assert.ok(!f.state().some(({ address }) => address === f.term.address));
-  const replacement = f.state().find(({ address }) => address === out.address);
-  assert.match(replacement?.argv.at(-1) ?? '', new RegExp(`bd show ${f.bead} --json, and work that bead.*ulw$`));
+  const replacement = f.state().find(({ name }) => name === f.name);
+  assert.ok(replacement);
+  assert.deepEqual(out, { agent: f.name, address: replacement.address, context: 'new', handoff: false });
+  assert.match(replacement.argv.at(-1) ?? '', new RegExp(`bd show ${f.bead} --json, and work that bead.*ulw$`));
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
-  assert.equal(JSON.parse((await f.run(['agent', f.name, 'new'], { AGENT_CONTEXT: 'pi' })).stdout).address, f.term.address);
+  assert.equal((await f.run(['agent', f.name, 'new'], { AGENT_CONTEXT: 'pi' })).stdout,
+    `${JSON.stringify({ address: f.term.address, context: 'new' })}\n`);
 });
 
 test('handoff records the instruction and submits Pi\'s preloaded prompt; Claude takes three steps', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
-  await f.run(['agent', f.name, 'handoff', '--file', f.input('Phase two: wire the API')], { AGENT_CONTEXT: 'pi' });
+  const args = ['agent', f.name];
+  const pi = await f.run([...args, 'new', '--handoff-file', f.input('Phase two: wire the API'), '--json'], { AGENT_CONTEXT: 'pi' });
+  assert.deepEqual(JSON.parse(pi.stdout), { agent: f.name, address: f.term.address, context: 'new', handoff: true });
   assert.match(f.history(f.bead)[0]?.text ?? '', /^event=re-instructed agent=w-agent .*handoff=true\n\nPhase two: wire the API$/);
   assert.deepEqual(f.calls('keys').at(-1)?.slice(2), [f.term.address, 'enter']);
   const claude = { ...f.term, status: { state: 'idle', app: 'claude-code' }, screen: 'Previous response' };
   f.save(claude);
-  await f.run(['agent', f.name, 'handoff', '--file', f.input('Phase three')], { AGENT_CONTEXT: 'claude' });
+  const handoff = await f.run([...args, 'new', '--handoff-file', f.input('Phase three')], { AGENT_CONTEXT: 'claude' });
+  assert.equal(handoff.stdout, `agent ${f.name}: handed off\n`);
   const typed = f.calls('keys').slice(-2).map((call) => call.slice(3, -1).map((key) => key === 'space' ? ' ' : key.startsWith('shift+') ? key.slice(6).toUpperCase() : key).join(''));
   assert.match(typed[0] ?? '', /^\/handoff/);
   assert.equal(typed[1], '/new');
@@ -297,9 +316,16 @@ test('handoff records the instruction and submits Pi\'s preloaded prompt; Claude
 test('stop exits 3 when the kill is not proven and removes a proven stop', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  assert.match((await f.run(['agent', f.name, 'stop'], { AGENT_FAULT: 'kill-ignored' }, 3)).stderr, /stop_unknown/);
+  const args = ['agent', f.name, 'stop'];
+  const env = { AGENT_FAULT: 'kill-ignored' };
+  const next = `orch agent ${f.name} info`;
+  const message = `stop_unknown: ${f.name} (${f.term.address}) is still live after hc kill`;
+  assert.equal((await f.run(args, env, 3)).stderr.trim(), `error=uncertain message="${message}" next="${next}" retry=false`);
+  assert.deepEqual(JSON.parse((await f.run([...args, '--json'], env, 3)).stderr), {
+    error: { code: 'uncertain', exit: 3, message, next, retry: false },
+  });
   assert.ok(f.state().some(({ address }) => address === f.term.address));
-  await f.run(['agent', f.name, 'stop']);
+  assert.deepEqual(JSON.parse((await f.run([...args, '--json'])).stdout), { agent: f.name, stopped: true });
   assert.ok(!f.state().some(({ address }) => address === f.term.address));
 });
 
@@ -326,7 +352,7 @@ test('revive removes a replacement missing its program and keeps the original te
   const f = setup(ctx);
   f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
   const out = await f.run(['agent', f.term.address, 'revive'], { ...noTerminal, AGENT_FAULT: 'missing-program' }, 7);
-  assert.equal(out.stderr.trim(), `not_installed: pi (${f.name})`);
+  assert.equal(out.stderr.trim(), `error=not_installed message="pi (${f.name})"`);
   assert.deepEqual(f.state().map(({ address }) => address), [caller, f.term.address]);
 });
 

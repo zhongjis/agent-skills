@@ -18,6 +18,37 @@ test('task import selectively pulls one canonical ticket and refuses a claimed b
   const refused = await f.run(args); assert.equal(refused.status, 1); assert.equal(f.read('pulls'), '');
 });
 
+test('task import JSON distinguishes a new bead from a repeated import', async () => {
+  const f = intakeFixture(testContext());
+  const jsonArgs = ['task', 'import', url, '--key', 'TEST-1', '--json'];
+  const first: unknown = JSON.parse(f.ok(await f.run(jsonArgs)));
+  const [ticket] = f.lookup(url);
+  assert.ok(ticket);
+  assert.deepEqual(first, { bead: ticket['id'], key: 'test-1', created: true });
+  assert.deepEqual(JSON.parse(f.ok(await f.run(jsonArgs))), { bead: ticket['id'], key: 'test-1', created: false });
+});
+
+test('task import JSON recognizes a draft that already holds the key', async () => {
+  const f = intakeFixture(testContext());
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1"}');
+  assert.deepEqual(JSON.parse(f.ok(await f.run([...args, '--json']))), { bead: draft, key: 'test-1', created: false });
+});
+
+test('task import duplicate references name both beads and point to the first match', async () => {
+  const f = intakeFixture(testContext());
+  const older = f.create('Older ticket', '--external-ref', url);
+  const newest = f.create('Newer ticket', '--external-ref', url);
+  const next = `orch task show ${newest}`;
+  const message = `duplicate external_ref: ${url} (${newest}, ${older})`;
+  const text = await f.run(args);
+  assert.equal(text.status, 5);
+  assert.equal(text.stderr.trim(), `error=duplicate_ref message=${JSON.stringify(message)} next=${JSON.stringify(next)}`);
+  const json = await f.run([...args, '--json']);
+  assert.equal(json.status, 5);
+  assert.deepEqual(JSON.parse(json.stderr), { error: { code: 'duplicate_ref', exit: 5, message, next, retry: false } });
+  assert.equal(f.read('pulls'), '');
+});
+
 test('task import rejects an oversized explicit key without pulling', async () => {
   const ctx = testContext();
   const f = intakeFixture(ctx);

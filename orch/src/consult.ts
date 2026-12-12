@@ -5,7 +5,7 @@ import { effectiveStatus, encode, fleet, maybeTerminal, screenActivity, snapshot
 import type { Terminal } from './activity.ts';
 import { object } from './bd.ts';
 import { CommandError, exit, hostTerminal, requireOrchestrator, sha256, stateDir, uncertain, usage, withLocks } from './exec.ts';
-import { readTextFlag, stringFlag } from './flags.ts';
+import { emit, jsonFlag, readTextFlag, stringFlag, usageLine } from './flags.ts';
 import { git, present, sourceCheckout } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -74,7 +74,7 @@ async function consultant(name: string, owner: TerminalId, signal?: AbortSignal)
 const frame = (record: Consult, answer: string, brief: string) =>
   `Consult on pinned commit ${record.head} in ${record.checkout}. Uncommitted caller work is not visible. Change no tracked files and post nothing. Use only read-only orch commands. Write the whole answer to ${answer}, then end your turn.\n\n${brief}`;
 
-type StartFlags = { readonly briefFile: string; readonly not?: string; readonly kind?: string; readonly model?: string; readonly at?: string };
+type StartFlags = { readonly json: boolean; readonly briefFile: string; readonly not?: string; readonly kind?: string; readonly model?: string; readonly at?: string };
 
 async function start(flags: StartFlags): Promise<void> {
   const owner = await requireOrchestrator();
@@ -134,7 +134,7 @@ async function start(flags: StartFlags): Promise<void> {
       await rmdir(join(root, name));
       throw error;
     }
-    console.log(`name=${name} answer=${encode(answer)} head=${head}`);
+    emit(flags.json, { name, answer, head }, `name=${name} answer=${encode(answer)} head=${head}`);
   });
 }
 
@@ -158,11 +158,12 @@ async function answerExists(answer: string): Promise<boolean> {
   catch (error) { if (missing(error)) return false; throw error; }
 }
 
-function stateRefusal(name: string, status: string): never {
-  return refused(`${name}: ${status}; inspect with orch agent ${name} read`);
+function stateRefusal(name: string, status: string, error?: 'dialog' | 'gone' | 'no_answer'): never {
+  const next = `orch agent ${name} read`;
+  return refused(`${name}: ${status}; inspect with ${next}`, error === undefined ? undefined : { error, next });
 }
 
-async function wait({ timeout }: { readonly timeout?: string }, name: string): Promise<void> {
+async function wait({ timeout, json }: { readonly timeout?: string; readonly json: boolean }, name: string): Promise<void> {
   const owner = hostTerminal();
   const dir = dirOf(owner, checkedName(name));
   const ms = timeout === undefined ? undefined : duration(timeout);
@@ -170,15 +171,17 @@ async function wait({ timeout }: { readonly timeout?: string }, name: string): P
     const term = await consultant(name, owner, signal);
     const status = await statusOf(term, signal);
     if (status === 'working') return;
-    if (status !== 'idle') stateRefusal(name, status);
-    const record = await readConsult(dir) ?? stateRefusal(name, 'gone');
+    if (status !== 'idle') stateRefusal(name, status, status === 'gone' ? 'gone' : status === 'blocked' || status === 'error' ? 'dialog' : undefined);
+    const record = await readConsult(dir) ?? stateRefusal(name, 'gone', 'gone');
     const answer = answerPath(dir, record.question);
-    if (!await answerExists(answer)) stateRefusal(name, 'idle without an answer');
+    if (!await answerExists(answer)) stateRefusal(name, 'idle without an answer', 'no_answer');
     return answer;
   };
+  const print = (answer: string) => emit(json, { name, status: 'answered', answer }, answer);
   const initial = await observe();
-  if (initial !== undefined) { console.log(initial); return; }
-  const pending = new CommandError(`${name}: answer pending after ${timeout}`, exit.pending);
+  if (initial !== undefined) { print(initial); return; }
+  const pending = new CommandError(`${name}: answer pending after ${timeout}`, exit.pending, '',
+    { error: 'pending', next: `orch consult wait ${name}` });
   try {
     const answer = await bounded(ms, pending, async deadline => {
       const controller = new AbortController();
@@ -199,12 +202,12 @@ async function wait({ timeout }: { readonly timeout?: string }, name: string): P
       try { return await Promise.race([stream, reading]); }
       finally { controller.abort(); await Promise.allSettled([stream, reading]); }
     });
-    console.log(answer);
+    print(answer);
   } catch (error) {
     if (error !== pending) throw error;
     const answer = await observe();
     if (answer === undefined) throw error;
-    console.log(answer);
+    print(answer);
   }
 }
 
@@ -214,7 +217,7 @@ function checkedName(name: string): string {
 
 const consultLocks = (owner: TerminalId, name: string) => ({ session: owner, ...(consultName.exec(name)?.[1] === 'agy' ? { exclusive: 'agy' as const } : {}) });
 
-async function ask({ file }: { readonly file: string }, name: string): Promise<void> {
+async function ask({ file, json }: { readonly file: string; readonly json: boolean }, name: string): Promise<void> {
   const owner = await requireOrchestrator();
   const dir = dirOf(owner, checkedName(name));
   const brief = (await readTextFlag('question', undefined, file))?.trim() || usage('consult ask requires a non-empty --file');
@@ -238,7 +241,7 @@ async function ask({ file }: { readonly file: string }, name: string): Promise<v
     }
     const result = await confirm(term.address, { name, kind: next.kind, cwd: next.checkout }, term);
     if (result !== 'working') uncertain(`delivery to ${name} not confirmed: ${result}`);
-    console.log(answer);
+    emit(json, { name, question: next.question, answer }, answer);
   });
 }
 
@@ -257,7 +260,7 @@ async function list({ json }: { readonly json: boolean }): Promise<void> {
   else for (const row of rows) console.log(Object.entries(row).map(([key, value]) => `${key}=${encode(value)}`).join(' '));
 }
 
-async function close(name: string): Promise<void> {
+async function close({ json }: { readonly json: boolean }, name: string): Promise<void> {
   const owner = await requireOrchestrator();
   const dir = dirOf(owner, checkedName(name));
   await withLocks(consultLocks(owner, name), async () => {
@@ -266,6 +269,11 @@ async function close(name: string): Promise<void> {
     if (term) await removeTerm(term);
     await closeBrowser(name);
     await removeCheckout(dir, record);
+    if (json) {
+      const files = await readdir(dir, { withFileTypes: true });
+      emit(json, { name, stopped: term !== undefined,
+        answers_kept: files.filter(file => file.isFile() && /^answer-.*\.md$/.test(file.name)).length });
+    }
   });
 }
 
@@ -277,16 +285,16 @@ export const routes = buildRouteMap({
       briefFile: { kind: 'parsed', parse: String, brief: 'Read the brief from a file or stdin (-).', placeholder: 'path|-' },
       not: stringFlag('Exclude this model family (default: caller family).', 'family'),
       kind: stringFlag('Select an agent kind.', 'kind'), model: stringFlag('Select a model for the given kind.', 'id'),
-      at: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'),
-    } }, docs: { brief: 'Pin a checkout and launch a consultant.' } }),
-    wait: buildCommand({ func: wait, parameters: { positional: subject, flags: { timeout: stringFlag('Return pending after this duration.', 'duration') } },
-      docs: { brief: 'Wait for the current answer.' } }),
+      at: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'), json: jsonFlag,
+    } }, docs: { brief: 'Pin a checkout and launch a consultant.', ...usageLine('--brief-file <path|-> [--not <family>] [--kind <kind>] [--model <id>] [--at <commit-ish>] [--json]') } }),
+    wait: buildCommand({ func: wait, parameters: { positional: subject, flags: { timeout: stringFlag('Return pending after this duration.', 'dur'), json: jsonFlag } },
+      docs: { brief: 'Wait for the current answer.', ...usageLine('<name> [--timeout <dur>] [--json]') } }),
     ask: buildCommand({ func: ask, parameters: { positional: subject, flags: {
-      file: { kind: 'parsed', parse: String, brief: 'Read the follow-up from a file or stdin (-).', placeholder: 'path|-' },
-    } }, docs: { brief: 'Ask a follow-up in the same terminal.' } }),
+      file: { kind: 'parsed', parse: String, brief: 'Read the follow-up from a file or stdin (-).', placeholder: 'path|-' }, json: jsonFlag,
+    } }, docs: { brief: 'Ask a follow-up in the same terminal.', ...usageLine('<name> --file <path|-> [--json]') } }),
     list: buildCommand({ func: list, parameters: { flags: { json: { kind: 'boolean', default: false, brief: 'Print consultations as JSON.' } } },
-      docs: { brief: 'Recover your consultations and answer paths.' } }),
-    close: buildCommand({ func: (_flags: Record<never, never>, name: string) => close(name), parameters: { positional: subject },
-      docs: { brief: 'Close a consultant, keeping the answers.' } }),
+      docs: { brief: 'Recover your consultations and answer paths.', ...usageLine('[--json]') } }),
+    close: buildCommand({ func: close, parameters: { positional: subject, flags: { json: jsonFlag } },
+      docs: { brief: 'Close a consultant, keeping the answers.', ...usageLine('<name> [--json]') } }),
   },
 });

@@ -353,15 +353,20 @@ export class FakeBd {
   }
 
   #comment(args: readonly string[], call: BdCall, actor: (parsed: Parsed) => string): ToolResult {
-    const parsed = parse(args.slice(2), { values: ['--actor', '--file'] });
+    const parsed = parse(args.slice(2), { values: ['--actor', '--file'], switches: ['--json'] });
     const [id, text, ...rest] = parsed.positionals;
     const file = parsed.one('--file');
     if (id === undefined || rest.length || (file === undefined) === (text === undefined)) return this.#unmodeled(args);
     if (!this.#issues.has(id)) return fail(`Error: resolving ${id}: ${notFound(id)}`);
-    this.#comments.push({
+    const comment = {
       id: randomUUID(), issue_id: id, author: actor(parsed), created_at: this.#second(),
       text: text ?? readFileSync(resolve(call.cwd, file ?? ''), 'utf8'),
-    });
+    };
+    this.#comments.push(comment);
+    if (parsed.has('--json')) {
+      const { author, created_at, id: commentId, issue_id, text: body } = comment;
+      return ok(json({ author, created_at, id: commentId, issue_id, schema_version: 1, text: body }));
+    }
     return ok(`Comment added to ${id}\n`);
   }
 

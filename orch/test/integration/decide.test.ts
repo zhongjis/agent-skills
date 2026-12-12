@@ -13,15 +13,10 @@ test('task notes validate event names, fields, head, claims and long input befor
     assert.equal((await f.run(['task', 'note', id, ...fields])).status, 1, fields.join(' '));
   }
   for (const value of ['line\nbreak', 'x'.repeat(201)]) {
-    const out = await f.run(['task', 'note', id, 'note', '--body', value]);
-    assert.equal(out.status, 2); assert.match(out.stderr, /--body-file/);
-  }
-  for (const value of ['line\nbreak', 'x'.repeat(201)]) {
     const out = await f.run(['task', 'note', id, 'note', `phase=${value}`]);
     assert.equal(out.status, 2); assert.match(out.stderr, /phase= must be one line .* --file/);
   }
   const file = join(f.dir, 'body'); writeFileSync(file, 'Long\nbody');
-  assert.equal((await f.run(['task', 'note', id, 'note', '--body', 'short', '--body-file', file])).status, 2);
   assert.equal(f.history(id).length, 0);
   for (const fields of [['note'], ['queued'], ['blocked', 'reason=infra'], ['ready', 'head=abcdef0', 'fallback=local'], ['claims', 'head=abcdef0', 'result=clear'], ['decided', 'by=orchestrator', 'q=Q', 'a=A']]) {
     const out = await f.run(['task', 'note', id, ...fields, '--file', file]); assert.equal(out.status, 0, out.stderr);
@@ -37,7 +32,7 @@ test('task questions refuse concurrent asks, stale answers, superseded answers a
   const first = await ask(); assert.equal(first.status, 0, first.stderr);
   const question = first.stdout.trim().slice('question='.length);
   assert.equal((await ask()).status, 1);
-  const answer = (q: string, extra = {}) => f.run(['task', 'answer', id, '--question', q, '--file', file], extra);
+  const answer = (q: string, extra = {}) => f.run(['task', 'answer', id, '--question', q, '--by', 'user', '--file', file], extra);
   assert.equal((await answer('stale')).status, 1);
   assert.equal((await answer(question, { HC_TERMINAL_ID: 't-worker' })).status, 1);
   assert.equal((await answer(question)).status, 0);
@@ -48,21 +43,93 @@ test('task questions refuse concurrent asks, stale answers, superseded answers a
   const fake = f.create('Impostor');
   f.bd(['comments', 'add', fake, 'event=blocked reason=needs-user question=fake', '--actor', 'w-impostor']);
   f.bd(['update', fake, '--set-metadata', 'blocked_reason=needs-user', '--set-metadata', 'blocked_question=fake']);
-  assert.equal((await f.run(['task', 'answer', fake, '--question', 'fake', '--file', file])).status, 1);
+  assert.equal((await f.run(['task', 'answer', fake, '--question', 'fake', '--by', 'user', '--file', file])).status, 1);
 });
 
-test('task note acknowledges only a report on the same bead', async () => {
+test('task ack acknowledges only a report on the same bead', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx);
   const task = f.create('Task'), foreign = f.create('Other task');
   f.bd(['comments', 'add', foreign, 'event=report kind=done head=abcdef1', '--actor', 'w-other']);
   const report = f.history(foreign).at(-1);
   assert.ok(report);
-  const note = (id: string) => f.run(['task', 'note', id, 'acked', `report=${report.id}`]);
-  assert.equal((await note(task)).status, 1);
-  assert.equal((await note(foreign)).status, 0);
+  const wrongTask = await f.run(['task', 'ack', task, String(report.id)]);
+  assert.equal(wrongTask.status, 1);
+  assert.match(wrongTask.stderr, /error=not_a_report.*report comment on this bead/);
+  const ack = await f.run(['task', 'ack', foreign, String(report.id), '--json']);
+  assert.equal(ack.status, 0, ack.stderr);
+  assert.deepEqual(JSON.parse(ack.stdout), { task: foreign, acked: String(report.id) });
   assert.equal(f.history(foreign).at(-1)?.text, `event=acked report=${report.id}`);
 });
+
+test('task ack refuses a same-bead comment that is not a report', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Task');
+  f.bd(['comments', 'add', task, 'event=note', '--actor', actor]);
+  const [note] = f.history(task);
+  assert.ok(note);
+  const out = await f.run(['task', 'ack', task, String(note.id), '--json']);
+  assert.equal(out.status, 1);
+  assert.deepEqual(JSON.parse(out.stderr), { error: { code: 'not_a_report', exit: 1,
+    message: 'ack requires the ID of a report comment on this bead', next: null, retry: false } });
+  assert.equal(f.history(task).length, 1);
+});
+
+test('task note JSON returns the recorded comment ID and event name', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Task');
+  const out = await f.run(['task', 'note', task, 'queued', 'phase=dispatch', '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  const [comment] = f.history(task);
+  assert.ok(comment);
+  assert.deepEqual(JSON.parse(out.stdout), { comment: String(comment.id), event: 'queued' });
+});
+
+test('task ask JSON identifies the open hold', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Task'), file = join(f.dir, 'question');
+  writeFileSync(file, 'Which option?');
+  const out = await f.run(['task', 'ask', task, '--file', file, '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  const question = f.metadata(task)['blocked_question'];
+  assert.equal(typeof question, 'string');
+  assert.deepEqual(JSON.parse(out.stdout), { task, question, held: true });
+});
+
+test('task answer JSON identifies the author and released hold', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Task'), file = join(f.dir, 'answer');
+  writeFileSync(file, 'Use option B');
+  const ask = await f.run(['task', 'ask', task, '--file', file]);
+  assert.equal(ask.status, 0, ask.stderr);
+  const question = ask.stdout.trim().slice('question='.length);
+  const out = await f.run(['task', 'answer', task, '--question', question, '--by', 'orchestrator', '--file', file, '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { task, question, by: 'orchestrator', released: true });
+});
+
+test('task answer requires an explicit author', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Task');
+  const out = await f.run(['task', 'answer', task, '--question', 'pending', '--file', join(f.dir, 'answer')]);
+  assert.equal(out.status, 2);
+  assert.match(out.stderr, /--by\nrun: orch task answer --help\n$/);
+});
+
+for (const state of ['question is not open', 'already answered']) {
+  test(`task answer reports stale_question when ${state}`, async () => {
+    const f = decisionFixture(testContext()), task = f.create('Task'), file = join(f.dir, 'answer');
+    writeFileSync(file, 'Use option A');
+    if (state === 'already answered') {
+      f.bd(['comments', 'add', task, 'event=blocked reason=needs-user question=pending', '--actor', actor]);
+      f.bd(['comments', 'add', task, 'event=decided question=pending by=user', '--actor', actor]);
+      f.bd(['update', task, '--set-metadata', 'blocked_reason=needs-user', '--set-metadata', 'blocked_question=pending']);
+    }
+    const args = ['task', 'answer', task, '--question', 'pending', '--by', 'user', '--file', file];
+    const message = `stale answer: ${state}`;
+    const text = await f.run(args);
+    assert.equal(text.status, 1);
+    assert.equal(text.stderr.trim(), `error=stale_question message=${JSON.stringify(message)}`);
+    const json = await f.run([...args, '--json']);
+    assert.equal(json.status, 1);
+    assert.deepEqual(JSON.parse(json.stderr), { error: { code: 'stale_question', exit: 1, message, next: null, retry: false } });
+  });
+}
 
 test('task note encoding round trips embedded quotes and event-like fields', async () => {
   const ctx = testContext();

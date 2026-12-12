@@ -1,14 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { buildCommand } from '@stricli/core';
 import { addComment, comments, create, databaseLock, field, isBeadId, readBeads, show, update } from './bd.ts';
+import type { BeadId } from './bd.ts';
 import { CommandError, hostTerminal, readInput, requireOrchestrator, usage } from './exec.ts';
 import { encode } from './activity.ts';
 import { hasReport, parseEvent } from './events.ts';
 import { withLocks } from './exec.ts';
 import { callerTerminal } from './hc.ts';
-import { readTextFlag, stringFlag, textFlags } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
-export async function followUp(title: string, body: string): Promise<void> {
+export async function followUp(title: string, body: string): Promise<BeadId> {
   const terminal = hostTerminal();
   if (!(await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: follow-up requires a worker terminal');
   const actor = process.env['BEADS_ACTOR'];
@@ -17,29 +18,31 @@ export async function followUp(title: string, body: string): Promise<void> {
     .toSorted((a, b) => a.updated.localeCompare(b.updated)).at(-1);
   const id = assigned?.id ?? process.env['ORCH_BEAD'];
   if (!isBeadId(id) || (await show(id)).assignee !== actor) throw new CommandError('follow-up requires an assigned bead');
-  console.log(await create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
-    deps: `discovered-from:${id}`, actor, body })); return;
+  return create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
+    deps: `discovered-from:${id}`, actor, body });
 }
 
-type RecordFlags = {
-  readonly file?: string;
-  readonly body?: string;
-  readonly bodyFile?: string;
-  readonly question?: string;
-  readonly by?: string;
-};
+type JsonFlags = { readonly json: boolean };
+type NoteFlags = JsonFlags & { readonly file?: string };
+type AskFlags = JsonFlags & { readonly file: string };
+const answerAuthors = ['user', 'orchestrator'] as const;
+type AnswerFlags = AskFlags & { readonly question: string; readonly by: typeof answerAuthors[number] };
+type RecordRequest =
+  | ({ readonly verb: 'note'; readonly name: string | undefined; readonly inputs: readonly string[] } & NoteFlags)
+  | ({ readonly verb: 'ack'; readonly report: string } & JsonFlags)
+  | ({ readonly verb: 'ask' } & AskFlags)
+  | ({ readonly verb: 'answer' } & AnswerFlags);
 
-async function taskRecord(verb: 'note' | 'ask' | 'answer', flags: RecordFlags, [id, name, ...inputs]: readonly string[]): Promise<void> {
+async function taskRecord(id: string | undefined, request: RecordRequest): Promise<void> {
+  const { verb, json } = request;
   if (!isBeadId(id)) usage(`orch task ${verb} <task>`);
-  const file = flags.file;
-  const text = await readTextFlag('body', flags.body, flags.bodyFile);
-  if (file && text !== undefined) usage('give --file or --body/--body-file, not both');
-  const body = file ? await readInput(file) : text ?? '';
+  const body = 'file' in request && request.file ? await readInput(request.file) : '';
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   const fields = new Map<string, string>();
   if (verb === 'note') {
-    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided', 'acked'].includes(name)) throw new CommandError('invalid event name');
+    const { name, inputs } = request;
+    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name');
     for (const input of inputs) {
       const match = /^([a-z][a-z0-9_-]*)=(.*)$/s.exec(input);
       const key = match?.[1], value = match?.[2];
@@ -56,72 +59,98 @@ async function taskRecord(verb: 'note' | 'ask' | 'answer', flags: RecordFlags, [
     if (name === 'decided' && (fields.get('by') !== 'orchestrator' || !fields.get('q')?.trim() || !fields.get('a')?.trim() || fields.has('question'))) {
       throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer');
     }
-  } else if (name !== undefined || !file || !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
+  } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   let owner = await show(id);
   while (owner.parents[0]) owner = await show(owner.parents[0]);
   const group = { kind: 'epic', id: owner.id } as const;
   await withLocks({ group, repo: await databaseLock() }, async () => {
     const current = await show(id);
     if (field(owner.metadata, 'session') && field(owner.metadata, 'session') !== terminal) throw new CommandError('task must belong to the owning orchestration session');
-    const history = await comments(id);
-    if (name === 'acked' && (fields.size !== 1 || !hasReport(history, fields.get('report')))) {
-      throw new CommandError('acked requires report=<comment-id> for a report on this bead');
+    switch (request.verb) {
+      case 'note': {
+        const { name } = request;
+        const comment = await addComment(id, actor, [`event=${name}`, ...[...fields].map(([key, value]) => `${key}=${encode(value)}`)].join(' ') + (body ? `\n\n${body}` : ''));
+        if (name === 'ready') await update(id, { actor, set: { head_sha: String(fields.get('head')) } });
+        emit(json, { comment, event: name });
+        return;
+      }
+      case 'ack': {
+        if (!hasReport(await comments(id), request.report)) {
+          throw new CommandError('ack requires the ID of a report comment on this bead', 1, '', { error: 'not_a_report' });
+        }
+        await addComment(id, actor, `event=acked report=${request.report}`);
+        emit(json, { task: id, acked: request.report });
+        return;
+      }
+      case 'ask': {
+        if (current.metadata['blocked_reason'] === 'needs-user') throw new CommandError('one open question per task');
+        const question = randomUUID();
+        await addComment(id, actor, `event=blocked reason=needs-user question=${question}\n\n${body}`);
+        await update(id, { actor, set: { blocked_reason: 'needs-user', blocked_question: question } });
+        emit(json, { task: id, question, held: true }, `question=${question}`);
+        return;
+      }
+      case 'answer': {
+        const { question, by } = request;
+        const history = await comments(id);
+        const latest = history.findLast((comment) => comment.author === actor && parseEvent(comment)?.name === 'blocked' && parseEvent(comment)?.fields.get('reason') === 'needs-user');
+        const open = latest && parseEvent(latest);
+        if (!question || current.metadata['blocked_reason'] !== 'needs-user' || question !== current.metadata['blocked_question'] || question !== open?.fields.get('question')) {
+          throw new CommandError('stale answer: question is not open', 1, '', { error: 'stale_question' });
+        }
+        if (history.some((comment) => comment.author === actor && parseEvent(comment)?.name === 'decided' && parseEvent(comment)?.fields.get('question') === question)) {
+          throw new CommandError('stale answer: already answered', 1, '', { error: 'stale_question' });
+        }
+        await addComment(id, actor, `event=decided question=${encode(question)} by=${by} q=${encode(open.body)} a=${encode(body)}\n\n${body}`);
+        await update(id, { actor, unset: ['blocked_reason', 'blocked_question'] });
+        emit(json, { task: id, question, by, released: true });
+        return;
+      }
+      default: {
+        const exhaustive: never = request;
+        return exhaustive;
+      }
     }
-    const latest = history.findLast((comment) => comment.author === actor && parseEvent(comment)?.name === 'blocked' && parseEvent(comment)?.fields.get('reason') === 'needs-user');
-    const question = latest && parseEvent(latest)?.fields.get('question');
-    const open = current.metadata['blocked_reason'] === 'needs-user' && question === current.metadata['blocked_question'];
-    let event = name ?? '';
-    if (verb === 'ask') {
-      if (open || current.metadata['blocked_reason'] === 'needs-user') throw new CommandError('one open question per task');
-      event = 'blocked'; fields.set('reason', 'needs-user'); fields.set('question', randomUUID());
-    }
-    if (verb === 'answer') {
-      const requested = flags.question;
-      if (!requested || !open || requested !== question) throw new CommandError('stale answer: question is not open');
-      const by = flags.by ?? 'user';
-      if (by !== 'user' && by !== 'orchestrator') usage('--by user|orchestrator');
-      event = 'decided'; fields.set('question', requested); fields.set('by', by);
-      fields.set('q', latest ? parseEvent(latest)?.body ?? '' : ''); fields.set('a', body);
-      if (history.some((comment) => comment.author === actor && parseEvent(comment)?.name === 'decided' && parseEvent(comment)?.fields.get('question') === question)) throw new CommandError('stale answer: already answered');
-    }
-    await addComment(id, actor, [`event=${event}`, ...[...fields].map(([key, value]) => `${key}=${encode(value)}`)].join(' ') + (body ? `\n\n${body}` : ''));
-    if (verb === 'ask') {
-      await update(id, { actor, set: { blocked_reason: 'needs-user', blocked_question: String(fields.get('question')) } });
-      console.log(`question=${fields.get('question')}`);
-    }
-    if (verb === 'answer') await update(id, { actor, unset: ['blocked_reason', 'blocked_question'] });
-    if (name === 'ready') await update(id, { actor, set: { head_sha: String(fields.get('head')) } });
   });
 }
 
-const bodyText = textFlags('body', 'Short event body.');
-const recordFlags = {
-  file: stringFlag('Read the body from a file or stdin (-).', 'path|-'),
-  body: bodyText.inline,
-  bodyFile: bodyText.file,
-  question: stringFlag('ID of the question to answer.', 'id'),
-  by: stringFlag('Answer author: user or orchestrator (default = user).', 'author'),
-} as const;
+const bodyFile = requiredFlag('Read the body from a file or stdin (-).', 'path|-');
 
 const taskArgument = { placeholder: 'task', brief: 'Task bead ID.', parse: String } as const;
 
 export const note = buildCommand({
-  func: (flags: RecordFlags, ...args: readonly string[]) => taskRecord('note', flags, args),
+  func: (flags: NoteFlags, ...[task, name, ...inputs]: readonly string[]) => taskRecord(task, { verb: 'note', name, inputs, ...flags }),
   parameters: {
-    flags: recordFlags,
+    flags: { file: stringFlag(bodyFile.brief, bodyFile.placeholder), json: jsonFlag },
     positional: { kind: 'array', minimum: 2, parameter: { placeholder: 'task/event/k=v', brief: 'Task bead ID, event name, then optional key=value fields.', parse: String } },
   },
-  docs: { brief: 'Record an event on a task.' },
+  docs: { brief: 'Record an event on a task.', ...usageLine('<task> <event> [k=v…] [--file <path|->] [--json]') },
+});
+
+export const ack = buildCommand({
+  func: (flags: JsonFlags, task: string, report: string) => taskRecord(task, { verb: 'ack', report, ...flags }),
+  parameters: { flags: { json: jsonFlag }, positional: { kind: 'tuple', parameters: [
+    taskArgument, { placeholder: 'report-id', brief: 'Report comment ID.', parse: String },
+  ] } },
+  docs: { brief: 'Acknowledge a report on the task.', ...usageLine('<task> <report-id> [--json]') },
 });
 
 export const ask = buildCommand({
-  func: (flags: RecordFlags, task: string) => taskRecord('ask', flags, [task]),
-  parameters: { flags: recordFlags, positional: { kind: 'tuple', parameters: [taskArgument] } },
-  docs: { brief: 'Block a task on a question for the user.' },
+  func: (flags: AskFlags, task: string) => taskRecord(task, { verb: 'ask', ...flags }),
+  parameters: { flags: { file: bodyFile, json: jsonFlag }, positional: { kind: 'tuple', parameters: [taskArgument] } },
+  docs: { brief: 'Block a task on a question for the user.', ...usageLine('<task> --file <path|-> [--json]') },
 });
 
 export const answer = buildCommand({
-  func: (flags: RecordFlags, task: string) => taskRecord('answer', flags, [task]),
-  parameters: { flags: recordFlags, positional: { kind: 'tuple', parameters: [taskArgument] } },
-  docs: { brief: 'Record an answer to a task’s open question.' },
+  func: (flags: AnswerFlags, task: string) => taskRecord(task, { verb: 'answer', ...flags }),
+  parameters: {
+    flags: {
+      file: bodyFile,
+      question: requiredFlag('ID of the question to answer.', 'id'),
+      by: { kind: 'enum', values: answerAuthors, brief: 'Answer author: user or orchestrator.' },
+      json: jsonFlag,
+    },
+    positional: { kind: 'tuple', parameters: [taskArgument] },
+  },
+  docs: { brief: 'Record an answer to a task’s open question.', ...usageLine('<task> --question <id> --by <user|orchestrator> --file <path|-> [--json]') },
 });

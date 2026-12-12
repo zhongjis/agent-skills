@@ -38,6 +38,24 @@ test('task add files create idempotent batch children with inherited long fields
   assert.equal(malformed.status, 1); assert.match(malformed.stderr, /invalid session epic ID/);
 });
 
+test('task show JSON projects task fields and only parsed events', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.create('Audit', '--parent', f.epic, '--assignee', 'w-audit', '--status', 'in_progress', '--metadata', '{"key":"audit"}');
+  f.beads('update', id, '--description', 'Inspect events', '--acceptance', 'Name owner', '--design', 'Read only', '--notes', 'Keep history');
+  f.beads('comments', 'add', id, 'Freeform comment', '--actor', 'w-audit');
+  f.beads('comments', 'add', id, 'event=report kind=ready-local head=abcdef0\n\nReady for review', '--actor', 'w-audit');
+  const report = records(f.beads('comments', id, '--json')).find((row) => String(row['text']).startsWith('event=report'));
+  assert.ok(report);
+  const value: unknown = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
+  assert.ok(object(value));
+  const { title, status, assignee, metadata, description, acceptance, design, notes, parent, parents, events } = value;
+  assert.deepEqual({ id: value['id'], title, status, assignee, metadata, description, acceptance, design, notes, parent, parents, events }, {
+    id, title: 'Audit', status: 'in_progress', assignee: 'w-audit', metadata: { key: 'audit' },
+    description: 'Inspect events', acceptance: 'Name owner', design: 'Read only', notes: 'Keep history', parent: f.epic, parents: [f.epic],
+    events: [{ id: String(report['id']), event: 'report', author: 'w-audit', created_at: report['created_at'], kind: 'ready-local', head: 'abcdef0', body: 'Ready for review' }],
+  });
+});
+
 const addArgs = (dir: string | undefined) => ['task', 'add', '--file', `${dir}/task.md`];
 
 for (const [title, key, override] of [
@@ -94,8 +112,19 @@ test('task add rejects an oversized combined batch key before creating any beads
   f.write('task.md', '# Audit\n## Acceptance\nWorks\n## Targets\n- production');
   const out = await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'abcdefghijklmnopqrst']);
   assert.equal(out.status, 2, out.stderr);
-  assert.match(out.stderr, /target "production".*30/);
+  assert.match(out.stderr, /error=usage.*target \\"production\\".*30/);
   assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
+});
+
+test('task follow-up JSON identifies the deferred bead', async () => {
+  const f = intakeFixture(testContext());
+  f.write('follow.md', '# New gap\n## Description\nInvestigate');
+  const source = f.create('Assigned', '--assignee', 'w-assigned', '--status', 'in_progress');
+  const out = await f.run(['task', 'follow-up', '--file', `${f.env['INTAKE_FIXTURE']}/follow.md`, '--json'],
+    { INTAKE_MODE: 'worker', BEADS_ACTOR: 'w-assigned', ORCH_BEAD: source });
+  const [deferred] = records(f.beads('list', '--status', 'deferred', '--json'));
+  assert.ok(deferred);
+  assert.deepEqual(JSON.parse(f.ok(out)), { bead: deferred['id'], status: 'deferred' });
 });
 
 test('task follow-up requires a worker and assigned actor then creates one deferred parentless bead', async () => {
