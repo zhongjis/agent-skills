@@ -148,7 +148,7 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
     await launchGuards(l, owner, { max: mode.max });
     const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(task, worker), design, l), args: model === undefined ? [] : [modelFlag(kind), model] });
-    const result = await confirm(address, l);
+    const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
     await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_kind: kind, ...(model === undefined ? {} : { model_id: model }) },
       ...(model === undefined ? { unset: ['model_id'] } : {}) });

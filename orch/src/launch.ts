@@ -53,8 +53,12 @@ export async function owned(target: string, owner: TerminalId, prefixes: RegExp)
   return term;
 }
 
-/** Ports model-family.sh: fixed kinds by kind; Pi and Copilot by `model` label, then Pi's session record, then the model recorded on the agent's bead. */
-export async function familyOf(term: Terminal): Promise<Family | undefined> {
+/**
+ * Ports model-family.sh: fixed kinds by kind; Pi and Copilot by `model` label, then Pi's session record, then the model
+ * recorded on a worker's or reviewer's current bead for the terminal's kind. `recorded` supplies that bead (`undefined`
+ * keeps the lookup terminal-only); without it the current bead is resolved.
+ */
+export async function familyOf(term: Terminal, recorded?: { readonly bead: BeadId | undefined }): Promise<Family | undefined> {
   const kind = kindOf(term);
   if (kind === 'claude') return 'claude';
   if (kind === 'codex') return 'gpt';
@@ -73,15 +77,11 @@ export async function familyOf(term: Terminal): Promise<Family | undefined> {
       break;
     }
   }
-  return model ? familyOfModel(model) : recordedFamily(term);
-}
-
-/** The family of the model recorded on a worker's or reviewer's current bead, when recorded for the terminal's kind. */
-async function recordedFamily(term: Terminal): Promise<Family | undefined> {
+  if (model) return familyOfModel(model);
   if (!/^[wr]-/.test(term.name)) return undefined;
-  const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD'));
+  const bead = recorded ? recorded.bead : await currentBead(term.name, envOf(term, 'ORCH_BEAD'));
   const row = bead === undefined ? undefined : await show(bead, 'optional');
-  const id = row ? recordedModelArgs(kindOf(term), row.metadata)[1] : undefined;
+  const id = row ? recordedModelArgs(kind, row.metadata)[1] : undefined;
   return id ? familyOfModel(id) : undefined;
 }
 
@@ -282,14 +282,32 @@ export async function relaunch(term: Terminal, args: { readonly cwd: string; rea
     ...(term.diesWithParent ? [] : ['--outlive-parent']), ...args.labels.flatMap(([k, v]) => ['--label', `${k}=${v}`]), '--', 'env', ...args.argv]);
 }
 
-// Approve only a recognized, selected folder-trust choice showing the exact canonical checkout. Copilot's "Yes" trusts
-// this session only; its "remember" choice is never selected.
+// Approve only a recognized, selected folder-trust choice showing the exact canonical checkout.
 function folderTrust(screen: string, l: Launch): boolean {
-  if (!['codex', 'agy', 'claude', 'copilot'].includes(l.kind) || /hook|plugin|(?:allow|approve) (?:command|tool)/i.test(screen)) return false;
+  if (!['codex', 'agy', 'claude'].includes(l.kind) || /hook|plugin|(?:allow|approve) (?:command|tool)/i.test(screen)) return false;
   const lines = screen.split('\n').map((s) => s.replace(/^[│┃\s]+|[│┃\s]+$/gu, ''));
-  if (!lines.some((s) => s === l.cwd || s === `Working directory: ${l.cwd}`)) return false;
-  if (l.kind === 'copilot') return lines.includes('Confirm folder trust') && lines.some((s) => /^❯\s*1\.\s*Yes$/.test(s));
-  return lines.some((s) => /^[❯›>]\s*(?:1[.)]\s*)?Yes, (?:I )?trust (?:this|the) (?:folder|directory|workspace)[.!]?$/i.test(s));
+  return lines.some((s) => s === l.cwd || s === `Working directory: ${l.cwd}`)
+    && lines.some((s) => /^[❯›>]\s*(?:1[.)]\s*)?Yes, (?:I )?trust (?:this|the) (?:folder|directory|workspace)[.!]?$/i.test(s));
+}
+
+/**
+ * Copilot's folder-trust modal: `answer` only when the screen holds exactly one such dialog, it is the last thing on
+ * screen, its own box shows exactly `cwd`, its notice names no hook, plugin or tool, and the only cursor is on the
+ * session-only `1. Yes` (never "remember"). Any other visible dialog is `manual`; no dialog heading is `none`.
+ */
+export function copilotTrust(screen: string, cwd: string): 'answer' | 'manual' | 'none' {
+  const lines = screen.split('\n').map((s) => s.replace(/^[│┃\s]+|[│┃\s]+$/gu, '')).filter(Boolean);
+  const heading = lines.indexOf('Confirm folder trust');
+  if (heading < 0) return 'none';
+  if (lines.lastIndexOf('Confirm folder trust') !== heading || lines.filter((s) => s.startsWith('❯')).length !== 1) return 'manual';
+  const [top, path, bottom, ...rest] = lines.slice(heading + 1);
+  const question = rest.indexOf('Do you trust the files in this folder?');
+  const notice = rest.slice(0, Math.max(question, 0));
+  const ok = top?.startsWith('╭') && bottom?.startsWith('╰') && path === cwd && question >= 0
+    && !notice.some((s) => /hook|plugin|tool|allow|approve/i.test(s))
+    && rest.slice(question + 1).join('\n') === ['❯ 1. Yes', '2. Yes, and remember this folder for future sessions', '3. No (Esc)',
+      '↑/↓ to navigate · enter to select · esc to cancel'].join('\n');
+  return ok ? 'answer' : 'manual';
 }
 
 export type Confirmation = 'working' | 'blocked' | 'unconfirmed';
@@ -306,13 +324,22 @@ export async function refuseMissingProgram(term: Terminal, kind: string): Promis
 }
 
 /**
- * Polls up to 60 s for a started turn. Answers folder trust once, only for the assigned worktree on first launch;
- * Copilot shows its trust dialog while reporting `idle` at turn 0, so that state is checked too.
+ * Polls up to 60 s for a started turn. Answers folder trust once, only for the assigned worktree on first launch.
+ * Copilot reports its trust modal as idle at turn 0; it is answered only with `assigned` (a fresh dispatch by
+ * `worker start` or `reviewer start`), re-checked just before Enter, and left for manual approval when ambiguous.
  */
-export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Terminal, 'status' | 'turn'>): Promise<Confirmation> {
+export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Terminal, 'status' | 'turn'>, options?: { readonly assigned?: boolean }): Promise<Confirmation> {
   let answered = false;
-  const trust = async (t: Terminal) => previous === undefined && !answered && resolve(t.cwd) === l.cwd
-    && folderTrust(await hc(['read', address, '--lines', '0']), l);
+  const copilot = l.kind === 'copilot' && options?.assigned === true && previous === undefined;
+  const dialog = async (): Promise<'answer' | 'manual' | 'none' | 'unread'> => {
+    try { return copilotTrust(await hc(['read', address, '--lines', '0']), l.cwd); }
+    catch (error) {
+      if (!(error instanceof CommandError)) throw error;
+      console.error(`warning: cannot read ${l.name}'s screen at ${address}: ${error.message}`);
+      return 'unread';
+    }
+  };
+  const trustable = (u: Terminal) => u.turn === 0 && (u.status === 'idle' || u.status === 'blocked') && resolve(u.cwd) === l.cwd;
   for (let n = 0; n < 30; n++) {
     const t = await maybeTerminal(address) ?? uncertain(`agent ${l.name}: terminal ${address} vanished`);
     if (t.state !== 'live') {
@@ -320,16 +347,26 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
       uncertain(`agent ${l.name}: terminal ${t.state}${t.exitCode === undefined ? '' : ` with exit code ${t.exitCode}`}`,
         { error: 'uncertain', next: `orch agent ${l.name} read` });
     }
-    if (t.status === 'blocked' || t.status === 'error') {
-      if (t.status === 'blocked' && await trust(t)) {
+    if (copilot && !answered && trustable(t)) {
+      const seen = await dialog();
+      if (seen === 'unread') return 'unconfirmed';
+      if (seen === 'manual') return 'blocked';
+      if (seen === 'answer') {
+        // hc has no conditional submit: re-read the terminal and screen immediately before typing.
+        const now = await maybeTerminal(address);
+        if (now?.state !== 'live' || !trustable(now)) continue;
+        const again = await dialog();
+        if (again === 'unread') return 'unconfirmed';
+        if (again !== 'answer') return 'blocked';
+        await hc(['keys', address, 'enter']);
+        answered = true;
+      } else if (t.status === 'blocked') return 'blocked';
+    } else if (t.status === 'blocked' || t.status === 'error') {
+      if (previous === undefined && t.status === 'blocked' && !answered && resolve(t.cwd) === l.cwd && folderTrust(await hc(['read', address, '--lines', '0']), l)) {
         await hc(['keys', address, 'enter']);
         answered = true;
       } else return 'blocked';
     } else if (t.turn > (previous?.turn ?? 0) || (t.status === 'working' && previous?.status !== 'working')) return 'working';
-    else if (l.kind === 'copilot' && t.status === 'idle' && t.turn === 0 && await trust(t)) {
-      await hc(['keys', address, 'enter']);
-      answered = true;
-    }
     if (n < 29) await timers.setTimeout(2000);
   }
   return 'unconfirmed';

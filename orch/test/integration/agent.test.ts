@@ -254,6 +254,24 @@ test('steer never answers a Copilot folder-trust dialog on a running agent', asy
   assert.equal(f.calls('keys').length, 0);
 });
 
+test('steer revival never answers a Copilot folder-trust dialog on the relaunched terminal', async () => {
+  const ctx = testContext();
+  const f = setup(ctx, 'w-agent', 'copilot');
+  f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'copilot --resume=s1' } });
+  const out = await f.run(['agent', f.name, 'steer', '--file', f.input('resume the fix')], { ...f.fast, AGENT_FAULT: 'copilot-trust' }, 3);
+  assert.match(out.stderr, /revived w-agent as new-\S+ but its turn is unconfirmed/);
+  assert.equal(f.calls('keys').length, 0);
+});
+
+test('agent self info stays terminal-only for an unlabeled Copilot worker during a beads outage', async () => {
+  const f = setup(testContext(), 'w-agent', 'copilot');
+  let calls = 0;
+  f.interceptBd(() => { calls++; return { code: 1, stdout: '', stderr: 'database unavailable\n' }; });
+  const facts = JSON.parse((await f.run(['agent', 'self', 'info', '--json'], { HC_TERMINAL_ID: f.term.address })).stdout);
+  assert.deepEqual([facts.kind, facts.model, facts.family], ['copilot', '', 'unknown']);
+  assert.equal(calls, 0);
+});
+
 test('agent info falls back to the model recorded on the current bead for its own kind', async () => {
   const ctx = testContext();
   const f = setup(ctx, 'r-agent', 'copilot');

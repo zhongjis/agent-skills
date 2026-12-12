@@ -34,13 +34,14 @@ async function info({ json }: { readonly json: boolean }, target: string): Promi
   const self = target === 'self';
   const term = self ? await snapshot(hostTerminal()) : await readable(target, /^[wrc]-/);
   const { status, bg } = await effectiveStatus(term);
+  // Self stays terminal-only (no beads); a named agent resolves its assignment once for both family and bead.
+  const bead = self || term.name.startsWith('c-') ? undefined : await currentBead(term.name, envOf(term, 'ORCH_BEAD'));
   const common = {
     name: term.name, address: term.address, kind: kindOf(term) || 'unknown',
-    family: await familyOf(term) ?? 'unknown', state: term.state, status: status || 'unknown',
+    family: await familyOf(term, { bead }) ?? 'unknown', state: term.state, status: status || 'unknown',
   };
   const facts = self ? { ...common, model: str(term.labels['model']) } : {
-    ...common, ...bg > 0 ? { bg } : {}, turn: term.turn,
-    bead: term.name.startsWith('c-') ? '' : await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? '', worktree: term.cwd,
+    ...common, ...bg > 0 ? { bg } : {}, turn: term.turn, bead: bead ?? '', worktree: term.cwd,
   };
   if (json) console.log(JSON.stringify(facts));
   else console.log(Object.entries(facts).map(([key, value]) => `${key}=${encode(String(value))}`).join(' '));

@@ -127,14 +127,14 @@ async function nextName(owner: TerminalId, slot: { readonly kind: string; readon
 }
 
 /** One launch path for every kind: the chosen model goes through the kind's model flag. */
-export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly prompt: string; readonly model: string; readonly max?: string | undefined }) {
+export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly prompt: string; readonly model: string; readonly max?: string | undefined; readonly assigned?: boolean }) {
   await launchGuards(l, owner, 'max' in input ? { max: input.max } : undefined);
   const role = l.bead === undefined ? 'consultant' : 'reviewer';
   const address = await launch(l, owner, {
     ...(l.bead === undefined ? { labels: ['orch-consult=1'] } : { context: 'orch:worker' }),
     prompt: input.prompt, args: [modelFlag(l.kind), input.model],
   });
-  const result = await confirm(address, l);
+  const result = await confirm(address, l, undefined, { assigned: input.assigned === true && l.session === undefined });
   if (l.bead !== undefined) await record(l.bead, owner, `event=dispatched agent=${l.name} terminal=${address} worktree=${l.cwd} kind=${l.kind} result=${result}`);
   if (result !== 'working') uncertain(`${role} ${l.name} launched as ${address} but its first turn is ${result}`);
   if (l.bead !== undefined) await stamp(address, 'dispatched');
@@ -281,7 +281,7 @@ async function start(v: StartFlags): Promise<void> {
         design,
         l,
       );
-      const { address, family } = await launchReviewer(l, owner, { prompt, model: chosen.model, max });
+      const { address, family } = await launchReviewer(l, owner, { prompt, model: chosen.model, max, assigned: true });
       console.log(JSON.stringify({ review: bead, name, address, worktree, head, kind: chosen.kind, family }));
     } catch (error) {
       if (error instanceof CommandError && error.code !== exit.uncertain) {

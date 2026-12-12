@@ -6,7 +6,7 @@ import type { Snapshot } from './agent.ts';
 
 // Both tiers share the terminals.json state, agent.log call log and AGENT_* switches.
 
-type Terminal = Omit<Snapshot, 'parent'> & { parent?: string | null; delivered?: boolean; gets?: number; exit_code?: number };
+type Terminal = Omit<Snapshot, 'parent'> & { parent?: string | null; delivered?: boolean; gets?: number; exit_code?: number; entered?: number };
 
 const ok = (stdout = ''): ToolResult => ({ code: 0, stdout, stderr: '' });
 const fail = (message: string, code = 1): ToolResult => ({ code, stdout: '', stderr: `${message}\n` });
@@ -14,7 +14,8 @@ const print = (value: unknown) => ok(`${JSON.stringify(value)}\n`);
 const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex'] as const;
 
 // Copilot 1.0's first-launch folder-trust dialog, captured from a real review checkout; it reports idle at turn 0.
-const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember', 'copilot-hook'];
+// After Enter the fake stays idle with the dialog visible past the next poll and its re-check, so the answered-once guard is exercised.
+const copilotFaults = ['copilot-trust', 'copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool', 'copilot-read-fail', 'copilot-blocked-turn'];
 export function copilotTrustScreen(path: string, fault = 'copilot-trust'): string {
   return [
     '│ Confirm folder trust',
@@ -23,12 +24,14 @@ export function copilotTrustScreen(path: string, fault = 'copilot-trust'): strin
     '│ ╰──────────────────────────────────────╯',
     '│ Copilot can read files in this folder and, with your permission, edit them or run code and shell commands. It will remember your permissions for the rest …',
     '│ Git commands run in this folder may use configuration from the enclosing repository and execute programs configured by that repository.',
-    ...(fault === 'copilot-hook' ? ['│ This folder defines startup hooks.'] : []),
+    ...(fault === 'copilot-hook' ? ['│ This folder defines startup hooks that run when you trust it.'] : []),
+    ...(fault === 'copilot-plugin' ? ['│ Trusting this folder installs the plugins its settings enable.'] : []),
     '│ Do you trust the files in this folder?',
     fault === 'copilot-remember' ? '│   1. Yes' : '│ ❯ 1. Yes',
     fault === 'copilot-remember' ? '│ ❯ 2. Yes, and remember this folder for future sessions' : '│   2. Yes, and remember this folder for future sessions',
     '│   3. No (Esc)',
     '│ ↑/↓ to navigate · enter to select · esc to cancel',
+    ...(fault === 'copilot-tool' ? ['│ Allow tool: shell(git push)?', '│ ❯ 1. Yes', '│   2. No'] : []),
   ].join('\n');
 }
 
@@ -87,6 +90,10 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
     case 'get': {
       if (!term) return fail('no such terminal', 3);
       if (fault === 'vanish' && term.delivered) return fail('vanished', 3);
+      if (term.entered !== undefined && !term.turn) {
+        if (++term.entered >= 3) { term.turn = 1; term.status.state = 'working'; }
+        save();
+      }
       if (fault === 'start-turn' && term.address.startsWith('new-') && !term.turn) {
         term.gets = (term.gets ?? 0) + 1;
         if (term.gets >= 2) term.turn = 1;
@@ -99,12 +106,12 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
       if (state.some((t) => t.state === 'live' && t.name === val('--name'))) return fail('name_taken');
       const labels = Object.fromEntries(args.flatMap((v, i) => v === '--label' ? [(args[i + 1] ?? '').split(/=(.*)/s).slice(0, 2)] : []));
       const address = `new-${randomUUID()}`;
-      const blocked = ['trust', 'other-trust', 'hook', 'blocked'].includes(fault ?? '');
+      const blocked = ['trust', 'other-trust', 'hook', 'blocked', 'copilot-blocked-turn'].includes(fault ?? '');
       const t: Terminal = {
         address, name: val('--name'), cwd: val('--cwd'), parent: args.includes('--parent') ? val('--parent') : null, labels,
         state: ['finished-launch', 'missing-program'].includes(fault ?? '') ? 'finished' : 'live',
         ...(fault === 'missing-program' ? { exit_code: 127 } : fault === 'finished-launch' ? { exit_code: 1 } : {}),
-        argv: args.slice(args.indexOf('--') + 1), turn: ['start-turn', 'idle', 'idle-blank', ...copilotFaults, ...['trust', 'other-trust', 'hook', 'blocked']].includes(fault ?? '') ? 0 : 1,
+        argv: args.slice(args.indexOf('--') + 1), turn: fault !== 'copilot-blocked-turn' && ['start-turn', 'idle', 'idle-blank', ...copilotFaults, ...['trust', 'other-trust', 'hook', 'blocked']].includes(fault ?? '') ? 0 : 1,
         status: { state: blocked ? 'blocked' : ['idle', 'idle-blank', 'start-turn', ...copilotFaults].includes(fault ?? '') ? 'idle' : 'working' }, screen: '',
       };
       state.push(t); save();
@@ -127,7 +134,8 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
         else term.screen = 'New session started\nctx: 2%';
       } else if (context && typed.startsWith('/handoff ')) {
         term.screen = context === 'claude' ? 'Handoff document written to `/tmp/fixture-handoff.md`' : `Handoff ready. Press Enter to start.\n${typed.slice('/handoff '.length)}`;
-      } else { term.status.state = 'working'; term.turn++; }
+      } else if (copilotFaults.includes(fault ?? '')) term.entered = 0;
+      else { term.status.state = 'working'; term.turn++; }
       save();
       return context === 'lost-enter' && rest.length === 1 ? fail('lost context submit response') : ok();
     }
@@ -136,6 +144,7 @@ function hc(file: string, args: readonly string[], env: NodeJS.ProcessEnv): Tool
       // Reading a trust prompt requires the terminal's cwd.
       if (!term) return fail(`TypeError: cannot read cwd of unknown terminal ${target}`);
       if (fault === 'idle-blank') return ok('❯ \n');
+      if (fault === 'copilot-read-fail') return fail('read failed');
       if (copilotFaults.includes(fault ?? '')) return ok(`${copilotTrustScreen(term.cwd, fault)}\n`);
       return ok(`${[fault === 'hook' ? 'Trust startup hooks?' : 'Do you trust this folder?', fault === 'other-trust' ? `${term.cwd}-foreign` : term.cwd, '❯ 1. Yes, I trust this folder'].join('\n')}\n`);
     }

@@ -87,6 +87,15 @@ test('consult start refuses dispatched callers, unsupported hosts and non-Git cw
   assert.equal(f.bdCalls(), 0);
 });
 
+test('consult start never answers a Copilot folder-trust dialog', async () => {
+  const f = setup();
+  const clock = join(f.dir, 'fast-clock.mjs');
+  writeFileSync(clock, "import timers from 'node:timers/promises';timers.setTimeout=async()=>{};");
+  const out = await f.attempt(['--kind', 'copilot', '--model', 'gpt-6'], { BUN_OPTIONS: `--preload=${clock}`, AGENT_FAULT: 'copilot-trust' }, 3);
+  assert.match(out.stderr, /consultant c-copilot launched as new-\S+ but its first turn is unconfirmed/);
+  assert.equal(f.calls('keys').length, 0);
+});
+
 test('consult missing program rolls back and an uncertain launch keeps the checkout', async () => {
   const f = setup();
   const before = f.worktrees();
