@@ -67,9 +67,9 @@ const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[];
 
 export async function listModels(kind: Kind): Promise<Models> {
   const installed = executable(kind);
-  if (!installed) return { kind, installed, listable: false, models: [], hint: `${kind} is not installed on PATH` };
   const lister = listers[kind];
   if (!lister) return { kind, installed, listable: false, models: [], hint: interactive(kind, kind === 'claude' ? ' or a documented alias' : '') };
+  if (!installed) return { kind, installed, listable: false, models: [], hint: `${kind} is not installed on PATH` };
   let out: string;
   try { out = await run(kind, lister.args); }
   catch (error) {
