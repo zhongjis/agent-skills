@@ -1,0 +1,633 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "orch CLI Command Design: Callers, Nouns and Side Effects",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "output": "docs/diagrams/orch-cli-design.html",
+    "repository": {
+      "url": "git@github.com:zhongjis/agent-skills.git",
+      "revision": "05a6f53c3361b194f15a9b04caf1418003ae4e91",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "orchestrator",
+      "type": "frontend",
+      "label": "orchestrate-mode",
+      "sublabel": "Orchestrator terminal",
+      "tag": "Picks order, kind and model",
+      "explanation": "The orchestrator terminal may run every verb. The skill decides the order of commands and which agent kind and model review or consult; orch only makes each building block safe.",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 13,
+          "end_line": 15
+        },
+        {
+          "path": "orch/src/skill.md",
+          "line": 1,
+          "end_line": 3
+        }
+      ],
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "swarm",
+      "type": "frontend",
+      "label": "swarm-mind",
+      "sublabel": "Standalone second opinions",
+      "tag": "Scoped session or no session",
+      "explanation": "Runs scoped reviews (session init --scoped, reviewer verbs) or bead-free consults. Reuses an active sticky session when called inside orchestrate-mode.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 16,
+          "end_line": 16
+        },
+        {
+          "path": "orch/src/skill.md",
+          "line": 45,
+          "end_line": 53
+        }
+      ],
+      "pos": [
+        40,
+        348
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "child",
+      "type": "frontend",
+      "label": "Worker / reviewer terminals",
+      "sublabel": "Labelled orch=<owner>",
+      "tag": "Role-limited",
+      "explanation": "Dispatched terminals may run only worker report, task follow-up and read-only commands; any other verb is refused with role_denied (exit 1). Consultants have no assignment and use read-only commands only.",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 22,
+          "end_line": 22
+        },
+        {
+          "path": "orch/src/skill.md",
+          "line": 66,
+          "end_line": 70
+        }
+      ],
+      "pos": [
+        40,
+        600
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "entry",
+      "type": "security",
+      "label": "orch entry",
+      "sublabel": "orch <noun> <verb> [--json]",
+      "tag": "Guards · error=<code> next=",
+      "explanation": "src/cli.ts prints the embedded guide for orch --skill and rewrites the subject-first agent <name> <verb> form; src/app.ts builds one Stricli route map. Each verb declares only its own flags. Refusals print error=<code> message= next= on stderr (one JSON error object with --json) and keep their exit codes. Host check, role guard and the long-input rule run before effects.",
+      "sources": [
+        {
+          "path": "orch/src/cli.ts",
+          "line": 30,
+          "end_line": 42
+        },
+        {
+          "path": "orch/AGENTS.md",
+          "line": 13,
+          "end_line": 14
+        },
+        {
+          "path": "orch/src/skill.md",
+          "line": 11,
+          "end_line": 11
+        }
+      ],
+      "pos": [
+        440,
+        300
+      ],
+      "size": [
+        220,
+        160
+      ]
+    },
+    {
+      "id": "session",
+      "type": "backend",
+      "label": "session",
+      "sublabel": "init · off · status · watch",
+      "tag": "context · doctor",
+      "explanation": "Owns the sticky or scoped session epic, the [o] pane mark and orch-context label, the status table and the single local watcher. watch wakes on terminals and on unacknowledged bead reports; it no longer polls GitHub.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 13,
+          "end_line": 19
+        }
+      ],
+      "pos": [
+        740,
+        330
+      ],
+      "size": [
+        260,
+        64
+      ]
+    },
+    {
+      "id": "task",
+      "type": "backend",
+      "label": "task",
+      "sublabel": "import · add · show · ready · note · ack",
+      "tag": "ask · answer · settle · follow-up · handoff",
+      "explanation": "Defines delivery work as task beads and records what happens to it: events, report acknowledgements (task ack), question holds and settlement. settle proves the merge against the authoritative GitHub tip; --dry-run prints the proof and cleanup plan without writing.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 21,
+          "end_line": 30
+        }
+      ],
+      "pos": [
+        740,
+        240
+      ],
+      "size": [
+        260,
+        64
+      ]
+    },
+    {
+      "id": "worker",
+      "type": "backend",
+      "label": "worker",
+      "sublabel": "start · report · reap",
+      "tag": "--dry-run on reap",
+      "explanation": "start claims a ready bead, creates the branch and worktree and launches a hidden worker (agent default model unless --model, which is recorded as the author model). report is the worker's only write. reap stops resources; --full deletes only a closed task's own merged branches; --dry-run previews.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 32,
+          "end_line": 36
+        },
+        {
+          "path": "orch/AGENTS.md",
+          "line": 20,
+          "end_line": 20
+        }
+      ],
+      "pos": [
+        740,
+        510
+      ],
+      "size": [
+        260,
+        64
+      ]
+    },
+    {
+      "id": "reviewer",
+      "type": "backend",
+      "label": "reviewer",
+      "sublabel": "start · round · findings · close",
+      "tag": "--kind --model required",
+      "explanation": "start launches the kind and model the orchestrator chose, refuses one from the author's family (same_family, from the model ID) and pins a detached checkout. round reviews the delta in the same session. findings returns notes verbatim (exit 6 while pending). close never touches the worker's checkout.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 38,
+          "end_line": 43
+        }
+      ],
+      "pos": [
+        740,
+        420
+      ],
+      "size": [
+        260,
+        64
+      ]
+    },
+    {
+      "id": "consult",
+      "type": "backend",
+      "label": "consult",
+      "sublabel": "start · wait · ask · list · close",
+      "tag": "--kind --model · no bead",
+      "explanation": "An open question about a committed snapshot. Pins a detached checkout at caller HEAD, shares working-agent slots via ORCH_MAX, and keeps numbered answer files after close.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 45,
+          "end_line": 53
+        },
+        {
+          "path": "orch/AGENTS.md",
+          "line": 23,
+          "end_line": 23
+        }
+      ],
+      "pos": [
+        740,
+        690
+      ],
+      "size": [
+        260,
+        64
+      ]
+    },
+    {
+      "id": "agent",
+      "type": "backend",
+      "label": "agent <name>",
+      "sublabel": "models · info · read · steer",
+      "tag": "compact · new · interrupt · stop · revive",
+      "explanation": "models runs each CLI's own listing (pi, codex, agy) and returns listable:false with a /model hint for interactive-only kinds; orch holds no model list. Subject-first verbs on one terminal: steer records the instruction and acks a report only after confirmed delivery; new --handoff-file carries a handoff document.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 55,
+          "end_line": 60
+        }
+      ],
+      "pos": [
+        740,
+        600
+      ],
+      "size": [
+        260,
+        64
+      ]
+    },
+    {
+      "id": "pr",
+      "type": "backend",
+      "label": "pr wait",
+      "sublabel": "--until … | --once --json",
+      "tag": "Observe only",
+      "explanation": "Streams or snapshots a head-pinned PR state. It never merges, comments or decides release policy; it shares the Python pr-wait fallback's lock and cache. Its exit codes follow pr-wait.",
+      "sources": [
+        {
+          "path": "orch/src/skill.md",
+          "line": 61,
+          "end_line": 64
+        }
+      ],
+      "pos": [
+        740,
+        150
+      ],
+      "size": [
+        260,
+        64
+      ]
+    },
+    {
+      "id": "bd",
+      "type": "database",
+      "label": "beads (bd)",
+      "sublabel": "System of record",
+      "tag": "Epics · tasks · events",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 25,
+          "end_line": 25
+        }
+      ],
+      "pos": [
+        1130,
+        285
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "hc",
+      "type": "cloud",
+      "label": "Herdr (hc)",
+      "sublabel": "Hidden agent terminals",
+      "tag": "Labels · status · screen",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 27,
+          "end_line": 28
+        }
+      ],
+      "pos": [
+        1130,
+        555
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "git",
+      "type": "database",
+      "label": "Git",
+      "sublabel": "Worktrees · detached checkouts",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 20,
+          "end_line": 20
+        }
+      ],
+      "pos": [
+        1130,
+        465
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "state",
+      "type": "database",
+      "label": "Local state",
+      "sublabel": "~/.local/state/orch",
+      "tag": "Locks · consult answers",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 26,
+          "end_line": 26
+        }
+      ],
+      "pos": [
+        1130,
+        690
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "github",
+      "type": "external",
+      "label": "GitHub (gh)",
+      "sublabel": "Read by orch, written by agents",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 16,
+          "end_line": 16
+        }
+      ],
+      "pos": [
+        1130,
+        150
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "herdr_app",
+      "type": "external",
+      "label": "herdr-app",
+      "sublabel": "Panel UI",
+      "tag": "Reads labels and events",
+      "sources": [
+        {
+          "path": "orch/AGENTS.md",
+          "line": 27,
+          "end_line": 27
+        },
+        {
+          "path": "docs/specs/orch-v3-simplification.md",
+          "line": 47,
+          "end_line": 48
+        }
+      ],
+      "pos": [
+        1400,
+        285
+      ],
+      "size": [
+        160,
+        64
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "orch_calls",
+      "from": "orchestrator",
+      "to": "entry",
+      "label": "all verbs",
+      "variant": "emphasis"
+    },
+    {
+      "id": "swarm_calls",
+      "from": "swarm",
+      "to": "entry",
+      "label": "reviewer · consult"
+    },
+    {
+      "id": "child_calls",
+      "from": "child",
+      "to": "entry",
+      "label": "report · follow-up · reads",
+      "variant": "security"
+    },
+    {
+      "id": "to_session",
+      "from": "entry",
+      "to": "session"
+    },
+    {
+      "id": "to_task",
+      "from": "entry",
+      "to": "task"
+    },
+    {
+      "id": "to_worker",
+      "from": "entry",
+      "to": "worker"
+    },
+    {
+      "id": "to_reviewer",
+      "from": "entry",
+      "to": "reviewer"
+    },
+    {
+      "id": "to_consult",
+      "from": "entry",
+      "to": "consult"
+    },
+    {
+      "id": "to_agent",
+      "from": "entry",
+      "to": "agent"
+    },
+    {
+      "id": "to_pr",
+      "from": "entry",
+      "to": "pr"
+    },
+    {
+      "id": "session_bd",
+      "from": "session",
+      "to": "bd",
+      "label": "epic · mode"
+    },
+    {
+      "id": "task_bd",
+      "from": "task",
+      "to": "bd",
+      "label": "beads · events"
+    },
+    {
+      "id": "task_gh",
+      "from": "task",
+      "to": "github",
+      "label": "merge proof",
+      "variant": "dashed"
+    },
+    {
+      "id": "worker_git",
+      "from": "worker",
+      "to": "git",
+      "label": "worktree"
+    },
+    {
+      "id": "worker_hc",
+      "from": "worker",
+      "to": "hc",
+      "label": "launch"
+    },
+    {
+      "id": "reviewer_bd",
+      "from": "reviewer",
+      "to": "bd",
+      "label": "review bead"
+    },
+    {
+      "id": "reviewer_git",
+      "from": "reviewer",
+      "to": "git",
+      "label": "pin"
+    },
+    {
+      "id": "consult_state",
+      "from": "consult",
+      "to": "state",
+      "label": "answers"
+    },
+    {
+      "id": "agent_hc",
+      "from": "agent",
+      "to": "hc",
+      "label": "steer · stop"
+    },
+    {
+      "id": "pr_gh",
+      "from": "pr",
+      "to": "github",
+      "label": "snapshot",
+      "variant": "dashed"
+    },
+    {
+      "id": "merge_outside",
+      "from": "orchestrator",
+      "to": "github",
+      "label": "merge (not orch)",
+      "variant": "dashed"
+    },
+    {
+      "id": "panel_reads",
+      "from": "herdr_app",
+      "to": "bd",
+      "label": "reads",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Thin wrapper, no scheduler",
+      "items": [
+        "Skills own workflow order and agent choice",
+        "Every command rebuilds state from bd, hc, git and gh",
+        "No step scheduler, receipts or hard-coded model lists"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Effects boundary",
+      "items": [
+        "Writes only beads, worktrees, terminals and local state",
+        "Never merges, comments or publishes code",
+        "Pushes only to delete a settled task's own merged branches"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Roles",
+      "items": [
+        "Orchestrator: every verb",
+        "Worker / reviewer: worker report, task follow-up, reads",
+        "Other verbs from a child terminal: role_denied, exit 1"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Input and output",
+      "items": [
+        "Each verb accepts only its own flags; required ones unbracketed",
+        "Long text via --file, --<flag>-file <path|-> or stdin",
+        "--json prints exactly one JSON value on stdout"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Errors and exit codes",
+      "items": [
+        "stderr: error=<code> message=… next=… (JSON with --json)",
+        "0 ok · 1 refused · 2 usage · 3 uncertain, never auto-retried",
+        "4 no slot · 5 duplicate_ref · 6 pending · 7 not installed · 13 race",
+        "pr wait: 0 ready · 1 blocked · 2 error · 3 bot timeout · 4 waiting"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Discoverability",
+      "items": [
+        "orch --skill prints the agent manual",
+        "orch <noun> [<verb>] --help runs nothing",
+        "orch agent models <kind> before choosing --kind --model"
+      ]
+    }
+  ]
+}
