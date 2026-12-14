@@ -15,8 +15,8 @@ test('reviewer start pins a detached checkout and launches a parentless review',
   const f = setup(ctx);
   const out = JSON.parse((await f.start()).stdout);
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const worktree = join(f.root, 'r-codex-topic-1');
-  assert.deepEqual(out, { review: out.review, name: 'r-codex-topic-1', address: out.address, worktree, head, kind: 'codex', family: 'gpt' });
+  const worktree = join(f.root, 'r-topic');
+  assert.deepEqual(out, { review: out.review, name: 'r-topic', address: out.address, worktree, head, kind: 'codex', family: 'gpt' });
   const bead = f.show(out.review);
   assert.equal(bead.parent, undefined);
   assert.deepEqual([bead.status, bead.assignee, bead.metadata.session, bead.metadata.review_task, bead.metadata.review_head], ['in_progress', out.name, caller, f.task, head]);
@@ -53,13 +53,21 @@ test('reviewer start --task keeps the HEAD@sha pin after source HEAD moves', asy
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['HEAD', original]);
 });
 
+test('split reviewers are named by scope and a bad scope is a usage error', async () => {
+  const ctx = testContext();
+  const f = setup(ctx);
+  assert.equal(JSON.parse((await f.start(['--scope', 'web'])).stdout).name, 'r-topic-web');
+  assert.equal(JSON.parse((await f.start(['--scope', 'cross'])).stdout).name, 'r-topic-cross');
+  assert.match((await f.start(['--scope', 'Web UI'], 2)).stderr, /--scope takes/);
+});
+
 test('reviewer launch exit 127 removes the dead terminal and releases the failed review claim', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   const out = await f.run(['reviewer', 'start', '--task', f.task, ...f.codex], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
-  assert.equal(out.stderr.trim(), 'error=not_installed message="codex (r-codex-topic-1)"');
+  assert.equal(out.stderr.trim(), 'error=not_installed message="codex (r-topic)"');
   assert.deepEqual(f.state().map(({ address }) => address), [caller, f.worker.address]);
-  const [failed] = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-codex-topic-1', '--json']));
+  const [failed] = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-topic', '--json']));
   assert.equal(failed?.status, 'closed');
   assert.ok(!failed.assignee);
 });
@@ -82,7 +90,7 @@ test('reviewer start refuses the author model family', async () => {
     assert.match((await f.start(flags, 1)).stderr, /^error=same_family message="model .* is the author's family claude"/);
   }
   assert.equal(f.calls('run').length, 0);
-  assert.ok(!existsSync(f.root) || !existsSync(join(f.root, 'r-claude-topic-1')));
+  assert.ok(!existsSync(f.root) || !existsSync(join(f.root, 'r-topic')));
 });
 
 test('reviewer starts Pi with --model and its brief in one launch', async () => {
@@ -213,7 +221,7 @@ test('reviewer start --target works standalone with no session epic', async () =
   assert.equal(bead.metadata.review_task, undefined);
   assert.equal(bead.metadata.review_base_ref, undefined);
   assert.match(bead.design, /^Review the plan in docs\/plan\.md\./);
-  assert.match(out.name, /^r-codex-t-decisions-1$/);
+  assert.match(out.name, /^r-t-decisions$/);
 });
 
 test('reviewer start records the declared base and range for a standalone target', async () => {
@@ -235,13 +243,13 @@ test('reviewer start refuses --kind agy when another agy process is live', async
   const refused = await f.run(agy, f.env, 1);
   assert.match(refused.stderr, /shared_app_data/);
   assert.equal(f.calls('run').length, 0);
-  assert.ok(!existsSync(join(f.root, 'r-agy-topic-1')));
+  assert.ok(!existsSync(join(f.root, 'r-topic')));
 
   // Outside-Herdr host agy detected via pgrep also refuses before provisioning.
   f.save(f.worker);
   const hostRefused = await f.run(agy, { ...f.env, AGENT_PGREP_AGY: '1' }, 1);
   assert.match(hostRefused.stderr, /shared_app_data/);
-  assert.ok(!existsSync(join(f.root, 'r-agy-topic-1')));
+  assert.ok(!existsSync(join(f.root, 'r-topic')));
 });
 
 test('agy probe failure refuses launch before provisioning', async () => {
@@ -281,8 +289,8 @@ if (args[0] === 'status') {
   f.git(f.wt, 'commit', '-qm', 'modify envrc');
   const denied = await f.start([], 1);
   assert.match(denied.stderr, /direnv approval required/);
-  assert.ok(!existsSync(join(f.root, 'r-codex-topic-2')));
-  const reviews = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-codex-topic-2', '--json']));
+  assert.ok(!existsSync(join(f.root, 'r-topic-2')));
+  const reviews = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-topic-2', '--json']));
   assert.equal(reviews.length, 0);
 });
 

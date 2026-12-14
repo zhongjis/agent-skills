@@ -112,15 +112,16 @@ export function pick(input: { readonly kind: string; readonly model: string; rea
   return { kind, model, family };
 }
 
-async function nextName(owner: TerminalId, slot: { readonly kind: string; readonly stem: string; readonly root: string }): Promise<string> {
-  const { kind, stem, root } = slot;
+/** `r-<stem>[-<scope>]`, numbered from `-2` only when taken; the stem is cut so the scope and number fit 32 characters. */
+async function nextName(owner: TerminalId, slot: { readonly stem: string; readonly scope: string; readonly root: string }): Promise<string> {
+  const { stem, scope, root } = slot;
   const used = new Set([
     ...(await readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('session', owner)])).map((b) => b.assignee || field(b.metadata, 'review_agent')),
     ...(await fleet()).map((t) => t.name),
   ]);
   for (let n = 1; n < 1000; n++) {
-    const prefix = `r-${kind}-`, suffix = `-${n}`;
-    const name = `${prefix}${stem.slice(0, 32 - prefix.length - suffix.length).replace(/-+$/, '')}${suffix}`;
+    const suffix = `${scope ? `-${scope}` : ''}${n > 1 ? `-${n}` : ''}`;
+    const name = `r-${stem.slice(0, 30 - suffix.length).replace(/-+$/, '')}${suffix}`;
     if (!used.has(name) && !existsSync(join(root, name))) return name;
   }
   return refused('no free reviewer name', { error: 'reviewer_names_exhausted' });
@@ -200,16 +201,17 @@ const footer = (head: string) => `Report done at ${head} with orch worker report
 
 type StartFlags = {
   readonly task?: string; readonly target?: string; readonly briefFile?: string;
-  readonly kind: string; readonly model: string; readonly not?: string; readonly base?: string;
+  readonly kind: string; readonly model: string; readonly not?: string; readonly base?: string; readonly scope?: string;
 };
 
-const startUsage = '(--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) --kind <kind> --model <id> [--not <family>]';
+const startUsage = '(--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) --kind <kind> --model <id> [--not <family>] [--scope <name>]';
 
 async function start(v: StartFlags): Promise<void> {
   const shape = `usage: orch reviewer start ${startUsage}`;
   if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v.briefFile) || (v.task !== undefined && v.base !== undefined)) usage(shape);
   if (v.not !== undefined && !isFamily(v.not)) usage('--not takes claude, gpt or gemini');
   if (!isKind(v.kind)) usage(`unknown agent kind ${v.kind}`);
+  if (v.scope !== undefined && !/^[a-z0-9][a-z0-9_-]{0,15}$/.test(v.scope)) usage('--scope takes 1-16 of a-z 0-9 - _, starting with a letter or digit');
   const owner = await requireOrchestrator();
   const [active] = await activeEpics(owner);
   await withLocks({ session: owner, ...(active ? { group: { kind: 'epic', id: active.id } } : {}),
@@ -245,7 +247,7 @@ async function start(v: StartFlags): Promise<void> {
       if (chosen.kind === 'agy') await requireAgyExclusive('agy');
       const root = await worktreeRoot(repo);
       const stem = (task ? field(task.metadata, 'key') || task.assignee.replace(/^w-/, '') : owner).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '') || 'review';
-      name = await nextName(owner, { kind: chosen.kind, stem, root });
+      name = await nextName(owner, { stem, scope: v.scope ?? '', root });
       const worktree = join(root, name);
       await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', worktree, head], { cwd: repo });
       checkout = { worktree, repo };
@@ -554,6 +556,7 @@ export const routes = buildRouteMap({
           kind: requiredFlag('Reviewer agent kind.', 'kind'),
           model: requiredFlag('Model ID for that kind; list them with orch agent models <kind>.', 'id'),
           not: stringFlag('Exclude the author family (claude, gpt or gemini).', 'family'),
+          scope: stringFlag('Split-review scope (module group or cross) appended to the reviewer name.', 'name'),
         },
       },
       docs: { brief: 'Start a review in a detached checkout.', ...usageLine(startUsage) },

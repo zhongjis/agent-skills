@@ -33,6 +33,16 @@ function taskKey(bead: Bead): string {
   return key;
 }
 
+const filler = new Set(['a', 'an', 'and', 'for', 'in', 'is', 'it', 'of', 'on', 'or', 'the', 'to', 'with']);
+
+/** `w-<key>` plus up to three task-title words (skipping key parts and filler), dropping trailing words to fit 32 characters. */
+function workerName(key: string, title: string, suffix: string): string {
+  const skip = new Set([...key.split(/[-_]/), ...filler]);
+  const words = title.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !skip.has(w)).slice(0, 3);
+  while (words.length && `w-${key}-${words.join('-')}${suffix}`.length > 32) words.pop();
+  return [`w-${key}`, ...words].join('-') + suffix;
+}
+
 /** The task must be an open, non-batch task directly under the epic or under one of its batch parents. */
 async function sessionTask(id: BeadId, epic: Bead): Promise<{ readonly bead: Bead; readonly batch?: Bead }> {
   const bead = await show(id);
@@ -71,7 +81,7 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
     ...tasks.filter(({ status }) => status !== 'closed').map(({ assignee }) => assignee)]);
   let worker = requested;
   for (let index = 0; !worker; index++) {
-    const candidate = index ? `w-${key}-${index + 1}` : `w-${key}`;
+    const candidate = workerName(key, bead.title, index ? `-${index + 1}` : '');
     if (candidate.length > 32) refused(`no unique worker name fits w-${key}`, { error: 'worker_name_exhausted' });
     if (!used.has(candidate) && !await present(join(root, candidate))) worker = candidate;
   }

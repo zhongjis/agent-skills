@@ -72,7 +72,7 @@ const usageLines = [
   'orch worker start <task> [--task-file <path|->] [--kind <kind>] [--model <id>] [--resume <session>] [--base <ref>] [--name <name>]',
   'orch worker report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]',
   'orch worker reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]',
-  'orch reviewer start (--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) --kind <kind> --model <id> [--not <family>]',
+  'orch reviewer start (--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) --kind <kind> --model <id> [--not <family>] [--scope <name>]',
   'orch reviewer round <review> --target <commit> [--repin [--base <ref>]] [--kind <kind> --model <id>]',
   'orch reviewer findings <review> [--json]',
   'orch reviewer close <review> [--json]',

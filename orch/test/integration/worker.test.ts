@@ -227,6 +227,13 @@ test('worker start exits 3 when the first turn is not confirmed and does not rel
   assert.equal(f.calls('run').length, 1);
 });
 
+test('worker names add task-title words that fit 32 characters', async () => {
+  const ctx = testContext();
+  const f = setup(ctx, 'a2a-961');
+  f.bd(['update', f.task, '--title', 'A2A-961: Retry the authentication handshake']);
+  assert.equal(JSON.parse((await f.start()).stdout).name, 'w-a2a-961-retry-authentication');
+});
+
 test('a Linear bug appears ready and re-pulls only before first dispatch', async () => {
   const ctx = testContext();
   const f = setup(ctx, 'demo-42', ['--type', 'bug', '--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
@@ -238,7 +245,7 @@ test('a Linear bug appears ready and re-pulls only before first dispatch', async
     return { code: 0, stdout: `${JSON.stringify({ stats: { skipped: 0 } })}\n`, stderr: '' };
   });
   const first = JSON.parse((await f.start()).stdout);
-  assert.equal(first.name, 'w-demo-42');
+  assert.equal(first.name, 'w-demo-42-ship');
   f.save(); // the worker finished and was removed; a second start reuses the claim without pulling
   await f.start();
   assert.equal(readFileSync(pulls, 'utf8'), 'DEMO-42\n');
@@ -254,7 +261,7 @@ test('task ready and worker start share batch child eligibility', async () => {
   assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
   assert.match((await f.run(['worker', 'start', held, '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
   const out = JSON.parse((await f.run(['worker', 'start', task, '--base', 'main'])).stdout);
-  assert.equal(out.name, 'w-target');
+  assert.equal(out.name, 'w-target-batch');
 });
 
 test('worker start dispatches an unchanged tracker task whose re-pulls both skip', async () => {
@@ -266,7 +273,7 @@ test('worker start dispatches an unchanged tracker task whose re-pulls both skip
     appendFileSync(pulls, `${args[2]}\n`);
     return { code: 0, stdout: `${JSON.stringify({ stats: { skipped: 1 } })}\n`, stderr: '' };
   });
-  assert.equal(JSON.parse((await f.start()).stdout).name, 'w-demo-43');
+  assert.equal(JSON.parse((await f.start()).stdout).name, 'w-demo-43-ship');
   assert.equal(readFileSync(pulls, 'utf8'), 'DEMO-43\nDEMO-43\n');
   assert.equal(f.show(f.task).metadata.blocked_reason, undefined);
 });
