@@ -71,8 +71,8 @@ scan() {
 }
 
 # Each pattern matches a real load, not the skill catalog a harness injects
-# into its system prompt. Verified against real logs: pi, Copilot. Written
-# from documented or observed formats but not yet verified: Claude, Codex, agy.
+# into its system prompt. Verified against real logs: pi, Copilot, agy. Written
+# from documented or observed formats but not yet verified: Claude, Codex.
 scan pi "$h/.pi/agent/sessions" '*.jsonl' \
   '"path":"[^"]*/skills/([A-Za-z0-9_.-]+)/SKILL\.md"' \
   '<skill name=\\"([A-Za-z0-9_.-]+)\\"'
@@ -83,10 +83,11 @@ scan claude "$h/.claude/projects" '*.jsonl' \
 scan codex "$h/.codex/sessions" '*.jsonl' \
   '"type":"function_call".*?/skills/([A-Za-z0-9_.-]+)/SKILL\.md' \
   '<skill>\\n<name>([A-Za-z0-9_.-]+)</name>'
-scan agy "$h/.gemini/antigravity-cli/conversations" '*' \
-  '/skills/([A-Za-z0-9_.-]+)/SKILL\.md'
-scan agy "$h/.gemini/antigravity-cli/brain" '*' \
-  '/skills/([A-Za-z0-9_.-]+)/SKILL\.md'
+# agy: conversations/*.db holds the injected catalog, so skip it. Loads are
+# read_file calls or explicit invocations in each brain/<id> full transcript.
+scan agy "$h/.gemini/antigravity-cli/brain" 'transcript_full.jsonl' \
+  '"name":"read_file","args":\{"Path":"(?:\\")?[^"]*/skills/([A-Za-z0-9_.-]+)/SKILL\.md' \
+  'skill file is:\\n[^"\\]*/skills/([A-Za-z0-9_.-]+)/SKILL\.md'
 scan copilot "$h/.copilot/session-state" '*.jsonl' \
   '"type":"skill\.invoked","data":\{"name":"([A-Za-z0-9_.-]+)"'
 
