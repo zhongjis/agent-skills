@@ -91,20 +91,6 @@
       "source": "dalestudy/skills",
       "sourceType": "github"
     },
-    "grill-with-docs": {
-      "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
-      "computedHash": "02e258f41d210f9b2e7cce9faf62b3c59e8fcebe5d2736369c3cd07d471324f8",
-      "skillPath": "skills/engineering/grill-with-docs/SKILL.md",
-      "source": "mattpocock/skills",
-      "sourceType": "github"
-    },
-    "handoff": {
-      "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
-      "computedHash": "f60a2c3688379b7a306b3a7b8dd4120eab39da44c74fa2cb62d6424935f04aa7",
-      "skillPath": "skills/productivity/handoff/SKILL.md",
-      "source": "mattpocock/skills",
-      "sourceType": "github"
-    },
     "huashu-design": {
       "commit": "4fdb28a1177b205e9033938de3c9fc5dc167e095",
       "computedHash": "c19e75dee299c917c12976518de4f9713d5413c1bdb00cb192ac57a78c0b7c81",
@@ -273,13 +259,6 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
-    "to-questionnaire": {
-      "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
-      "computedHash": "0bcb2b31a45a3d176daa07c16d6532ee7819b802de081090c3fa856702767b13",
-      "skillPath": "skills/productivity/to-questionnaire/SKILL.md",
-      "source": "mattpocock/skills",
-      "sourceType": "github"
-    },
     "to-spec": {
       "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
       "computedHash": "eb934b5eda9523c7853a2741544bd4721ee1bea471f5a04f8397827f67bdbdda",
@@ -313,13 +292,6 @@
       "computedHash": "1759f6f809537f973152b04fef4f4391fae0cf488051426af68c247e1a7f3e11",
       "skillPath": "skills/engineering/wayfinder/SKILL.md",
       "source": "mattpocock/skills",
-      "sourceType": "github"
-    },
-    "webapp-testing": {
-      "commit": "e4bb5d960d87126ff3b3a8af1a104b7db67560ba",
-      "computedHash": "48cd9a742a59250edec6db89cf081ef5465f365e2133f6d6c5e29c380b754b7d",
-      "skillPath": "skills/webapp-testing/SKILL.md",
-      "source": "anthropics/skills",
       "sourceType": "github"
     },
     "wizard": {
