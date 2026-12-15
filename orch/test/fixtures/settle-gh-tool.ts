@@ -1,9 +1,26 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import type { ToolFake, ToolResult } from '../../src/exec.ts';
 
-type Pr = { url: string; state: string; baseRefName: string; headRefOid: string; mergeCommit: { oid: string } | null };
-export type Github = { prs: Record<string, Pr>; tip?: string };
+type Pr = { url: string; state: string; baseRefName: string; headRefOid: string; mergeCommit: { oid: string } | null; mergedAt?: string | null };
+export type Run = { id: number; name: string; status: string; conclusion: string | null; head_sha: string; head_branch: string; html_url: string };
+export type Deployment = { id: number; sha: string; ref: string; environment: string; created_at: string };
+export type Github = {
+  prs: Record<string, Pr>; tip?: string;
+  runs?: Run[]; deployments?: Deployment[];
+  /** Newest-first status states per deployment ID. */
+  statuses?: Record<string, string[]>;
+  /** One snapshot of runs per head_sha query; the last stays. */
+  runsScript?: Run[][];
+  /** Path fragments of `gh api` calls that fail with HTTP 502. */
+  broken?: string[];
+  pageSize?: number;
+  /** Every `gh api` path the fake served. */
+  calls?: string[];
+};
+
+// Fields `gh pr view --json` knows; real gh refuses an unknown one and prints only the requested ones.
+const prFields = new Set(['url', 'state', 'baseRefName', 'headRefOid', 'mergeCommit', 'mergedAt', 'isDraft', 'mergeable', 'reviewDecision', 'autoMergeRequest']);
 
 /** Shared gh behavior for the in-process fake and subprocess adapter. */
 export function ghTool(file: string, repo: string, remote: string): ToolFake {
@@ -13,9 +30,16 @@ export function ghTool(file: string, repo: string, remote: string): ToolFake {
     const db: Github = JSON.parse(readFileSync(file, 'utf8'));
     if (realpathSync(cwd) !== repo) return fail(67);
     const view = a[2] === undefined ? undefined : db.prs[a[2]];
-    if (a.length === 5 && a[0] === 'pr' && a[1] === 'view' && a[3] === '--json' && a[4] === 'url,state,baseRefName,headRefOid,mergeCommit' && view) {
-      return ok(JSON.stringify(view));
+    if (a.length === 5 && a[0] === 'pr' && a[1] === 'view' && a[3] === '--json' && view) {
+      const wanted = (a[4] ?? '').split(',');
+      const unknown = wanted.find((name) => !prFields.has(name));
+      if (unknown) return fail(1, `Unknown JSON field: "${unknown}"`);
+      const merged = view.state === 'MERGED';
+      const full: Record<string, unknown> = { ...view, mergeCommit: merged ? view.mergeCommit : null, mergedAt: merged ? view.mergedAt ?? null : null };
+      return ok(JSON.stringify(Object.fromEntries(wanted.map((name) => [name, full[name] ?? null]))));
     }
+    const listing = githubList(a, db, file);
+    if (listing) return listing;
     if (a[0] === 'api' && a[1] === 'graphql') {
       const pr = db.prs['https://github.com/fixture/target/pull/7'];
       if (!pr || !a.includes('owner=fixture') || !a.includes('name=target')) return fail(68);
@@ -39,4 +63,49 @@ export function ghTool(file: string, repo: string, remote: string): ToolFake {
     }
     return fail(68, `unexpected gh: ${JSON.stringify(a)}`);
   };
+}
+
+/** `gh api` list endpoints the release code reads, with GitHub's filters, paging and newest-first order. */
+function githubList(a: readonly string[], db: Github, file: string): ToolResult | undefined {
+  const ok = (value: unknown): ToolResult => ({ code: 0, stdout: `${JSON.stringify(value)}\n`, stderr: '' });
+  const path = a.find((arg, index) => index > 0 && a[0] === 'api' && !arg.startsWith('--'));
+  if (a[0] !== 'api' || !path?.startsWith('repos/fixture/target/')) return undefined;
+  const route = path.slice('repos/fixture/target/'.length);
+  const [name = '', query = ''] = route.split('?');
+  const params = new URLSearchParams(query);
+  const runs = name === 'actions/runs', deployments = name === 'deployments', statuses = /^deployments\/\d+\/statuses$/.test(name);
+  if (!runs && !deployments && !statuses) return undefined;
+  db.calls = [...db.calls ?? [], path];
+  const save = () => writeFileSync(file, JSON.stringify(db));
+  if (db.broken?.some((fragment) => path.includes(fragment))) { save(); return { code: 1, stdout: '', stderr: 'gh: HTTP 502\n' }; }
+  const paginated = a.includes('--paginate');
+  if (!statuses && (paginated !== a.includes('--slurp'))) return { code: 1, stdout: '', stderr: '--slurp requires --paginate\n' };
+  const size = Math.min(db.pageSize ?? 100, Number(params.get('per_page') ?? 30));
+  const pageList = <T>(rows: T[], wrap: (page: T[]) => unknown) => {
+    const out: unknown[] = [];
+    for (let i = 0; i < Math.max(rows.length, 1); i += size) out.push(wrap(rows.slice(i, i + size)));
+    return paginated ? out : out.slice(0, 1);
+  };
+  let result: unknown;
+  if (runs) {
+    let list = db.runs ?? [];
+    if (params.has('head_sha') && db.runsScript?.length) {
+      list = db.runsScript.length > 1 ? db.runsScript.shift() ?? [] : db.runsScript[0] ?? [];
+    }
+    const filtered = list.filter((run) => (!params.has('head_sha') || run.head_sha === params.get('head_sha'))
+      && (!params.has('branch') || run.head_branch === params.get('branch'))
+      && (!params.has('status') || run.status === params.get('status') || run.conclusion === params.get('status')))
+      .toSorted((x, y) => y.id - x.id);
+    result = pageList(filtered, (page) => ({ total_count: filtered.length, workflow_runs: page }));
+  } else if (deployments) {
+    const filtered = (db.deployments ?? []).filter((d) => (!params.has('sha') || d.sha === params.get('sha'))
+      && (!params.has('environment') || d.environment === params.get('environment')) && (!params.has('ref') || d.ref === params.get('ref')))
+      .toSorted((x, y) => y.id - x.id);
+    result = pageList(filtered, (page) => page);
+  } else {
+    result = (db.statuses?.[name.split('/')[1] ?? ''] ?? []).map((state, index) => ({ id: index, state }));
+  }
+  save();
+  const [first] = Array.isArray(result) ? result : [];
+  return ok(statuses ? result : paginated ? result : first);
 }

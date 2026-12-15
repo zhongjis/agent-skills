@@ -16,7 +16,7 @@ Use `orch task settle <task> --result succeeded|failed|blocked|uncertain --file 
 
 ## Merged work
 
-Applies whoever merged: you under `--auto`, the user under `--watch` or after unsupervised dispatch. For each active PR (excluding replaced PRs), verify its canonical URL, authorized repo, expected target and `MERGED` state; a user's message or queue entry is not proof. In the source checkout obtain the authoritative GitHub tip, fetch that exact tip and the merge SHA if absent without moving local refs, and prove merge ancestry with Git replacement objects disabled. `orch task settle` repeats this merge proof independently; it does not verify release.
+Applies whoever merged: you under `--auto`, the user under `--watch` or after unsupervised dispatch. For each active PR (excluding replaced PRs), verify its canonical URL, authorized repo, expected target and `MERGED` state; a user's message or queue entry is not proof. In the source checkout obtain the authoritative GitHub tip, fetch that exact tip and the merge SHA if absent without moving local refs, and prove merge ancestry with Git replacement objects disabled. `orch task settle` repeats this merge proof independently and also requires the release proof below.
 
 In the examples, `repo` is the authorized lowercase `owner/name`, `pr_url` is canonical, and `target_path` is the URL-encoded target branch name (preserve `/` between ref path segments). Read `mergeCommit.oid` as `merge_sha` and use `mergedAt` for the release deadline.
 
@@ -27,50 +27,25 @@ gh pr view "$pr_url" --json url,state,baseRefName,headRefOid,mergeCommit,mergedA
 
 ### Release contract
 
-Use the first applicable explicit source below. Resolve it before `--auto` submits a merge and reuse it after merge; after a user merge where it was not resolved, resolve it before settlement. When no source declares one, choose it from evidence: the one GitHub Deployments environment or workflow whose recent successful runs on the base branch release the changed service. The active window and the exact-merge-SHA check still apply to it. Record `decided by=orchestrator` and list it under Risks. Hold and ask only when the evidence names no candidate or several. Empty histories are never a no-deploy declaration.
+Resolve the contract from the first applicable explicit source before `--auto` submits a merge, and reuse it after merge; after a user merge where it was not resolved, resolve it before settlement. The order is `task.metadata.deploy_check`, then `release: none|workflow=<name>|environment=<name>` in the task definition or repo `AGENTS.md`, then a recorded orchestrator `decided` event. `deploy_check` is post-merge only; see the [separate pre-merge window requirement](supervise-and-merge.md#merge-gates).
 
-1. **`task.metadata.deploy_check`:** non-empty argv array. After merge execute that exact argv without shell interpolation, in the source checkout with `ORCH_MERGE_SHA` set to the merge SHA. Bound the command by the time remaining until one hour from `mergedAt`. Exit 0 verifies release; nonzero, timeout or invalid argv holds it. This check is post-merge only; see the [separate pre-merge window requirement](supervise-and-merge.md#merge-gates).
-2. **`release: none`:** declared in the task definition, repo `AGENTS.md`, or explicit user agreement. Proceed as merged, not live.
-3. **`release: workflow=<name>`:** declared in the task definition or repo `AGENTS.md`. Verify the named GitHub Actions workflow as below.
-4. **`release: environment=<name>`:** declared in the task definition or repo `AGENTS.md`. Verify the named GitHub Deployments environment as below.
+When no source declares one, choose it from evidence: the one GitHub Deployments environment or workflow whose recent successful runs on the base branch release the changed service. `orch release wait` lists those candidates and the exact `next=` command that records your choice; the active window and the exact-merge-SHA check still apply to it. Record the decision, and list it under Risks. Hold and ask only when the evidence names no candidate or several. Empty histories are never a no-deploy declaration.
 
 ### Release verification
 
-For either GitHub source, allow up to two minutes from the first lookup for delayed creation, reading every 20 seconds. Empty initial pages are normal even for a first deployment; hold if the expected deployment still has not appeared at the deadline. Read all pages. Scope by the exact merge SHA, never an unrelated or newer head. Fail closed on API errors, partial results or ambiguous matches. The overall deadline is one hour from `mergedAt`.
-
-**Workflow:** Find the exact declared name in `workflow_runs`, not passing CI under another name. If already completed, require `conclusion=success`. Otherwise watch the matching Actions run (`run_id`) with the remaining deadline, then read back its terminal status and conclusion. Watch failures or any conclusion other than `success` hold release.
-
-```bash release-workflow
-gh api --paginate "repos/$repo/actions/runs?head_sha=$merge_sha&per_page=100"
-```
-
-```bash watch-workflow
-gh run watch "$run_id" --repo "$repo" --exit-status
-```
-
-```bash workflow-result
-gh run view "$run_id" --repo "$repo" --json status,conclusion
-```
-
-**Environment:** Set `environment_query` to the URL-encoded environment name. Identify the deployment for that environment and SHA; use its `deployment_id`, never an Actions run ID.
-
-```bash release-environment
-gh api --paginate "repos/$repo/deployments?sha=$merge_sha&environment=$environment_query&per_page=100"
-```
+After the merge, whoever merged it, run `orch release wait <task>` (mechanics and refusal codes in `orch --skill`). It verifies every active PR against the contract, fails closed on API errors and partial results, and records `event=released` as proof. Stay inside its refusals: `release_failed`, `release_timeout`, `release_pending_approval` and `release_contract_missing` hold release, and exit 3 (`release_uncertain`) is inspected, not retried blindly. Keep this bounded wait independent of local and other PR watchers. Release failure or timeout is a shared blocker: merge nothing more until understood and pause affected dependents.
 
 #### Deployment status
 
-Read the newest status (first in the returned newest-first list). For post-merge verification, repeat every 20 seconds until `success` or the one-hour deadline, including while queued, in progress, pending or without a status yet. `failure`, `error`, `inactive`, timeout or an API error holds release. `gh run watch` is for Actions only, not deployments.
+For a pre-merge window check, read the newest status (first in the returned newest-first list) of each deployment: `queued`, `in_progress` or `pending` is active, and a missing status counts as pending. `gh run watch` is for Actions only, not deployments.
 
 ```bash deployment-status
 gh api "repos/$repo/deployments/$deployment_id/statuses?per_page=100"
 ```
 
-Keep these bounded release waits independent of local and other PR watchers. Release failure or timeout is a shared blocker: merge nothing more until understood and pause affected dependents.
-
 ### Settle after release
 
-Write the merge and release evidence for **every active PR** in `<evidence.md>`: repo/target, merge SHA, selected contract and successful check (or the explicit no-deploy declaration). Run `orch task settle <task> --result succeeded --file <evidence.md>` only when all pass. It records merges, closes the bead as its claimant, reconciles the batch parent, records `settled` and [cleans up](#settlement-and-cleanup). Report live only with successful deployment evidence, and apply this gate in every mode.
+Write the merge and release evidence for **every active PR** in `<evidence.md>`: repo/target, merge SHA, selected contract and the `released` evidence (or the explicit `release: none` declaration). Run `orch task settle <task> --result succeeded --file <evidence.md>` only after `orch release wait` succeeded; settle refuses `release_unverified` without it. It records merges, closes the bead as its claimant, reconciles the batch parent, records `settled` and [cleans up](#settlement-and-cleanup). Report live only with successful release evidence, and apply this gate in every mode.
 
 ## Settlement and cleanup
 

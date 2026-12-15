@@ -30,7 +30,7 @@ Skills decide; `orch` executes. Every `orch` command rebuilds state from `bd`, `
 7. **Publish.** After a claims audit, the orchestrator lets the worker push and open the PR.
 8. **Bot review and CI.** `orch pr wait` follows checks and review bots; findings go back to the worker, at most two bot rounds.
 9. **Merge.** `--auto` merges once every merge gate closes. `--watch` reports the verified PR and leaves the merge to you.
-10. **Settle.** The orchestrator verifies the release per the task's release contract, records the outcome with `orch task settle`, and cleans up with `orch worker reap`.
+10. **Settle.** The orchestrator runs `orch release wait` to verify the release per the task's release contract, records the outcome with `orch task settle` (which requires that release proof), and cleans up with `orch worker reap`.
 11. **Finish.** When every task is settled it prints `ALL WORK FINISHED` and a summary. The session stays on until `/orchestrate-mode --off`.
 
 A question only you can answer (a trade-off, a scope change, an unauthorized merge) holds its task with `orch task ask` until you answer; other tasks keep moving. `--handoff` transfers the tasks to a peer orchestrator in a new tab instead of running them here.

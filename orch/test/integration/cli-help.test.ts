@@ -90,6 +90,7 @@ const usageLines = [
   'orch agent <name> interrupt [--json]',
   'orch agent <name> stop [--json]',
   'orch agent <name> revive',
+  'orch release wait <task> [--pr <url>] [--json]',
   'orch pr wait <pr-or-task> [--repo <owner/name>] (--once --json | [--until <green|ready|any-change>] [--interval <sec>])',
 ] as const;
 

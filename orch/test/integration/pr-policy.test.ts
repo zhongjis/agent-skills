@@ -128,21 +128,10 @@ test('active workflow example paginates a separate server-side query for each ac
   expectGh(supervise, 'active-workflow', calls);
 });
 
-test('workflow release examples use the merge SHA and the repository-scoped Actions run ID', () => {
-  expectGh(events, 'release-workflow', [
-    { argv: ['api', '--paginate', `repos/${repo}/actions/runs?head_sha=${mergeSha}&per_page=100`] },
-  ]);
-  expectGh(events, 'watch-workflow', [{ argv: ['run', 'watch', runId, '--repo', repo, '--exit-status'] }]);
-  expectGh(events, 'workflow-result', [{ argv: ['run', 'view', runId, '--repo', repo, '--json', 'status,conclusion'] }]);
-});
-
 test('environment examples use paginated deployment queries and the deployment status API', () => {
   const environment = encodeURIComponent(envName);
   expectGh(supervise, 'active-environment', [
     { argv: ['api', '--paginate', `repos/${repo}/deployments?environment=${environment}&per_page=100`] },
-  ]);
-  expectGh(events, 'release-environment', [
-    { argv: ['api', '--paginate', `repos/${repo}/deployments?sha=${mergeSha}&environment=${environment}&per_page=100`] },
   ]);
   expectGh(events, 'deployment-status', [
     { argv: ['api', `repos/${repo}/deployments/${deploymentId}/statuses?per_page=100`] },
