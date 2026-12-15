@@ -26,23 +26,21 @@ function invalid(message: string): never {
 
 type Declared = { readonly release?: Release; readonly windowNone: boolean };
 
-const declaration = /^[ \t]*(?:[-*][ \t]+)?`?(release|release-window):[ \t]*(.*?)`?[ \t]*$/gim;
+const declaration = /^[ \t]*(?:[-*][ \t]+)?`?(release|release-window):[ \t]*(.*?)`?[ \t]*$/gm;
 
-/** `release: none|workflow=<name>|environment=<name>` and `release-window: none` lines of one text source. */
+/** Lowercase `release: none|workflow=<name>|environment=<name>` and `release-window: none` lines of one text source; other lines with those keys are prose and ignored. */
 function declared(text: string, source: Source): Declared {
   const values = new Map<string, Release>();
   let windowNone = false;
   for (const [, key, raw = ''] of text.matchAll(declaration)) {
     const value = raw.trim();
-    if (key?.toLowerCase() === 'release-window') {
-      if (value !== 'none') invalid(`release-window must be none, got "${value}"`);
-      windowNone = true;
+    if (key === 'release-window') {
+      if (value === 'none') windowNone = true;
       continue;
     }
     const named = /^(workflow|environment)=(.+)$/.exec(value);
     if (value === 'none') values.set(value, { kind: 'none', source });
     else if (named) values.set(value, { kind: named[1] === 'workflow' ? 'workflow' : 'environment', name: (named[2] ?? '').trim(), source });
-    else invalid(`release must be none, workflow=<name> or environment=<name>, got "${value}"`);
   }
   if (values.size > 1) {
     throw new CommandError(`release_ambiguous: ${source} declares several release contracts: ${[...values.keys()].join(', ')}`, 1, '', { error: 'release_ambiguous' });
@@ -67,7 +65,7 @@ function deployCheck(task: Bead): readonly string[] | undefined {
 /** The latest recorded `decided` event whose answer carries a `release:` line (`task note … decided` or `task answer`). */
 function decision(events: History): string {
   const found = events.findLast((event) => orchestrator(event) && event.name === 'decided'
-    && ['orchestrator', 'user'].includes(event.fields.get('by') ?? '') && /^[ \t]*`?release(-window)?:/im.test(event.fields.get('a') ?? ''));
+    && ['orchestrator', 'user'].includes(event.fields.get('by') ?? '') && /^[ \t]*`?release(-window)?:/m.test(event.fields.get('a') ?? ''));
   return found?.fields.get('a') ?? '';
 }
 

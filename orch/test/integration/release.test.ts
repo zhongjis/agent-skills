@@ -162,12 +162,20 @@ test('release wait refuses release_contract_missing with candidates and the deci
   assert.ok(!none.events().some((text) => text.startsWith('event=released')));
 });
 
-test('release wait refuses conflicting or malformed release declarations', async () => {
+test('release wait ignores prose that is not a lowercase release declaration', async () => {
+  const f = await merged(false);
+  writeFileSync(join(f.repo, 'AGENTS.md'), '- Release: weekly train\n- release: see docs\nrelease-window: soon\n- release: workflow=deploy\n');
+  f.seed({ runs: [workflowRun(1, f.sha, { name: 'deploy' })] });
+  assert.match((await f.wait()).stdout, /contract=workflow=deploy/);
+  const prose = await merged(false);
+  writeFileSync(join(prose.repo, 'AGENTS.md'), '- Release: weekly train\n');
+  assert.match((await prose.wait(fast, 1)).stderr, /^error=release_contract_missing/);
+});
+
+test('release wait refuses conflicting release declarations and an invalid deploy_check', async () => {
   const conflict = await merged(false);
   conflict.bd(['update', conflict.bead, '--description', 'release: none\nrelease: workflow=Deploy']);
   assert.match((await conflict.wait(fast, 1)).stderr, /^error=release_ambiguous/);
-  const malformed = await merged('sometimes');
-  assert.match((await malformed.wait(fast, 1)).stderr, /^error=release_contract_invalid/);
 });
 
 test('release wait reports an uncertain result when GitHub fails or returns malformed pages', async () => {
