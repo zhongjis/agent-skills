@@ -285,8 +285,8 @@ async function start(v: StartFlags): Promise<void> {
       if (task) await bumpReviewRound(task, owner);
       const l: Launch = { name, cwd: worktree, kind: chosen.kind, bead };
       const prompt = bootstrap(
-        `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, and review per its design. `
-        + `Read its latest event=re-instructed comment with agent=${name}, if any. Later instructions arrive as new messages; never poll the bead for them.`,
+        `Load the orchestrate-worker skill, run orch session context worker, and review the bead it prints (expected ${bead}) per its design. `
+        + `It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`,
         design,
         l,
       );
@@ -307,7 +307,7 @@ async function start(v: StartFlags): Promise<void> {
   });
 }
 
-const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Read its design with bd show ${bead}, then read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
+const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Run orch session context worker, then follow the latest event=re-instructed comment with agent=${name} for it. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
 type RoundFlags = { readonly confirmSameModelFamily: boolean; readonly target: string; readonly repin: boolean; readonly base?: string; readonly kind?: string; readonly model?: string };
 

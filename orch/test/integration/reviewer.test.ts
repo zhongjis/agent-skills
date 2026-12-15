@@ -117,7 +117,7 @@ test('reviewer starts Pi with --model and its brief in one launch', async () => 
   assert.equal(out.family, 'gpt');
   const launched = f.state().find(({ address }) => address === out.address);
   assert.deepEqual(launched?.argv.slice(-4, -1), ['pi', '--model', 'openai/gpt-6']);
-  assert.match(launched?.argv.at(-1) ?? '', new RegExp(`bd show ${out.review}.*\\$skill:axis-review ulw$`));
+  assert.match(launched?.argv.at(-1) ?? '', new RegExp(`orch session context worker.*expected ${out.review}.*\\$skill:axis-review ulw$`));
   const bead = f.show(out.review);
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id], ['pi', 'gpt', 'openai/gpt-6']);
   assert.equal(f.calls('send').length, 0);
