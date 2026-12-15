@@ -45,11 +45,11 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     if (name === 'acked') {
       throw new CommandError('acknowledge a report with orch task ack', 1, '', { error: 'use_task_ack', next: `orch task ack ${id} <report-id>` });
     }
-    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name' });
+    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name', next: `orch task note ${id} <note|queued|blocked|ready|claims|decided> [k=v…]; free text goes in --file <path|->` });
     for (const input of inputs) {
       const match = /^([a-z][a-z0-9_-]*)=(.*)$/s.exec(input);
       const key = match?.[1], value = match?.[2];
-      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field', 1, '', { error: 'invalid_event_field' });
+      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field', 1, '', { error: 'invalid_event_field', next: `orch task note ${id} ${name} <key>=<value> … (one k=v per argument; free text goes in --file <path|->)` });
       if (/[\r\n]/.test(value) || value.length > 200) usage(`refused: ${key}= must be one line of at most 200 characters; put long text in the body with --file`);
       fields.set(key, value);
     }
@@ -60,7 +60,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
       if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
     }
     if (name === 'decided' && (fields.get('by') !== 'orchestrator' || !fields.get('q')?.trim() || !fields.get('a')?.trim() || fields.has('question'))) {
-      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event' });
+      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event', next: `orch task note ${id} decided by=orchestrator q=<question> a=<answer>; for a user question use orch task answer ${id} --question <id> --by user --file <path|->` });
     }
   } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   let owner = await show(id);

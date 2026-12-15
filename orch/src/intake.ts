@@ -50,7 +50,7 @@ async function ticket(tracker: string, ref: string): Promise<Ticket> {
 
 function checkWorker(worker: string, key: string): void {
   if (!intakeImportSlug(worker) || (worker !== `w-${key}` && !worker.startsWith(`w-${key}-`))) {
-    throw new CommandError('dispatch worker must be w-<key> or w-<key>-<slug>', 1, '', { error: 'invalid_dispatch_worker' });
+    throw new CommandError('dispatch worker must be w-<key> or w-<key>-<slug>', 1, '', { error: 'invalid_dispatch_worker', next: `orch worker start <task> --name w-${key}-<slug> --task-file <path> --base <ref>` });
   }
 }
 

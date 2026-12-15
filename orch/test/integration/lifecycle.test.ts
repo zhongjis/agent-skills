@@ -184,6 +184,12 @@ test('non-success settlement closes its open review without releasing the worker
   assert.ok(!existsSync(worktree) && existsSync(f.wt)); assert.equal(f.status(),'in_progress');
 });
 
+test('settle on a review bead names orch reviewer close', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const review = f.bd(['create', 'Review', '--silent', '--metadata', JSON.stringify({ session: caller, review_agent: 'r-review', review_head: f.tip, repo: f.repo, worktree: f.repo })]);
+  assert.match((await f.run(['task', 'settle', review, '--result', 'succeeded'], {}, 1)).stderr, new RegExp(`^error=settle_review_bead .* next="orch reviewer close ${review}"`));
+});
+
 test('settle dry-run plans closing a review without changing the bead, checkout, or terminal', async () => {
   const f = await setupSettlement(agentHarness(testContext()));
   const worktree = join(f.dir, 'review-preview');

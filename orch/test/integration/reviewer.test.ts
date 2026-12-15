@@ -458,6 +458,7 @@ test('reviewer round without --repin names it when the head was rewritten', asyn
   const f = setup(ctx);
   const { first, result } = await secondRound(f, true, 1);
   assert.match(result.stderr, /not_ancestor.*--repin/);
+  assert.match(result.stderr, new RegExp(`next="orch reviewer round ${first.review} --target \\S+ --repin"`));
   assert.equal(f.show(first.review).status, 'in_progress');
 });
 
