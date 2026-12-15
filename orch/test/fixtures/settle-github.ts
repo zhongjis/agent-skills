@@ -44,7 +44,7 @@ function wireGh(f: Host, remote: string) {
   const db: Github = { prs: {} };
   const file = join(f.dir, 'github.json');
   const save = () => writeFileSync(file, JSON.stringify(db)); save();
-  if (f.tools) {
+  if (f.tools && !process.env['ORCH_TEST_BIN']) {
     f.tools.set('gh', ghTool(file, realpathSync(f.repo), remote));
   } else {
     writeFileSync(join(f.bin, 'gh'), `#!${process.execPath}
