@@ -679,24 +679,45 @@ async function workerContext(): Promise<string> {
     }
   }
   const bead = assigned || process.env['ORCH_BEAD'];
-  if (!isBeadId(bead)) return '';
+  if (!isBeadId(bead)) {
+    throw new CommandError(`no in_progress bead assigned to ${actor || 'an unset BEADS_ACTOR'} and no valid ORCH_BEAD`, 1, '', { error: 'worker_bead_unresolved', next: 'report a blocker; do not invent work' });
+  }
   const skill = await readFile(process.env['ORCH_WORKER_SKILL'] || join(skillsDir, 'orchestrate-worker/SKILL.md'), 'utf8');
-  // Fields only: the comment history is the event log, and the latest re-instruction is appended below.
   const shown = await show(bead);
+  const history = (await comments(bead)).toSorted((a, b) => byCommentCreation(a, b) || compareText(a.id, b.id));
+  const named = (name: string) => history.filter(({ text }) => firstLine(text).split(' ')[0] === `event=${name}`);
+  const mine = (comment: BeadComment) => firstLine(comment.text).split(' ').includes(`agent=${actor}`);
+  // Every instruction since this agent's latest dispatch; earlier ones belong to a previous run.
+  const dispatched = history.findLastIndex(comment => firstLine(comment.text).startsWith('event=dispatched ') && mine(comment));
+  const instructions = history.filter((comment, index) => index > dispatched && firstLine(comment.text).startsWith('event=re-instructed ') && mine(comment));
+  const question = typeof shown.metadata['blocked_question'] === 'string' ? shown.metadata['blocked_question'] : undefined;
+  const open = question === undefined ? [] : named('blocked').filter(({ text }) => eventField(firstLine(text), 'question') === question);
+  const section = (title: string, rows: readonly BeadComment[]) => rows.length ? [`\n${title}`, ...rows.map(({ id, text }) => `[comment ${id}] ${text.replace(/\n+$/, '')}`)] : [];
+  const dependencies = shown.deps.filter(({ type }) => type !== 'parent-child');
   const task = [`${shown.id}: ${shown.title} [${shown.status}]`, ...(['worktree', 'branch', 'base'] as const).flatMap(key => typeof shown.metadata[key] === 'string' ? [`${key}: ${String(shown.metadata[key])}`] : []),
-    `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, `\nNOTES\n${shown.notes}`].join('\n');
-  const latest = (await comments(bead)).filter(({ text }) => {
-    const fields = firstLine(text).split(' ');
-    return fields[0] === 'event=re-instructed' && fields.includes(`agent=${actor}`);
-  }).toSorted((a, b) => byCommentCreation(a, b) || compareText(a.id, b.id)).at(-1)?.text;
-  return `${skill}\n\n${task.replace(/\n+$/, '')}\n${latest ? `\n${latest.replace(/\n+$/, '')}\n` : ''}`;
+    `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, `\nNOTES\n${shown.notes}`,
+    ...(dependencies.length ? ['\nDEPENDENCIES AND LINKED INPUTS', ...dependencies.map(({ type, id, title, status }) => `${type} ${id}: ${title} [${status}]`)] : []),
+    ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions)].join('\n');
+  return `${skill}\n\n${task.replace(/\n+$/, '')}\n`;
 }
 
 async function context(_flags: Record<never, never>, role: string): Promise<void> {
   if (role !== 'orchestrator' && role !== 'worker') usage('usage: orch session context orchestrator|worker');
   if (!executable('hc')) throw new CommandError('hc is not on PATH', 1, '', { error: 'hc_missing' });
+  if (role === 'worker') {
+    // A worker acts on this text, so a failure refuses with the error envelope; the compaction hooks drop a non-zero result.
+    try {
+      process.stdout.write(await workerContext());
+    } catch (error) {
+      if (error instanceof SyntaxError || (error instanceof Error && 'syscall' in error)) {
+        throw new CommandError(`worker context unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
+      }
+      throw error;
+    }
+    return;
+  }
   try {
-    const text = await (role === 'orchestrator' ? orchestratorContext() : workerContext());
+    const text = await orchestratorContext();
     if (text) process.stdout.write(text);
   } catch (error) {
     // Session startup/compaction must still succeed when context is unavailable.

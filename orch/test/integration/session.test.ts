@@ -437,20 +437,57 @@ test('scoped compaction context restores active review IDs and no sticky mode', 
   assert.doesNotMatch(out.stdout, /scoped-closed|Orchestrator mode ON/);
 });
 
-test('worker context picks the newest active assignment and latest addressed re-instruction', async () => {
+test('worker context picks the newest active assignment and prints its inputs, decisions and re-instructions since the latest dispatch', async () => {
   const ctx = testContext();
   const old = bead('assigned-old', { assignee: 'w-a', status: 'in_progress' });
-  const fresh = bead('assigned-new', { assignee: 'w-a', status: 'in_progress', updated_at: '2026-01-01T00:02:00Z', notes: 'keep the notepad' });
-  const newer = '2026-01-01T00:04:00Z';
-  const f = sessionFixture(ctx, { beads: [old, fresh], comments: { [fresh.id]: [
-    comment('1', 'event=re-instructed agent=w-a\n\nold instruction'),
-    comment('2', 'event=re-instructed agent=w-a\n\nnew instruction', newer),
-    comment('3', 'event=re-instructed agent=w-other\n\nignore', newer),
+  const prerequisite = bead('prereq', { title: 'Build the schema', status: 'closed' });
+  const fresh = bead('assigned-new', {
+    assignee: 'w-a', status: 'in_progress', updated_at: '2026-01-01T00:02:00Z', notes: 'keep the notepad',
+    metadata: { blocked_reason: 'needs-user', blocked_question: 'q-open' },
+    dependencies: [{ type: 'blocks', depends_on_id: prerequisite.id }, { type: 'discovered-from', depends_on_id: old.id }, { type: 'parent-child', depends_on_id: a.id }],
+  });
+  const later = '2026-01-01T00:04:00Z';
+  const f = sessionFixture(ctx, { beads: [a, old, prerequisite, fresh], comments: { [fresh.id]: [
+    comment('1', 'event=re-instructed agent=w-a\n\nprevious run instruction'),
+    comment('2', 'event=dispatched agent=w-a terminal=t-1 kind=pi', '2026-01-01T00:01:00Z'),
+    comment('9', 'event=re-instructed agent=w-a\n\nfirst instruction', later),
+    comment('10', 'event=re-instructed agent=w-a\n\nsecond instruction', later),
+    comment('11', 'event=re-instructed agent=w-other\n\nignore', later),
+    comment('12', 'event=decided question=q-old by=user q=x a=y\n\nuse y', later),
+    comment('13', 'event=blocked reason=needs-user question=q-open\n\nwhich flag?', later),
   ] } });
   const out = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: old.id, HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
-  for (const expected of ['ORCH_WORKER_SKILL fixture', 'assigned-new:', 'keep the notepad', 'new instruction']) assert.match(out.stdout, new RegExp(expected));
-  assert.doesNotMatch(out.stdout, /old instruction|ignore|assigned-old/);
+  for (const expected of ['ORCH_WORKER_SKILL fixture', 'assigned-new:', 'keep the notepad', 'blocks prereq: Build the schema \\[closed\\]', 'discovered-from assigned-old: assigned-old',
+    'OPEN QUESTION\\n\\[comment 13\\][\\s\\S]*which flag', 'DECISIONS\\n\\[comment 12\\][\\s\\S]*use y', 'first instruction[\\s\\S]*second instruction']) assert.match(out.stdout, new RegExp(expected));
+  assert.doesNotMatch(out.stdout, /previous run instruction|ignore|parent-child/);
+});
+
+test('worker context falls back to ORCH_BEAD and lists every re-instruction when no dispatch is recorded', async () => {
+  const ctx = testContext();
+  const task = bead('launch-bead');
+  const f = sessionFixture(ctx, { beads: [task], comments: { [task.id]: [
+    comment('1', 'event=re-instructed agent=w-a\n\nfirst'), comment('2', 'event=re-instructed agent=w-a\n\nsecond'),
+  ] } });
+  const out = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: task.id, HC_TERMINAL_ID: undefined });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /launch-bead:[\s\S]*first[\s\S]*second/);
+});
+
+test('worker context refuses with an error code when no bead resolves or the skill is unreadable', async () => {
+  const ctx = testContext();
+  const task = bead('launch-bead');
+  const f = sessionFixture(ctx, { beads: [task] });
+  const none = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: undefined, HC_TERMINAL_ID: undefined });
+  assert.equal(none.status, 1);
+  assert.equal(none.stdout, '');
+  assert.match(none.stderr, /^error=worker_bead_unresolved /);
+  const unreadable = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: task.id, ORCH_WORKER_SKILL: '/nonexistent/SKILL.md', HC_TERMINAL_ID: undefined });
+  assert.equal(unreadable.status, 1);
+  assert.match(unreadable.stderr, /^error=worker_context_unavailable /);
+  const missing = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: 'no-such-bead', HC_TERMINAL_ID: undefined });
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /^error=/);
 });
 
 test('kernel locks exclude other processes and release after the owner is killed', async () => {

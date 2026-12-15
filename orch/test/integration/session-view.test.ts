@@ -157,7 +157,7 @@ test('orchestrator context does not restore a different requested epic during an
   assert.deepEqual(await f.run(['session', 'context', 'orchestrator'], { ORCH_EPIC: 'different-session' }), { status: 0, stdout: '', stderr: '' });
 });
 
-test('worker context breaks tied re-instruction timestamps by numeric comment ID', async () => {
+test('worker context lists tied re-instruction timestamps in numeric comment ID order', async () => {
   const ctx = testContext();
   const task = bead('task', { assignee: 'w-task', status: 'in_progress', notes: 'full task notes' });
   const f = sessionFixture(ctx, { beads: [task], comments: { [task.id]: [
@@ -167,8 +167,7 @@ test('worker context breaks tied re-instruction timestamps by numeric comment ID
   const out = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-task' });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /full task notes/);
-  assert.match(out.stdout, /new instruction/);
-  assert.doesNotMatch(out.stdout, /old instruction/);
+  assert.ok(out.stdout.indexOf('old instruction') < out.stdout.indexOf('new instruction'));
 });
 
 test('status --live breaks tied worker dispatch and latest event timestamps by numeric ID', async () => {

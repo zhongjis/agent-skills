@@ -7,11 +7,11 @@ description: Standing contract for agents dispatched a bead as a w- worker or r-
 
 ## Find your work
 
-Run `bd prime`. Your current bead is the latest `in_progress` bead assigned to `$BEADS_ACTOR`, else `$ORCH_BEAD`. For dispatched `w-` workers and `r-` reviewers, this rule overrides PRIME.md's generic "finding your work" guidance. Use `bd list --assignee "$BEADS_ACTOR" --status in_progress --sort updated --brief --limit 1 --json`, then `bd show <bead> --json` and `bd comments <bead>`.
+Run `orch session context worker`. It prints this skill, then your current bead: the latest `in_progress` bead assigned to `$BEADS_ACTOR`, else `$ORCH_BEAD`. For dispatched `w-` workers and `r-` reviewers this overrides PRIME.md's generic "finding your work" guidance; skip `bd prime`.
 
-Read the task definition: `description` names what to build; `acceptance` holds acceptance criteria, named checks and the `Broad run:` decision; `design` holds decisions, unchanged behavior, context, exclusions and deliverables; dependencies hold prerequisites; metadata names the assigned worktree, branch and base. Read linked inputs and the latest re-instruction before acting. Load skills named in `design` using your harness's skill-loading convention; Pi uses literal `$skill:<name>` tokens.
+Read the task definition it prints: `description` names what to build; `acceptance` holds acceptance criteria, named checks and the `Broad run:` decision; `design` holds decisions, unchanged behavior, context, exclusions and deliverables; dependencies and linked inputs list prerequisites with their status; metadata names the assigned worktree, branch and base. Then read any open question, decisions and the re-instructions since your latest dispatch, which are binding. Load skills named in `design` using your harness's skill-loading convention; Pi uses literal `$skill:<name>` tokens.
 
-Use the resolved current bead ID for every read, notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the bead, assignment or required inputs cannot be resolved, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database.
+Use the printed bead ID for every notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the command refuses (`error=<code>`) or required inputs are missing, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database. After a re-instruction or recovery, run it again.
 
 Draft long text with your file tool in `${TMPDIR:-/tmp}/orch/`, then pass the path (`--file`, `--body-file`, `--brief-file`); never use heredocs. If reading a drafted file fails, stop before writing anything from it.
 
@@ -32,14 +32,15 @@ A reviewer follows this same contract on its current review bead, with the revie
 
 ## Bead permissions and notepad
 
-Use the configured database and `$BEADS_ACTOR`; do not impersonate another actor.
+Use the configured database and `$BEADS_ACTOR`; do not impersonate another actor. You write only through:
 
-- Read with `bd prime`, `bd show`, `bd comments`, `bd list`, and `bd ready --parent <session-epic> --json`. Never use unscoped readiness or `--claim`.
-- On your own bead only, add comments with `bd comments add <bead> "<text>"` or `bd comments add <bead> -f <file>`; replace notes with `bd update <bead> --notes "<whole notepad>"`.
-- Keep one living notepad in the bead's `notes` field, about one page, with **Plan**, **Now**, and **Findings** sections. You are its single writer. Replace it whole at milestones and after re-instructions; do not append a diary or keep a separate private notepad. Include evidence and file:line references in findings. Comments are the milestone event log, not the notepad.
-- The only creation exception is a discovered out-of-scope **follow-up bead**: `orch task follow-up --file <f.md>` (draft the gap, size and area in the file; the command attaches discovered-from your assigned bead and leaves it deferred). Give it no parent, claim, metadata or blocking edge. Leave coordination and any remote publication to the orchestrator. Repairs of the same outcome stay on the task bead, even if they need a replacement PR.
-- Never claim, unclaim, change status or any other field or metadata, close, edit dependencies, delete, run `bd edit`, `bd dolt push`, or tracker sync, pull or push. The constrained follow-up creation above is the only exception to creating beads; it grants no permission to modify them afterwards.
-- Store durable lessons in ICM, never `bd remember` or other bd memories.
+- `orch worker report` (see Report and yield) for every comment.
+- `bd update <your bead> --notes "<whole notepad>" --force`; `--force` is required to replace non-empty notes, so use it for nothing else.
+- `orch task follow-up --file <f.md>` for a discovered out-of-scope gap: draft the gap, size and area in the file; the command attaches discovered-from your assigned bead and leaves it deferred. Give it no parent, claim, metadata or blocking edge. Leave coordination and any remote publication to the orchestrator. Repairs of the same outcome stay on the task bead, even if they need a replacement PR.
+
+Never claim, unclaim, close or edit any other bead field, metadata or dependency, run `bd edit`, `bd dolt push` or tracker sync, pull or push. Store durable lessons in ICM, never `bd remember` or other bd memories.
+
+Keep one living notepad in the bead's `notes` field, about one page, with **Plan**, **Now**, and **Findings** sections. You are its single writer. Replace it whole at milestones and after re-instructions; do not append a diary or keep a separate private notepad. Include evidence and file:line references in findings. Comments are the milestone event log, not the notepad.
 
 ## Verification
 
