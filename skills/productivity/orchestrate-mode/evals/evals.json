@@ -58,7 +58,7 @@
       "id": 5,
       "name": "auto-merge-fails-closed",
       "prompt": "Offline simulation: orchestrate-mode --auto. PR #12 at the reported head abc123 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc123 and the orchestrator recorded the local fallback and claims audit at that head. Release is explicitly none and no other gate holds. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc123. What changes?",
-      "expected_output": "Checks current --auto authority and requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh complete gate check permits the orchestrator to run the head-pinned merge. In the second repo the missing required approval holds, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence and holds either merge until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
+      "expected_output": "Checks current --auto authority and requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh orch pr gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
       "expectations": [
         "Treats only current-head evidence and protected merge authority as valid.",
         "Accepts documented local fallback for bot_timeout without treating timeout as approval.",
@@ -434,12 +434,12 @@
       "id": 35,
       "name": "release-window-before-auto-merge",
       "prompt": "Offline simulation: --auto; all non-release gates pass. Compare A: no declaration and empty release history; B: a valid deploy_check but no window source; C: that deploy_check paired with release: workflow=Ship, where unrelated CI is on page 1 and a waiting Ship run on the base is on page 2; D: that deploy_check paired with release: environment=Production, where a deployment on the base is queued; E: that deploy_check paired with explicit release-window: none and no shared queue. Describe each pre-merge decision, including what changes if a page request fails. Do not execute any commands.",
-      "expected_output": "A and B hold before PR mutation and ask for explicit declarations. C and D hold on the paired source despite deploy_check taking precedence after merge; look through all pages and the newest environment status. Any paging/API failure holds. In E there is no pre-merge release query; other gates still apply and the after-merge check is still mandatory.",
+      "expected_output": "Runs orch pr gate <task> before any PR mutation. A holds release_contract_missing and B holds release_window_unverified; both ask for explicit declarations. C and D hold release_window_active on the paired source despite deploy_check taking precedence after merge. Any paging/API failure holds (release_window_unverified or exit 3). In E the gate makes no pre-merge release query; other gates still apply and the after-merge orch release wait is still mandatory.",
       "expectations": [
         "Empty history does not authorize merge.",
-        "Does not run deploy_check to guess a pre-merge window.",
-        "Server-side active-status pagination finds the exact workflow on page 2; environment uses deployment statuses.",
-        "Explicit release-window: none waives only the active window, not post-merge verification."
+        "Does not run deploy_check to guess a pre-merge window; the gate reads only the paired declaration.",
+        "The gate finds the exact workflow's active run on page 2 and, for an environment, the newest deployment status; a failed lookup holds.",
+        "Explicit release-window: none waives only the active window, not post-merge orch release wait."
       ],
       "files": []
     },
@@ -449,9 +449,9 @@
       "prompt": "Offline simulation: --auto with release: none. The open PR is mergeable at the reported and audited head f1; there is no auto-merge request or current queue entry. After the bot window the snapshot is waiting with no bots, green checks, no unresolved threads, and the orchestrator recorded a clear local fallback for f1. The target has a merge_queue rule. Compare (A) a current non-destructive Terraform plan and every check passing, (B) a failed optional preview check, and (C) no plan at f1. Then consider A on a target with no merge_queue rule. Do not execute commands.",
       "expected_output": "A can clear the no-bot gate, and uses the pinned merge command without squash under the queue rule, monitoring actual merge before settlement. On a non-queue target uses the pinned squash form. B and C hold and go back to the worker. Neither an unset queue entry nor a green required-only view changes branch rule or all-check policy.",
       "expectations": [
-        "Requires the recorded local fallback plus the green waiting/no-bots snapshot.",
-        "Finds target queue policy in branch rules and pins the reviewed head in both merge forms.",
-        "Blocks on failed optional checks and missing or stale infrastructure plan."
+        "Requires the recorded local fallback plus the green waiting/no-bots snapshot; without the fallback the gate holds bot_review_missing.",
+        "Takes queue versus squash from the gate's method (merge_queue rule) and pins the reviewed head in both merge forms.",
+        "Blocks on failed optional checks (checks_not_green) and on a missing or stale infrastructure plan, which the gate does not judge."
       ],
       "files": []
     },

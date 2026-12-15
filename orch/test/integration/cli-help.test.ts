@@ -92,6 +92,7 @@ const usageLines = [
   'orch agent <name> revive',
   'orch release wait <task> [--pr <url>] [--json]',
   'orch pr wait <pr-or-task> [--repo <owner/name>] (--once --json | [--until <green|ready|any-change>] [--interval <sec>])',
+  'orch pr gate <task> [--pr <url>] [--json]',
 ] as const;
 
 test('CLI help shows each verb its own usage line', async () => {

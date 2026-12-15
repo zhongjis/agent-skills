@@ -562,6 +562,14 @@ export async function reap(flags: OutputFlags & {
   }, flags.dryRun ? [...plan.actions.map((line) => `would ${line}`), 'dry run: no changes'].join('\n') : undefined);
 }
 
+/** The branch a task's PR must target, from task metadata, its definition's landing, then the session epic. */
+export function expectedTarget(task: Bead, epic: Bead) {
+  const definition = task.metadata['orch_definition'];
+  const d = typeof definition === 'string' ? json(definition,'orch_definition') : definition;
+  const landing = object(d) ? d['landing'] : undefined;
+  return task.metadata['target'] ?? (object(landing) ? landing['target'] : undefined) ?? epic.metadata['target'];
+}
+
 export async function verifyPr(scope: Scope, task: Bead, url: string) {
   const {repo, epic, proofGit} = scope;
   if (!isAbsolute(field(task.metadata,'repo') || field(epic.metadata,'repo'))) refuse('PR requires a recorded source checkout', 1, { error: 'pr_source_missing' });
@@ -577,10 +585,7 @@ export async function verifyPr(scope: Scope, task: Bead, url: string) {
     || !oid(pr['mergeCommit']['oid'])) {
     refuse(`no verified merged PR at ${url}`, 1, { error: 'pr_merge_unverified' });
   }
-  const definition = task.metadata['orch_definition'];
-  const d = typeof definition === 'string' ? json(definition,'orch_definition') : definition;
-  const landing = object(d) ? d['landing'] : undefined;
-  const expected = task.metadata['target'] ?? (object(landing) ? landing['target'] : undefined) ?? epic.metadata['target'];
+  const expected = expectedTarget(task, epic);
   const target = pr['baseRefName'];
   if (typeof target !== 'string' || !target || (expected !== undefined && target !== expected)) refuse(`PR target mismatch: ${url}`, 1, { error: 'pr_target_mismatch' });
   const sha = pr['mergeCommit']['oid'], tip = await githubTip(scope,target,authorized);

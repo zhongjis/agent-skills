@@ -83,46 +83,20 @@ A canonical bead that already has an `external_ref` is listed with its existing 
 
 ## Merge gates
 
-Immediately before merging, verify all of these on each active PR. Uncertainty holds the merge.
+Immediately before merging, run `orch pr gate <task> [--pr <url>] --json` (hold codes in `orch --skill`). It reads, fail-closed, the head-pinned snapshot, the PR's GitHub fields, required approvals, the target's `merge_queue` rule, the [release contract](events.md#release-contract) with its active-release window, and the task's open questions, prerequisites, worker report and `event=ready` at that head. `verdict=ok` names the merge `method`. A hold or exit 3 (uncertain) holds the merge: leave the PR open with the evidence, send in-scope repairs to the worker and rerun the gate. Rerun it for every merge attempt; an old `ok` proves nothing. Resolve a `release_contract_missing` hold from its candidates before any merge request, per the [release contract](events.md#release-contract); a `deploy_check` also needs a declared pre-merge window (`release: workflow=<name>`, `release: environment=<name>` or `release-window: none`). A blocked release is shared: stop further merges until understood, and treat a running release past its deadline as blocked.
 
-1. The epic's latest `event=mode` grants `--auto` for the task; there is no open `blocked_reason` or unresolved blocking question. Every `blocks` prerequisite is settled `succeeded`. Resolve the [release contract](events.md#release-contract) **before any merge request**. If neither a declaration nor deployment evidence resolves it, use `orch task ask` to ask for an explicit contract; empty release history proves nothing. With `deploy_check`, also require a declared pre-merge window (`release: workflow=<name>`, `release: environment=<name>`, or `release-window: none` when no shared serial deploy queue exists); hold and ask if that source is missing.
-2. The PR URL and base match the authorized source repository and target. The latest attributed worker report, the current head and a still-valid [claims audit](#claims-audit) at that head agree, with no unexpected third-party commits or open audit findings since publication. A changed head needs new review and evidence.
-3. The fresh [single-shot snapshot](#watch-open-prs-independently) confirms `state=OPEN`, `head_sha` matches, `unresolved_threads=0`, and `merge_state` is `CLEAN`, `HAS_HOOKS` or `UNSTABLE`. Every check bucket on that SHA is `pass` or `skipping`, required or optional (including preview deployments). Require the orchestrator's `event=ready` for the SHA and either `status=ready` (a gating bot done, none pending), or current-head `fallback=local` with `status=bot_timeout`, or with `status=waiting`, empty `bots` and `checks.status=green` after the three-minute no-activity check or 15-minute bot window. A timeout alone is not approval.
-4. Confirm the GitHub PR is open, non-draft and `MERGEABLE`, with `reviewDecision` `APPROVED`, empty or null. Verify required approvals against the effective target rules and branch protection; an empty/null decision alone does not prove them. Never bypass protection, a missing required approval or `CHANGES_REQUESTED`. An existing `autoMergeRequest` or a non-null snapshot `merge_queue_state` is existing work to monitor, not a reason to submit another merge request. Re-check gates if it leaves the queue.
-5. For infrastructure, Terraform or migration definitions that require a plan, verify a current-head non-destructive plan in worker or CI evidence. A destructive or stale plan stays a user decision.
-6. Check the target-branch rules for `merge_queue`, independently of the PR's queue state, and clear the [active-release window](#active-release-window). On a hold, leave the PR open with evidence, send in-scope repairs to the worker and re-check every gate before attempting a merge.
+The gate does not judge these; uncertainty on any of them holds the merge:
 
-In these examples `pr_url` is canonical, `repo` is the authorized lowercase `owner/name`, `base_path` is the URL-encoded branch name as one path component, and `head_sha` is the reviewed head.
+1. The epic's latest `event=mode` grants `--auto` for the task.
+2. The PR URL and base match the authorized source repository and target, and a still-valid [claims audit](#claims-audit) at the current head shows no unexpected third-party commits or open audit findings since publication. A changed head needs new review and evidence.
+3. A bot timeout is not approval. The gate clears a pending or absent bot only with your current-head `event=ready … fallback=local` (after `status=bot_timeout`, or `waiting` with no bots and green checks past the three-minute no-activity check or the 15-minute window). A review bot unavailable because of its usage limit counts as `bot_timeout` and needs the same record. A fallback never substitutes for repository approval; never bypass protection, a missing required approval or `CHANGES_REQUESTED`.
+4. For infrastructure, Terraform or migration definitions that require a plan, verify a current-head non-destructive plan in worker or CI evidence. A destructive or stale plan stays a user decision.
 
-```bash merge-facts
-gh pr view "$pr_url" --json state,isDraft,mergeable,reviewDecision,autoMergeRequest &&
-  gh pr view "$pr_url" --json url,baseRefName,headRefOid &&
-  gh api "repos/$repo/rules/branches/$base_path"
-```
-
-### Active release window
-
-- **Workflow:** Set `base_query` to the URL-encoded base branch. Check every page for every active status below, matching the exact workflow name in `workflow_runs`. Any match holds merge. Treat missing/incomplete pages and API errors as holds, never as an empty list.
-
-```bash active-workflow
-(
-  for state in in_progress queued waiting pending requested; do
-    gh api --paginate "repos/$repo/actions/runs?branch=$base_query&status=$state&per_page=100" || exit
-  done
-)
-```
-
-- **Environment:** Set `environment_query` to the URL-encoded environment name. Check every page for deployments on the base branch. For each, read the [newest deployment status](events.md#deployment-status); `queued`, `in_progress` or `pending` holds merge. Hold on missing or incomplete evidence or API failure.
-
-```bash active-environment
-gh api --paginate "repos/$repo/deployments?environment=$environment_query&per_page=100"
-```
-
-- **No window:** `release: none` (without `deploy_check`) or `deploy_check` with explicit `release-window: none` needs no active-release query. A blocked release is shared: stop further merges until understood. If a running release exceeds its deadline, treat it as blocked.
+In the examples `pr_url` is canonical and `head_sha` is the gate's `head_sha`.
 
 ### Merge
 
-If the target requires a queue, submit without a merge-method flag and monitor the PR until GitHub actually merges it. Otherwise squash; if squash is not permitted, ask. Never add `--admin` or `--auto` to bypass or defer these gates.
+If the gate's `method` is `queue`, submit without a merge-method flag and monitor the PR until GitHub actually merges it. Otherwise (`squash`), if squash is not permitted, ask. Never add `--admin` or `--auto` to bypass or defer these gates.
 
 ```bash merge-queue
 GH_PROMPT_DISABLED=1 gh pr merge "$pr_url" --match-head-commit "$head_sha"

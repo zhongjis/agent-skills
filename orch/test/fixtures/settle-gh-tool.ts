@@ -2,7 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import type { ToolFake, ToolResult } from '../../src/exec.ts';
 
-type Pr = { url: string; state: string; baseRefName: string; headRefOid: string; mergeCommit: { oid: string } | null; mergedAt?: string | null };
+type Review = { author: { login: string }; state: string };
+type Pr = {
+  url: string; state: string; baseRefName: string; headRefOid: string; mergeCommit: { oid: string } | null; mergedAt?: string | null;
+  isDraft?: boolean; mergeable?: string; reviewDecision?: string | null; autoMergeRequest?: { enabledAt: string } | null; latestReviews?: Review[];
+};
+type Check = { name: string; slug: string; status: string; conclusion: string | null };
+type Comment = { id: string; url: string; body: string; author: { login: string; __typename: string } };
 export type Run = { id: number; name: string; status: string; conclusion: string | null; head_sha: string; head_branch: string; html_url: string };
 export type Deployment = { id: number; sha: string; ref: string; environment: string; created_at: string };
 export type Github = {
@@ -15,12 +21,16 @@ export type Github = {
   /** Path fragments of `gh api` calls that fail with HTTP 502. */
   broken?: string[];
   pageSize?: number;
+  /** Single-shot snapshot inputs behind `gh api graphql`: merge state, queue entry, unresolved threads, check runs and PR comments. */
+  mergeState?: string; queueState?: string; unresolvedThreads?: number; checks?: Check[]; comments?: Comment[];
+  /** Branch rules (`rules/branches`) and `required_pull_request_reviews` protection; absent protection answers HTTP 404. */
+  rules?: unknown[]; protection?: { required_approving_review_count: number };
   /** Every `gh api` path the fake served. */
   calls?: string[];
 };
 
 // Fields `gh pr view --json` knows; real gh refuses an unknown one and prints only the requested ones.
-const prFields = new Set(['url', 'state', 'baseRefName', 'headRefOid', 'mergeCommit', 'mergedAt', 'isDraft', 'mergeable', 'reviewDecision', 'autoMergeRequest']);
+const prFields = new Set(['url', 'state', 'baseRefName', 'headRefOid', 'mergeCommit', 'mergedAt', 'isDraft', 'mergeable', 'reviewDecision', 'autoMergeRequest', 'latestReviews']);
 
 /** Shared gh behavior for the in-process fake and subprocess adapter. */
 export function ghTool(file: string, repo: string, remote: string): ToolFake {
@@ -28,14 +38,16 @@ export function ghTool(file: string, repo: string, remote: string): ToolFake {
   const fail = (code: number, stderr = ''): ToolResult => ({ code, stdout: '', stderr: stderr && `${stderr}\n` });
   return (a, { cwd }) => {
     const db: Github = JSON.parse(readFileSync(file, 'utf8'));
-    if (realpathSync(cwd) !== repo) return fail(67);
+    // The pr-wait snapshot calls name the repository in the request and run from any directory.
+    const anywhere = a[0] === 'api' && (a[1] === 'graphql' || a.includes('--jq'));
+    if (!anywhere && realpathSync(cwd) !== repo) return fail(67);
     const view = a[2] === undefined ? undefined : db.prs[a[2]];
     if (a.length === 5 && a[0] === 'pr' && a[1] === 'view' && a[3] === '--json' && view) {
       const wanted = (a[4] ?? '').split(',');
       const unknown = wanted.find((name) => !prFields.has(name));
       if (unknown) return fail(1, `Unknown JSON field: "${unknown}"`);
       const merged = view.state === 'MERGED';
-      const full: Record<string, unknown> = { ...view, mergeCommit: merged ? view.mergeCommit : null, mergedAt: merged ? view.mergedAt ?? null : null };
+      const full: Record<string, unknown> = { isDraft: false, mergeable: 'MERGEABLE', reviewDecision: '', autoMergeRequest: null, latestReviews: [], ...view, mergeCommit: merged ? view.mergeCommit : null, mergedAt: merged ? view.mergedAt ?? null : null };
       return ok(JSON.stringify(Object.fromEntries(wanted.map((name) => [name, full[name] ?? null]))));
     }
     const listing = githubList(a, db, file);
@@ -44,17 +56,21 @@ export function ghTool(file: string, repo: string, remote: string): ToolFake {
       const pr = db.prs['https://github.com/fixture/target/pull/7'];
       if (!pr || !a.includes('owner=fixture') || !a.includes('name=target')) return fail(68);
       if (a.includes('number=7')) {
-        const detail = { ...pr, mergeStateStatus: 'CLEAN', mergeQueueEntry: null, author: { login: 'mine' }, comments: { nodes: [] }, reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasPreviousPage: false }, nodes: [] } };
+        const threads = Array.from({ length: db.unresolvedThreads ?? 0 }, () => ({ isResolved: false, path: 'a.ts', line: 1, comments: { nodes: [] } }));
+        const detail = { ...pr, mergeStateStatus: db.mergeState ?? 'CLEAN', mergeQueueEntry: db.queueState ? { state: db.queueState } : null, author: { login: 'mine' }, comments: { nodes: db.comments ?? [] }, reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasPreviousPage: false }, nodes: threads } };
         return ok(JSON.stringify({ data: { viewer: { login: 'fixture' }, repository: { pullRequest: detail } } }));
       }
       if (a.includes('--paginate') && a.includes('--slurp') && a.includes(`head=${pr.headRefOid}`)) {
-        const node = (name: string, slug: string) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-01-01T00:00:00Z', detailsUrl: '', checkSuite: { app: { slug } } });
-        return ok(JSON.stringify([{ data: { repository: { object: { oid: pr.headRefOid, statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [node('test', 'github-actions'), node('Codex', 'chatgpt-codex-connector')] } } } } } }]));
+        const checks = db.checks ?? [{ name: 'test', slug: 'github-actions', status: 'COMPLETED', conclusion: 'SUCCESS' }, { name: 'Codex', slug: 'chatgpt-codex-connector', status: 'COMPLETED', conclusion: 'SUCCESS' }];
+        const node = ({ name, slug, status, conclusion }: Check) => ({ __typename: 'CheckRun', name, status, conclusion, startedAt: '2026-01-01T00:00:00Z', detailsUrl: '', checkSuite: { app: { slug } } });
+        return ok(JSON.stringify([{ data: { repository: { object: { oid: pr.headRefOid, statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: checks.map(node) } } } } } }]));
       }
       return fail(68);
     }
     if (a[0] === 'api' && a[1] === 'repos/fixture/target/rules/branches/main' && a[2] === '--jq') return ok('test');
+    if (a[0] === 'api' && a[1] === 'repos/fixture/target/rules/branches/main' && a.length === 2) return ok(JSON.stringify(db.rules ?? []));
     if (a[0] === 'api' && a[1] === 'repos/fixture/target/branches/main/protection/required_status_checks') return fail(1, 'HTTP 404');
+    if (a[0] === 'api' && a[1] === 'repos/fixture/target/branches/main/protection/required_pull_request_reviews') return db.protection ? ok(JSON.stringify(db.protection)) : fail(1, 'gh: Branch not protected (HTTP 404)');
     const prefix = 'repos/fixture/target/git/ref/heads/';
     if (a.length === 4 && a[0] === 'api' && a[1]?.startsWith(prefix) && a[2] === '--jq' && a[3] === '.object.sha') {
       const segments = a[1].slice(prefix.length).split('/').map(decodeURIComponent);
