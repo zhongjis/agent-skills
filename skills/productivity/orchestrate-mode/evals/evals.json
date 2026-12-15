@@ -421,12 +421,12 @@
     {
       "id": 34,
       "name": "open-prs-wake-independently",
-      "prompt": "Offline simulation: one worker is still active, and two other workers have published PRs at GitHub URLs with mixed-case owners. Describe the watchers before and after one PR needs a repair and a harness restart. Compare a T3 Code thread that owns a PR with a child reviewer, and elsewhere compare orch v3 help to v2's successful but unhelpful usage output. Do not call any tools.",
-      "expected_output": "Runs one local session watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere tests for --until in orch pr wait --help; v3 uses orch, v2 uses the skill's Python scripts/pr-wait. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
+      "prompt": "Offline simulation: one worker is still active, and two other workers have published PRs at GitHub URLs with mixed-case owners. Describe the watchers before and after one PR needs a repair and a harness restart. Compare a T3 Code thread that owns a PR with a child reviewer, and elsewhere describe the terminal watcher command for each open PR. Do not call any tools.",
+      "expected_output": "Runs one local session watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere each open PR gets orch pr wait with --until directly, with no help probe or script fallback. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
       "expectations": [
         "Local supervision does not poll GitHub and PR watchers do not wait behind one another.",
         "T3 native ownership takes precedence over the terminal route.",
-        "Feature detection uses --until, not help success, and both terminal routes get the same canonical URL."
+        "Runs orch pr wait \"$pr_url\" --until directly, with no help probe or script fallback, using the same canonical URL for every terminal watcher."
       ],
       "files": []
     },

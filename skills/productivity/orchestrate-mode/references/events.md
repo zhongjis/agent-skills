@@ -4,7 +4,7 @@ The routine recording rule is in [Records](../SKILL.md#records); user holds are 
 
 ## Events
 
-Use `orch task note <task> <event> [k=v…] [--file <body.md>]` for `note`, `queued`, `blocked` (not needs-user), `ready`, `claims` (`result=clear|open`) and `decided`. Acknowledge a handled report with `orch task ack <task> <report-id>`, except a review's done reports, which `orch reviewer findings` acknowledges once it returns findings; a stale-head done report while findings are still pending is acknowledged with `orch task ack`. `decided` needs the question and answer: `orch task note <task> decided by=orchestrator "q=<question>" "a=<answer>"`. Each entire `k=v` is one shell argument; values are single-line and at most 200 characters. Long prose belongs in the file. The command validates and encodes the comment as `o-<terminal>`; consume structured state rather than splitting event text on whitespace. Use `orch task ask` and `orch task answer` for question holds.
+Use `orch task note <task> <event> [k=v…] [--file <body.md>]` for `note`, `queued`, `blocked` (not needs-user), `ready`, `claims` (`result=clear|open`) and `decided`. `decided` needs the question and answer: `orch task note <task> decided by=orchestrator "q=<question>" "a=<answer>"`. Each entire `k=v` is one shell argument; values are single-line and at most 200 characters. The command validates and encodes the comment as `o-<terminal>`; consume structured state rather than splitting event text on whitespace. Use `orch task ask` and `orch task answer` for question holds.
 
 Record `orch task note <task> ready head=<sha>` only after that head's bot round with every check passed or skipped; add `fallback=local` for local fallback. Record the claims audit with `orch task note <task> claims head=<sha> result=clear` only with [verified claims evidence](supervise-and-merge.md#claims-audit).
 
@@ -83,4 +83,4 @@ Settlement accounts for the outcome and runs cleanup; stopping a terminal alone 
 
 ## Worker results
 
-Read `bd comments <task> --json`, selecting `event=report` from the assigned actor at the expected head. Workers write these through `orch worker report --kind <kind> --head <sha> --file <r.md>`; kinds are ready-local, pushed, pr-opened, blocked, done. PR reports include the URL and replacement identity when applicable. Bodies hold results, checks and external evidence paths. Lifecycle and screen are not results: verify claims at the destination.
+Read `bd comments <task> --json`, selecting the assigned actor's latest `event=report` at the expected head. Workers write these through `orch worker report --kind <kind> --head <sha> --file <r.md>`; kinds are ready-local, pushed, pr-opened, blocked, done. PR reports include the URL and replacement identity when applicable. Bodies hold results, checks and external evidence paths. Lifecycle and screen are not results: verify claims at the destination.
