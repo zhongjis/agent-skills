@@ -1,6 +1,6 @@
 ---
 name: swarm-mind
-description: Principles for getting second opinions from external agents on other models. Use when sending a code change, a plan (spec, ticket breakdown) or an open question (repo audit, design question) to other agents, or when judging what they return.
+description: Principles for getting second opinions from external agents. Use when sending a code change, a plan (spec, ticket breakdown) or an open question (repo audit, design question) to other agents, or when judging what they return.
 ---
 
 # Swarm mind
@@ -16,7 +16,7 @@ Use your harness only if `orch` is not installed or the first operation refuses 
 
 ## Principles
 
-- **Different minds.** A model of the author's family shares the author's blind spots; a reviewer runs on another family.
+- **Different minds.** Prefer another model family to reduce shared blind spots. Consults require one.
 - **Cold start.** A reviewer knows only its brief. Whatever the brief leaves out, the reviewer guesses.
 - **One contract.** The brief is the contract: every reviewer gets the same one, and the target stays fixed while they read it.
 - **Independence.** Give reviewers the work, not your conclusions; no reviewer sees another's output during a round. A reviewer handed your hypothesis tends to return it confirmed.
@@ -27,8 +27,8 @@ Use your harness only if `orch` is not installed or the first operation refuses 
 
 ## Pick reviewers
 
-- Honor a kind or model the user names. If the backend refuses that choice, explain why and ask before substituting. A same-family review is the user's decision; respect the backend's eligibility checks.
-- **On `orch`:** you pick the kind and model; `orch` only refuses the author's family. Use `orch agent models <kind>` and `orch agent self info`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
+- Honor a kind or model the user names. If the backend refuses that choice, explain why and ask before substituting.
+- **On `orch`:** you pick the kind and model. If no other family is available for a review, confirm the fallback without asking the user. Use `orch agent models <kind>` and `orch agent self info`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
 - **Harness fallback:** exclude the author's family (the caller's for a consult): `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`. Prefer Claude, Codex, Pi, Agy in that order, with Agy first for a visual review, and skip models whose eligibility you cannot establish.
 - Skip kinds with a quota or outage seen this session and, when using several reviewers, families already picked. If none are eligible, ask the user; if some are eligible but fewer than requested, use those and report the shortfall.
 

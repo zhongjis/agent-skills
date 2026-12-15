@@ -102,13 +102,19 @@ async function detachedCheckout(repo: string, path: string): Promise<boolean> {
 
 type Picked = { readonly kind: Kind; readonly model: string; readonly family: Family };
 
-/** The orchestrator chooses the kind and model (see orch agent models <kind>); orch refuses only the excluded family. */
-export function pick(input: { readonly kind: string; readonly model: string; readonly excluded: Family }): Picked {
+/** The orchestrator chooses the kind and model (see orch agent models <kind>); orch refuses only the excluded family unless the reviewer selection is confirmed. */
+export function pick(input: { readonly kind: string; readonly model: string; readonly excluded: Family; readonly confirmSameModelFamily?: boolean }): Picked {
   const { kind, model, excluded } = input;
   if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
   if (!model.trim() || model.startsWith('-')) usage(`invalid model ${model}`);
   const family = familyOfModel(model);
-  if (family === excluded) refused(`same_family: model ${model} is the author's family ${excluded}`);
+  if (family === excluded) {
+    if (!input.confirmSameModelFamily) refused(`model ${model} is the author's family ${excluded}`, {
+      error: 'same_family',
+      ...(input.confirmSameModelFamily === false ? { next: 'Prefer another family. If unavailable, retry with --confirm-same-model-family.' } : {}),
+    });
+    process.stderr.write(`warning=same_family author=${excluded} reviewer=${family}\n`);
+  }
   return { kind, model, family };
 }
 
@@ -200,11 +206,12 @@ async function rollbackReview(input: {
 const footer = (head: string) => `Report done at ${head} with orch worker report --kind done --head ${head} (blocked only if the review cannot proceed), then end your turn.`;
 
 type StartFlags = {
+  readonly confirmSameModelFamily: boolean;
   readonly task?: string; readonly target?: string; readonly briefFile?: string;
   readonly kind: string; readonly model: string; readonly not?: string; readonly base?: string; readonly scope?: string;
 };
 
-const startUsage = '(--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) --kind <kind> --model <id> [--not <family>] [--scope <name>]';
+const startUsage = '(--task <task> [--brief-file <path|->] | --target <commit> --brief-file <path|-> [--base <ref>]) --kind <kind> --model <id> [--not <family>] [--scope <name>] [--confirm-same-model-family]';
 
 async function start(v: StartFlags): Promise<void> {
   const shape = `usage: orch reviewer start ${startUsage}`;
@@ -241,7 +248,7 @@ async function start(v: StartFlags): Promise<void> {
       } else if (!excluded) excluded = await familyOf(await snapshot(owner));
       if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>', { error: 'model_family_unknown' });
       await slot(owner, undefined, { max });
-      const chosen = pick({ kind: v.kind, model: v.model, excluded });
+      const chosen = pick({ kind: v.kind, model: v.model, excluded, confirmSameModelFamily: v.confirmSameModelFamily });
       let baseRef = v.base;
       const standaloneFrom = baseRef === undefined ? '' : await reviewBase(repo, await sourceRef(repo, baseRef), head);
       if (chosen.kind === 'agy') await requireAgyExclusive('agy');
@@ -286,7 +293,7 @@ async function start(v: StartFlags): Promise<void> {
       const { address, family } = await launchReviewer(l, owner, { prompt, model: chosen.model, max, assigned: true });
       console.log(JSON.stringify({ review: bead, name, address, worktree, head, kind: chosen.kind, family }));
     } catch (error) {
-      if (error instanceof CommandError && error.code !== exit.uncertain) {
+      if (error instanceof CommandError && error.code !== exit.uncertain && error.info.error !== 'same_family') {
         await rollbackReview({
           error, owner, signal,
           ...(name === undefined ? {} : { name }),
@@ -302,7 +309,7 @@ async function start(v: StartFlags): Promise<void> {
 
 const roundPointer = (bead: BeadId, name: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Read its design with bd show ${bead}, then read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
-type RoundFlags = { readonly target: string; readonly repin: boolean; readonly base?: string; readonly kind?: string; readonly model?: string };
+type RoundFlags = { readonly confirmSameModelFamily: boolean; readonly target: string; readonly repin: boolean; readonly base?: string; readonly kind?: string; readonly model?: string };
 
 async function round(flags: RoundFlags, subject: string): Promise<void> {
   const target = flags.target;
@@ -333,8 +340,9 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       }
       const excluded = prev.bead.metadata['review_excluded'];
       if (!isFamily(excluded)) refused(`${prev.bead.id} records no excluded family; start a fresh review`, { error: 'model_family_unknown' });
-      chosen = pick({ kind: flags.kind, model: flags.model, excluded });
-    } else if (isKind(recordedKind) && recordedModel) chosen = { kind: recordedKind, model: recordedModel, family: familyOfModel(recordedModel) };
+      if (!recordedModel) chosen = pick({ kind: flags.kind, model: flags.model, excluded, confirmSameModelFamily: flags.confirmSameModelFamily });
+    }
+    if (isKind(recordedKind) && recordedModel) chosen = { kind: recordedKind, model: recordedModel, family: familyOfModel(recordedModel) };
     if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
     const head = await commit(prev.worktree, target);
     const baseRef = flags.base ?? field(prev.bead.metadata, 'review_base_ref');
@@ -539,6 +547,7 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   return { stopped, actions, closed };
 }
 
+const confirmSameModelFamily = { kind: 'boolean', default: false, withNegated: false, brief: "Allow a reviewer from the author's model family." } as const;
 const reviewArgument = { placeholder: 'review', brief: 'Review bead ID.', parse: String } as const;
 const reviewPositionals = { kind: 'tuple', parameters: [reviewArgument] } as const;
 
@@ -555,6 +564,7 @@ export const routes = buildRouteMap({
           base: stringFlag('Base ref for a standalone review.', 'ref'),
           kind: requiredFlag('Reviewer agent kind.', 'kind'),
           model: requiredFlag('Model ID for that kind; list them with orch agent models <kind>.', 'id'),
+          confirmSameModelFamily,
           not: stringFlag('Exclude the author family (claude, gpt or gemini).', 'family'),
           scope: stringFlag('Split-review scope (module group or cross) appended to the reviewer name.', 'name'),
         },
@@ -567,13 +577,14 @@ export const routes = buildRouteMap({
         positional: reviewPositionals,
         flags: {
           target: requiredFlag('Commit to review next.', 'commit'),
+          confirmSameModelFamily,
           repin: { kind: 'boolean', default: false, brief: 'Review the full range again after a rewrite.' },
           base: stringFlag('Override the saved base ref when repinning.', 'ref'),
           kind: stringFlag('Reviewer kind for a review that records none; requires --model.', 'kind'),
           model: stringFlag('Model ID for a review that records none; requires --kind.', 'id'),
         },
       },
-      docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<review> --target <commit> [--repin [--base <ref>]] [--kind <kind> --model <id>]') },
+      docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<review> --target <commit> [--repin [--base <ref>]] [--kind <kind> --model <id> [--confirm-same-model-family]]') },
     }),
     findings: buildCommand({
       func: findings,

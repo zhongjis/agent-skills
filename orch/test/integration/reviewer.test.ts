@@ -93,6 +93,23 @@ test('reviewer start refuses the author model family', async () => {
   assert.ok(!existsSync(f.root) || !existsSync(join(f.root, 'r-topic')));
 });
 
+test('same-family retry keeps the scoped epic and the confirmed reviewer across rounds', async () => {
+  const f = scopedSetup(testContext());
+  const args = ['reviewer', 'start', '--target', 'main', '--brief-file', f.input('Review the plan.'), '--not', 'gpt', ...f.codex];
+  const refusal = await f.runIn(f.repo, args, f.env, 1);
+  assert.match(refusal.stderr, /^error=same_family .*next=".*--confirm-same-model-family/);
+  assert.equal(f.show(f.epic).status, 'open');
+  const retry = await f.runIn(f.repo, [...args, '--confirm-same-model-family'], f.env);
+  assert.match(retry.stderr, /^warning=same_family author=gpt reviewer=gpt/m);
+  const first = JSON.parse(retry.stdout);
+  assert.equal(f.show(first.review).metadata.scoped_epic, f.epic);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save({ ...launched, state: 'finished' });
+  const next = await f.run(['reviewer', 'round', first.review, '--target', first.head, ...f.codex], f.env);
+  assert.equal(f.show(JSON.parse(next.stdout).review).metadata.model_id, 'gpt-6');
+});
+
 test('reviewer starts Pi with --model and its brief in one launch', async () => {
   const ctx = testContext();
   const f = setup(ctx);
@@ -182,7 +199,7 @@ test('reviewer start reads the author family from the recorded task model withou
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.worker, argv: ['env', `ORCH_BEAD=${f.task}`, 'copilot'], status: { state: 'idle', app: 'copilot' } });
-  assert.match((await f.start([], 1)).stderr, /^error=model_family_unknown /);
+  assert.match((await f.start(['--confirm-same-model-family'], 1)).stderr, /^error=model_family_unknown /);
   f.bd(['update', f.task, '--set-metadata', 'agent_kind=copilot', '--set-metadata', 'model_id=gpt-6']);
   assert.match((await f.start([], 1)).stderr, /^error=same_family /);
   assert.match((await f.start(['--kind', 'claude', '--model', 'opus', '--not', 'claude'], 1)).stderr, /^error=author_family_conflict /);
@@ -203,6 +220,7 @@ test('a review recorded without a model continues its round only with an explici
   assert.match((await f.run(args, f.env, 1)).stderr, /^error=review_model_missing /);
   assert.equal(f.show(first.review).status, 'in_progress');
   assert.match((await f.run([...args, '--kind', 'codex'], f.env, 2)).stderr, /--kind and --model go together/);
+  assert.match((await f.run([...args, '--kind', 'claude', '--model', 'opus'], f.env, 1)).stderr, /^error=same_family .*--confirm-same-model-family/);
   const next = JSON.parse((await f.run([...args, '--kind', 'codex', '--model', 'gpt-6'], f.env)).stdout);
   assert.deepEqual(f.state().find(({ address }) => address === next.address)?.argv.slice(-5, -1), ['codex', '--no-daemon', '-m', 'gpt-6']);
   const bead = f.show(next.review);

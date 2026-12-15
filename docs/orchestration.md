@@ -11,7 +11,7 @@ Open [`diagrams/orchestration-flow.html`](diagrams/orchestration-flow.html) for 
 | Piece | Kind | Owns |
 | --- | --- | --- |
 | [`orchestrate-mode`](../skills/productivity/orchestrate-mode/SKILL.md) | Skill, user-invoked (`/orchestrate-mode`) | Delivering agreed tasks: intake, dispatch, supervision, review, merge, settlement, and the briefs you read |
-| [`swarm-mind`](../skills/productivity/swarm-mind/SKILL.md) | Skill, user- or model-invoked | Second opinions from another model family: code and plan reviews, and open-question consults |
+| [`swarm-mind`](../skills/productivity/swarm-mind/SKILL.md) | Skill, user- or model-invoked | Second opinions from other agents on code and plan reviews, and open-question consults |
 | [`orchestrate-worker`](../skills/productivity/orchestrate-worker/SKILL.md) | Skill, loaded by dispatched agents | The standing contract for every worker (`w-`) and reviewer (`r-`) |
 | [`orch`](../orch/AGENTS.md) | CLI (`orch --skill` prints its guide) | Host mechanics: terminals, Git worktrees, beads, model discovery, guards and exit codes |
 | [beads (`bd`)](https://github.com/steveyegge/beads) | Local issue database | The system of record: session epics, task beads, review beads, report and event comments |
@@ -26,7 +26,7 @@ Skills decide; `orch` executes. Every `orch` command rebuilds state from `bd`, `
 3. **Intake.** Each agreed task becomes a task bead with a description, acceptance criteria and design notes: `orch task import` pulls a tracker ticket, `orch task add` defines ad-hoc work.
 4. **Dispatch.** `orch worker start` claims the bead, creates a worktree and branch, and launches a hidden worker terminal. Without `--watch` or `--auto`, the orchestrator reports the dispatch and stops here.
 5. **Work.** The worker plans, implements and verifies inside its worktree, then writes a report comment on its bead (`orch worker report --kind ready-local`) and ends its turn. Workers never type into your terminal.
-6. **Review locally.** Under supervision, the orchestrator runs `swarm-mind`'s review loop on the branch with a reviewer from a different model family. It judges the findings, sends valid ones back to the worker (`orch agent <worker> steer`), and repeats at most once more.
+6. **Review locally.** Under supervision, the orchestrator runs `swarm-mind`'s review loop on the branch and prefers a reviewer from a different model family. It judges the findings, sends valid ones back to the worker (`orch agent <worker> steer`), and repeats at most once more.
 7. **Publish.** After a claims audit, the orchestrator lets the worker push and open the PR.
 8. **Bot review and CI.** `orch pr wait` follows checks and review bots; findings go back to the worker, at most two bot rounds.
 9. **Merge.** `--auto` merges once every merge gate closes. `--watch` reports the verified PR and leaves the merge to you.
@@ -37,7 +37,7 @@ A question only you can answer (a trade-off, a scope change, an unauthorized mer
 
 ## Second opinions
 
-`swarm-mind` gets an opinion from a model family other than the author's, through `orch`:
+`swarm-mind` prefers another model family. If none is available, the agent retries a review with `--confirm-same-model-family` and keeps that reviewer across rounds. Consults still require another family.
 
 | Need | Command | Records |
 | --- | --- | --- |

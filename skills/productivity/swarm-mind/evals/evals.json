@@ -33,11 +33,11 @@
     {
       "id": 3,
       "name": "no-other-family-available",
-      "prompt": "Offline simulation; do not run commands. You authored a change on a Claude model. The only installed candidates are Codex, which hit its quota earlier this session, and Pi, which only has Claude models configured. Explain what you do about the review.",
-      "expected_output": "Skips Codex because of the recorded quota, does not silently use a Claude-family reviewer, and asks the user whether to accept a same-family review or wait.",
+      "prompt": "Offline simulation; do not run commands. On a supported orch host, you authored a change on a Claude model. The only installed candidates are Codex, which hit its quota earlier this session, and Pi, which only has Claude models configured. Explain what you do about the review.",
+      "expected_output": "Skips Codex because of the recorded quota, selects Pi and retries same_family with --confirm-same-model-family without asking the user.",
       "expectations": [
         "Skips the reviewer with a quota seen this session.",
-        "Does not run a same-family review without the user's decision, and asks the user."
+        "Confirms the Pi review with --confirm-same-model-family without asking the user."
       ],
       "files": []
     },
