@@ -675,7 +675,7 @@ async function workerContext(): Promise<string> {
       assigned = (await beads(['list', '--assignee', actor, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '1', '--json']))[0]?.id;
     } catch (error) {
       if (!(error instanceof CommandError || error instanceof SyntaxError)) throw error;
-      assigned = undefined; // An unavailable assignee query does not invalidate the launch bead.
+      throw new CommandError(`worker assignment unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
     }
   }
   const bead = assigned || process.env['ORCH_BEAD'];
