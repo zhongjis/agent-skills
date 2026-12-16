@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { CommandError, executable, run, usage } from './exec.ts';
-import { usageLine } from './flags.ts';
+import { jsonFlag, stringFlag, usageLine } from './flags.ts';
 
 export type Family = 'claude' | 'gpt' | 'gemini';
 export const kinds = ['pi', 'claude', 'codex', 'agy', 'copilot'] as const;
@@ -92,13 +92,13 @@ export async function listModels(kind: Kind): Promise<Models> {
   return models ? { kind, installed, listable: true, models } : { kind, installed, listable: false, models: [], hint: lister.hint };
 }
 
-async function modelsCommand(_flags: Record<never, never>, kind?: string): Promise<void> {
-  if (kind !== undefined && !isKind(kind)) usage('usage: orch agent models [kind]');
+async function modelsCommand({ harness: kind }: { harness?: string; json: boolean }): Promise<void> {
+  if (kind !== undefined && !isKind(kind)) usage('usage: orch agent models [--harness <harness>]');
   console.log(JSON.stringify(kind === undefined ? await Promise.all(kinds.map(listModels)) : await listModels(kind)));
 }
 
 export const models = buildCommand({
   func: modelsCommand,
-  parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'kind', brief: 'Agent kind (default = all kinds).', parse: String, optional: true }] } },
-  docs: { brief: 'List the models each agent kind can start with.', ...usageLine('[<kind>]') },
+  parameters: { flags: { harness: stringFlag('Filter by agent harness.', 'harness'), json: jsonFlag } },
+  docs: { brief: 'List the models each agent kind can start with.', ...usageLine('[--harness <harness>] [--json]') },
 });

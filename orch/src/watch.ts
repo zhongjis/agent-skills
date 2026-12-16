@@ -408,6 +408,7 @@ function beadArg(value: string) {
 }
 
 type WatchFlags = {
+  readonly agent: readonly string[];
   readonly terminal: readonly string[];
   readonly bead: readonly string[];
   readonly timeout?: string;
@@ -417,7 +418,7 @@ type WatchFlags = {
 };
 
 export async function watch(flags: WatchFlags): Promise<void> {
-  const terminals = [...new Set(flags.terminal.map(terminalArg))];
+  const terminals = [...new Set([...flags.terminal, ...flags.agent].map(terminalArg))];
   const beads = [...new Set(flags.bead.map(beadArg))];
   const after = new Set(flags.after);
   for (const id of after) if (!/^\S+$/.test(id)) usage('Invalid --after comment ID');

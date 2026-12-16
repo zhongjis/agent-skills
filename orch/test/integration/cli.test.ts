@@ -48,11 +48,11 @@ test('CLI without arguments sends root help to stderr as a usage error', () => {
   assert.match(out.stderr, /^USAGE\n[\s\S]*\nCOMMANDS\n/);
 });
 
-test('CLI root help lists consult and consult help lists its lifecycle verbs', async () => {
-  assert.match((await run(['--help'])).stdout, /\bconsult\b/);
-  const out = await run(['consult', '--help']);
+test('CLI root help lists agent and agent help lists its lifecycle verbs', async () => {
+  assert.match((await run(['--help'])).stdout, /\bagent\b/);
+  const out = await run(['agent', '--help']);
   assert.equal(out.status, 0);
-  for (const verb of ['start', 'wait', 'ask', 'list', 'close']) assert.match(out.stdout, new RegExp(`\\b${verb}\\b`));
+  for (const verb of ['start', 'wait', 'send', 'list', 'close']) assert.match(out.stdout, new RegExp(`\\b${verb}\\b`));
 });
 
 test('CLI unknown noun points to the root help', async () => {
@@ -76,25 +76,25 @@ test('CLI rejects unregistered PR wait flags and points to the command help', as
 test('CLI gh wait requires one target', async () => {
   const out = await run(['gh', 'wait']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'specify exactly one of --pr or --commit\n');
+  assert.equal(out.stderr, 'specify exactly one of --pr, --task or --commit\n');
 });
 
 test('CLI PR wait help includes a generated usage line and flag briefs', async () => {
   const out = await run(['gh', 'wait', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch gh wait \(--pr <pr-or-task> [^\n]*\n/);
+  assert.match(out.stdout, /^USAGE\n  orch gh wait \(--pr <pr> [^\n]*\n/);
   assert.match(out.stdout, /\nFLAGS\n[\s\S]*--repo\]\s+\S[^\n]*\n/);
 });
 
-test('CLI agent stop help keeps the public subject-first syntax', async () => {
-  const out = await run(['agent', 'w-x', 'stop', '--help']);
+test('CLI agent stop help keeps the public verb-first syntax', async () => {
+  const out = await run(['agent', 'stop', 'w-x', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch agent <name> stop \[--json\]\n/);
+  assert.match(out.stdout, /^USAGE\n  orch agent stop <name> \[--json\]\n/);
 });
 
-test('CLI agent routing swaps subject and verb without changing the remainder', () => {
-  assert.deepEqual(normalizeArgv(['agent', 'w-x', 'stop', '--help']), ['agent', 'stop', 'w-x', '--help']);
-  assert.deepEqual(normalizeArgv(['agent', 'models', 'pi']), ['agent', 'models', 'pi']);
+test('CLI agent routing preserves verb-first arguments', () => {
+  assert.deepEqual(normalizeArgv(['agent', 'stop', 'w-x', '--help']), ['agent', 'stop', 'w-x', '--help']);
+  assert.deepEqual(normalizeArgv(['agent', 'models', '--harness', 'pi']), ['agent', 'models', '--harness', 'pi']);
   assert.deepEqual(normalizeArgv(['agent', 'w-x', '--help']), ['agent', 'w-x', '--help']);
 });
 
@@ -119,9 +119,9 @@ test('CLI error envelope names a stable code, message, next command and retry sa
     [new CommandError('2 of max 2 working: w-a r-b', 4, '', { error: 'no_slot', next: 'orch session watch' }), 4,
       'error=no_slot message="2 of max 2 working: w-a r-b" next="orch session watch"\n',
       { code: 'no_slot', exit: 4, message: '2 of max 2 working: w-a r-b', next: 'orch session watch', retry: true }],
-    [new CommandError('uncertain: stop_unknown: w-a is still live', 3, '', { error: 'uncertain', next: 'orch agent w-a info' }), 3,
-      'error=uncertain message="stop_unknown: w-a is still live" next="orch agent w-a info" retry=false\n',
-      { code: 'uncertain', exit: 3, message: 'stop_unknown: w-a is still live', next: 'orch agent w-a info', retry: false }],
+    [new CommandError('uncertain: stop_unknown: w-a is still live', 3, '', { error: 'uncertain', next: 'orch agent info w-a' }), 3,
+      'error=uncertain message="stop_unknown: w-a is still live" next="orch agent info w-a" retry=false\n',
+      { code: 'uncertain', exit: 3, message: 'stop_unknown: w-a is still live', next: 'orch agent info w-a', retry: false }],
     [new CommandError('role_denied: a worker or reviewer terminal cannot run this command'), 1,
       'error=role_denied message="a worker or reviewer terminal cannot run this command"\n',
       { code: 'role_denied', exit: 1, message: 'a worker or reviewer terminal cannot run this command', next: null, retry: false }],
@@ -202,33 +202,33 @@ test('Stricli inline and file flag twins are mutually exclusive', async () => {
 });
 
 test('CLI reviewer help lists each verb with a brief', async () => {
-  const out = await run(['reviewer', '--help']);
+  const out = await run(['agent', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^USAGE\n[\s\S]*\nCOMMANDS\n/);
-  for (const verb of ['start', 'round', 'findings', 'close']) {
+  for (const verb of ['start', 'round', 'result', 'close']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}[ \\t]+\\S[^\\n]*$`, 'm'));
   }
 });
 
 test('CLI rejects an unknown reviewer round flag and points to the command help', async () => {
-  const out = await run(['reviewer', 'round', 'review-1', '--target', 'HEAD', '--bogus']);
+  const out = await run(['agent', 'round', 'review-1', '--target', 'HEAD', '--bogus']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch reviewer round --help\n');
+  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch agent round --help\n');
 });
 
 test('CLI reviewer start rejects repeated --not', async () => {
-  const out = await run(['reviewer', 'start', '--task', 'task-1', '--not', 'claude', '--not', 'gpt']);
+  const out = await run(['agent', 'start', 'reviewer', '--task', 'task-1', '--not', 'claude', '--not', 'gpt']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /^Too many arguments for --not[^\n]*\nrun: orch reviewer start --help\n$/);
+  assert.match(out.stderr, /^Too many arguments for --not[^\n]*\nrun: orch agent start reviewer --help\n$/);
 });
 
 for (const [verb, args, flag] of [
   ['round', ['review-1', '--target', 'HEAD'], 'repin'],
 ] as const) {
   test(`CLI reviewer ${verb} rejects repeated --${flag}`, async () => {
-    const out = await run(['reviewer', verb, ...args, `--${flag}`, `--${flag}`]);
+    const out = await run(['agent', verb, ...args, `--${flag}`, `--${flag}`]);
     assert.equal(out.status, 2);
-    assert.match(out.stderr, new RegExp(`^Too many arguments for --${flag}[^\\n]*\\nrun: orch reviewer ${verb} --help\\n$`));
+    assert.match(out.stderr, new RegExp(`^Too many arguments for --${flag}[^\\n]*\\nrun: orch agent ${verb} --help\\n$`));
   });
 }
 
@@ -263,61 +263,61 @@ test('CLI points a watch flag missing its value to the session watch help', asyn
 });
 
 test('CLI worker help lists all three verbs with briefs', async () => {
-  const out = await run(['worker', '--help']);
+  const out = await run(['agent', 'start', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['start', 'report', 'reap']) {
+  for (const verb of ['worker', 'reviewer', 'council']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });
 
 test('CLI rejects an unknown worker flag and points to the command help', async () => {
-  const out = await run(['worker', 'start', '--bogus']);
+  const out = await run(['agent', 'start', 'worker', '--task', '--bogus']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch worker start --help\n');
+  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch agent start worker --help\n');
 });
 
-test('CLI worker start rejects repeated --kind', async () => {
-  const out = await run(['worker', 'start', 'task-1', '--kind', 'pi', '--kind', 'claude']);
+test('CLI worker start rejects repeated --harness', async () => {
+  const out = await run(['agent', 'start', 'worker', '--task', 'task-1', '--harness', 'pi', '--harness', 'claude']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /^Too many arguments for --kind[^\n]*\nrun: orch worker start --help\n$/);
+  assert.match(out.stderr, /^Too many arguments for --harness[^\n]*\nrun: orch agent start worker --help\n$/);
 });
 
 test('CLI worker start requires a task before dispatching', async () => {
-  const out = await run(['worker', 'start']);
+  const out = await run(['agent', 'start', 'worker', '--task']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'Expected argument for task\nrun: orch worker start --help\n');
+  assert.equal(out.stderr, 'Expected input for flag --task\nrun: orch agent start worker --help\n');
 });
 
 test('CLI worker reap rejects repeated --keep-agent', async () => {
-  const out = await run(['worker', 'reap', 'task-1', '--keep-agent', '--keep-agent']);
+  const out = await run(['task', 'reap', 'task-1', '--keep-agent', '--keep-agent']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /^Too many arguments for --keep-agent[^\n]*\nrun: orch worker reap --help\n$/);
+  assert.match(out.stderr, /^Too many arguments for --keep-agent[^\n]*\nrun: orch task reap --help\n$/);
 });
 
 test('CLI worker reap treats an explicit zero keep-remote as a request to keep the remote', async () => {
-  const out = await run(['worker', 'reap', 'task-1', '--full', 'w-task', '--keep-remote=0', '--ported', 'other-checkout']);
+  const out = await run(['task', 'reap', 'task-1', '--full', 'w-task', '--keep-remote=0', '--ported', 'other-checkout']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /^error=usage message="usage: orch worker reap <task>[^\n]*next="orch worker reap --help"\n$/);
+  assert.match(out.stderr, /^error=usage message="usage: orch task reap <task>[^\n]*next="orch task reap --help"\n$/);
 });
 
 test('CLI agent help lists each verb with a brief', async () => {
   const out = await run(['agent', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['info', 'read', 'steer', 'compact', 'new', 'interrupt', 'stop', 'revive', 'models']) {
+  for (const verb of ['info', 'read', 'send', 'compact', 'new', 'interrupt', 'stop', 'revive', 'models']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });
 
 test('CLI rejects an unknown agent read flag and points to the command help', async () => {
-  const out = await run(['agent', 'w-x', 'read', '--bogus']);
+  const out = await run(['agent', 'read', 'w-x', '--bogus']);
   assert.equal(out.status, 2);
   assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch agent read --help\n');
 });
 
 test('CLI agent read rejects repeated --lines', async () => {
-  const out = await run(['agent', 'w-x', 'read', '--lines', '20', '--lines', '30']);
+  const out = await run(['agent', 'read', 'w-x', '--lines', '20', '--lines', '30']);
   assert.equal(out.status, 2);
   assert.match(out.stderr, /^Too many arguments for --lines[^\n]*\nrun: orch agent read --help\n$/);
 });

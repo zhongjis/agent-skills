@@ -143,7 +143,7 @@ export async function setupSettlement<F extends ReturnType<typeof agentFixture> 
   host.db.prs[url] = prState; host.save();
   const report = f.input('Opened the PR; checks passed.');
   const worker = { HC_TERMINAL_ID: term.address, BEADS_ACTOR: name, ORCH_BEAD: bead };
-  await f.run(['worker', 'report', ...(pr ? ['--kind', 'pr-opened', '--pr', url] : ['--kind', 'done']), '--head', tip, '--file', report], worker);
+  await f.run(['agent', 'report', ...(pr ? ['--kind', 'pr-opened', '--pr', url] : ['--kind', 'done']), '--head', tip, '--file', report], worker);
   const squash = () => {
     f.git(f.repo, 'merge', '-q', '--squash', 'feature'); f.git(f.repo, 'commit', '-qm', 'feature (#7)');
     const sha = f.git(f.repo, 'rev-parse', 'HEAD'); f.git(f.repo, 'push', '-q', 'origin', 'main');

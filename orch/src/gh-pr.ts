@@ -112,12 +112,13 @@ export async function github(args: readonly string[], signal?: AbortSignal, cwd?
 
 const PR_URL = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
-export async function resolveTarget(raw: string, givenRepo: string | undefined, signal: AbortSignal): Promise<Target> {
+export async function resolveTarget(raw: string, givenRepo: string | undefined, signal: AbortSignal, task: boolean): Promise<Target> {
   const input = raw.trim();
   if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: orch gh wait --pr <pr> [--repo owner/name]');
   let url = PR_URL.exec(input);
   let spelling = /^#?(\d+)$/.exec(input)?.[1] ?? url?.[2];
-  if (spelling === undefined && isBeadId(input)) {
+  if (task) {
+    if (!isBeadId(input)) throw new WaitError('expected a task bead ID');
     const { urls } = await taskFacts(input);
     // A report and metadata can name the same PR through equivalent URLs.
     const active = new Map<string, string>();
@@ -137,7 +138,7 @@ export async function resolveTarget(raw: string, givenRepo: string | undefined, 
       throw new WaitError(`--repo disagrees with ${input}'s PR: ${only}`);
     }
   }
-  if (spelling === undefined) throw new WaitError(`'${input}' is not a PR number, URL or task ID`);
+  if (spelling === undefined) throw new WaitError(`'${input}' is not a PR number or URL`);
   const number = Number(spelling);
   if (number <= 0 || number > 2_147_483_647) throw new WaitError(`'${input}' is not a valid PR number`);
   if (url && givenRepo && givenRepo.toLowerCase() !== url[1]?.toLowerCase()) throw new WaitError('--repo disagrees with the PR URL');

@@ -30,7 +30,7 @@ test.skipIf(consumerSkip)("modern revive consumes the replacement address return
       if (file === "/usr/bin/env") return { code: 0, stdout: "PATH=/fixture/bin\nHOME=/fixture\nUSER=fixture\n" };
       if (file === "test") return { code: args[1] === "/fixture/bin/orch" ? 0 : 1 };
       assert.equal(file, "/fixture/bin/orch");
-      assert.deepEqual(args, ["agent", term.address, "revive"]);
+      assert.deepEqual(args, ["agent", "revive", term.address]);
       const out = await f.run(args);
       return { code: out.status, stdout: out.stdout, stderr: out.stderr };
     },

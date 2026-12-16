@@ -1,13 +1,10 @@
 import { ArgumentParseError, buildApplication, buildRouteMap, run, text_en } from '@stricli/core';
 import type { CommandContext, RouteMap, StricliProcess } from '@stricli/core';
 import { routes as agentRoutes } from './agent.ts';
-import { routes as consultRoutes } from './consult.ts';
 import { CommandError, envelope, formatEnvelope } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
 import { wait } from './gh-wait.ts';
-import { routes as reviewerRoutes } from './reviewer.ts';
 import { routes as sessionRoutes } from './session.ts';
-import { routes as workerRoutes } from './worker.ts';
 
 const documentation = {
   caseStyle: 'convert-camel-to-kebab', onlyRequiredInUsageLine: false, useAliasInUsageLine: false,
@@ -18,9 +15,6 @@ const root = buildRouteMap({
   routes: {
     session: sessionRoutes,
     task: taskRoutes,
-    worker: workerRoutes,
-    reviewer: reviewerRoutes,
-    consult: consultRoutes,
     agent: agentRoutes,
     gh: buildRouteMap({ docs: { brief: 'Observe pull requests and Actions runs.' }, routes: { wait } }),
   },
@@ -46,6 +40,9 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
   // `gh wait` keeps the Python pr-wait error output; every other verb reports the error envelope.
   const plain = args[0] === 'gh' && args[1] === 'wait';
   const json = args.some((arg) => arg === '--json' || /^--json=(?:true|t|yes|y|on|1)$/i.test(arg));
+  const parseFailure = (message: string) => json
+    ? formatEnvelope(envelope(new CommandError(message, 2), hint.slice(5)), true)
+    : `${message}\n${hint}`;
   const app = buildApplication(routes, {
     name: 'orch',
     scanner: { caseStyle: 'allow-kebab-for-camel' },
@@ -53,13 +50,13 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
     determineExitCode: error => error instanceof CommandError ? error.code : 1,
     localization: { text: {
       ...text_en,
-      noCommandRegisteredForInput: input => `${text_en.noCommandRegisteredForInput(input)}\n${hint}`,
+      noCommandRegisteredForInput: input => parseFailure(text_en.noCommandRegisteredForInput(input)),
       exceptionWhileParsingArguments(error, ansiColor) {
-        if (error instanceof ArgumentParseError && error.exception instanceof CommandError) return error.exception.message;
-        return `${text_en.exceptionWhileParsingArguments(error, ansiColor)}\n${hint}`;
+        if (error instanceof ArgumentParseError && error.exception instanceof CommandError) return parseFailure(error.exception.message);
+        return parseFailure(text_en.exceptionWhileParsingArguments(error, ansiColor));
       },
       exceptionWhileRunningCommand(error) {
-        if (plain) return error instanceof Error ? error.message : String(error);
+        if (plain && !json) return error instanceof Error ? error.message : String(error);
         return formatEnvelope(envelope(error, hint.replace(/^run: /, '')), json);
       },
     } },

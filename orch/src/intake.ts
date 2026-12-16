@@ -12,7 +12,7 @@ import type { TerminalId } from './hc.ts';
 import { readyTasks } from './session.ts';
 import { eventField, byCommentCreation, parseEvent } from './events.ts';
 import { requireAgyExclusive } from './launch.ts';
-import { settle } from './settle.ts';
+import { settle, reapCommand } from './settle.ts';
 import { encode } from './activity.ts';
 import { ack, answer, ask, followUp, note } from './records.ts';
 import { emit, jsonFlag, readTextFlag, requiredFlag, stringFlag, textFlags, usageLine } from './flags.ts';
@@ -51,7 +51,7 @@ async function ticket(tracker: string, ref: string): Promise<Ticket> {
 
 function checkWorker(worker: string, key: string): void {
   if (!intakeImportSlug(worker) || (worker !== `w-${key}` && !worker.startsWith(`w-${key}-`))) {
-    throw new CommandError('dispatch worker must be w-<key> or w-<key>-<slug>', 1, '', { error: 'invalid_dispatch_worker', next: `orch worker start <task> --name w-${key}-<slug> --task-file <path> --base <ref>` });
+    throw new CommandError('dispatch worker must be w-<key> or w-<key>-<slug>', 1, '', { error: 'invalid_dispatch_worker', next: `orch agent start worker --task <task> --name w-${key}-<slug> --file <path> --base <ref>` });
   }
 }
 
@@ -604,16 +604,17 @@ function slug(text: string): string {
 }
 
 type HandoffFlags = {
+  readonly json: boolean;
   readonly file: string;
   readonly task?: readonly string[];
-  readonly kind?: string;
+  readonly harness?: string;
   readonly flags?: string;
   readonly flagsFile?: string;
 };
 
 const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections';
 
-async function addFromFile(values: { readonly file: string; readonly key?: string }): Promise<void> {
+async function addFromFile(values: { readonly json: boolean; readonly file: string; readonly key?: string }): Promise<void> {
   const doc = sections(await readInput(values.file));
   if (!doc.title) taskUsage(taskTitleUsage);
   await requireOrchestrator();
@@ -647,7 +648,7 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
   const key = slug(title);
   if (!key) taskUsage(taskTitleUsage);
   const flags = await readTextFlag('flags', values.flags, values.flagsFile);
-  const kind = values.kind;
+  const kind = values.harness;
   try {
     await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags: flags ?? '' });
   } catch (error) {
@@ -675,8 +676,8 @@ const importCommand = buildCommand({
 
 const addCommand = buildCommand({
   func: addFromFile,
-  parameters: { flags: { file: documentFile, key: stringFlag('Dispatch key for the task.', 'slug') } },
-  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine('--file <path|-> [--key <slug>]') },
+  parameters: { flags: { json: jsonFlag, file: documentFile, key: stringFlag('Dispatch key for the task.', 'slug') } },
+  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine('--file <path|-> [--key <slug>] [--json]') },
 });
 
 const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>({
@@ -722,17 +723,17 @@ const handoffCommand = buildCommand({
   parameters: { flags: {
     file: documentFile,
     task: { ...stringFlag('Source task bead ID; repeat for each task.', 'task'), variadic: true },
-    kind: stringFlag('Agent kind for the handoff peer.', 'kind'),
+    json: jsonFlag, harness: stringFlag('Agent harness for the handoff peer.', 'harness'),
     flags: flagText.inline,
     flagsFile: flagText.file,
   } },
-  docs: { brief: 'Hand work off to a verified peer terminal.', ...usageLine('--file <path|-> [--task <task>]… [--kind <kind>] [--flags <flags> | --flags-file <path|->]') },
+  docs: { brief: 'Hand work off to a verified peer terminal.', ...usageLine('--file <path|-> [--task <task>]… [--harness <harness>] [--flags <flags> | --flags-file <path|->] [--json]') },
 });
 
 export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
     import: importCommand, add: addCommand, show: showCommand, ready: readyCommand,
-    note, ack, ask, answer, gate, settle, followUp: followUpCommand, handoff: handoffCommand,
+    note, ack, ask, answer, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

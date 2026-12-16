@@ -16,7 +16,7 @@ async function ready(options: { readonly record?: boolean } = {}) {
   const f = await setupSettlement(agentHarness(testContext()));
   const seed = (change: Partial<Github>) => { Object.assign(f.host.db, change); f.host.save(); };
   const pr = (change: Record<string, unknown>) => { Object.assign(f.prState, change); f.host.save(); };
-  const note = (...fields: string[]) => f.run(['task', 'note', f.bead, 'ready', ...fields]);
+  const note = (...fields: string[]) => f.run(['task', 'note', f.bead, '--event', 'ready', ...fields.flatMap(field => ['--field', field])]);
   if (options.record ?? true) await note(`head=${f.tip}`);
   const gate = async (status: 0 | 1 | 3 = 0, env: NodeJS.ProcessEnv = {}, extra: readonly string[] = []) => {
     const out = await f.run(['task', 'gate', f.bead, ...extra, '--json'], env, status);

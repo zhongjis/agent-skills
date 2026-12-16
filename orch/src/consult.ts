@@ -1,6 +1,6 @@
 import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { buildCommand, buildRouteMap } from '@stricli/core';
+import { buildCommand } from '@stricli/core';
 import { effectiveStatus, encode, fleet, maybeTerminal, screenActivity, snapshot } from './activity.ts';
 import type { Terminal } from './activity.ts';
 import { object } from './bd.ts';
@@ -65,25 +65,25 @@ async function removeCheckout(dir: string, record: Consult): Promise<void> {
   catch (error) { if (error instanceof CommandError) refused(error.message, error.info); throw error; }
 }
 
-async function consultant(name: string, owner: TerminalId, signal?: AbortSignal): Promise<Terminal | undefined> {
+async function councilTerminal(name: string, owner: TerminalId, signal?: AbortSignal): Promise<Terminal | undefined> {
   const term = await maybeTerminal(name, { signal });
-  if (term && (term.labels['orch'] !== owner || !term.labels['orch-consult'])) refused(`consultant ${name} does not belong to ${owner}`, { error: 'consult_owner_mismatch' });
+  if (term && (term.labels['orch'] !== owner || !term.labels['orch-consult'])) refused(`council ${name} does not belong to ${owner}`, { error: 'consult_owner_mismatch' });
   return term;
 }
 
 const frame = (record: Consult, answer: string, brief: string) =>
   `Consult on pinned commit ${record.head} in ${record.checkout}. Uncommitted caller work is not visible. Change no tracked files and post nothing. Use only read-only orch commands. Write the whole answer to ${answer}, then end your turn.\n\n${brief}`;
 
-type StartFlags = { readonly json: boolean; readonly briefFile: string; readonly kind: string; readonly model: string; readonly not?: string; readonly at?: string };
+type StartFlags = { readonly json: boolean; readonly file: string; readonly harness: string; readonly model: string; readonly not?: string; readonly target?: string };
 
 async function start(flags: StartFlags): Promise<void> {
   const owner = await requireOrchestrator();
-  const brief = (await readTextFlag('brief', undefined, flags.briefFile))?.trim() || usage('consult start requires a non-empty --brief-file');
+  const brief = (await readTextFlag('brief', undefined, flags.file))?.trim() || usage('agent start council requires a non-empty --file');
   if (flags.not !== undefined && !isFamily(flags.not)) usage('--not takes claude, gpt or gemini');
-  if (!isKind(flags.kind)) usage(`unknown agent kind ${flags.kind}`);
+  if (!isKind(flags.harness)) usage(`unknown agent kind ${flags.harness}`);
   const excluded = flags.not ?? await familyOf(await snapshot(owner));
   if (!isFamily(excluded)) refused('cannot read the caller family; pass --not <family>', { error: 'model_family_unknown' });
-  const cwd = process.cwd(), ref = flags.at ?? 'HEAD';
+  const cwd = process.cwd(), ref = flags.target ?? 'HEAD';
   let repo: string, head: string;
   try {
     repo = await sourceCheckout(cwd);
@@ -92,8 +92,8 @@ async function start(flags: StartFlags): Promise<void> {
     if (error instanceof CommandError) refused(`consult needs a Git repository and a valid commit (${ref}): ${error.message}`, { error: 'invalid_consult_checkout' });
     throw error;
   }
-  await withLocks({ session: owner, ...(flags.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
-    const chosen = pick({ kind: flags.kind, model: flags.model, excluded });
+  await withLocks({ session: owner, ...(flags.harness === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
+    const chosen = pick({ kind: flags.harness, model: flags.model, excluded });
     await requireAgyExclusive(chosen.kind);
     await slot(owner, undefined, { max: process.env['ORCH_MAX'] });
     const names = new Set((await fleet()).map(term => term.name));
@@ -117,15 +117,17 @@ async function start(flags: StartFlags): Promise<void> {
     const record: Consult = { kind: chosen.kind, family: chosen.family, model: chosen.model, head, checkout, repo, question: 1 };
     const answer = answerPath(state, record.question);
     await saveConsult(dir, record);
+    let address: TerminalId;
     try {
       await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', checkout, head], { cwd: repo });
-      await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
-        prompt: frame(record, answer, brief), model: chosen.model, max: process.env['ORCH_MAX'],
+      const launched = await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
+        role: 'council', prompt: frame(record, answer, brief), model: chosen.model, max: process.env['ORCH_MAX'],
       });
+      address = launched.address;
     } catch (error) {
       if (error instanceof SyntaxError) uncertain(`cannot confirm launch of ${name}: ${error.message}`);
       if (!(error instanceof CommandError) || error.code === exit.uncertain) throw error;
-      if ((await maybeTerminal(name))?.state === 'live') uncertain(`consultant ${name} is live after failure: ${error.message}`);
+      if ((await maybeTerminal(name))?.state === 'live') uncertain(`council ${name} is live after failure: ${error.message}`);
       const saved = await readConsult(dir) ?? refused(`missing consult state in ${dir}`, { error: 'consult_state_missing' });
       await removeCheckout(dir, saved);
       await rm(join(dir, 'consult.json'));
@@ -133,7 +135,7 @@ async function start(flags: StartFlags): Promise<void> {
       await rmdir(join(root, name));
       throw error;
     }
-    emit(flags.json, { name, answer, head }, `name=${name} answer=${encode(answer)} head=${head}`);
+    emit(flags.json, { role: 'council', address, name, answer, head, question: 1 }, `name=${name} answer=${encode(answer)} head=${head}`);
   });
 }
 
@@ -158,7 +160,7 @@ async function answerExists(answer: string): Promise<boolean> {
 }
 
 function stateRefusal(name: string, status: string): never {
-  const next = `orch agent ${name} read`;
+  const next = `orch agent read ${name}`;
   const error = status === 'gone' ? 'gone'
     : status === 'blocked' || status === 'error' ? 'dialog'
     : status === 'idle without an answer' ? 'no_answer'
@@ -166,25 +168,27 @@ function stateRefusal(name: string, status: string): never {
   return refused(`${name}: ${status}; inspect with ${next}`, { error, next });
 }
 
-async function wait({ timeout, json }: { readonly timeout?: string; readonly json: boolean }, name: string): Promise<void> {
+export async function wait({ timeout, json }: { readonly timeout?: string; readonly json: boolean }, name: string): Promise<void> {
   const owner = hostTerminal();
   const dir = dirOf(owner, checkedName(name));
   const ms = timeout === undefined ? undefined : duration(timeout);
+  const question = (await readConsult(dir))?.question;
   const observe = async (signal?: AbortSignal) => {
-    const term = await consultant(name, owner, signal);
+    const term = await councilTerminal(name, owner, signal);
     const status = await statusOf(term, signal);
     if (status === 'working') return;
     if (status !== 'idle') stateRefusal(name, status);
     const record = await readConsult(dir) ?? stateRefusal(name, 'gone');
+    if (record.question !== question) refused('question changed while waiting', { error: 'stale_question' });
     const answer = answerPath(dir, record.question);
     if (!await answerExists(answer)) stateRefusal(name, 'idle without an answer');
     return answer;
   };
-  const print = (answer: string) => emit(json, { name, status: 'answered', answer }, answer);
+  const print = (answer: string) => emit(json, { name, status: 'answered', question, answer }, answer);
   const initial = await observe();
   if (initial !== undefined) { print(initial); return; }
   const pending = new CommandError(`${name}: answer pending after ${timeout}`, exit.pending, '',
-    { error: 'pending', next: `orch consult wait ${name}` });
+    { error: 'pending', next: `orch agent wait ${name}` });
   try {
     const answer = await bounded(ms, pending, async deadline => {
       const controller = new AbortController();
@@ -215,17 +219,17 @@ async function wait({ timeout, json }: { readonly timeout?: string; readonly jso
 }
 
 function checkedName(name: string): string {
-  return consultName.test(name) ? name : usage(`invalid consultant name: ${name}`);
+  return consultName.test(name) ? name : usage(`invalid council name: ${name}`);
 }
 
 const consultLocks = (owner: TerminalId, name: string) => ({ session: owner, ...(consultName.exec(name)?.[1] === 'agy' ? { exclusive: 'agy' as const } : {}) });
 
-async function ask({ file, json }: { readonly file: string; readonly json: boolean }, name: string): Promise<void> {
+export async function ask({ file, json }: { readonly file: string; readonly json: boolean }, name: string): Promise<void> {
   const owner = await requireOrchestrator();
   const dir = dirOf(owner, checkedName(name));
-  const brief = (await readTextFlag('question', undefined, file))?.trim() || usage('consult ask requires a non-empty --file');
+  const brief = (await readTextFlag('question', undefined, file))?.trim() || usage('agent send requires a non-empty --file');
   await withLocks(consultLocks(owner, name), async () => {
-    const term = await consultant(name, owner);
+    const term = await councilTerminal(name, owner);
     if (!term || term.state !== 'live') stateRefusal(name, 'gone');
     const status = await statusOf(term);
     if (status !== 'idle') stateRefusal(name, status);
@@ -248,26 +252,43 @@ async function ask({ file, json }: { readonly file: string; readonly json: boole
   });
 }
 
-async function list({ json }: { readonly json: boolean }): Promise<void> {
-  const owner = hostTerminal();
+export async function councilList(owner: TerminalId, terminals: readonly Terminal[]) {
   const names = await readdir(consultRoot()).catch((error: unknown) => { if (missing(error)) return []; throw error; });
-  const terms = new Map((await fleet(`orch=${owner}`)).filter(term => term.labels['orch-consult']).map(term => [term.name, term]));
+  const terms = new Map(terminals.filter(term => term.labels['orch-consult']).map(term => [term.name, term]));
   const rows = (await Promise.all(names.filter(name => consultName.test(name)).sort().map(async name => {
     const dir = dirOf(owner, name);
     const record = await readConsult(dir);
     if (record === undefined) return undefined;
-    return { name, kind: record.kind, family: record.family || 'unknown', status: await statusOf(terms.get(name)),
+    return { name, role: 'council' as const, question: record.question, address: terms.get(name)?.address ?? null, kind: record.kind, family: record.family || 'unknown', status: await statusOf(terms.get(name)),
       head: record.head, answer: answerPath(dir, record.question) };
   }))).filter(row => row !== undefined);
-  if (json) console.log(JSON.stringify(rows));
-  else for (const row of rows) console.log(Object.entries(row).map(([key, value]) => `${key}=${encode(value)}`).join(' '));
+  return rows;
 }
 
-async function close({ json }: { readonly json: boolean }, name: string): Promise<void> {
+export async function identity(name: string) {
+  const record = await readConsult(dirOf(hostTerminal(), checkedName(name)));
+  return record ? { head: record.head, question: record.question } : {};
+}
+
+export async function councilResult(name: string, json: boolean) {
+  const dir = dirOf(hostTerminal(), checkedName(name));
+  const record = await readConsult(dir) ?? stateRefusal(name, 'gone');
+  const answer = answerPath(dir, record.question);
+  const status = await statusOf(await councilTerminal(name, hostTerminal()));
+  if (status === 'working') throw new CommandError('pending: council answer pending', exit.pending);
+  if (!await answerExists(answer)) {
+    stateRefusal(name, status === 'idle' ? 'idle without an answer' : status);
+  }
+  const text = await readFile(answer, 'utf8');
+  if ((await readConsult(dir))?.question !== record.question) refused('question changed', { error: 'stale_question' });
+  emit(json, { name, answer, head: record.head, question: record.question, text }, text);
+}
+
+export async function close({ json }: { readonly json: boolean }, name: string): Promise<void> {
   const owner = await requireOrchestrator();
   const dir = dirOf(owner, checkedName(name));
   await withLocks(consultLocks(owner, name), async () => {
-    const term = await consultant(name, owner);
+    const term = await councilTerminal(name, owner);
     const record = await readConsult(dir) ?? refused(`no consult ${name} of ${owner}`, { error: 'consult_state_missing' });
     if (term) await removeTerm(term);
     await closeBrowser(name);
@@ -280,25 +301,10 @@ async function close({ json }: { readonly json: boolean }, name: string): Promis
   });
 }
 
-const subject = { kind: 'tuple', parameters: [{ placeholder: 'name', brief: 'Consultant name.', parse: String }] } as const;
-export const routes = buildRouteMap({
-  docs: { brief: 'Consult a second model without a bead.' },
-  routes: {
-    start: buildCommand({ func: start, parameters: { flags: {
-      briefFile: requiredFlag('Read the brief from a file or stdin (-).', 'path|-'),
-      kind: requiredFlag('Agent kind.', 'kind'),
-      model: requiredFlag('Model ID for that kind; list them with orch agent models <kind>.', 'id'),
-      not: stringFlag('Exclude this model family (default: caller family).', 'family'),
-      at: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'), json: jsonFlag,
-    } }, docs: { brief: 'Pin a checkout and launch a consultant.', ...usageLine('--brief-file <path|-> --kind <kind> --model <id> [--not <family>] [--at <commit-ish>] [--json]') } }),
-    wait: buildCommand({ func: wait, parameters: { positional: subject, flags: { timeout: stringFlag('Return pending after this duration.', 'dur'), json: jsonFlag } },
-      docs: { brief: 'Wait for the current answer.', ...usageLine('<name> [--timeout <dur>] [--json]') } }),
-    ask: buildCommand({ func: ask, parameters: { positional: subject, flags: {
-      file: requiredFlag('Read the follow-up from a file or stdin (-).', 'path|-'), json: jsonFlag,
-    } }, docs: { brief: 'Ask a follow-up in the same terminal.', ...usageLine('<name> --file <path|-> [--json]') } }),
-    list: buildCommand({ func: list, parameters: { flags: { json: { kind: 'boolean', default: false, brief: 'Print consultations as JSON.' } } },
-      docs: { brief: 'Recover your consultations and answer paths.', ...usageLine('[--json]') } }),
-    close: buildCommand({ func: close, parameters: { positional: subject, flags: { json: jsonFlag } },
-      docs: { brief: 'Close a consultant, keeping the answers.', ...usageLine('<name> [--json]') } }),
-  },
-});
+export const startCouncil = buildCommand({ func: start, parameters: { flags: {
+  file: requiredFlag('Read the brief from a file or stdin (-).', 'path|-'),
+  harness: requiredFlag('Agent harness.', 'harness'),
+  model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),
+  not: stringFlag('Exclude this model family (default: caller family).', 'family'),
+  target: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'), json: jsonFlag,
+} }, docs: { brief: 'Pin a checkout and launch a council.', ...usageLine('--file <path|-> --harness <harness> --model <id> [--not <family>] [--target <commit-ish>] [--json]') } });

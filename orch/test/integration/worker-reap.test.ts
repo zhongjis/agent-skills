@@ -30,7 +30,7 @@ async function previewReap(keep: boolean) {
     worktrees: f.git(f.repo, 'worktree', 'list', '--porcelain'),
   });
   const before = snapshot();
-  const args = keep ? ['worker', 'reap', f.b, '--keep-agent'] : f.args;
+  const args = keep ? ['task', 'reap', f.b, '--keep-agent'] : f.args;
   const { stdout } = await f.run([...args, '--dry-run'], { AGENT_COMPOSE: f.wt, AGENT_LISTENER: `pid=${child.pid}` });
   for (const step of ['browser', 'compose', 'processes']) assert.match(stdout, new RegExp(`^would stop ${step} for ${f.name}$`, 'm'));
   assert.match(stdout, /would comment on .*event=reaped/);
@@ -74,7 +74,7 @@ test('worker reap JSON records the deleted branches and stopped steps', async ()
 
 test('worker reap --full refuses before close and checks root/home, metadata/branch/repo/terminal binding and assignee before any destructive action',async () =>{
   const ctx = testContext();
- const f=setup(ctx),args=f.args;await f.run(args,{},1);f.close();await f.run(args,{HC_TERMINAL_ID:''},1);await f.run(['worker','reap'],{},2);
+ const f=setup(ctx),args=f.args;await f.run(args,{},1);f.close();await f.run(args,{HC_TERMINAL_ID:''},1);await f.run(['task', 'reap'],{},2);
  for(const path of ['/',join(f.dir,'home')]) { f.set('worktree',path);await f.run(args,{},1); }
  f.set('worktree',f.wt);
  f.bd(['update',f.b,'--unset-metadata','worktree','--unset-metadata','branch']);await f.run(args,{},1);f.set('worktree',f.repo);await f.run(args,{},1);

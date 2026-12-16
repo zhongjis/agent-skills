@@ -31,7 +31,7 @@ test("offline worker context carries the golden bead and instruction", () => {
   const skillPath = f.env["ORCH_WORKER_SKILL"];
   assert.ok(skillPath);
   writeFileSync(skillPath, "---\nname: orchestrate-worker\n---\n");
-  const out = f.run(["session", "context", "worker"], { BEADS_ACTOR: "w-golden", HC_TERMINAL_ID: undefined });
+  const out = f.run(["session", "context", "agent"], { BEADS_ACTOR: "w-golden", HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^name: orchestrate-worker$/m);
   assert.match(out.stdout, /^golden-2: /m);
@@ -122,7 +122,7 @@ console.log(JSON.stringify(await handlers.get('before_agent_start')()));`;
     });
     assert.ifError(out.error);
     assert.equal(out.status, 0, out.stderr);
-    const direct = f.run(["session", "context", role], { BEADS_ACTOR: "w-golden", ORCH_BEAD: task.id });
+    const direct = f.run(["session", "context", role === "worker" ? "agent" : role], { BEADS_ACTOR: "w-golden", ORCH_BEAD: task.id });
     assert.equal(direct.status, 0, direct.stderr);
     assert.ok(direct.stdout.trim());
     assert.deepEqual(JSON.parse(out.stdout), {

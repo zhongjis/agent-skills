@@ -17,7 +17,7 @@ export { encode } from './activity.ts';
 
 export { effectiveStatus };
 
-// Shared by `orch worker`, `orch reviewer` and `orch agent`: terminal lookup, launch, first-turn
+// Shared by worker, reviewer and council agents: terminal lookup, launch, first-turn
 // confirmation, slots, model families and slash-command typing. Guards re-check live state; no receipts.
 
 export type { Terminal };
@@ -35,10 +35,21 @@ export function beadId(value: unknown): BeadId { return isBeadId(value) ? value 
 
 export const envOf = (term: Terminal, key: string) => argvParts(term.argv).env.find((entry) => entry.startsWith(`${key}=`))?.slice(key.length + 1);
 
-/** The agent's current bead: its newest in-progress assignment, else the bead it was launched for. */
+/** The agent's current bead: its unique in-progress assignment, else the bead it was launched for. */
 export async function currentBead(name: string, launchedFor?: string): Promise<BeadId | undefined> {
-  const [latest] = await beads(['list', '--assignee', name, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '1', '--json']);
+  const [latest, other] = await beads(['list', '--assignee', name, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '2', '--json']);
+  if (other) refused(`multiple assignments for ${name}`, { error: 'ambiguous_assignment' });
   return latest?.id ?? (isBeadId(launchedFor) ? launchedFor : undefined);
+}
+
+export type Role = 'worker' | 'reviewer' | 'council';
+
+// Legacy terminals predate orch-role. Ownership and assignment checks remain separate.
+export function roleOf(term: Terminal): Role {
+  const role = term.labels['orch-role'];
+  if (role === 'worker' || role === 'reviewer' || role === 'council') return role;
+  if (term.labels['orch-consult'] || term.name.startsWith('c-')) return 'council';
+  return term.name.startsWith('r-') ? 'reviewer' : 'worker';
 }
 
 /** A terminal of the allowed prefixes launched by `owner` (by name or address). */
@@ -46,8 +57,10 @@ export async function owned(target: string, owner: TerminalId, prefixes: RegExp)
   if (target === 'self') refused('self is only accepted by agent info', { error: 'self_requires_info' });
   const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`, { error: 'agent_not_found' });
   if (term.labels['orch'] !== owner) refused(`agent ${target} is not an orchestrated agent of ${owner}`, { error: 'agent_not_owned' });
-  if (!prefixes.test(term.name)) {
-    if (term.name.startsWith('c-')) refused(`consultant ${term.name}: use orch consult ask for follow-ups`, { error: 'consultant_requires_ask' });
+  const role = roleOf(term);
+  const prefix = { worker: 'w-', reviewer: 'r-', council: 'c-' }[role];
+  if (!term.name.startsWith(prefix) || !prefixes.test(term.name)) {
+    if (term.name.startsWith('c-')) refused(`council ${term.name}: use orch agent send for follow-ups`, { error: 'consultant_requires_ask' });
     refused(`agent ${target} is not an orchestrated agent of ${owner}`, { error: 'agent_not_owned' });
   }
   return term;
@@ -122,7 +135,7 @@ export function designSkills(design: string): readonly string[] { return [...new
 
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
 export function pointer(bead: BeadId, name: string): string {
-  return `Load the orchestrate-worker skill, run orch session context worker, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
+  return `Load the orchestrate-worker skill, run orch session context agent, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
 /** A design skill's SKILL.md where the reviewer's checkout or the user's skill folders hold it. */
@@ -199,7 +212,7 @@ export async function requireAgyExclusive(kind: string, terminals?: readonly Ter
   }
 }
 
-/** Launch guards shared by `worker start`, `reviewer start|round`, `agent steer` revival and `agent revive`. */
+/** Launch guards shared by `agent start worker`, `agent start reviewer`, `agent round`, `agent send` revival and `agent revive`. */
 export async function launchGuards(l: Launch, owner: TerminalId, options?: { readonly max?: string | undefined }): Promise<void> {
   const reviewer = l.name.startsWith('r-');
   if (l.bead !== undefined) {
@@ -338,7 +351,7 @@ export async function refuseMissingProgram(term: Terminal, kind: string): Promis
 /**
  * Polls up to 60 s for a started turn. Answers folder trust once, only for the assigned worktree on first launch.
  * Copilot reports its trust modal as idle at an explicit turn 0; it is answered only with `assigned` (a fresh dispatch by
- * `worker start` or `reviewer start`), re-checked just before the key, and left for manual approval when ambiguous. The
+ * `agent start worker` or `agent start reviewer`), re-checked just before the key, and left for manual approval when ambiguous. The
  * key is `1`, which selects the session-only option itself (verified live on Copilot 1.0.120). hc has no conditional
  * submit; the redraw race between the re-check and the key is accepted.
  */
@@ -372,7 +385,7 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
     if (t.state !== 'live') {
       if (previous === undefined) await refuseMissingProgram(t, l.kind);
       uncertain(`agent ${l.name}: terminal ${t.state}${t.exitCode === undefined ? '' : ` with exit code ${t.exitCode}`}`,
-        { error: 'uncertain', next: `orch agent ${l.name} read` });
+        { error: 'uncertain', next: `orch agent read ${l.name}` });
     }
     if (copilot && !answered && trustable(t)) {
       const step = await copilotStep(t);
@@ -414,6 +427,6 @@ export async function stamp(address: TerminalId, action: string): Promise<void> 
   catch (error) { if (!(error instanceof CommandError)) throw error; console.error(`warning: ${error.message}`); }
 }
 
-export async function record(bead: BeadId, owner: TerminalId, header: string, body?: string): Promise<void> {
-  await addComment(bead, `o-${owner}`, body ? `${header}\n\n${body}` : header);
+export async function record(bead: BeadId, owner: TerminalId, header: string, body?: string): Promise<string> {
+  return addComment(bead, `o-${owner}`, body ? `${header}\n\n${body}` : header);
 }

@@ -20,7 +20,7 @@ function setup(ctx: Context, key = 'ship', extra: readonly string[] = []) {
   const task = f.bd(['create', 'Ship it', '--silent', '--parent', f.epic, '--design', 'Use $skill:verify', '--metadata', JSON.stringify({ key }), ...extra]);
   const root = join(realpathSync(join(f.dir, 'home')), '.herdr', 'worktrees', 'repo');
   const show = (id: string) => JSON.parse(f.bd(['show', id, '--json']))[0];
-  const start = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => f.run(['worker', 'start', task, ...(flags.includes('--base') ? [] : ['--base', 'main']), ...flags], env, status);
+  const start = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => f.run(['agent', 'start', 'worker', '--task', task, ...(flags.includes('--base') ? [] : ['--base', 'main']), ...flags], env, status);
   return { ...f, task, root, show, start, fast: fastClock(f.dir) };
 }
 
@@ -29,7 +29,7 @@ test('worker start claims, provisions the worktree, launches with identity and c
   const f = setup(ctx);
   const out = JSON.parse((await f.start()).stdout);
   const worktree = join(f.root, 'w-ship');
-  assert.deepEqual(out, { task: f.task, name: 'w-ship', address: out.address, worktree, branch: 'w-ship', base: 'main', result: 'working' });
+  assert.deepEqual(out, { role: 'worker', harness: 'pi', task: f.task, name: 'w-ship', address: out.address, worktree, branch: 'w-ship', base: 'main', result: 'working' });
   const bead = f.show(f.task);
   assert.equal(bead.assignee, 'w-ship');
   assert.equal(bead.status, 'in_progress');
@@ -42,20 +42,20 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
   for (const entry of ['AGENT_BROWSER_NAMESPACE=w-ship', 'BEADS_ACTOR=w-ship', `ORCH_BEAD=${f.task}`, `BEADS_DIR=${join(f.dir, '.beads')}`]) assert.ok(child.argv.includes(entry), entry);
-  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch session context worker.*expected ${f.task}.*.*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
+  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch session context agent.*expected ${f.task}.*.*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
 });
 
 test('worker start names the accepted --name form when the name does not match the task key', async () => {
   const f = setup(testContext());
-  assert.match((await f.start(['--name', 'w-other'], {}, 1)).stderr, /^error=invalid_dispatch_worker .* next="orch worker start <task> --name w-ship-<slug>/);
+  assert.match((await f.start(['--name', 'w-other'], {}, 1)).stderr, /^error=invalid_dispatch_worker .* next="orch agent start worker --task <task> --name w-ship-<slug>/);
 });
 
 test('worker start launches with --model and records the kind and model on the task', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  const out = JSON.parse((await f.start(['--kind', 'copilot', '--model', 'gpt-6'])).stdout);
+  const out = JSON.parse((await f.start(['--harness', 'copilot', '--model', 'gpt-6'])).stdout);
   const child = f.state().find(({ address }) => address === out.address);
   assert.deepEqual(child?.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
   const bead = f.show(f.task);
@@ -64,9 +64,9 @@ test('worker start launches with --model and records the kind and model on the t
 
 test('a refused worker restart keeps the recorded author kind and model', async () => {
   const f = setup(testContext());
-  await f.start(['--kind', 'copilot', '--model', 'gpt-6']);
+  await f.start(['--harness', 'copilot', '--model', 'gpt-6']);
   f.save();
-  assert.match((await f.start(['--kind', 'codex', '--model', 'claude-test', '--resume', 's1'], {}, 1)).stderr, /^error=resume_unsupported /);
+  assert.match((await f.start(['--harness', 'codex', '--model', 'claude-test', '--resume', 's1'], {}, 1)).stderr, /^error=resume_unsupported /);
   const bead = f.show(f.task);
   assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });
@@ -157,10 +157,10 @@ test('worker start refuses a claim lost to a race and launches nothing', async (
 test('worker start answers folder trust only for its worktree; another dialog exits 3', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  await f.start(['--kind', 'claude'], { ...f.fast, AGENT_FAULT: 'trust' });
+  await f.start(['--harness', 'claude'], { ...f.fast, AGENT_FAULT: 'trust' });
   assert.equal(f.calls('keys').length, 1);
   const g = setup(ctx);
-  assert.match((await g.start(['--kind', 'claude'], { AGENT_FAULT: 'hook' }, 3)).stderr, /blocked/);
+  assert.match((await g.start(['--harness', 'claude'], { AGENT_FAULT: 'hook' }, 3)).stderr, /blocked/);
   assert.match(g.history(g.task).at(-1)?.text ?? '', /result=blocked$/);
   assert.equal(g.calls('keys').length, 0);
 });
@@ -169,13 +169,13 @@ test('worker start answers Copilot folder trust once for its checkout and never 
   const ctx = testContext();
   const f = setup(ctx);
   // The dialog stays visible for another idle turn-0 poll after the key; the answered guard must not type again.
-  const out = JSON.parse((await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-trust' })).stdout);
+  const out = JSON.parse((await f.start(['--harness', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-trust' })).stdout);
   assert.equal(out.result, 'working');
   assert.deepEqual(f.calls('keys').map((call) => call.slice(2)), [[out.address, '1']]);
   // Foreign path, remember selected, hook or plugin notice, a second tool prompt, or a blocked nonzero turn: manual.
   for (const fault of ['copilot-trust-other', 'copilot-remember', 'copilot-hook', 'copilot-plugin', 'copilot-tool', 'copilot-blocked-turn']) {
     const g = setup(ctx);
-    assert.match((await g.start(['--kind', 'copilot'], { ...g.fast, AGENT_FAULT: fault }, 3)).stderr, /first turn is blocked/, fault);
+    assert.match((await g.start(['--harness', 'copilot'], { ...g.fast, AGENT_FAULT: fault }, 3)).stderr, /first turn is blocked/, fault);
     assert.match(g.history(g.task).at(-1)?.text ?? '', /result=blocked$/, fault);
     assert.equal(g.calls('keys').length, 0, fault);
   }
@@ -185,8 +185,8 @@ test('worker start answers Copilot folder trust once for its checkout and never 
   for (const [fault, flags] of [['idle-blank', []], ['copilot-vanish', []], ['copilot-no-turn', []], ['copilot-turn-text', []], ['copilot-turn-flip', []], ['copilot-prose', []],
     ['copilot-trust', ['--resume', 'copilot-session']], ['copilot-read-fail', []]] as const) {
     const g = setup(ctx);
-    const failed = await g.start(['--kind', 'copilot', ...flags], { ...g.fast, AGENT_FAULT: fault }, 3);
-    assert.match(failed.stderr, /launched as new-\S+ but its first turn is unconfirmed; read it with orch agent w-\S+ read/, fault);
+    const failed = await g.start(['--harness', 'copilot', ...flags], { ...g.fast, AGENT_FAULT: fault }, 3);
+    assert.match(failed.stderr, /launched as new-\S+ but its first turn is unconfirmed; read it with orch agent read w-\S+/, fault);
     assert.match(g.history(g.task).at(-1)?.text ?? '', /terminal=new-\S+ .*result=unconfirmed$/, fault);
     assert.equal(g.calls('keys').length, 0, fault);
   }
@@ -194,14 +194,14 @@ test('worker start answers Copilot folder trust once for its checkout and never 
 
 test('worker start confirms a Copilot turn that starts after its trust dialog clears without typing', async () => {
   const f = setup(testContext());
-  const out = JSON.parse((await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-clear-start' })).stdout);
+  const out = JSON.parse((await f.start(['--harness', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-clear-start' })).stdout);
   assert.equal(out.result, 'working');
   assert.equal(f.calls('keys').length, 0);
 });
 
 test('worker start records an unconfirmed launch when the Copilot trust key fails and never resends it', async () => {
   const f = setup(testContext());
-  const failed = await f.start(['--kind', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-keys-fail' }, 3);
+  const failed = await f.start(['--harness', 'copilot'], { ...f.fast, AGENT_FAULT: 'copilot-keys-fail' }, 3);
   assert.match(failed.stderr, /warning: sending the trust key to w-\S+ at new-\S+ failed: lost keys response/);
   assert.match(failed.stderr, /launched as new-\S+ but its first turn is unconfirmed/);
   assert.match(f.history(f.task).at(-1)?.text ?? '', /terminal=new-\S+ .*result=unconfirmed$/);
@@ -264,8 +264,8 @@ test('task ready and worker start share batch child eligibility', async () => {
   const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","blocked_reason":"needs-user"}']);
   assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), task);
   assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
-  assert.match((await f.run(['worker', 'start', held, '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
-  const out = JSON.parse((await f.run(['worker', 'start', task, '--base', 'main'])).stdout);
+  assert.match((await f.run(['agent', 'start', 'worker', '--task', held, '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
+  const out = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', task, '--base', 'main'])).stdout);
   assert.equal(out.name, 'w-target-batch');
 });
 
@@ -290,9 +290,9 @@ test('worker report writes to the newest assigned bead from a worker terminal on
   const worker = f.terminal(name, bead, { address: 't-report' });
   f.save(worker);
   const env = { HC_TERMINAL_ID: worker.address, BEADS_ACTOR: name, ORCH_BEAD: older };
-  await f.run(['worker', 'report', '--kind', 'ready-local', '--head', 'zzz', '--file', f.input('x')], env, 2);
-  await f.run(['worker', 'report', '--kind', 'pr-opened', '--head', 'abcdef1', '--pr', 'not a url', '--file', f.input('x')], env, 2);
-  const args = ['worker', 'report', '--kind', 'ready-local', '--head', 'abcdef1', '--file', f.input('evidence\nsecond')];
+  await f.run(['agent', 'report', '--kind', 'ready-local', '--head', 'zzz', '--file', f.input('x')], env, 2);
+  await f.run(['agent', 'report', '--kind', 'pr-opened', '--head', 'abcdef1', '--pr', 'not a url', '--file', f.input('x')], env, 2);
+  const args = ['agent', 'report', '--kind', 'ready-local', '--head', 'abcdef1', '--file', f.input('evidence\nsecond')];
   assert.match((await f.run(args, { ...env, HC_TERMINAL_ID: caller }, 1)).stderr, /role_denied/);
   assert.equal((await f.run(args, env)).stdout.trim(), bead);
   assert.deepEqual(f.history(bead).map(({ author, text }) => [author, text]), [[name, 'event=report kind=ready-local head=abcdef1\n\nevidence\nsecond']]);
@@ -300,12 +300,12 @@ test('worker report writes to the newest assigned bead from a worker terminal on
 
 test('worker report requires a supported kind before touching the bead', async () => {
   const f = setup(testContext());
-  const args = ['worker', 'report', '--head', 'abcdef1', '--file', f.input('proof')];
+  const args = ['agent', 'report', '--head', 'abcdef1', '--file', f.input('proof')];
   for (const [kind, message] of [[[], /--kind/], [['--kind', 'bogus'], /"bogus"/]] as const) {
     const out = await f.run([...args, ...kind], {}, 2);
     assert.equal(out.stdout, '');
     assert.match(out.stderr, message);
-    assert.match(out.stderr, /run: orch worker report --help/);
+    assert.match(out.stderr, /run: orch agent report --help/);
   }
   assert.equal(f.history(f.task).length, 0);
 });
@@ -315,7 +315,7 @@ test('worker report JSON identifies the recorded comment and optional PR', async
   const name = 'w-report', bead = f.create(name), terminal = f.terminal(name, bead);
   f.save(terminal);
   const out = await f.run(
-    ['worker', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', f.input('proof'), '--json'],
+    ['agent', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', f.input('proof'), '--json'],
     { HC_TERMINAL_ID: terminal.address, BEADS_ACTOR: name, ORCH_BEAD: bead },
   );
   const [comment] = f.history(bead);
@@ -329,7 +329,7 @@ test('worker report refuses an actor not assigned to the bead', async () => {
   const bead = f.create('w-owner');
   const worker = f.terminal('w-intruder', bead, { address: 't-intruder' });
   f.save(worker);
-  const args = ['worker', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', f.input('done')];
+  const args = ['agent', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', f.input('done')];
   assert.match((await f.run(args, { HC_TERMINAL_ID: worker.address, BEADS_ACTOR: 'w-intruder', ORCH_BEAD: bead }, 1)).stderr, /not_assigned/);
   assert.equal(f.history(bead).length, 0);
 });

@@ -12,8 +12,8 @@ test('a guarded cross-verb launch permits only one agy without claiming the lose
   const task = f.bd(['create', 'Unclaimed task', '--silent', '--parent', f.epic, '--metadata', '{"key":"another"}']);
   const env = { ...f.env, AGENT_FIXTURE_DIR: f.dir, ORCH_EPIC: f.epic };
   const [worker, reviewer] = await Promise.all([
-    f.concurrent(['worker', 'start', task, '--base', 'main', '--kind', 'agy'], env),
-    f.concurrent(['reviewer', 'start', '--task', f.task, '--kind', 'agy', '--model', 'gemini-3-pro'], env),
+    f.concurrent(['agent', 'start', 'worker', '--task', task, '--base', 'main', '--harness', 'agy'], env),
+    f.concurrent(['agent', 'start', 'reviewer', '--task', f.task, '--harness', 'agy', '--model', 'gemini-3-pro'], env),
   ]);
   assert.deepEqual([worker, reviewer].toSorted(), [0, 1]);
   assert.equal(f.calls('run').length, 1);
@@ -28,7 +28,7 @@ test('concurrent reviewer close and session off serialize cleanly on the session
   const started = JSON.parse((await f.startReview()).stdout);
   const env = { ...f.env, ORCH_EPIC: f.epic };
   const [closeCode, offCode] = await Promise.all([
-    f.concurrent(['reviewer', 'close', started.review], env),
+    f.concurrent(['agent', 'close', started.name], env),
     f.concurrent(['session', 'off'], env),
   ]);
   assert.deepEqual([closeCode, offCode], [0, 0]);

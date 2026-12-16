@@ -1,21 +1,20 @@
-import { buildCommand, buildRouteMap } from '@stricli/core';
+import { buildCommand } from '@stricli/core';
 import { basename, join } from 'node:path';
-import { addComment, beads, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
+import { addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
 import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
 import { bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
 import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
-import { reap } from './settle.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, encode, isKind, launch, launchGuards, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, currentBead, encode, isKind, launch, launchGuards, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
 
-// orch worker start|report|reap (docs/specs/orch-cli.md).
+// orch agent start worker, agent report and task reap (docs/specs/orch-agent-consolidation.md).
 
 function trackerOf(ref: string) {
   if (ref.startsWith('https://linear.app/')) return 'linear';
@@ -102,26 +101,28 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
 }
 
 type StartFlags = {
-  readonly taskFile?: string;
-  readonly kind: string;
+  readonly json: boolean;
+  readonly task: string;
+  readonly file?: string;
+  readonly harness: string;
   readonly model?: string;
   readonly resume?: string;
   readonly base?: string;
   readonly name?: string;
 };
 
-async function start(flags: StartFlags, rawTask: string): Promise<void> {
-  const task = beadId(rawTask);
-  const { taskFile, name, base: baseOverride, resume, kind, model } = flags;
+async function start(flags: StartFlags): Promise<void> {
+  const task = beadId(flags.task);
+  const { file: taskFile, name, base: baseOverride, resume, harness: kind, model } = flags;
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
   const definition = taskFile === undefined ? undefined : sections(await readInput(taskFile)).sections;
-  if (definition && !definition.get('acceptance')?.trim()) usage('--task-file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
+  if (definition && !definition.get('acceptance')?.trim()) usage('--file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
   if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
   if (model !== undefined && (!model.trim() || model.startsWith('-'))) usage(`invalid model ${model}`);
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
-  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`, { error: 'session_not_active', next: 'orch session init <slug> --mode <flags>' });
+  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`, { error: 'session_not_active', next: 'orch session init --name <slug> --mode <flags>' });
   const epic = await openEpic(mode.epic, owner);
   if (!executable(kind)) refused(`agent program ${kind} not found on PATH`, { error: 'agent_program_missing' });
   const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
@@ -157,15 +158,15 @@ async function start(flags: StartFlags, rawTask: string): Promise<void> {
     const design = definition?.get('design')?.trim() || claimed.design;
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
     await launchGuards(l, owner, { max: mode.max });
-    const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(pointer(task, worker), design, l), args: model === undefined ? [] : [modelFlag(kind), model] });
+    const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), design, l), args: model === undefined ? [] : [modelFlag(kind), model] });
     const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
     await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_kind: kind, ...(model === undefined ? {} : { model_id: model }) },
       ...(model === undefined ? { unset: ['model_id'] } : {}) });
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
-    if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent ${worker} read`);
+    if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent read ${worker}`);
     await stamp(address, 'dispatched');
-    console.log(JSON.stringify({ task, name: worker, address, worktree, branch, base, result }));
+    console.log(JSON.stringify({ role: 'worker', harness: kind, task, name: worker, address, worktree, branch, base, result }));
   });
 }
 
@@ -184,18 +185,20 @@ type ReportFlags = {
 
 async function report(v: ReportFlags): Promise<void> {
   const terminal = process.env['HC_TERMINAL_ID'];
-  if (!isTerminalId(terminal) || !executable('hc') || !(await callerTerminal(terminal)).isWorker) refused('role_denied: only a worker or reviewer terminal reports');
+  if (!isTerminalId(terminal) || !executable('hc')) refused('role_denied: only a worker or reviewer terminal reports');
+  const caller = await callerTerminal(terminal);
+  if (!caller.isWorker || caller.labels['orch-consult']) refused('role_denied: only a worker or reviewer terminal reports');
   const actor = agentName(process.env['BEADS_ACTOR']);
+  if (caller.snapshot['name'] !== actor) refused('not_assigned: caller does not match the assigned agent');
   if (!/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
   if (v.pr !== undefined && !httpUrl(v.pr)) usage('invalid --pr URL');
   if (v.kind === 'pr-opened' && !v.pr) usage('pr-opened needs --pr');
   if (v.replaces !== undefined && (!httpUrl(v.replaces) || !v.pr || v.pr === v.replaces)) usage('--replaces needs a distinct --pr');
-  const [latest] = await beads(['list', '--assignee', actor, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '1', '--json']);
-  const bead = latest?.id ?? beadId(process.env['ORCH_BEAD']);
+  const bead = await currentBead(actor) ?? refused('not_assigned: no current assignment');
   const message = (await readInput(v.file)).trim();
   await withLocks({ group: { kind: 'bead', id: bead } }, async () => {
     const t = await show(bead);
-    if (t.assignee !== actor) refused(`not_assigned: ${bead} is assigned to ${t.assignee || 'nobody'}, not ${actor}`);
+    if (t.status !== 'in_progress' || t.assignee !== actor) refused(`not_assigned: ${bead} is assigned to ${t.assignee || 'nobody'}, not ${actor}`);
     if (v.replaces) {
       const raw = t.metadata['prs'];
       const prs: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -212,52 +215,31 @@ async function report(v: ReportFlags): Promise<void> {
   });
 }
 
-const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;
-
-export const routes = buildRouteMap({
-  docs: { brief: 'Dispatch and manage workers.' },
-  routes: {
-    start: buildCommand({
-      func: start,
-      parameters: {
-        positional: taskPositionals,
-        flags: {
-          taskFile: stringFlag('Read the task definition from a file or stdin (-).', 'path|-'),
-          kind: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'kind', brief: 'Choose the worker agent kind.' },
-          model: stringFlag('Model ID for that kind (recorded on the task); list them with orch agent models <kind>.', 'id'),
-          resume: stringFlag('Resume the given agent session.', 'session'),
-          base: stringFlag('Base ref for the worktree.', 'ref'),
-          name: stringFlag('Choose the worker name.', 'name'),
-        },
-      },
-      docs: { brief: 'Start a worker in a task worktree.', ...usageLine('<task> [--task-file <path|->] [--kind <kind>] [--model <id>] [--resume <session>] [--base <ref>] [--name <name>]') },
-    }),
-    report: buildCommand({
-      func: report,
-      parameters: { flags: {
-        kind: { kind: 'enum', values: reportKinds, brief: 'Report kind.' },
-        head: requiredFlag('Head commit SHA.', 'sha'),
-        pr: stringFlag('Pull request URL; required for pr-opened.', 'url'),
-        replaces: stringFlag('URL of the previous pull request replaced by --pr.', 'url'),
-        file: requiredFlag('Read the report from a file or stdin (-).', 'path|-'),
-        json: jsonFlag,
-      } },
-      docs: { brief: 'Record progress on the assigned task.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]') },
-    }),
-    reap: buildCommand({
-      func: reap,
-      parameters: {
-        positional: taskPositionals,
-        flags: {
-          keepAgent: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the worker and worktree; incompatible with --full.' },
-          full: stringFlag('Reap the checkout and the given branch.', 'branch'),
-          keepRemote: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the remote branch; requires --full and excludes --ported.' },
-          ported: stringFlag('Verify changes were ported to this checkout before cleanup; requires --full.', 'checkout'),
-          dryRun: { kind: 'boolean', default: false, withNegated: false, brief: 'Check and preview cleanup without changing anything.' },
-          json: jsonFlag,
-        },
-      },
-      docs: { brief: 'Clean up resources for a worker task.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
-    }),
+export const startWorker = buildCommand({
+  func: start,
+  parameters: {
+    flags: {
+      task: requiredFlag('Task bead ID.', 'task'), json: jsonFlag,
+      file: stringFlag('Read the task definition from a file or stdin (-).', 'path|-'),
+      harness: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'harness', brief: 'Choose the worker harness.' },
+      model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
+      resume: stringFlag('Resume the given agent session.', 'session'),
+      base: stringFlag('Base ref for the worktree.', 'ref'),
+      name: stringFlag('Choose the worker name.', 'name'),
+    },
   },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--name <name>] [--json]') },
+});
+
+export const reportCommand = buildCommand({
+  func: report,
+  parameters: { flags: {
+    kind: { kind: 'enum', values: reportKinds, brief: 'Report kind.' },
+    head: requiredFlag('Head commit SHA.', 'sha'),
+    pr: stringFlag('Pull request URL; required for pr-opened.', 'url'),
+    replaces: stringFlag('URL of the previous pull request replaced by --pr.', 'url'),
+    file: requiredFlag('Read the report from a file or stdin (-).', 'path|-'),
+    json: jsonFlag,
+  } },
+  docs: { brief: 'Record progress on the assigned task.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]') },
 });

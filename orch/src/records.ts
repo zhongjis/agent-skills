@@ -43,13 +43,13 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
   if (verb === 'note') {
     const { name, inputs } = request;
     if (name === 'acked') {
-      throw new CommandError('acknowledge a report with orch task ack', 1, '', { error: 'use_task_ack', next: `orch task ack ${id} <report-id>` });
+      throw new CommandError('acknowledge a report with orch task ack', 1, '', { error: 'use_task_ack', next: `orch task ack ${id} --report <report-id>` });
     }
-    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name', next: `orch task note ${id} <note|queued|blocked|ready|claims|decided> [k=v…]; free text goes in --file <path|->` });
+    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name', next: `orch task note ${id} --event <note|queued|blocked|ready|claims|decided> [--field key=value]…; free text goes in --file <path|->` });
     for (const input of inputs) {
       const match = /^([a-z][a-z0-9_-]*)=(.*)$/s.exec(input);
       const key = match?.[1], value = match?.[2];
-      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field', 1, '', { error: 'invalid_event_field', next: `orch task note ${id} ${name} <key>=<value> … (one k=v per argument; free text goes in --file <path|->)` });
+      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field', 1, '', { error: 'invalid_event_field', next: `orch task note ${id} --event ${name} --field <key>=<value> … (one k=v per argument; free text goes in --file <path|->)` });
       if (/[\r\n]/.test(value) || value.length > 200) usage(`refused: ${key}= must be one line of at most 200 characters; put long text in the body with --file`);
       fields.set(key, value);
     }
@@ -60,7 +60,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
       if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
     }
     if (name === 'decided' && (fields.get('by') !== 'orchestrator' || !fields.get('q')?.trim() || !fields.get('a')?.trim() || fields.has('question'))) {
-      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event', next: `orch task note ${id} decided by=orchestrator q=<question> a=<answer>; for a user question use orch task answer ${id} --question <id> --by user --file <path|->` });
+      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event', next: `orch task note ${id} --event decided --field by=orchestrator --field q=<question> --field a=<answer>; for a user question use orch task answer ${id} --question <id> --by user --file <path|->` });
     }
   } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   let owner = await show(id);
@@ -122,20 +122,24 @@ const bodyFile = requiredFlag('Read the body from a file or stdin (-).', 'path|-
 const taskArgument = { placeholder: 'task', brief: 'Task bead ID.', parse: String } as const;
 
 export const note = buildCommand({
-  func: (flags: NoteFlags, ...[task, name, ...inputs]: readonly string[]) => taskRecord(task, { verb: 'note', name, inputs, ...flags }),
+  func: ({ event, field, ...flags }: NoteFlags & { event: string; field: readonly string[] }, task: string) =>
+    taskRecord(task, { verb: 'note', name: event, inputs: field, ...flags }),
   parameters: {
-    flags: { file: stringFlag(bodyFile.brief, bodyFile.placeholder), json: jsonFlag },
-    positional: { kind: 'array', minimum: 2, parameter: { placeholder: 'task/event/k=v', brief: 'Task bead ID, event name, then optional key=value fields.', parse: String } },
+    flags: {
+      event: requiredFlag('Event name.', 'event'),
+      field: { kind: 'parsed', variadic: true, default: [], placeholder: 'key=value', parse: String, brief: 'Event field. Repeat for each field.' },
+      file: stringFlag(bodyFile.brief, bodyFile.placeholder), json: jsonFlag,
+    },
+    positional: { kind: 'tuple', parameters: [taskArgument] },
   },
-  docs: { brief: 'Record an event on a task.', ...usageLine('<task> <event> [k=v…] [--file <path|->] [--json]') },
+  docs: { brief: 'Record an event on a task.', ...usageLine('<task> --event <event> [--field <key=value>]… [--file <path|->] [--json]') },
 });
 
 export const ack = buildCommand({
-  func: (flags: JsonFlags, task: string, report: string) => taskRecord(task, { verb: 'ack', report, ...flags }),
-  parameters: { flags: { json: jsonFlag }, positional: { kind: 'tuple', parameters: [
-    taskArgument, { placeholder: 'report-id', brief: 'Report comment ID.', parse: String },
-  ] } },
-  docs: { brief: 'Acknowledge a report on the task.', ...usageLine('<task> <report-id> [--json]') },
+  func: (flags: JsonFlags & { report: string }, task: string) => taskRecord(task, { verb: 'ack', ...flags }),
+  parameters: { flags: { json: jsonFlag, report: requiredFlag('Report comment ID.', 'report-id') },
+    positional: { kind: 'tuple', parameters: [taskArgument] } },
+  docs: { brief: 'Acknowledge a report on the task.', ...usageLine('<task> --report <report-id> [--json]') },
 });
 
 export const ask = buildCommand({

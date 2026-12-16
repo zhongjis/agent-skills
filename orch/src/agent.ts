@@ -3,21 +3,24 @@ import { tmpdir } from 'node:os';
 import { normalize } from 'node:path';
 import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import type { BaseArgs, BaseFlags, CommandBuilderArguments, CommandContext } from '@stricli/core';
-import { activeEpics, comments, show } from './bd.ts';
+import { startWorker, reportCommand } from './worker.ts';
+import { startReviewer, roundCommand, findings, close as closeReview } from './reviewer.ts';
+import * as council from './consult.ts';
+import { bounded, duration } from './watch.ts';
+import { activeEpics, children, comments, show, metadataField, readBeads } from './bd.ts';
 import { modelFlag, models } from './models.ts';
-import { hasReport } from './events.ts';
+import { hasReport, currentReports } from './events.ts';
 import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { emit, jsonFlag, requiredFlag, stringFlag } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { argvParts, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
-import { agentName, beadId, bootstrap, recordedModelArgs, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
-import type { Launch, Terminal } from './launch.ts';
+import { argvParts, fleet, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
+import { agentName, roleOf, beadId, bootstrap, recordedModelArgs, confirm, currentBead, designSkills, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, pointer, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
+import type { Launch, Role, Terminal } from './launch.ts';
 
-// orch agent <name> info|read|steer|compact|new|interrupt|stop|revive (docs/specs/orch-v3-simplification.md).
+// orch agent info|read|send|compact|new|interrupt|stop|revive <name> (docs/specs/orch-agent-consolidation.md).
 
-type SteerFlags = { readonly file: string; readonly newContext: boolean; readonly ack?: string };
+type SendFlags = { readonly json: boolean; readonly file: string; readonly newContext: boolean; readonly ack?: string };
 
 /** Read-only verbs: any caller with hc; an orchestrator sees only its own agents. */
 async function readable(target: string, prefixes: RegExp): Promise<Terminal> {
@@ -35,33 +38,42 @@ async function info({ json }: { readonly json: boolean }, target: string): Promi
   const term = self ? await snapshot(hostTerminal()) : await readable(target, /^[wrc]-/);
   const { status, bg } = await effectiveStatus(term);
   // Self stays terminal-only (no beads); a named agent resolves its assignment once for both family and bead.
-  const bead = self || term.name.startsWith('c-') ? undefined : await currentBead(term.name, envOf(term, 'ORCH_BEAD'));
+  const bead = self || roleOf(term) === 'council' ? undefined : await currentBead(term.name, envOf(term, 'ORCH_BEAD'));
   const common = {
+    role: self ? 'self' : roleOf(term),
     name: term.name, address: term.address, kind: kindOf(term) || 'unknown',
     family: await familyOf(term, { bead }) ?? 'unknown', state: term.state, status: status || 'unknown',
   };
+  const details = !self && term.labels['orch-consult'] ? await council.identity(term.name)
+    : bead && roleOf(term) === 'reviewer' ? { head: str((await show(bead)).metadata['review_head']) } : {};
   const facts = self ? { ...common, model: str(term.labels['model']) } : {
-    ...common, ...bg > 0 ? { bg } : {}, turn: term.turn, bead: bead ?? '', worktree: term.cwd,
+    ...common, ...details, ...bg > 0 ? { bg } : {}, turn: term.turn, bead: bead ?? '', worktree: term.cwd,
   };
   if (json) console.log(JSON.stringify(facts));
   else console.log(Object.entries(facts).map(([key, value]) => `${key}=${encode(String(value))}`).join(' '));
 }
 
-async function read({ lines }: { readonly lines: string }, target: string): Promise<void> {
+async function read({ lines, json }: { readonly lines: string; readonly json: boolean }, target: string): Promise<void> {
   if (!/^[1-9]\d*$/.test(lines)) usage('--lines takes a positive number');
   const term = await readable(target, /^[wrc]-/);
-  process.stdout.write(await hc(['read', term.address, '--lines', String(Math.min(Number(lines), 500))]));
+  const text = await hc(['read', term.address, '--lines', String(Math.min(Number(lines), 500))]);
+  if (json) emit(true, { name: term.name, text });
+  else process.stdout.write(text);
 }
 
 const live = (term: Terminal) => term.state === 'live';
 const ready = (term: Terminal) => live(term) && (term.status === 'idle' || term.status === 'done');
 const blocked = (term: Terminal) => live(term) && (term.status === 'blocked' || term.status === 'error');
-const note = (bead: string, name: string) =>
-  `Run orch session context worker and follow the latest event=re-instructed comment with agent=${name} for bead ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
+const note = (bead: string, name: string, instruction: string) =>
+  `Run orch session context agent and follow event=re-instructed comment ${instruction} with agent=${name} for bead ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 const savedLabels = (term: Terminal) => Object.entries(term.labels).flatMap(([k, v]) => typeof v === 'string'
   && (!/^(resume(?:\.pid)?|hibernated|hibernate|settled|snoozed|orch\.in|where)$|^herdr\./.test(k) || (k === 'hibernate' && v === 'ok')) ? [[k, v] as const] : []);
 
-async function steer(flags: SteerFlags, target: string): Promise<void> {
+async function send(flags: SendFlags, target: string): Promise<void> {
+  if (target.startsWith('c-')) {
+    if (flags.ack !== undefined || flags.newContext) usage('council follow-ups take only --file and --json');
+    return council.ask(flags, target);
+  }
   const file = flags.file;
   const owner = await requireOrchestrator();
   const text = await readInput(file);
@@ -71,41 +83,42 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
   const agy = anchor.state === 'finished' && kindOf(anchor) === 'agy';
   await withLocks({ session: owner, ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
     const term = await owned(anchor.address, owner, /^[wr]-/);
-    if (term.state === 'finished' && kindOf(term) === 'agy' && !agy) refused('agent state changed; retry steer', { error: 'agent_state_changed' });
-    if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog; read it with orch agent ${term.name} read`,
-      { error: 'agent_blocked', next: `orch agent ${term.name} read` });
+    if (term.state === 'finished' && kindOf(term) === 'agy' && !agy) refused('agent state changed; retry agent send', { error: 'agent_state_changed' });
+    if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog; read it with orch agent read ${term.name}`,
+      { error: 'agent_blocked', next: `orch agent read ${term.name}` });
     const name = term.name;
-    const bead = await currentBead(name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${name}`, { error: 'current_bead_missing' });
+    const current = await assignment(name, owner);
+    const bead = current.id;
     const ack = flags.ack;
     if (ack !== undefined && !hasReport(await comments(bead), ack)) refused('--ack must identify a report on the current bead', { error: 'ack_report_mismatch' });
-    const current = await show(bead);
+    if (roleOf(term) === 'worker' && envOf(term, 'ORCH_BEAD') !== bead) refused('worker assignment changed', { error: 'not_assigned' });
     const kind = kindOf(term);
     const { design } = current;
     const fresh = Boolean(flags.newContext) || term.state === 'finished';
-    const message = fresh ? `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, then: ${note(bead, name)}` : note(bead, name);
+    const message = (instruction: string) => fresh ? `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, then: ${note(bead, name, instruction)}` : note(bead, name, instruction);
     if (term.state === 'finished') {
       const resumed = resumeOf(term);
-      if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry steer', { error: 'resume_program_changed' });
+      if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry agent send', { error: 'resume_program_changed' });
       const l: Launch = { name, cwd: await realpath(term.cwd), kind: resumed.kind, bead, session: resumed.session };
       await launchGuards(l, owner);
-      await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
-      const address = await launch(l, owner, { context: 'orch:worker', prompt: bootstrap(message, design, l), args: recordedModelArgs(resumed.kind, current.metadata) });
+      const instruction = await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
+      const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(message(instruction), design, l), args: recordedModelArgs(resumed.kind, current.metadata) });
       const result = await confirm(address, l);
       if (result !== 'working') uncertain(`revived ${name} as ${address} but its turn is ${result}; old terminal kept`);
       try { await hc(['rm', term.address]); }
       catch (error) { if (error instanceof CommandError) uncertain(`delivery confirmed but could not remove ${term.address}: ${error.message}`); throw error; }
       if (ack !== undefined) await record(bead, owner, `event=acked report=${encode(ack)}`);
       await stamp(address, 're-instructed');
-      console.log(JSON.stringify({ address, result }));
+      console.log(JSON.stringify({ address, result, instruction }));
       return;
     }
     await slot(owner, name);
-    await record(bead, owner, `event=re-instructed agent=${name} terminal=${term.address}`, text);
+    const instruction = await record(bead, owner, `event=re-instructed agent=${name} terminal=${term.address}`, text);
     // A Claude reviewer reloads user-only design skills after /new; hc send text never runs a slash command.
     if (flags.newContext && kind === 'claude' && name.startsWith('r-')) {
       for (const skill of designSkills(design)) await typeCommand(term.address, `/${skill.slice(7)}`);
     }
-    try { await hc(['send', term.address, flags.newContext && kind === 'pi' ? bootstrap(message, design, { kind, name }) : message]); }
+    try { await hc(['send', term.address, flags.newContext && kind === 'pi' ? bootstrap(message(instruction), design, { kind, name }) : message(instruction)]); }
     catch (error) {
       if (error instanceof CommandError) uncertain(`delivery to ${name} failed after recording the instruction: ${error.message}`);
       throw error;
@@ -114,7 +127,7 @@ async function steer(flags: SteerFlags, target: string): Promise<void> {
     if (result !== 'working') uncertain(`delivery to ${name} not confirmed: ${result}`);
     if (ack !== undefined) await record(bead, owner, `event=acked report=${encode(ack)}`);
     await stamp(term.address, 're-instructed');
-    console.log(JSON.stringify({ address: term.address, result }));
+    console.log(JSON.stringify({ address: term.address, result, instruction }));
   });
 }
 
@@ -171,9 +184,9 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}) }, async () => {
     const term = await owned(anchor.address, owner, /^[wr]-/);
     if (!live(term)) refused(`${term.name} is ${term.state}; revive it first`, { error: 'agent_not_live' });
-    if ((await effectiveStatus(term)).status === 'working') refused(`working: ${term.name} is mid-turn; orch agent ${term.name} interrupt first`);
+    if ((await effectiveStatus(term)).status === 'working') refused(`working: ${term.name} is mid-turn; orch agent interrupt ${term.name} first`);
     if (blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog`,
-      { error: 'agent_blocked', next: `orch agent ${term.name} read` });
+      { error: 'agent_blocked', next: `orch agent read ${term.name}` });
     const kind = kindOf(term);
     if (kind !== 'pi' && kind !== 'claude') refused(`no verified ${verb} flow for ${kind || 'this agent kind'}`, { error: 'context_flow_unverified' });
     const before = await screen(term.address);
@@ -194,9 +207,9 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
     }
     if (!text) usage('empty handoff file');
     const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${term.name}`, { error: 'current_bead_missing' });
-    await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address} handoff=true`, text);
+    const instruction = await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address} handoff=true`, text);
     if (kind === 'pi') {
-      const request = `Run orch session context worker and follow the latest event=re-instructed comment with agent=${term.name} for bead ${bead}.`;
+      const request = `Run orch session context agent and follow event=re-instructed comment ${instruction} with agent=${term.name} for bead ${bead}.`;
       await typeCommand(term.address, `/handoff ${request} ulw`);
       let preloaded: Terminal | undefined;
       for (let n = 0; n < 90 && !preloaded; n++) {
@@ -215,7 +228,7 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
       const cleared = await screen(written.address);
       await typeCommand(written.address, '/new');
       const fresh = await settle(written, cleared, newMarker.claude) ?? uncertain(`${term.name} exited after /new`);
-      await hc(['send', fresh.address, `Read the handoff document at ${document}, then load the orchestrate-worker skill, run bd prime and bd show ${bead}. ${note(bead, term.name)}`]);
+      await hc(['send', fresh.address, `Read the handoff document at ${document}, then load the orchestrate-worker skill, run bd prime and bd show ${bead}. ${note(bead, term.name, instruction)}`]);
       if (await confirm(fresh.address, { name: term.name, cwd: term.cwd, kind, bead }, fresh) !== 'working') uncertain('Claude handoff prompt did not start a turn');
     }
     await stamp(term.address, 're-instructed');
@@ -232,7 +245,7 @@ async function interrupt({ json }: { readonly json: boolean }, target: string): 
 
 async function stop({ json }: { readonly json: boolean }, target: string): Promise<void> {
   const term = await owned(target, await requireOrchestrator(), /^[wrc]-/);
-  const info = { error: 'uncertain', next: `orch agent ${term.name} info` };
+  const info = { error: 'uncertain', next: `orch agent info ${term.name}` };
   if (live(term)) {
     try { await hc(['kill', term.address]); }
     catch (error) { if (!(error instanceof CommandError)) throw error; }
@@ -252,8 +265,10 @@ async function revive(target: string): Promise<void> {
   const caller = process.env['HC_TERMINAL_ID'];
   if (isTerminalId(caller) && (await callerTerminal(caller)).isWorker) refused('role_denied: a worker or reviewer terminal cannot revive agents');
   const anchor = await maybeTerminal(target) ?? refused('finished orchestrated terminal not found', { error: 'terminal_not_found' });
-  if (anchor.name.startsWith('c-')) refused(`consultant ${anchor.name} cannot be revived`, { error: 'consultant_cannot_revive' });
-  if (anchor.address !== target) refused('revive needs the finished terminal address, not its name', { error: 'revive_requires_address' });
+  if (anchor.name.startsWith('c-')) refused(`council ${anchor.name} cannot be revived`, { error: 'consultant_cannot_revive' });
+  if ((isTerminalId(caller) && caller !== anchor.labels['orch']) || (anchor.address !== target && (!isTerminalId(caller) || anchor.name !== target))) {
+    refused('revive by name requires the owning terminal', { error: 'agent_owner_mismatch' });
+  }
   const owner = anchor.labels['orch'];
   if (!isTerminalId(owner) || anchor.labels['orch-context'] !== 'orch:worker') refused('not an orchestrated worker or reviewer', { error: 'not_orchestrated_agent' });
   const saved = argvParts(anchor.argv).env.length ? argvParts(anchor.argv).env : argvParts(str(anchor.labels['resume']).trim().split(/\s+/)).env;
@@ -267,7 +282,8 @@ async function revive(target: string): Promise<void> {
   const agy = resumeOf(anchor).kind === 'agy';
   const [epic] = await activeEpics(owner);
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
-    const old = await snapshot(target);
+    const old = await snapshot(anchor.address);
+    if (old.name !== anchor.name || old.labels['orch'] !== owner) refused('revive target changed', { error: 'agent_owner_mismatch' });
     if (old.state !== 'finished') refused('terminal is still running', { error: 'terminal_still_running' });
     const resumed = resumeOf(old);
     if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry revive', { error: 'resume_program_changed' });
@@ -290,66 +306,172 @@ async function revive(target: string): Promise<void> {
   });
 }
 
-const subject = { kind: 'tuple', parameters: [{ placeholder: 'name', brief: 'Agent name or terminal address.', parse: String }] } as const;
+const subject = { kind: 'tuple', parameters: [{ placeholder: 'name', brief: 'Agent name or terminal address.', parse: (value: string) => {
+  if (['info', 'read', 'steer', 'compact', 'new', 'interrupt', 'stop', 'revive'].includes(value)) usage('expected an agent name or terminal address after the action');
+  return value;
+} }] } as const;
 
-// Stricli appends customUsage to its route prefix. Insert the subject before the verb in both help views.
-function subjectFirst<const Flags extends BaseFlags, const Args extends BaseArgs>(suffix: string, spec: CommandBuilderArguments<Flags, Args, CommandContext>) {
-  const command = buildCommand<Flags, Args>({ ...spec, docs: { ...spec.docs, customUsage: [suffix] } });
-  const prefixWithSubject = (prefix: readonly string[]) => [...prefix.slice(0, -1), '<name>', prefix.at(-1)].join(' ');
-  return {
-    ...command,
-    formatUsageLine: args => `${prefixWithSubject(args.prefix)} ${suffix}`.trimEnd(),
-    formatHelp: args => command.formatHelp({ ...args, prefix: [prefixWithSubject(args.prefix)] }).replace(/ \n/, '\n'),
-  } satisfies typeof command;
+type Output = { json: boolean };
+
+async function listAgents({ role, json }: Output & { role?: Role }) {
+  const owner = hostTerminal();
+  const rows: { name: string; role: Role; status: string; address: string | null; head?: string; bead?: string; answer?: string; question?: number }[] = [];
+  const terminals = (await fleet(`orch=${owner}`)).filter(t => t.labels['orch'] === owner);
+  if (!role || role === 'council') rows.push(...await council.councilList(owner, terminals));
+  if (role !== 'council') {
+    const terms = terminals.filter(t => /^[wr]-/.test(t.name) && roleOf(t) !== 'council');
+    const assigned = (await readBeads(['list', '--status', 'in_progress', '--limit', '0', ...metadataField('session', owner)])).filter(b => b.metadata['review_head']);
+    for (const epic of await activeEpics(owner)) {
+      const tasks = await children(epic.id);
+      assigned.push(...tasks);
+      for (const batch of tasks.filter(t => t.metadata['batch'] === true)) assigned.push(...await children(batch.id));
+    }
+    for (const bead of assigned) {
+      const name = bead.assignee;
+      if (bead.status !== 'in_progress' || !/^[wr]-/.test(name)) continue;
+      const kind = bead.metadata['review_head'] ? 'reviewer' : 'worker';
+      if (role && role !== kind) continue;
+      const term = terms.find(t => t.name === name);
+      rows.push({ name, role: kind, ...(kind === 'reviewer' ? { head: str(bead.metadata['review_head']) } : {}), bead: bead.id, address: term?.address ?? null, status: term?.status || term?.state || 'gone' });
+    }
+    for (const term of terms) {
+      const kind = roleOf(term);
+      if ((!role || role === kind) && !rows.some(row => row.address === term.address)) {
+        rows.push({ name: term.name, role: kind, address: term.address, status: term.status || term.state });
+      }
+    }
+  }
+  const text = rows.map(row => Object.entries(row)
+    .map(([key, value]) => `${key}=${encode(String(value ?? '-'))}`).join(' ')).join('\n');
+  emit(json, rows, text);
+}
+
+async function assignment(name: string, owner: TerminalId) {
+  agentName(name);
+  const id = await currentBead(name) ?? refused(`no current assignment for ${name}`, { error: 'current_bead_missing' });
+  const bead = await show(id);
+  if (bead.assignee !== name || bead.status !== 'in_progress') refused('assignment changed', { error: 'not_assigned' });
+  // Workers belong to an epic directly or through a single batch. Reviews record their owner directly.
+  let root = bead.parents[0] ? await show(bead.parents[0]) : bead;
+  if (root.metadata['batch'] === true && root.parents[0]) root = await show(root.parents[0]);
+  if (root.metadata['session'] !== owner) refused('assignment belongs to another session', { error: 'agent_owner_mismatch' });
+  return bead;
+}
+
+async function result({ json }: Output, name: string) {
+  if (name.startsWith('c-')) return council.councilResult(name, json);
+  const owner = await requireOrchestrator();
+  const bead = await assignment(name, owner);
+  if (bead.metadata['review_head']) return findings(json, bead.id, owner);
+  const report = (await currentReports(bead.id, owner, name)).at(-1);
+  if (!report) throw new CommandError('pending: no current report', 6);
+  emit(json, { ...Object.fromEntries(report.fields), name, bead: bead.id, report: report.comment.id, body: report.body }, report.comment.text);
+}
+
+async function waitAgent(flags: Output & { timeout?: string }, name: string) {
+  if (name.startsWith('c-')) return council.wait(flags, name);
+  const timeout = flags.timeout === undefined ? undefined : duration(flags.timeout);
+  const owner = await requireOrchestrator();
+  const bead = await assignment(name, owner);
+  const head = str(bead.metadata['review_head']);
+  const response = await bounded(timeout, new CommandError(`pending: waiting for ${name}`, 6), async signal => {
+    for (;;) {
+      const report = (await currentReports(bead.id, owner, name, head, signal)).at(-1);
+      if (report) return { name, bead: bead.id, report: report.comment.id, status: report.fields.get('kind') };
+      const term = await owned(name, owner, /^[wr]-/);
+      if (blocked(term)) refused('agent blocked on a dialog', { error: 'agent_blocked' });
+      if (!live(term)) refused('agent stopped without reporting', { error: 'agent_not_live' });
+      await timers.setTimeout(1000, undefined, { signal });
+      if (await currentBead(name) !== bead.id) refused('assignment changed', { error: 'not_assigned' });
+    }
+  });
+  emit(flags.json, response, `bead=${response.bead} report=${response.report} status=${response.status}`);
+}
+
+async function closeAgent(flags: Output, name: string) {
+  if (name.startsWith('c-')) return council.close(flags, name);
+  if (name.startsWith('r-')) return closeReview(flags, name);
+  const owner = await requireOrchestrator();
+  const bead = await assignment(name, owner);
+  if (bead.metadata['review_head']) refused('worker assignment expected', { error: 'not_assigned' });
+  const worker = await owned(name, owner, /^w-/);
+  if (envOf(worker, 'ORCH_BEAD') !== bead.id) refused('worker assignment changed', { error: 'not_assigned' });
+  return stop(flags, worker.address);
 }
 
 export const routes = buildRouteMap({
   docs: { brief: 'Inspect or control an agent terminal.' },
   routes: {
-    info: subjectFirst('[--json]', {
+    start: buildRouteMap({
+      docs: { brief: 'Start a worker, reviewer or council.' },
+      routes: { worker: startWorker, reviewer: startReviewer, council: council.startCouncil },
+    }),
+    report: reportCommand,
+    round: roundCommand,
+    list: buildCommand({
+      func: listAgents,
+      parameters: { flags: { role: { kind: 'enum', values: ['worker', 'reviewer', 'council'], optional: true, brief: 'Filter by role.' }, json: jsonFlag } },
+      docs: { brief: 'List owned agents and recoverable assignments.', ...usageLine('[--role <worker|reviewer|council>] [--json]') },
+    }),
+    wait: buildCommand({
+      func: waitAgent,
+      parameters: { positional: subject, flags: { timeout: stringFlag('Return pending after this duration.', 'dur'), json: jsonFlag } },
+      docs: { brief: 'Wait for a report or answer.', ...usageLine('<name> [--timeout <dur>] [--json]') },
+    }),
+    result: buildCommand({
+      func: result,
+      parameters: { positional: subject, flags: { json: jsonFlag } },
+      docs: { brief: 'Read evidence without acknowledging reports.', ...usageLine('<name> [--json]') },
+    }),
+    close: buildCommand({
+      func: closeAgent,
+      parameters: { positional: subject, flags: { json: jsonFlag } },
+      docs: { brief: 'Release the agent. Worker claims, worktrees and branches are retained.', ...usageLine('<name> [--json]') },
+    }),
+    info: buildCommand({
       func: info,
       parameters: { positional: subject, flags: { json: { kind: 'boolean', default: false, brief: 'Print terminal facts as JSON.' } } },
-      docs: { brief: 'Inspect the terminal and its active session.' },
+      docs: { brief: 'Inspect the terminal and its active session.', ...usageLine('<name> [--json]') },
     }),
-    read: subjectFirst('[--lines <n>]', {
+    read: buildCommand({
       func: read,
-      parameters: { positional: subject, flags: { lines: { kind: 'parsed', parse: String, default: '60', placeholder: 'n', brief: 'Read this many lines (maximum = 500).' } } },
-      docs: { brief: 'Read the terminal screen.' },
+      parameters: { positional: subject, flags: { json: jsonFlag, lines: { kind: 'parsed', parse: String, default: '60', placeholder: 'n', brief: 'Read this many lines (maximum = 500).' } } },
+      docs: { brief: 'Read the terminal screen.', ...usageLine('<name> [--lines <n>] [--json]') },
     }),
-    steer: subjectFirst('--file <path|-> [--new-context] [--ack <report-id>]', {
-      func: steer,
+    send: buildCommand({
+      func: send,
       parameters: { positional: subject, flags: {
-        file: requiredFlag('Read instructions from a file or stdin (-).', 'path|-'),
+        json: jsonFlag, file: requiredFlag('Read instructions from a file or stdin (-).', 'path|-'),
         newContext: { kind: 'boolean', default: false, brief: 'Deliver instructions for a fresh context.' },
         ack: stringFlag('Acknowledge a report after confirmed delivery.', 'report-id'),
       } },
-      docs: { brief: 'Deliver instructions to an agent.' },
+      docs: { brief: 'Deliver instructions to an agent.', ...usageLine('<name> --file <path|-> [--new-context] [--ack <report-id>] [--json]') },
     }),
-    compact: subjectFirst('[--file <path|->] [--json]', {
+    compact: buildCommand({
       func: (flags: { readonly file?: string; readonly json: boolean }, target: string) => context(target, 'compact', flags),
       parameters: { positional: subject, flags: { file: stringFlag('Read one line of keep instructions from a file or stdin (-).', 'path|-'), json: jsonFlag } },
-      docs: { brief: 'Compact the active context.' },
+      docs: { brief: 'Compact the active context.', ...usageLine('<name> [--file <path|->] [--json]') },
     }),
-    new: subjectFirst('[--handoff-file <path|->] [--json]', {
-      func: ({ handoffFile, json }: { readonly handoffFile?: string; readonly json: boolean }, target: string) =>
-        context(target, handoffFile === undefined ? 'new' : 'handoff', { file: handoffFile, json }),
-      parameters: { positional: subject, flags: { handoffFile: stringFlag('Read handoff instructions from a file or stdin (-).', 'path|-'), json: jsonFlag } },
-      docs: { brief: 'Start a fresh context.' },
+    new: buildCommand({
+      func: ({ file, json }: { readonly file?: string; readonly json: boolean }, target: string) =>
+        context(target, file === undefined ? 'new' : 'handoff', { file: file, json }),
+      parameters: { positional: subject, flags: { file: stringFlag('Read handoff instructions from a file or stdin (-).', 'path|-'), json: jsonFlag } },
+      docs: { brief: 'Start a fresh context.', ...usageLine('<name> [--file <path|->] [--json]') },
     }),
-    interrupt: subjectFirst('[--json]', {
+    interrupt: buildCommand({
       func: interrupt,
       parameters: { positional: subject, flags: { json: jsonFlag } },
-      docs: { brief: 'Interrupt the active turn.' },
+      docs: { brief: 'Interrupt the active turn.', ...usageLine('<name> [--json]') },
     }),
-    stop: subjectFirst('[--json]', {
+    stop: buildCommand({
       func: stop,
       parameters: { positional: subject, flags: { json: jsonFlag } },
-      docs: { brief: 'Stop the terminal.' },
+      docs: { brief: 'Stop the terminal.', ...usageLine('<name> [--json]') },
     }),
-    revive: subjectFirst('', {
+    revive: buildCommand({
       func: (_flags: Record<never, never>, target: string) => revive(target),
-      parameters: { positional: subject },
-      docs: { brief: 'Revive a stopped terminal.' },
+      parameters: { positional: subject, flags: { json: jsonFlag } },
+      docs: { brief: 'Revive a stopped terminal.', ...usageLine('<name> [--json]') },
     }),
     models,
   },

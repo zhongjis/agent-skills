@@ -26,7 +26,7 @@ async function assertAlive(ctx: Context, child: ReturnType<typeof detached>) {
 
 test('keep-agent preserves worker and worktree, hibernates only confirmed non-Codex and removes only listeners inside checkout',async () =>{
   const ctx = testContext();
- const f=setup(ctx, { real: true }),args=['worker','reap',f.b,'--keep-agent'];
+ const f=setup(ctx, { real: true }),args=['task', 'reap',f.b,'--keep-agent'];
  const term=f.terminal(f.name,f.b), child=detached(ctx,f.wt,f.b);
  const outside=detached(ctx,f.repo), inside=detached(ctx,f.wt), nonListener=detached(ctx,f.wt,f.b);
  f.save({...term,argv:['env',`ORCH_BEAD=${f.b}`,'X=1','pi','read /usr/bin/codex']});

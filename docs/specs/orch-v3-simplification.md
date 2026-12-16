@@ -1,7 +1,7 @@
 # Spec & Implementation Plan: `orch` v3 Simplification & Skill Reorganization
 
 - **Version:** `v6` (Codex Round 6 `global-ljhs` confirmed the Round 5 `deploy_check` blocker resolved; final Slice 2 transport-rewrite fixture sentence tightened to remove the advertised-tip contradiction)
-- **Status:** Plan review complete (6 Codex `/swarm-mind` rounds: 17 → 10 → 7 → 5 → 1 → 0 functional blockers; ready for user approval and implementation)
+- **Status:** Historical implementation plan. The [agent consolidation contract](orch-agent-consolidation.md) governs current commands, launch roles and model selection. Retain the safety and compatibility requirements below.
 - **Baseline commits:** `3b9229123935b051e2d8c127b2dd8fa3e8a13906` (`agent-skills`), `d1b057c080856baa7348c4f10c8f859c33882bba` (`nix-config` `herdr-app` consumer context)
 - **Companion docs:** [ADR 0001](../adr/0001-orch-thin-host-wrapper.md), [Orchestration Glossary](../../skills/productivity/orchestrate-mode/GLOSSARY.md)
 
@@ -16,10 +16,7 @@ These decisions are settled with the user and govern every slice below:
 2. **Observation:** `orch gh wait` follows a PR through merge or watches Actions for a commit. Preserve the Python fallback for standalone `babysit-pr` and share PR state. `orch task gate` combines a fresh PR snapshot with task constraints.
 3. **Lighter `orch task settle` & slim safe cleanup:** Remove the GitHub Actions release gate from `settle`. For `result=succeeded` tasks with recorded PRs, `settle` verifies trusted PR provenance and live merge onto the authorized target branch (using the authoritative GitHub branch tip) before closing as claimant, reconciling batch parents, recording settlement, and cleaning up (non-success outcomes preserve claims, open status, and worktrees). Slim `agent-reap.ts` preserving all anti-data-loss, linked-worktree checkout + atomic expected-OID protection, ref/owner/remote checks, `--keep-remote`, and `--ported`, while dropping `reap/*.json` journal creation/draining (refusing cleanup with an actionable path message if a leftover v2 journal exists), `insteadof` URL parsers, and dead `--reviewer` reap code. Project instructions own deployment verification.
 4. **Local-only `orch session watch` (after Slice 2 PR cutover):** Drop GitHub PR/release polling from `orch session watch` in Slice 2 (PR waiting moves to `orch gh wait`). Watch local `herdr` terminals and local `bd` task/review events, waking immediately on unhandled reports with explicit report-ID acknowledgement, plus a non-blocking `--once` mode.
-5. **Models & optional `--model`:**
-   - Workers **always** launch with each agent's default model — never pass `--model` for workers.
-   - Add `orch agent models [kind]` so `orch` discovers available models and families per agent (`pi`, `agy`, `claude`, `codex`, `copilot`).
-   - Reviewers keep `--model` **optional**: fixed-family reviewers use their default model; Pi reviewers launch on default first (no `--model` flag, no brief yet) and verify the live `model` label emitted at startup — passing native `--model` only when the default family matches the author's family; post-launch `/mode-model` keystroke switching is deleted.
+5. **Models:** Workers may use a default model. Reviewers and councils require explicit harness and model selection.
 6. **`orch --skill` replaces `orchestrate-host`:** Merge `skills/productivity/orchestrate-host/` (command guide + residual agent quirks) into a built-in `orch --skill` flag shipped inside `orch/` (like `hc --skill`). Retire `skills/productivity/orchestrate-host/`, leaving **3 orchestration skills**:
    - `orchestrate-mode` *(user-only slash command)* — sticky task delivery playbook, referencing `orch --skill`.
    - `swarm-mind` *(user- or model-invocable)* — keep core review principles intact; run standalone invocations inside a **Scoped orchestrator session** via `orch --skill` (`[o]` pane, session epic, compaction recovery, auto-closed when reviews finish), reusing an active **Sticky orchestrator session** when already inside `orchestrate-mode`.
@@ -45,7 +42,7 @@ These decisions are settled with the user and govern every slice below:
    - Full flake gate (`nix flake check path:.` + `nix build path:.#orch`) must pass at **every** slice boundary.
    - `orch/test/parity.test.ts` enforces that every `orch`-owned row in `orch/RULES.md` links to a literal top-level `test('...', ...)` title in `orch/test/**/*.test.ts`. Every slice updates `orch/RULES.md` in lockstep.
 2. **`herdr-app` consumer wire compatibility & cross-repo cutover (`ORCH_REQUIRE_MODS=1`):**
-   - Preserve terminal labels (`orch=<owner>`, `orch-context=orch:orchestrator|worker`, `orch.in=<ms>:<kind>`, `hibernate=ok`, `hibernated`, `resume`), event comment format (`shared/events.js`, `shared/tasks.js`), `orch session context orchestrator|worker` golden formats, and `orch agent <address> revive` stdout JSON (`{"address":"<new-addr>"}` consumed by `herdr-app/mods/shared/revive.js:126-130`).
+   - Preserve terminal labels (`orch=<owner>`, `orch-context=orch:orchestrator|worker`, `orch.in=<ms>:<kind>`, `hibernate=ok`, `hibernated`, `resume`), event comment format (`shared/events.js`, `shared/tasks.js`), `orch session context orchestrator|agent` golden formats, and `orch agent revive <address>` stdout JSON (`{"address":"<new-addr>"}` consumed by `herdr-app/mods/shared/revive.js:126-130`).
    - **Legacy terminal cutover (both live AND finished resumable terminals):** `herdr-app/mods/shared/revive.js:86-96,133-137` derives and executes the old adjacent `start-worker.sh` script on any finished resumable terminal whose `orch-context` is a legacy script path, and `panda-focus/integrations/pi.ts:113-124` invokes that legacy context script on compaction. Therefore:
      1. Before switching `nix-config` after removing old store scripts, audit ALL terminals via `hc ls --all` + `hc get` for any live OR finished resumable (`resume` label present) terminal whose `orch-context` does not start with `orch:`.
      2. Drain live legacy terminals cleanly; for finished resumable legacy terminals, remove their `resume`/`orch-context` labels or `hc rm` them.
@@ -64,100 +61,44 @@ These decisions are settled with the user and govern every slice below:
 
 ## 4. Target Architecture & Detailed Contracts
 
-### 4.1 Target CLI Surface (`orch`)
+### 4.1 CLI surface
 
-```text
-orch --skill | --help | -h
-
-orch session  init <slug> (--mode <flags> | --scoped) [--from <handoff>]
-              off
-              status [--live] [--summary] [--all-sessions]
-              watch [--terminal <name>…] [--bead <id>…] [--timeout <dur>] [--after <comment-id>…] [--once]
-              context orchestrator|worker
-              doctor
-
-orch task     import <tracker-url> --key <slug> [--blocker] [--adopt <epic>]
-              add --file <path|-> [--key <slug>]
-              show <task>
-              ready [--epic <id>]
-              note <task> <event> [k=v…] [--file <path|->]
-              ask <task> --file <path|->]
-              answer <task> --question <id> --file <path|-> [--by user|orchestrator]
-              settle <task> --result succeeded|failed|blocked|uncertain [--file <evidence.md>]
-              follow-up --file <path|->]
-              handoff --file <path|-> [--task <task>…] [--kind <kind>] [--flags "<flags>"]
-
-orch worker   start <task> [--task-file <task.md>] [--kind <kind>] [--resume <session>] [--base <ref>] [--name <name>]
-              report --kind ready-local|pushed|pr-opened|blocked|done --head <sha> [--pr <url>] [--replaces <url>] --file <r.md|->]
-              reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>])
-
-orch reviewer start (--task <task> | --target <commit> --brief-file <b.md> [--base <ref>]) [--kind <kind>] [--not <family>] [--model <id>] [--visual]
-              round <review> --target <commit> [--repin] [--base <ref>]
-              findings <review>
-              close <review>
-
-orch agent    models [kind]
-              <name> info | read [--lines <n>] | steer --file <f|-> [--new-context] [--ack <comment-id>]
-                     compact [--file <f>] | new | handoff --file <f|->
-                     interrupt | stop | revive | model <model-id>
-
-orch gh       wait (--pr <pr-or-task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>] [--once] [--json] [--until <green|ready|any-change>] [--interval <sec>] [--timeout <dur>]
-orch task     gate <task> [--pr <url>] [--json]
-```
+See the [current command contract and migration map](orch-agent-consolidation.md#command-contract). Use `orch --skill` for the embedded guide.
 
 ### 4.2 Detailed Behavioral Contracts
 
 1. **Dispatch eligibility & same-claimant resume (`intake.ts`, `worker.ts`):**
    - `isSessionTask(bead, epic)`: `bead.parents.length === 1`, parent is `epic.id` OR a validated direct child of `epic.id` with `metadata.batch === true`, `bead.issueType !== 'epic'`, `bead.metadata.batch !== true`, `bead.status !== 'closed'`, `bead.status !== 'deferred'`. (Accepts any tracker delivery type: `task`, `bug`, `feature`, `chore`, etc.)
-   - `isFirstDispatchReady(bead, epic)` (used by BOTH `orch task ready` and fresh `orch worker start`): `isSessionTask` AND `bead.status === 'open'` AND `!bead.assignee` AND `!bead.metadata.blocked_reason` AND all `blocks` deps `closed`.
-   - **Same-claimant resume** in `orch worker start`: if `isSessionTask` AND `bead.status === 'in_progress'` AND `/^w-/.test(bead.assignee)` (matching `--name` if supplied) AND no live worker holds the bead AND `!bead.metadata.blocked_reason` AND all `blocks` deps `closed`, reuse the existing claim directly without re-pulling. First-dispatch tracker re-pull + atomic claim remain unchanged inside the single top-level lock.
+   - `isFirstDispatchReady(bead, epic)` (used by BOTH `orch task ready` and fresh `orch agent start worker`): `isSessionTask` AND `bead.status === 'open'` AND `!bead.assignee` AND `!bead.metadata.blocked_reason` AND all `blocks` deps `closed`.
+   - **Same-claimant resume** in `orch agent start worker`: if `isSessionTask` AND `bead.status === 'in_progress'` AND `/^w-/.test(bead.assignee)` (matching `--name` if supplied) AND no live worker holds the bead AND `!bead.metadata.blocked_reason` AND all `blocks` deps `closed`, reuse the existing claim directly without re-pulling. First-dispatch tracker re-pull + atomic claim remain unchanged inside the single top-level lock.
    - `normalizeKey()`: lowercases mixed-case `--key` slugs (e.g. `A2A-911` → `a2a-911`) before validating `/^[a-z0-9][a-z0-9-]*$/` (≤ 30 chars).
 
 2. **Reviewer range, `--repin` & verbatim findings (`reviewer.ts`):**
    - **Declared base ref:**
      - `--task <task>`: persists `review_base_ref` from `task.metadata.base` (stripping `@<sha>` suffix) AND `review_from` (round-1 `from` SHA).
-     - Standalone `--target <commit> --brief-file <b.md>`: persists `review_base_ref` if `--base <ref>` is supplied; otherwise leaves `review_base_ref` unset (incremental rounds work from `prev.head`; `--repin` requires `--base <ref>` when no ref is recorded).
-   - **Moving-base `--repin`:** `orch reviewer round <review> --target <commit> [--repin] [--base <ref>]`:
+     - Standalone `--target <commit> --file <b.md>`: persists `review_base_ref` if `--base <ref>` is supplied; otherwise leaves `review_base_ref` unset (incremental rounds work from `prev.head`; `--repin` requires `--base <ref>` when no ref is recorded).
+   - **Moving-base `--repin`:** `orch agent round <name> --target <commit> [--repin] [--base <ref>]`:
      - Without `--repin`: requires `prev.head` to be an ancestor of `<commit>` (exit 1 `not_ancestor` otherwise) and reviews incremental `prev.head..commit`.
      - With `--repin`: resolves `<base-ref>` (`--base` override → `review_base_ref`; refuses if missing or invalid). If `<base-ref>` is a remote-tracking ref like `origin/<branch>`, refreshes it via `git fetch --no-tags origin <branch>` into `FETCH_HEAD` (never moving local branches) and computes `git --no-replace-objects merge-base <fetched-tip> <commit>` (for local refs, resolves directly). Works cleanly whether `<commit>` is rebased or a descendant of `prev.head`, updating `review_base_ref` when `--base` is passed.
    - **Per-round positive `model_verified` gate & verbatim findings (`findings`):**
      - Keep actor + round-head `kind=done` gate (exit 6 `pending` while working; exit 1 if finished without done report).
-     - For `any`-family review beads (`pi`, `copilot`), `findings` requires **`metadata.model_verified === true`** on **that specific round bead** (refusing `false` or unset/missing with exit 1 `model_unverified`, including legacy `any`-family beads lacking the key; fixed-family kinds `claude`/`codex`/`agy` are verified by kind and remain readable for legacy beads).
      - Delete `findingsOf()` heading slicing: return the review bead's full `notes` verbatim (or the done report comment body when `notes` is blank; exit 1 if both are empty — never synthesize `"No findings."`).
 
-3. **Model discovery, Pi verified-default launch & Copilot baseline refusal (`models.ts`, `launch.ts`, `reviewer.ts`):**
-   - `orch agent models [kind]` prints structured kind/family/available-models info:
-     - Fixed kinds: `claude` (`claude`), `codex` (`gpt`), `agy` (`gemini`).
-     - `pi`: `any`-family. Because Pi's `profiles` extension resolves defaults dynamically at TUI startup, `orch agent models pi` reports `defaultFamily: "unknown"` and lists available models via `pi --list-models` excluding `opencode`, `opencode-go`, `llama-swap` providers, classifying each `<provider>/<id>`'s family deterministically.
-     - `copilot`: `any`-family. Because the pinned `herdr-app/mods/panda-focus/integrations/copilot.sh:1-23` hook emits only `resume` and does **not** emit a `model` label, `orch agent models copilot` reports `modelLabelSupported: false`, `models: []`, and `orch reviewer start --kind copilot` is **explicitly refused (exit 1 `model_unverified: copilot hook does not emit model label`)** on the current baseline (and never auto-selected from the chain) until a future consumer hook emits verified model labels.
-   - **Workers:** NEVER pass `--model` (Pi always runs its user-configured default).
-   - **Reviewers:** Preserve `swarm-mind` chain order (`claude codex pi agy`; visual: `agy claude codex pi`, skipping unverified `copilot`), quota skips, distinct families, and user-named `--kind`/`--model` override (and `orchestrate-mode` worker fallback chain).
-     - **Pi reviewer with `--model` omitted (verified-default first!):**
-       1. Create the review bead initialized with **`model_verified: false`** (never inheriting `true` across rounds).
-       2. Launch Pi interactively with **NO `--model` flag** and **NO review brief in `argv`**.
-       3. Wait for Pi TUI startup (when `herdr-app/mods/panda-focus/integrations/pi.ts:29-55` emits the live `model` label) and read `model` via `hc get`:
-          - **Allowed family (≠ excluded author family):** Keep this default terminal (no `--model` ever passed!), record `model_id`, `model` (family), and **`model_verified: true`** on the bead, deliver the review brief via `hc send`, and confirm `working`.
-          - **Excluded family (== author family):** Stop and remove that default terminal (the brief was NEVER sent!). Select the first eligible non-excluded model from `orch agent models pi` (if none exists, release/close the unstarted bead, run scoped rollback if applicable, and exit 1). Relaunch Pi with native `--model <provider>/<id>` (still no brief in `argv`), verify the live `model` label confirms the allowed family, then set `model_verified: true`, deliver the brief via `hc send`, and confirm `working`.
-          - **Missing/unverifiable `model` label (on default or override launch) or still excluded family after override:** Stop and remove the terminal. If teardown is confirmed clean, release/close the unstarted bead, run scoped rollback if applicable, and exit `1` (`model_unverified` / `model_family_mismatch`); if stopping the terminal is uncertain, exit `3` (without rolling back scoped `[o]`).
-     - **Pi reviewer with explicit `--model <id>`:** Validate `<id>` against `orch agent models pi` and `family(id) !== excluded` before provisioning; pass `--model <id>` natively (no brief in `argv`), run the exact same live `model`-label verification before setting `model_verified: true` and sending the brief.
-     - **Verified per-harness launch flags:** `--model <id>` for `pi`, `claude`, `agy`; `-m <id>` for `codex`. **Delete** post-launch `/mode-model` keystroke retargeting.
-     - **Multi-round positive verification (`reviewer round`):** Every new round bead explicitly sets **`model_verified: false`** on creation (overriding `...prev.bead.metadata`!).
-       - Native resume path (live or resumed Pi terminal): read the terminal's live `model` label BEFORE sending round N's brief; if verified ≠ excluded family, update the new round bead to `model_verified: true` and send the brief. If the label is missing or equals excluded family (e.g. from a resumed profile override), stop the terminal and fall back to fresh launch with explicit `--model <persisted-model-id>` + pre-brief verification (failing closed exit 1 if still unverified, or exit 3 if stop/send is uncertain).
-       - Fresh relaunch path: launch without brief in `argv` using persisted `--model <model_id>`, verify live `model` label, set `model_verified: true`, then send the brief.
+3. **Model selection:** Use `orch agent models --harness <harness>`. Persist reviewer choice across incremental rounds. Only reviewers may confirm same-family selection. Councils require a different family.
 
 4. **Single-level lock ordering, `agy` exclusion & scoped-session synchronization (`exec.ts`, `launch.ts`, `session.ts`, `reviewer.ts`):**
    - **Non-nesting ordered locks:** Because `withLocks` rejects nested calls (`exec.ts:115-128`), every mutating command acquires ALL required lock scopes in **one single top-level `withLocks(...)` call** (ordered canonically: `session` → `group` → `repo` → `exclusive`), calling internal `*Unlocked()` helpers inside:
-     - `worker start`: acquires `{ session: owner, group: { kind: 'epic', id: epic.id }, repo: dbLock, ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }` ONCE before `claimUnlocked()`, holding it through claim + provision + launch confirm/uncertain (so a losing concurrent `agy` start leaves zero claim or worktree side effects).
-     - `reviewer start` / `reviewer round` / `reviewer close`: acquires `{ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(needsAgy ? { exclusive: 'agy' } : {}) }` ONCE before worktree creation, bead creation/close, or claim — serializing cleanly with `session init` / `session off` (which also lock `session: owner` + `group: epic`).
-     - `agent revive`, `agent new` (on relaunch), `task handoff` (when `--kind agy`): acquires `{ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(needsAgy ? { exclusive: 'agy' } : {}) }` ONCE before terminal removal / peer claim / `herdr-app do tab.new`.
+     - `agent start worker`: acquires `{ session: owner, group: { kind: 'epic', id: epic.id }, repo: dbLock, ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }` ONCE before `claimUnlocked()`, holding it through claim + provision + launch confirm/uncertain (so a losing concurrent `agy` start leaves zero claim or worktree side effects).
+     - `agent start reviewer` / `agent round` / `agent close`: acquires `{ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(needsAgy ? { exclusive: 'agy' } : {}) }` ONCE before worktree creation, bead creation/close, or claim — serializing cleanly with `session init` / `session off` (which also lock `session: owner` + `group: epic`).
+     - `agent revive`, `agent new` (on relaunch), `task handoff` (when `--harness agy`): acquires `{ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(needsAgy ? { exclusive: 'agy' } : {}) }` ONCE before terminal removal / peer claim / `herdr-app do tab.new`.
    - **Outside-Herdr `agy` probe distinction (`launch.ts`):** Inside the `exclusive: 'agy'` lock, check both `hc` fleet and outside-Herdr `pgrep`:
      - `pgrep` exit `1` → cleanly no outside `agy` process (allow).
      - `pgrep` exit `0` → live outside `agy` process found (refuse `agy_busy`, exit 1).
      - Any other exit code or spawn error (`ENOENT`, etc.) → fail closed (`agy_probe_failed`, exit 1; never conflate probe failure with "no process").
    - **Scoped orchestrator sessions (`session.ts`, `reviewer.ts`):**
-     - `orch session init <slug> --scoped`: reuses an existing sticky session epic untouched; otherwise creates/reuses an epic with `metadata.scoped = true`, sets `[o] <title>`, `orch-context=orch:orchestrator`, and updates the active-session cache.
+     - `orch session init --name <slug> --scoped`: reuses an existing sticky session epic untouched; otherwise creates/reuses an epic with `metadata.scoped = true`, sets `[o] <title>`, `orch-context=orch:orchestrator`, and updates the active-session cache.
      - Scoped review beads remain parentless (no `--parent` epic, preserving `watch` and `herdr-app` task-row semantics) with `metadata.session = <owner>`, `metadata.scoped_epic = <epic-id>`, and `discovered-from:<epic-id>`. Task-linked reviews keep `metadata.review_task = <task>`.
-     - On `reviewer close`, AND on **confirmed** pre-launch failure, confirmed pre-brief model-mismatch cleanup (exit 1), or exit 7 (`not_installed`, dead terminal removed, claim released) during `reviewer start`, query open/in-progress/blocked review beads with `metadata.scoped_epic = <epic-id>` inside the top-level session+epic lock: when zero remain on a `scoped: true` epic, clear `[o]` + `orch-context`, close the scoped epic, and preserve `session off`'s off-fence + active-session cache during a beads outage. **On exit 3 (`uncertain`), NEVER roll back `[o]` or close the scoped epic**, because a live reviewer terminal may still exist.
+     - On `agent close`, AND on **confirmed** pre-launch failure, confirmed pre-brief model-mismatch cleanup (exit 1), or exit 7 (`not_installed`, dead terminal removed, claim released) during `agent start reviewer`, query open/in-progress/blocked review beads with `metadata.scoped_epic = <epic-id>` inside the top-level session+epic lock: when zero remain on a `scoped: true` epic, clear `[o]` + `orch-context`, close the scoped epic, and preserve `session off`'s off-fence + active-session cache during a beads outage. **On exit 3 (`uncertain`), NEVER roll back `[o]` or close the scoped epic**, because a live reviewer terminal may still exist.
 
 5. **Cursor-safe `watch` & confirmed explicit report-ID acknowledgement (`activity.ts`, `watch.ts`, `records.ts`, `agent.ts`):**
    - **Slice split for `watch.ts`:**
@@ -169,10 +110,10 @@ orch task     gate <task> [--pr <url>] [--json]
      2. `R.id` is passed via invocation-local `--after <comment-id>`, OR
      3. A subsequent orchestrator comment **`event=acked report=<R.id>`** exists on that **same bead**.
    - **Two confirmed producers of `event=acked report=<R.id>` (both validate that `<R.id>` is an `event=report` comment on that exact bead before writing!):**
-     - `orch task note <bead> acked report=<comment-id>` (used directly after handling a report, including after non-success `settle`).
-     - `orch agent <name> steer --ack <comment-id> --file <instr.md>`: keeps write-ahead `event=re-instructed` **without** any `ack=` field, sends and confirms `working`, and appends `event=acked report=<comment-id>` **ONLY AFTER delivery is confirmed `working`**. If `steer` fails (exit 1) or returns `uncertain` (exit 3), NO `event=acked` is written, so a fresh `watch` still wakes on that report!
+     - `orch task ack <bead> --report <comment-id>` (used directly after handling a report, including after non-success `settle`).
+     - `orch agent send <name> --ack <comment-id> --file <instr.md>`: keeps write-ahead `event=re-instructed` **without** any `ack=` field, sends and confirms `working`, and appends `event=acked report=<comment-id>` **ONLY AFTER delivery is confirmed `working`**. If `steer` fails (exit 1) or returns `uncertain` (exit 3), NO `event=acked` is written, so a fresh `watch` still wakes on that report!
    - Each report wake prints `wake report <bead> comment=<id> kind=<kind> head=<sha>` (with `pr=<url>` if present). Durable `event=acked report=<id>` comments in `bd` survive supervisor restarts cleanly; `--after <id>` stays invocation-local.
-   - **Slice 1 supervisor rule:** Update `orchestrate-mode/references/supervise.md` in Slice 1 so supervisors acknowledge handled reports via `orch agent <name> steer --ack <comment-id>` or `orch task note <bead> acked report=<comment-id>` (or `--after <comment-id>` while deferring).
+   - **Slice 1 supervisor rule:** Update `orchestrate-mode/references/supervise.md` in Slice 1 so supervisors acknowledge handled reports via `orch agent send <name> --ack <comment-id>` or `orch task ack <bead> --report <comment-id>` (or `--after <comment-id>` while deferring).
    - Historically settled terminals remain ignored in session baseline; genuinely new idle/done/blocked/error transitions keep the 5s blocked/error recheck, 30s idle/done settle, and 15m quiet timer. `--once` checks immediately and exits `0` (with wake line) or `4` (quiet).
 
 6. **Authoritative settlement provenance, non-success retention, batch recovery & safe reap (`settle.ts`, `git-repo.ts`):**
@@ -191,9 +132,9 @@ orch task     gate <task> [--pr <url>] [--json]
        5. Close open review beads via direct `closeReview()` call; if `activePrUrls.length > 0`, run `--full` reap (deleting worktree/branches); if local-only (`activePrUrls.length === 0`), run `--keep-agent` resource-only cleanup (retaining branch & worktree as deliverable).
      - **If `result` is `failed`, `blocked`, or `uncertain`:**
        - Do **NOT** close the task bead or batch parent; preserve the assignee claim, worktree, and branch.
-       - Record `event=settled result=<result>` (idempotently). Callers acknowledge any triggering report via `orch task note <task> acked report=<id>`.
+       - Record `event=settled result=<result>` (idempotently). Callers acknowledge any triggering report via `orch task ack <task> --report <id>`.
        - Close open review beads directly and run `--keep-agent` resource-only cleanup (stopping browsers/daemons, keeping agent/worktree/branch intact).
-   - **Safe reap (~180 LOC, keeping `worker reap` verb):**
+   - **Safe reap (~180 LOC, keeping `task reap` verb):**
      - Preserve owner/bead/root-or-home/worktree/branch/terminal binding checks, `resources.ts` (`ORCH_BEAD` `/proc` + `KERN_PROCARGS2`, browser, Compose), `--keep-remote` (clean pushed head), `--ported <checkout>` (patch/commit equivalence), and split-PR sibling branch proof.
      - **Linked-worktree checkout protection AND atomic expected-OID verification:** Remove the task's own registered worktree first (after verifying it is clean and on the expected branch/head and matches `task.metadata.worktree`). Then delete the local branch via `git branch -D <branch>` guarded by the compact (~30-line) expected-OID `reference-transaction` hook (`orch/src/commands/agent-reap.ts:214-248`) — preserving **BOTH** Git's native linked-worktree checkout refusal AND atomic compare-and-delete against an intervening ordinary Git ref move! If either guard fails (or a ref cannot be proved safe), refuse and keep the ref.
      - **Remote deletion:** Validate `git remote get-url --push origin` resolves to `<authorized-repo>`, then delete via `git push origin --force-with-lease=refs/heads/<branch>:<expected-sha> --delete <branch>` (treating already-deleted remote ref as success).
@@ -244,14 +185,14 @@ orch/src/
 ├── git-repo.ts         # Shared git helpers: sourceCheckout, sourceOrigins, githubRepoOf, worktrees
 ├── events.ts           # Single event parser & writer (matching herdr-app/mods/shared/events.js escaping)
 ├── activity.ts         # Single effectiveStatus() (Pi bg label/screen fallback) + fleet snapshot
-├── models.ts           # `orch agent models [kind]`, Pi filtered listing & deterministic family classification
+├── models.ts           # `orch agent models [--harness <harness>]`, Pi filtered listing & deterministic family classification
 ├── session.ts          # init (sticky + --scoped), off, off-fence, single-pass status, context, doctor
 ├── intake.ts           # Shared isSessionTask/isFirstDispatchReady, import (auto-lowercase --key), add, show, ready, handoff
-├── records.ts          # note (incl. validated acked report=<id>), ask, answer, follow-up
+├── records.ts          # note, ack, ask, answer, follow-up
 ├── launch.ts           # Shared launch, pre-brief Pi default/override verify, top-level agy lock + pgrep probe, context ops, revive
-├── worker.ts           # worker start (Pi default model, same-claimant resume), report
-├── reviewer.ts         # reviewer start, round (--repin via base ref, per-round model_verified), verbatim findings, close (+ scoped auto-off)
-├── agent.ts            # agent <name> info/read/steer (post-confirm --ack)/compact/new/handoff/interrupt/stop/revive + models
+├── worker.ts           # agent start worker (Pi default model, same-claimant resume), report
+├── reviewer.ts         # agent start reviewer, round (--repin via base ref, per-round model_verified), verbatim findings, close (+ scoped auto-off)
+├── agent.ts            # agent info/read/send <name> (post-confirm --ack)/compact/new/handoff/interrupt/stop/revive + models
 ├── settle.ts           # Authoritative GitHub tip merge proof, outcome-gated 5-step settle, checkout+OID-safe reap
 ├── resources.ts        # ORCH_BEAD /proc + KERN_PROCARGS2 process cleanup, browser & Compose teardown
 ├── watch.ts            # Cursor-safe watch (hc events + confirmed report-ID ack, --after, --once; drops PR lane in Slice 2)
@@ -275,19 +216,19 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
 - Create flat `orch/src/{exec,bd,hc,git-repo,events,activity,models,session,intake,records,launch,worker,reviewer,agent,settle,resources,watch,cli}.ts` + temporary isolated `orch/src/pr-legacy.ts` (holding existing `pr ready|released`, `releaseStatus`, and `watch` PR/release wake lane untouched until Slice 2).
 - Delete `orch/src/adapters/*`, `orch/src/commands/*`, `orch/src/nouns/*`, `orch/src/state/*` (moving `gates.ts` inline into `pr-legacy.ts` until Slice 2 deletes it). Delete dead v1 relics (`meta['gen']`, `orch.receipt`, dead `--reviewer` reap branch) while preserving `handoff_receipt`, `handoff_signature`, `orch_intent`, and read-only `orch_definition.landing.target`.
 - Implement §4.2 items 1–4 and the Slice 1 half of item 5 (`intake.ts`, `worker.ts`, `reviewer.ts`, `models.ts`, `launch.ts`, `session.ts`, `activity.ts`, `records.ts`, `agent.ts`, `watch.ts` keeping `pr-legacy.ts` PR/release wakes).
-- Update `skills/productivity/orchestrate-mode/references/supervise.md` (small Slice 1 update) so supervisors acknowledge handled report wakes with `orch agent <name> steer --ack <comment-id>` or `orch task note <bead> acked report=<comment-id>` (or `--after <comment-id>`).
+- Update `skills/productivity/orchestrate-mode/references/supervise.md` (small Slice 1 update) so supervisors acknowledge handled report wakes with `orch agent send <name> --ack <comment-id>` or `orch task ack <bead> --report <comment-id>` (or `--after <comment-id>`).
 - Update `orch/RULES.md`, `orch/AGENTS.md`, and `orch/test/**` in lockstep.
 
 **Slice 1 acceptance criteria (all runnable from uncommitted working tree without a human):**
 - `nix flake check path:.` and `nix build path:.#orch` both exit 0 (covers `tsc --noEmit`, `parity.test.ts`, and all integration tests including existing PR/release wakes in `watch.test.ts`).
 - `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" bun test orch/test/contracts/herdr-compat.test.ts orch/test/acceptance/herdr-compat.test.ts` exits 0.
 - New tests in `orch/test/integration/{lifecycle,worker,reviewer,watch,session,agent}.test.ts` (tier 1: in-process orch, `FakeBd`, real Git) and `orch/test/acceptance/` (real `bd`) prove:
-  - **Eligibility & resume:** Imported Linear `issue_type=bug` appears in `task ready` and succeeds in `worker start`; batch child succeeds; same-claimant `in_progress` resume succeeds without re-pull; `epic`, `closed`, `deferred`, `batch: true` parent, held (`blocked_reason`), foreign/multiply-parented bead, or open `blocks` prerequisite is refused by both. `--key A2A-911` normalizes to `a2a-911`; oversized/invalid key exits 2.
-  - **Review findings, per-round `model_verified` & repin:** Archived `global-n1j5` layout (`## Findings\n## Code Review Summary\n...7 blockers`) returns all 7 blockers verbatim (exit 0); working exits 6; finished without report exits 1; empty notes + empty report refuses (exit 1); `any`-family review with `model_verified=false` OR unset/missing `model_verified` (including an interrupted round creation before verification) refuses (exit 1 `model_unverified`). Rebase onto newer remote `main` followed by `reviewer round --repin` computes `from=<new-merge-base>` without moving local `main`; explicit `--repin` on descendant head re-pins full range; legacy review recovers with `--base <ref>`; missing/invalid ref refuses; incremental round without `--repin` uses `prev.head..head`.
-  - **Models, Pi verified-default & Copilot baseline refusal:** `orch agent models pi` reports `defaultFamily: "unknown"` and lists filtered models (excluding `opencode`/`opencode-go`/`llama-swap`); `orch agent models copilot` reports `modelLabelSupported: false` and `reviewer start --kind copilot` exits 1 (`model_unverified`) before claiming/worktree creation (and never auto-selects Copilot); `worker start` never passes `--model`; Pi reviewer with `--model` omitted launches default with NO `--model` flag and NO brief in `argv`, verifies live `model` label, and (a) sends brief directly when default family is allowed, or (b) stops without sending brief and relaunches with explicit `--model` when default family is excluded; missing label stops cleanly, rolls back scoped `[o]`, and exits 1 (exit 3 only on uncertain teardown without rollback); `reviewer round` initializes `model_verified: false` on the new round bead and detects a resumed profile override changing family, refusing reuse and falling back to verified fresh launch.
-  - **Single-level `agy` lock:** Two simultaneous `agy` starts across different verbs (`worker start` + `reviewer start` / `revive` / `handoff`) acquire single-level locks (zero nested-lock errors) and yield 1 launch + 1 side-effect-free loser (including live-dialog and distinct `pgrep` exit-1 vs exit-0 vs `ENOENT` probe-failure paths).
-  - **Scoped sessions:** Two concurrent scoped reviews under `session init --scoped` stay under `[o]`; closing first leaves `[o]` active; closing second clears `[o]` and closes epic; confirmed pre-launch/pre-brief-mismatch/exit-7 failed sole start rolls back `[o]`; exit-3 `uncertain` launch preserves `[o]` and epic; concurrent `reviewer close` + `session off` / `reviewer start` serialize cleanly on `session: owner`; compaction recovers active scoped reviews; sticky epic is reused untouched.
-  - **Confirmed explicit report-ID watch acknowledgement:** Report written before `watch` wakes immediately with `comment=<id>`; interleaved same-head split PRs (`report head=A pr=X` + `claims head=A` + `report head=A pr=Y`) and a new report on an already-merged PR (`report pr=X kind=pushed` after `merged pr=X`) are NEVER swallowed; `orch task note <id> acked report=<cid>` validates `<cid>` belongs to a report on `<id>` and durably suppresses re-wake across restarts; `orch agent <name> steer --ack <cid>` appends `event=acked report=<cid>` ONLY after confirmed `working` — a failed or exit-3 `uncertain` steer writes NO `acked` event and a fresh `watch` still wakes on `<cid>`; `--after <cid>` suppresses only that invocation; subsequent report wakes; `--once` exits 0 when actionable and 4 when quiet; `--terminal <name>` resolves its assigned review bead; existing PR/release wakes remain verified green at Slice 1.
+  - **Eligibility & resume:** Imported Linear `issue_type=bug` appears in `task ready` and succeeds in `agent start worker`; batch child succeeds; same-claimant `in_progress` resume succeeds without re-pull; `epic`, `closed`, `deferred`, `batch: true` parent, held (`blocked_reason`), foreign/multiply-parented bead, or open `blocks` prerequisite is refused by both. `--key A2A-911` normalizes to `a2a-911`; oversized/invalid key exits 2.
+  - **Review findings, per-round `model_verified` & repin:** Archived `global-n1j5` layout (`## Findings\n## Code Review Summary\n...7 blockers`) returns all 7 blockers verbatim (exit 0); working exits 6; finished without report exits 1; empty notes + empty report refuses (exit 1); `any`-family review with `model_verified=false` OR unset/missing `model_verified` (including an interrupted round creation before verification) refuses (exit 1 `model_unverified`). Rebase onto newer remote `main` followed by `agent round --repin` computes `from=<new-merge-base>` without moving local `main`; explicit `--repin` on descendant head re-pins full range; legacy review recovers with `--base <ref>`; missing/invalid ref refuses; incremental round without `--repin` uses `prev.head..head`.
+  - **Models, Pi verified-default & Copilot baseline refusal:** `orch agent models --harness pi` reports `defaultFamily: "unknown"` and lists filtered models (excluding `opencode`/`opencode-go`/`llama-swap`); `orch agent models copilot` reports `modelLabelSupported: false` and `agent start reviewer --kind copilot` exits 1 (`model_unverified`) before claiming/worktree creation (and never auto-selects Copilot); `agent start worker` never passes `--model`; Pi reviewer with `--model` omitted launches default with NO `--model` flag and NO brief in `argv`, verifies live `model` label, and (a) sends brief directly when default family is allowed, or (b) stops without sending brief and relaunches with explicit `--model` when default family is excluded; missing label stops cleanly, rolls back scoped `[o]`, and exits 1 (exit 3 only on uncertain teardown without rollback); `agent round` initializes `model_verified: false` on the new round bead and detects a resumed profile override changing family, refusing reuse and falling back to verified fresh launch.
+  - **Single-level `agy` lock:** Two simultaneous `agy` starts across different verbs (`agent start worker` + `agent start reviewer` / `revive` / `handoff`) acquire single-level locks (zero nested-lock errors) and yield 1 launch + 1 side-effect-free loser (including live-dialog and distinct `pgrep` exit-1 vs exit-0 vs `ENOENT` probe-failure paths).
+  - **Scoped sessions:** Two concurrent scoped reviews under `session init --scoped` stay under `[o]`; closing first leaves `[o]` active; closing second clears `[o]` and closes epic; confirmed pre-launch/pre-brief-mismatch/exit-7 failed sole start rolls back `[o]`; exit-3 `uncertain` launch preserves `[o]` and epic; concurrent `agent close` + `session off` / `agent start reviewer` serialize cleanly on `session: owner`; compaction recovers active scoped reviews; sticky epic is reused untouched.
+  - **Confirmed explicit report-ID watch acknowledgement:** Report written before `watch` wakes immediately with `comment=<id>`; interleaved same-head split PRs (`report head=A pr=X` + `claims head=A` + `report head=A pr=Y`) and a new report on an already-merged PR (`report pr=X kind=pushed` after `merged pr=X`) are NEVER swallowed; `orch task note <id> acked report=<cid>` validates `<cid>` belongs to a report on `<id>` and durably suppresses re-wake across restarts; `orch agent send <name> --ack <cid>` appends `event=acked report=<cid>` ONLY after confirmed `working` — a failed or exit-3 `uncertain` steer writes NO `acked` event and a fresh `watch` still wakes on `<cid>`; `--after <cid>` suppresses only that invocation; subsequent report wakes; `--once` exits 0 when actionable and 4 when quiet; `--terminal <name>` resolves its assigned review bead; existing PR/release wakes remain verified green at Slice 1.
 
 ---
 
@@ -337,11 +278,11 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
   - Collapse references into 4 files (`intake-and-dispatch.md`, `supervise-and-merge.md`, `events.md`, `handoff.md`), preserving all Slice 2 merge/release policy rules and streamlining claims audit to once-per-head invalidated checks.
   - Refresh `evals/evals.json`.
 - Update `skills/productivity/swarm-mind/`:
-  - Update `SKILL.md` and `references/run-on-host.md` to run `orch --skill`, start/reuse a **Scoped orchestrator session** (`orch session init <slug> --scoped`), use `orch agent models` when `orch` is present (keeping `scripts/reviewers.sh` for non-host fallback), and rely on `orch reviewer close` for scoped teardown. Refresh `evals/evals.json`.
+  - Update `SKILL.md` and `references/run-on-host.md` to run `orch --skill`, start/reuse a **Scoped orchestrator session** (`orch session init --name <slug> --scoped`), use `orch agent models` when `orch` is present (keeping `scripts/reviewers.sh` for non-host fallback), and rely on `orch agent close` for scoped teardown. Refresh `evals/evals.json`.
 - Expand `orch/test/contracts/herdr-compat.test.ts` with two cleanly separated contract groups:
   - **Baseline compatibility (runs against pinned `nix-config` `d1b057c` AND staged `nix-config`):** modern `orch:orchestrator|worker` revive JSON parsing + compaction context output, distinct from legacy `orch-labels.golden.ts` classification.
   - **Staged `nix-config` parity (enabled when `HERDR_MODS_STAGE=v3` against staged `nix-config`):** `slotsOf` 5-case Pi-`bg` suite (live Pi `idle`/`done` with `bg="1"` promoted; `blocked`/`error` unchanged; finished ignored; malformed `bg="0"`/`"abc"`/`"-1"` not promoted; non-Pi with `bg="1"` not promoted) plus `revive.js` actionable refusal on missing legacy `start-worker.sh`.
-- Refresh DOX & docs: `README.md`, `AGENTS.md`, `skills/AGENTS.md`, `orch/AGENTS.md`, `orch/RULES.md`, and mark `docs/specs/orch-cli.md` & `docs/specs/orchestrate-mode-and-host.md` superseded.
+- Refresh DOX & docs: `README.md`, `AGENTS.md`, `skills/AGENTS.md`, `orch/AGENTS.md`, and `orch/RULES.md`.
 
 **Cross-repo file changes (`~/personal/nix-config`):**
 - `modules/home-manager/services/herdr-app/mods/fleet/model.js` (`slotsOf`, lines 153–157): for a live `w-`/`r-` terminal owned by `orch`, count it as working iff `own(k) === "working"` OR (`(k.program === "pi" || k.program?.name === "pi" || k.kind === "pi")` AND `(own(k) === "idle" || own(k) === "done")` AND `/^[1-9]\d*$/.test(String(k.labels?.bg ?? ""))` AND `Number.isSafeInteger(Number(k.labels.bg))`). Keep `blocked`/`error`/finished/non-Pi/malformed unchanged (label-only parity where UI has no screen buffer).

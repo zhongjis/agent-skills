@@ -23,7 +23,7 @@ console.log(JSON.stringify({ from, head: arg('--head'), mode: 'full', range: fro
     });
   }
   const env = { ORCH_REVIEW_DIFF: diff };
-  const codex = ['--kind', 'codex', '--model', 'gpt-6'];
+  const codex = ['--harness', 'codex', '--model', 'gpt-6'];
   const task = f.create('w-topic');
   f.bd(['update', task, '--set-metadata', `base=main@${f.git(f.repo, 'rev-parse', 'main')}`]);
   writeFileSync(join(f.wt, 'change.txt'), 'worker change\n');
@@ -34,7 +34,7 @@ console.log(JSON.stringify({ from, head: arg('--head'), mode: 'full', range: fro
   const root = join(realpathSync(join(f.dir, 'home')), '.herdr', 'worktrees', 'repo');
   const show = (id: string) => JSON.parse(f.bd(['show', id, '--json']))[0];
   const start = (flags: readonly string[] = [], status = 0) =>
-    f.run(['reviewer', 'start', '--task', task, ...(flags.includes('--kind') ? [] : codex), ...flags], env, status);
+    f.run(['agent', 'start', 'reviewer', '--task', task, ...(flags.includes('--harness') ? [] : codex), ...flags], env, status);
   return { ...f, env, codex, task, worker, root, show, start };
 }
 
@@ -42,7 +42,7 @@ export function scopedSetup(ctx: Context, options?: { readonly real?: boolean })
   const f = setup(ctx, options);
   f.bd(['close', f.task, '--actor', 'w-topic']);
   f.bd(['update', f.epic, '--set-metadata', 'scoped=true']);
-  const startReview = (fault?: string, exit = 0) => f.runIn(f.repo, ['reviewer', 'start', '--target', f.git(f.repo, 'rev-parse', 'main'),
-    '--brief-file', f.input('Review the plan.'), '--not', 'claude', ...f.codex], { ...f.env, ...(fault ? { AGENT_FAULT: fault } : {}) }, exit);
+  const startReview = (fault?: string, exit = 0) => f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', f.git(f.repo, 'rev-parse', 'main'),
+    '--file', f.input('Review the plan.'), '--not', 'claude', ...f.codex], { ...f.env, ...(fault ? { AGENT_FAULT: fault } : {}) }, exit);
   return { ...f, startReview };
 }

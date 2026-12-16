@@ -18,7 +18,7 @@ export async function callerTerminal(terminal = process.env['HC_TERMINAL_ID']) {
   if (!record(snapshot) || !record(snapshot['labels'])) {
     throw new CommandError('hc get: cannot verify calling terminal labels', 1, '', { error: 'caller_labels_unverified' });
   }
-  return { terminal, actor: `o-${terminal}` as const, snapshot, isWorker: Object.hasOwn(snapshot['labels'], 'orch') };
+  return { terminal, actor: `o-${terminal}` as const, snapshot, labels: snapshot['labels'], isWorker: Object.hasOwn(snapshot['labels'], 'orch') };
 }
 
 function record(value: unknown): value is Readonly<Record<string, unknown>> {

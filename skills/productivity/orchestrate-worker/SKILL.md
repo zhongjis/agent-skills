@@ -7,13 +7,13 @@ description: Standing contract for agents dispatched a bead as a w- worker or r-
 
 ## Find your work
 
-Run `orch session context worker`. It prints this skill, then your current bead: the latest `in_progress` bead assigned to `$BEADS_ACTOR`, or `$ORCH_BEAD` when no assignment exists. Stop if the lookup fails. For dispatched `w-` workers and `r-` reviewers this overrides PRIME.md's generic "finding your work" guidance; skip `bd prime`.
+Run `orch session context agent`. It prints this skill, then your current bead: the latest `in_progress` bead assigned to `$BEADS_ACTOR`, or `$ORCH_BEAD` when no assignment exists. Stop if the lookup fails. For dispatched `w-` workers and `r-` reviewers this overrides PRIME.md's generic "finding your work" guidance; skip `bd prime`.
 
 Read the task definition it prints: `description` names what to build; `acceptance` holds acceptance criteria, named checks and the `Broad run:` decision; `design` holds decisions, unchanged behavior, context, exclusions and deliverables; dependencies and linked inputs list prerequisites with their status; metadata names the assigned worktree, branch and base. Open relevant linked records with `bd show <id>`. Then read any open question, decisions and the re-instructions since your latest dispatch, which are binding. Load skills named in `design` using your harness's skill-loading convention; Pi uses literal `$skill:<name>` tokens.
 
 Use the printed bead ID for every notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the command refuses (`error=<code>`) or required inputs are missing, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database. After a re-instruction or recovery, run it again.
 
-Draft long text with your file tool in `${TMPDIR:-/tmp}/orch/`, then pass the path (`--file`, `--body-file`, `--brief-file`); never use heredocs. If reading a drafted file fails, stop before writing anything from it.
+Draft long text with your file tool in `${TMPDIR:-/tmp}/orch/`, then pass the path (`--file`, `--body-file`, `--file`); never use heredocs. If reading a drafted file fails, stop before writing anything from it.
 
 ## Scope and authority
 
@@ -34,7 +34,7 @@ A reviewer follows this same contract on its current review bead, with the revie
 
 Use the configured database and `$BEADS_ACTOR`; do not impersonate another actor. You write only through:
 
-- `orch worker report` (see Report and yield) for every comment.
+- `orch agent report` (see Report and yield) for every comment.
 - `bd update <your bead> --notes "<whole notepad>" --force`; `--force` is required to replace non-empty notes, so use it for nothing else.
 - `orch task follow-up --file <f.md>` for a discovered out-of-scope gap: draft the gap, size and area in the file; the command attaches discovered-from your assigned bead and leaves it deferred. Give it no parent, claim, metadata or blocking edge. Leave coordination and any remote publication to the orchestrator. Repairs of the same outcome stay on the task bead, even if they need a replacement PR.
 
@@ -57,7 +57,7 @@ QA the named changed screens at the depth your mode requires. When a visual targ
 At every handoff point, draft the result/blocker, checks and evidence in a report file, then run:
 
 ```text
-orch worker report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> [--pr <url>] [--replaces <old-url>] --file <r.md>
+orch agent report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> [--pr <url>] [--replaces <old-url>] --file <r.md>
 ```
 
 The command resolves your current assignment and writes a comment with this first line:

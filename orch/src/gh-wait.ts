@@ -8,7 +8,7 @@ import { readRuns, resolveCommit } from './gh-runs.ts';
 import { bounded, duration } from './watch.ts';
 
 type Flags = {
-  pr?: string; commit?: string; repo?: string; workflow?: string; once: boolean; json: boolean;
+  pr?: string; task?: string; commit?: string; repo?: string; workflow?: string; once: boolean; json: boolean;
   until?: Until; interval?: number; timeout?: string;
 };
 
@@ -19,8 +19,8 @@ function intervalSeconds(input: string): number {
 }
 
 async function ghWait(flags: Flags) {
-  const { pr, commit, repo, workflow, once, json, until, interval = 20, timeout } = flags;
-  if ((pr === undefined) === (commit === undefined)) usage('specify exactly one of --pr or --commit');
+  const { pr, task, commit, repo, workflow, once, json, until, interval = 20, timeout } = flags;
+  if ([pr, task, commit].filter(v => v !== undefined).length !== 1) usage('specify exactly one of --pr, --task or --commit');
   if (once && (until || flags.interval !== undefined)) usage('--until and --interval apply only to watch mode');
   if (until && (commit || json)) usage('--until applies only to PR event streams');
   if (workflow !== undefined && !/^(?:[1-9]\d*|[^/\\\r\n]+\.ya?ml)$/.test(workflow)) usage('expected a workflow filename or numeric ID');
@@ -54,7 +54,7 @@ async function ghWait(flags: Flags) {
         const repository = await resolveRepo(repo, signal);
         return actions(repository, await resolveCommit(repository, commit, signal), signal, false);
       }
-      const target = await resolveTarget(pr ?? '', repo, signal);
+      const target = await resolveTarget(pr ?? task ?? '', repo, signal, task !== undefined);
       const observe = async () => {
         for (;;) {
           const snapshot = await evaluateOnce(target);
@@ -86,7 +86,7 @@ async function ghWait(flags: Flags) {
     if (!(error instanceof CommandError || error instanceof SyntaxError) && !(error instanceof Error && 'code' in error)) throw error;
     if (error instanceof CommandError && error.code >= 128) throw error;
     const timedOut = error === deadline;
-    if (json) console.error(`gh wait: ${error.message}`);
+    if (json) console.error(JSON.stringify({ error: { code: timedOut ? 'timeout' : 'gh_wait_failed', exit: timedOut ? 4 : 2, message: error.message, next: null, retry: timedOut } }));
     finish({ status: timedOut ? 'timeout' : 'error', exit_code: timedOut ? 4 : 2, error: error.message }, `gh wait: ${error.message}`);
   }
 }
@@ -95,7 +95,8 @@ export const wait = buildCommand({
   func: ghWait,
   parameters: {
     flags: {
-      pr: stringFlag('PR number, URL or task ID.', 'pr-or-task'),
+      pr: stringFlag('PR number or URL.', 'pr'),
+      task: stringFlag('Task bead with one active PR.', 'task'),
       commit: stringFlag('Watch Actions for this commit.', 'sha'),
       repo: stringFlag('Repository for a number or commit.', 'owner/name'),
       workflow: stringFlag('Filter Actions by workflow filename or ID.', 'file-or-id'),
@@ -106,5 +107,5 @@ export const wait = buildCommand({
       json: jsonFlag,
     },
   },
-  docs: { brief: 'Watch a PR through merge or inspect Actions on a commit.', ...usageLine('(--pr <pr-or-task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>] [--once] [--json] [--until <green|ready|any-change>] [--interval <sec>] [--timeout <dur>]') },
+  docs: { brief: 'Use --once for a snapshot, --json for a final result, or --until for a text PR event stream.', ...usageLine('(--pr <pr> | --task <task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>] [--once] [--json] [--until <green|ready|any-change>] [--interval <sec>] [--timeout <dur>]') },
 });

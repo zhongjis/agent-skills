@@ -8,7 +8,7 @@
     "output": "docs/diagrams/orch-cli-design.html",
     "repository": {
       "url": "git@github.com:zhongjis/agent-skills.git",
-      "revision": "05a6f53c3361b194f15a9b04caf1418003ae4e91",
+      "revision": "eedda20083844aa693495a500c55b66b1a894d64",
       "link_mode": "local-only"
     }
   },
@@ -50,7 +50,7 @@
       "label": "swarm-mind",
       "sublabel": "Standalone second opinions",
       "tag": "Scoped session or no session",
-      "explanation": "Runs scoped reviews (session init --scoped, reviewer verbs) or bead-free consults. Reuses an active sticky session when called inside orchestrate-mode.",
+      "explanation": "Runs scoped reviews (session init --name <slug> --scoped, reviewer verbs) or bead-free consults. Reuses an active sticky session when called inside orchestrate-mode.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -78,17 +78,17 @@
       "label": "Worker / reviewer terminals",
       "sublabel": "Labelled orch=<owner>",
       "tag": "Role-limited",
-      "explanation": "Dispatched terminals may run only worker report, task follow-up and read-only commands; any other verb is refused with role_denied (exit 1). Consultants have no assignment and use read-only commands only.",
+      "explanation": "Dispatched terminals may run only agent report, task follow-up and read-only commands; any other verb is refused with role_denied (exit 1). Consultants have no assignment and use read-only commands only.",
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 22,
-          "end_line": 22
+          "line": 24,
+          "end_line": 25
         },
         {
           "path": "orch/src/skill.md",
-          "line": 66,
-          "end_line": 70
+          "line": 77,
+          "end_line": 80
         }
       ],
       "pos": [
@@ -106,12 +106,12 @@
       "label": "orch entry",
       "sublabel": "orch <noun> <verb> [--json]",
       "tag": "Guards · error=<code> next=",
-      "explanation": "src/cli.ts prints the embedded guide for orch --skill and rewrites the subject-first agent <name> <verb> form; src/app.ts builds one Stricli route map. Each verb declares only its own flags. Refusals print error=<code> message= next= on stderr (one JSON error object with --json) and keep their exit codes. Host check, role guard and the long-input rule run before effects.",
+      "explanation": "The CLI exposes session, task, agent and gh. Each launch role has its own help and validation. Use --json for structured results and errors. Host and role guards run before mutations.",
       "sources": [
         {
           "path": "orch/src/cli.ts",
-          "line": 30,
-          "end_line": 42
+          "line": 23,
+          "end_line": 39
         },
         {
           "path": "orch/AGENTS.md",
@@ -182,10 +182,10 @@
     {
       "id": "worker",
       "type": "backend",
-      "label": "worker",
-      "sublabel": "start · report · reap",
-      "tag": "--dry-run on reap",
-      "explanation": "start claims a ready bead, creates the branch and worktree and launches a hidden worker (agent default model unless --model, which is recorded as the author model). report is the worker's only write. reap stops resources; --full deletes only a closed task's own merged branches; --dry-run previews.",
+      "label": "agent start worker",
+      "sublabel": "--task · agent report",
+      "tag": "task reap --dry-run",
+      "explanation": "A worker claims a task bead and works on its branch. Agent close preserves the claim and checkout. Only guarded task cleanup can remove delivery branches.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -194,8 +194,8 @@
         },
         {
           "path": "orch/AGENTS.md",
-          "line": 20,
-          "end_line": 20
+          "line": 22,
+          "end_line": 22
         }
       ],
       "pos": [
@@ -210,10 +210,10 @@
     {
       "id": "reviewer",
       "type": "backend",
-      "label": "reviewer",
-      "sublabel": "start · round · findings · close",
-      "tag": "--kind --model required",
-      "explanation": "start launches the kind and model the orchestrator chose, refuses one from the author's family (same_family, from the model ID) and pins a detached checkout. round reviews the delta in the same session. findings returns notes verbatim (exit 6 while pending). close never touches the worker's checkout.",
+      "label": "agent start reviewer",
+      "sublabel": "round · result · close",
+      "tag": "--harness --model required",
+      "explanation": "A reviewer checks a pinned range in a detached checkout. Each round creates a review bead. Read findings with agent result, then acknowledge handled reports with task ack.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -233,9 +233,9 @@
     {
       "id": "consult",
       "type": "backend",
-      "label": "consult",
-      "sublabel": "start · wait · ask · list · close",
-      "tag": "--kind --model · no bead",
+      "label": "agent start council",
+      "sublabel": "send · wait · result · close",
+      "tag": "--harness --model · no bead",
       "explanation": "An open question about a committed snapshot. Pins a detached checkout at caller HEAD, shares working-agent slots via ORCH_MAX, and keeps numbered answer files after close.",
       "sources": [
         {
@@ -245,8 +245,8 @@
         },
         {
           "path": "orch/AGENTS.md",
-          "line": 23,
-          "end_line": 23
+          "line": 25,
+          "end_line": 25
         }
       ],
       "pos": [
@@ -261,15 +261,15 @@
     {
       "id": "agent",
       "type": "backend",
-      "label": "agent <name>",
-      "sublabel": "models · info · read · steer",
+      "label": "agent",
+      "sublabel": "list · models · info · read · send",
       "tag": "compact · new · interrupt · stop · revive",
-      "explanation": "models runs each CLI's own listing (pi, codex, agy) and returns listable:false with a /model hint for interactive-only kinds; orch holds no model list. Subject-first verbs on one terminal: steer records the instruction and acks a report only after confirmed delivery; new --handoff-file carries a handoff document.",
+      "explanation": "Use agent <action> <name> to address a terminal. Send identifies the recorded comment or numbered council question. Wait observes completion evidence. Result leaves reports pending.",
       "sources": [
         {
           "path": "orch/src/skill.md",
           "line": 55,
-          "end_line": 60
+          "end_line": 62
         }
       ],
       "pos": [
@@ -291,8 +291,8 @@
       "sources": [
         {
           "path": "orch/src/skill.md",
-          "line": 61,
-          "end_line": 64
+          "line": 64,
+          "end_line": 68
         }
       ],
       "pos": [
@@ -313,8 +313,8 @@
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 25,
-          "end_line": 25
+          "line": 27,
+          "end_line": 27
         }
       ],
       "pos": [
@@ -335,8 +335,8 @@
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 27,
-          "end_line": 28
+          "line": 28,
+          "end_line": 29
         }
       ],
       "pos": [
@@ -356,8 +356,8 @@
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 20,
-          "end_line": 20
+          "line": 18,
+          "end_line": 22
         }
       ],
       "pos": [
@@ -378,8 +378,8 @@
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 26,
-          "end_line": 26
+          "line": 28,
+          "end_line": 28
         }
       ],
       "pos": [
@@ -399,7 +399,7 @@
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 16,
+          "line": 15,
           "end_line": 16
         }
       ],
@@ -421,13 +421,13 @@
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 27,
-          "end_line": 27
+          "line": 28,
+          "end_line": 29
         },
         {
           "path": "docs/specs/orch-v3-simplification.md",
-          "line": 47,
-          "end_line": 48
+          "line": 44,
+          "end_line": 45
         }
       ],
       "pos": [
@@ -452,7 +452,7 @@
       "id": "swarm_calls",
       "from": "swarm",
       "to": "entry",
-      "label": "reviewer · consult"
+      "label": "reviewer · council"
     },
     {
       "id": "child_calls",
@@ -549,7 +549,7 @@
       "id": "agent_hc",
       "from": "agent",
       "to": "hc",
-      "label": "steer · stop"
+      "label": "send · stop"
     },
     {
       "id": "pr_gh",
@@ -597,7 +597,7 @@
       "title": "Roles",
       "items": [
         "Orchestrator: every verb",
-        "Worker / reviewer: worker report, task follow-up, reads",
+        "Worker / reviewer: agent report, task follow-up, reads",
         "Other verbs from a child terminal: role_denied, exit 1"
       ]
     },
@@ -626,7 +626,7 @@
       "items": [
         "orch --skill prints the agent manual",
         "orch <noun> [<verb>] --help runs nothing",
-        "orch agent models <kind> before choosing --kind --model"
+        "orch agent models --harness <harness> before choosing --harness --model"
       ]
     }
   ]

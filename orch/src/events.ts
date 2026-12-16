@@ -56,12 +56,23 @@ export function byCommentCreation(a: BeadComment, b: BeadComment): number {
   return (commentStamp(a.created_at) < commentStamp(b.created_at) ? -1 : commentStamp(a.created_at) > commentStamp(b.created_at) ? 1 : 0) || byCommentId(a.id, b.id);
 }
 
-export async function history(bead: BeadId) {
-  return (await comments(bead)).toSorted(byCommentCreation).flatMap((comment) => {
+export async function history(bead: BeadId, signal?: AbortSignal) {
+  return (await comments(bead, { signal })).toSorted(byCommentCreation).flatMap((comment) => {
     const event = parseEvent(comment);
     return event ? [{ ...event, comment }] : [];
   });
 }
+export async function currentReports(bead: BeadId, owner: TerminalId, name: string, head?: string, signal?: AbortSignal) {
+  const events = await history(bead, signal);
+  const last = events.findLastIndex(e => e.comment.author === `o-${owner}` &&
+    (e.name === 'dispatched' || e.name === 're-instructed') && e.fields.get('agent') === name);
+  return events.slice(last + 1).filter(e => {
+    if (e.name !== 'report' || e.comment.author !== name) return false;
+    const reported = e.fields.get('head') ?? '';
+    return !head || (reported.length >= 7 && head.startsWith(reported) && ['done', 'blocked'].includes(e.fields.get('kind') ?? ''));
+  });
+}
+
 export type History = Awaited<ReturnType<typeof history>>;
 
 export function orchestrator(event: { readonly comment: BeadComment }): boolean {

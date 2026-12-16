@@ -11,7 +11,7 @@ import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { encode, effectiveStatus, maybeTerminal } from './activity.ts';
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent } from './events.ts';
 import { watch } from './watch.ts';
-import { emit, jsonFlag, readTextFlag, stringFlag, textFlags, usageLine } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, readTextFlag, stringFlag, textFlags, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -65,7 +65,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 }
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'] as const;
-const initUsage = '<slug> (--mode <flags> | --mode-file <path|-> | --scoped) [--from <handoff>] [--json]';
+const initUsage = '--name <slug> (--mode <flags> | --mode-file <path|-> | --scoped) [--from <handoff>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -127,7 +127,7 @@ async function initOptions(flags: InitFlags, slug: string) {
   const { scoped, mode: rawMode, modeFile, from } = flags;
   if (rawMode !== undefined && modeFile !== undefined) usage('give --mode or --mode-file, not both');
   if (modeFile === '') usage('--mode-file requires a path');
-  if (!scoped && rawMode === undefined && modeFile === undefined) usage('orch session init <slug> (--mode <flags> | --scoped)');
+  if (!scoped && rawMode === undefined && modeFile === undefined) usage('orch session init --name <slug> (--mode <flags> | --scoped)');
   if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from)) || (scoped && (rawMode !== undefined || modeFile !== undefined))) {
     usage(`usage: orch session init ${initUsage}`);
   }
@@ -701,13 +701,15 @@ async function workerContext(): Promise<string> {
   return `${skill}\n\n${task.replace(/\n+$/, '')}\n`;
 }
 
-async function context(_flags: Record<never, never>, role: string): Promise<void> {
-  if (role !== 'orchestrator' && role !== 'worker') usage('usage: orch session context orchestrator|worker');
+async function context({ json }: JsonFlags, role: string): Promise<void> {
+  if (role !== 'orchestrator' && role !== 'agent') usage('usage: orch session context orchestrator|agent');
   if (!executable('hc')) throw new CommandError('hc is not on PATH', 1, '', { error: 'hc_missing' });
-  if (role === 'worker') {
+  if (role === 'agent') {
     // A worker acts on this text, so a failure refuses with the error envelope; the compaction hooks drop a non-zero result.
     try {
-      process.stdout.write(await workerContext());
+      const text = await workerContext();
+      if (json) emit(true, { context: text });
+      else process.stdout.write(text);
     } catch (error) {
       if (error instanceof SyntaxError || (error instanceof Error && 'syscall' in error)) {
         throw new CommandError(`worker context unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
@@ -718,11 +720,12 @@ async function context(_flags: Record<never, never>, role: string): Promise<void
   }
   try {
     const text = await orchestratorContext();
-    if (text) process.stdout.write(text);
+    if (json) emit(true, { context: text ?? null });
+    else if (text) process.stdout.write(text);
   } catch (error) {
     // Session startup/compaction must still succeed when context is unavailable.
     if (error instanceof CommandError || error instanceof SyntaxError
-      || (error instanceof Error && 'syscall' in error)) return;
+      || (error instanceof Error && 'syscall' in error)) return emit(json, { context: null });
     throw error;
   }
 }
@@ -733,10 +736,10 @@ export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration sessions.' },
   routes: {
     init: buildCommand({
-      func: init,
+      func: (flags: InitFlags & { name: string }) => init(flags, flags.name),
       parameters: {
-        positional: { kind: 'tuple', parameters: [{ placeholder: 'slug', brief: 'Name for the session epic.', parse: String }] },
         flags: {
+          name: requiredFlag('Name for the session epic.', 'slug'),
           scoped: { kind: 'boolean', default: false, brief: 'Start a temporary scoped session instead of setting a mode.' },
           mode: { ...modeText.inline, placeholder: 'flags' },
           modeFile: modeText.file,
@@ -772,6 +775,7 @@ export const routes = buildRouteMap({
       func: watch,
       parameters: {
         flags: {
+          agent: { kind: 'parsed', variadic: true, default: [], placeholder: 'name', parse: String, brief: 'Watch this agent.' },
           terminal: { kind: 'parsed', variadic: true, default: [], placeholder: 'name', parse: String, brief: 'Watch this terminal.' },
           bead: { kind: 'parsed', variadic: true, default: [], placeholder: 'id', parse: String, brief: 'Watch this bead and its assigned terminal.' },
           timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'dur'),
@@ -780,12 +784,12 @@ export const routes = buildRouteMap({
           json: jsonFlag,
         },
       },
-      docs: { brief: 'Wait for session, terminal or bead activity.', ...usageLine('[--terminal <name>]… [--bead <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
+      docs: { brief: 'Wait for session, terminal or bead activity.', ...usageLine('[--agent <name>]… [--terminal <name>]… [--bead <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
     }),
     context: buildCommand({
       func: context,
-      parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'orchestrator|worker', brief: 'Role whose context to restore.', parse: String }] } },
-      docs: { brief: 'Restore context for an orchestrator or worker.', ...usageLine('<orchestrator|worker>') },
+      parameters: { flags: { json: jsonFlag }, positional: { kind: 'tuple', parameters: [{ placeholder: 'orchestrator|agent', brief: 'Role whose context to restore.', parse: String }] } },
+      docs: { brief: 'Restore context for an orchestrator or worker.', ...usageLine('<orchestrator|agent> [--json]') },
     }),
     doctor: buildCommand({ func: doctor, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'Check required tools and helper paths.', ...usageLine('[--json]') } }),
   },

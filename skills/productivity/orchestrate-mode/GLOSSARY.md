@@ -36,8 +36,8 @@ _Avoid_: Bare session, scoped session.
 An **Orchestrator session** opened automatically for one bounded review, grouping its **Review beads** under the caller and ending automatically when that work closes (reusing an active **Sticky orchestrator session** when one is already open).
 _Avoid_: Parentless review, sticky session.
 
-**Consult**:
-A lightweight second opinion on an open question at a pinned commit, run through `orch consult` without an epic or bead.
+**Council**:
+A lightweight second opinion on an open question at a pinned commit, run through `orch agent start council` without an epic or bead.
 _Avoid_: Review, scoped session.
 
 **Orchestrator**:

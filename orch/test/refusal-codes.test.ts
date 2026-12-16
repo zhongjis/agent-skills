@@ -61,9 +61,9 @@ test('error envelope keeps exit classes, labels crashes and subprocess failures,
 });
 
 test('a rethrown uncertain effect reports uncertain and keeps only the inner next', () => {
-  const inner = new CommandError('git worktree remove failed', 128, '', { error: 'failed', next: 'orch agent w-a info' });
+  const inner = new CommandError('git worktree remove failed', 128, '', { error: 'failed', next: 'orch agent info w-a' });
   const value = envelope(new CommandError('uncertain: git worktree remove failed', 3, '', carriedInfo(inner, 'uncertain')));
-  assert.deepEqual(value, { code: 'uncertain', exit: 3, message: 'git worktree remove failed', next: 'orch agent w-a info', retry: false });
+  assert.deepEqual(value, { code: 'uncertain', exit: 3, message: 'git worktree remove failed', next: 'orch agent info w-a', retry: false });
   assert.deepEqual(carriedInfo(new CommandError('duplicate', 5, '', { error: 'duplicate_ref' }), 'claim_rejected'), { error: 'claim_rejected' });
   assert.deepEqual(carriedInfo(new CommandError('bd failed', 1, '', { error: 'failed' })), { error: 'failed' });
   assert.deepEqual(carriedInfo(new CommandError('bad', 2, '', { error: 'usage' })), {});
@@ -77,7 +77,7 @@ test('the help next accompanies only usage errors', () => {
 
 test('loose boolean --json forms select the JSON error envelope', async () => {
   for (const flag of ['--json=yes', '--json=ON', '--json=t']) {
-    const out = await runInProcess(['task', 'ack', 'bd-1', 'c-1', flag], { cwd: process.cwd(), env: { PATH: '', HOME: '/nonexistent/orch-codes-home' } });
+    const out = await runInProcess(['task', 'ack', 'bd-1', '--report', 'c-1', flag], { cwd: process.cwd(), env: { PATH: '', HOME: '/nonexistent/orch-codes-home' } });
     assert.equal(out.status, 1);
     assert.equal(JSON.parse(out.stderr).error.code, 'no_host', flag);
   }

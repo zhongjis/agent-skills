@@ -552,7 +552,7 @@ export async function reap(flags: OutputFlags & {
   const { full, ported } = flags;
   // Supplying a keep switch must never authorize deletion, even with an explicit false value.
   const keepAgent = flags.keepAgent !== undefined, keepRemote = flags.keepRemote !== undefined;
-  if (keepAgent ? full !== undefined || ported !== undefined || keepRemote : !full || (keepRemote && ported !== undefined) || ported === '') usage('usage: orch worker reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>])');
+  if (keepAgent ? full !== undefined || ported !== undefined || keepRemote : !full || (keepRemote && ported !== undefined) || ported === '') usage('usage: orch task reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>])');
   const plan = reapPlan();
   await locked(task, flags, async (scope, facts) => reapUnlocked(scope, facts, { full, keepRemote, ported, plan }));
   emit(flags.json, {
@@ -604,7 +604,7 @@ async function settleTask(flags: SettleFlags, id: string) {
   const evidence = file ? await readInput(file) : '';
   await locked(id, flags, async (scope, facts) => {
     const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
-    if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch reviewer close ${task.id}` });
+    if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => e.comment.author === actor);
     const projected: ReapEvent[] = [...events];
     const receipts: Awaited<ReturnType<typeof verifyPr>>[] = [];
@@ -690,7 +690,7 @@ async function settleTask(flags: SettleFlags, id: string) {
       for (const step of plan.stopped) done.add(step);
       for (const { branch, reason, message } of plan.kept) pending.push({ guard: reason, branch, step: null, message });
     }
-    const rerun = `orch task settle ${task.id} --result ${result}`;
+    const rerun = `orch task settle ${task.id} --result ${result}${dryRun ? ' --dry-run' : ''}`;
     const summary = `settled ${task.id} result=${result}; ${pendingText.length ? `cleanup pending:\n${pendingText.join('\n')}\nrerun: ${rerun}` : 'cleanup done'}`;
     const merged = receipts.map(({ url, sha, head, target }) => ({ pr: url, merge_sha: sha, head, target, in_target: true }));
     emit(flags.json, { task: task.id, result, dry_run: dryRun, merged, closed,
@@ -715,4 +715,22 @@ export const settle = buildCommand({
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
   docs: { brief: 'Record a task result and clean up its resources.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
+});
+
+const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;
+
+export const reapCommand = buildCommand({
+  func: reap,
+  parameters: {
+    positional: taskPositionals,
+    flags: {
+      keepAgent: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the worker and worktree; incompatible with --full.' },
+      full: stringFlag('Reap the checkout and the given branch.', 'branch'),
+      keepRemote: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the remote branch; requires --full and excludes --ported.' },
+      ported: stringFlag('Verify changes were ported to this checkout before cleanup; requires --full.', 'checkout'),
+      dryRun: { kind: 'boolean', default: false, withNegated: false, brief: 'Check and preview cleanup without changing anything.' },
+      json: jsonFlag,
+    },
+  },
+  docs: { brief: 'Clean up resources for a worker task.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
 });

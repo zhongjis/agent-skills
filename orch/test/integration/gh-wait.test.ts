@@ -379,26 +379,26 @@ test('invalid flag combinations are rejected before tools run; task waits resolv
   const report = (id: string, author: string, text: string) => ({ id, author, text, created_at: '2026-01-01T00:00:00Z' });
   f.put(ready);
   for (const [args, message] of [
-    [['--commit', head], 'specify exactly one of --pr or --commit'],
+    [['--commit', head], 'specify exactly one of --pr, --task or --commit'],
     [[...once, '--until', 'ready'], '--until and --interval apply only to watch mode'],
     [[...once, '--interval', '5'], '--until and --interval apply only to watch mode'],
   ] as const) {
     const out = await f.run('orch', [prUrl, ...args]);
     assert.equal(out.status, 2);
-    assert.equal(out.stderr.trim(), message);
+    assert.equal(args.includes('--json') ? JSON.parse(out.stderr).error.message : out.stderr.trim(), message);
   }
   assert.equal(existsSync(f.calls), false);
   const forged = report('1', 'w-outsider', `event=report pr=${url2}`);
   const attributed = [report('2', 'o-t1', 'event=dispatched agent=w-ours'),
     report('3', 'w-ours', `event=report pr=${prUrl} replaces=${url2}`), forged];
   f.put({ ...ready, task, reports: [forged] });
-  const none = await f.run('orch', ['task-1', ...once]);
+  const none = await f.observe(['--task', 'task-1', ...once]);
   assert.equal(none.status, 2);
   assert.match(none.stdout, /has 0 active PRs: none/);
   f.put({ ...ready, task: { ...task, metadata: { prs: [url2] } }, reports: attributed });
-  assert.equal((await f.run('orch', ['task-1', ...once])).status, 0);
+  assert.equal((await f.observe(['--task', 'task-1', ...once])).status, 0);
   f.put({ ...ready, task: { ...task, metadata: { prs: [url2, prUrl] } }, reports: [] });
-  const multiple = await f.run('orch', ['task-1', ...once]);
+  const multiple = await f.observe(['--task', 'task-1', ...once]);
   assert.equal(multiple.status, 2);
   assert.ok(multiple.stdout.includes(url2) && multiple.stdout.includes(prUrl));
 });

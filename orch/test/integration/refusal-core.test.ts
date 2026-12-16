@@ -15,13 +15,13 @@ const epic = bead('test-epic', { issue_type: 'epic', metadata: { session: termin
 const refusals = [
   { code: 'bd_invalid_output', args: ['session', 'watch'], seed: { beads: [{ ...epic, comment_count: 'many' }] } },
   { code: 'invalid_session_epic', args: ['task', 'import', 'https://github.com/acme/demo/issues/42', '--key', 'gh-42'], env: { ORCH_EPIC: '--invalid' } },
-  { code: 'no_host', args: ['agent', 'self', 'info'], env: { HC_TERMINAL_ID: undefined } },
-  { code: 'caller_labels_unverified', args: ['agent', 't-gone', 'interrupt'], seed: { terminalSnapshots: { [terminal]: { labels: [] } } } },
-  { code: 'hc_invalid_snapshot', args: ['agent', 'self', 'info'], seed: { terminalSnapshots: { [terminal]: { state: 'unknown' } } } },
+  { code: 'no_host', args: ['agent', 'info', 'self'], env: { HC_TERMINAL_ID: undefined } },
+  { code: 'caller_labels_unverified', args: ['agent', 'interrupt', 't-gone'], seed: { terminalSnapshots: { [terminal]: { labels: [] } } } },
+  { code: 'hc_invalid_snapshot', args: ['agent', 'info', 'self'], seed: { terminalSnapshots: { [terminal]: { state: 'unknown' } } } },
   { code: 'session_epic_not_owned', args: ['session', 'watch'], seed: { beads: [{ ...epic, metadata: { session: 't-other' } }] }, env: { ORCH_EPIC: epic.id } },
   { code: 'invalid_session_max', args: ['session', 'watch'], seed: { beads: [epic], comments: { [epic.id]: [comment('1', 'event=mode flags=--watch max=NaN')] } } },
-  { code: 'agent_not_found', args: ['agent', 't-gone', 'interrupt'] },
-  { code: 'agent_not_owned', args: ['agent', 'w-other', 'interrupt'], seed: { terminalSnapshots: { 'w-other': { name: 'w-other', state: 'live', labels: { orch: 't-other' } } } } },
+  { code: 'agent_not_found', args: ['agent', 'interrupt', 't-gone'] },
+  { code: 'agent_not_owned', args: ['agent', 'interrupt', 'w-other'], seed: { terminalSnapshots: { 'w-other': { name: 'w-other', state: 'live', labels: { orch: 't-other' } } } } },
 ] as const;
 
 for (const refusal of refusals) {

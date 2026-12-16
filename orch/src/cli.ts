@@ -2,16 +2,13 @@ import { runOrch } from './app.ts';
 import skill from './skill.md' with { type: 'text' };
 
 export function normalizeArgv(args: readonly string[]): readonly string[] {
-  const [noun, second, third, ...tail] = args;
-  const routed = noun === 'agent' && second !== undefined && second !== 'models' && !second.startsWith('-')
-    && third !== undefined && !third.startsWith('-') ? [noun, third, second, ...tail] : args;
-
   const normalized: string[] = [];
-  const entries = routed.entries();
+  const entries = args.entries();
   for (const [index, arg] of entries) {
-    if (arg === '--') return [...normalized, ...routed.slice(index)];
-    const next = routed[index + 1];
-    if ((arg === '--mode' || arg === '--flags') && next?.startsWith('--') && !/[\r\n]/.test(next)) {
+    if (arg === '--') return [...normalized, ...args.slice(index)];
+    const next = args[index + 1];
+    // Only orchestration options may be nested. Leave CLI controls and unknown flags for Stricli.
+    if ((arg === '--mode' || arg === '--flags') && next && /^--(?:watch|auto|track|handoff|max|off)(?:[ =]|$)/.test(next) && !/[\r\n]/.test(next)) {
       normalized.push(`${arg}=${next}`);
       entries.next();
     } else normalized.push(arg);

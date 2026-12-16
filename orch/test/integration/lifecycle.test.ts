@@ -184,10 +184,10 @@ test('non-success settlement closes its open review without releasing the worker
   assert.ok(!existsSync(worktree) && existsSync(f.wt)); assert.equal(f.status(),'in_progress');
 });
 
-test('settle on a review bead names orch reviewer close', async () => {
+test('settle on a review bead names orch agent close', async () => {
   const f = await setupSettlement(agentHarness(testContext()));
   const review = f.bd(['create', 'Review', '--silent', '--metadata', JSON.stringify({ session: caller, review_agent: 'r-review', review_head: f.tip, repo: f.repo, worktree: f.repo })]);
-  assert.match((await f.run(['task', 'settle', review, '--result', 'succeeded'], {}, 1)).stderr, new RegExp(`^error=settle_review_bead .* next="orch reviewer close ${review}"`));
+  assert.match((await f.run(['task', 'settle', review, '--result', 'succeeded'], {}, 1)).stderr, new RegExp(`^error=settle_review_bead .* next="orch agent close r-review"`));
 });
 
 test('settle dry-run plans closing a review without changing the bead, checkout, or terminal', async () => {
@@ -229,6 +229,7 @@ test('settle dry-run checks review checkout ownership without closing the review
   f.bd(['update', review, '--claim', '--actor', 'r-review']);
   const before = f.bd(['show', review, '--json']);
   const { stdout } = await f.run(['task', 'settle', f.bead, '--result', 'blocked', '--dry-run', '--json']);
+  assert.equal(JSON.parse(stdout).next, `orch task settle ${f.bead} --result blocked --dry-run`);
   assert.deepEqual(JSON.parse(stdout).cleanup.pending, [{
     guard: 'shared_checkout', branch: null, step: review,
     message: `${f.wt} is on a branch, not a detached review checkout`,
