@@ -5,6 +5,7 @@ import { routes as consultRoutes } from './consult.ts';
 import { CommandError, envelope, formatEnvelope } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
 import { wait } from './pr-wait.ts';
+import { routes as releaseRoutes } from './release.ts';
 import { routes as reviewerRoutes } from './reviewer.ts';
 import { routes as sessionRoutes } from './session.ts';
 import { routes as workerRoutes } from './worker.ts';
@@ -21,6 +22,7 @@ const root = buildRouteMap({
     worker: workerRoutes,
     reviewer: reviewerRoutes,
     consult: consultRoutes,
+    release: releaseRoutes,
     agent: agentRoutes,
     pr: buildRouteMap({ docs: { brief: 'Inspect GitHub pull requests.' }, routes: { wait } }),
   },

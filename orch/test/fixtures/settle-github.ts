@@ -101,8 +101,10 @@ function hasRef(gitDir: string, branch: string): boolean {
   return existsSync(packed) && readFileSync(packed, 'utf8').includes(` refs/heads/${branch}\n`);
 }
 
-export async function setupSettlement<F extends ReturnType<typeof agentFixture> | ReturnType<typeof agentHarness>>(f: F, { pr = true } = {}) {
+/** `release` is the task definition's `release:` line value; pass `false` for a task that declares no release contract. */
+export async function setupSettlement<F extends ReturnType<typeof agentFixture> | ReturnType<typeof agentHarness>>(f: F, { pr = true, release = 'none' as string | false } = {}) {
   const name = 'w-topic', bead = f.create(name);
+  if (release !== false) f.bd(['update', bead, '--description', `release: ${release}`]);
   let tip: string;
   let host: ReturnType<typeof github>;
   if (seededSettlement) {
@@ -147,7 +149,7 @@ export async function setupSettlement<F extends ReturnType<typeof agentFixture> 
   const squash = () => {
     f.git(f.repo, 'merge', '-q', '--squash', 'feature'); f.git(f.repo, 'commit', '-qm', 'feature (#7)');
     const sha = f.git(f.repo, 'rev-parse', 'HEAD'); f.git(f.repo, 'push', '-q', 'origin', 'main');
-    Object.assign(prState, { state: 'MERGED', mergeCommit:{oid:sha} }); host.save();
+    Object.assign(prState, { state: 'MERGED', mergeCommit:{oid:sha}, mergedAt: new Date().toISOString() }); host.save();
     return sha;
   };
   const status = () => (JSON.parse(f.bd(['show', bead, '--json'])) as { status: string }[])[0]?.status;

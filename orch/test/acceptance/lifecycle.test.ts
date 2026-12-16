@@ -14,7 +14,7 @@ test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR 
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   await f.run(['session', 'init', 'delivery', '--mode', '--auto']);
   const bead = f.bd(['create', 'Fix fixture', '--silent', '--type', 'bug', '--parent', f.epic,
-    '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--metadata', '{"key":"demo-9"}']);
+    '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--description', 'release: none', '--metadata', '{"key":"demo-9"}']);
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull' && args[2] === 'DEMO-9') console.log('{"stats":{"skipped":0}}');
 else process.stdout.write(bd(...args));`);
   assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), bead);

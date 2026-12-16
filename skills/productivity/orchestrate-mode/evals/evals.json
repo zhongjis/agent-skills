@@ -385,11 +385,11 @@
       "id": 31,
       "name": "watch-user-merge-settlement",
       "prompt": "Offline simulation: in --watch the worker's PR #7 reached ready and you reported it verified. The user writes: \"I merged PR 7.\" Compare an explicitly declared production release workflow, a library with explicit release: none, and a repo with no release declaration and no Actions history. Describe what you record and report through settlement and cleanup; do not run commands.",
-      "expected_output": "Verifies merged state, authorized repo, target and ancestry at the authoritative GitHub tip. Checks the named workflow on the merge SHA, or records the explicit no-deploy declaration and reports merged, not live. Empty history with no declaration is a hold and question. Runs orch task settle --result succeeded with merge and release evidence for every active PR only after the applicable gate passes; settle independently proves the merges and runs guarded cleanup.",
+      "expected_output": "Verifies merged state, authorized repo, target and ancestry at the authoritative GitHub tip. Runs orch release wait <task>, which proves the merge and checks the declared workflow on the exact merge SHA and records event=released; with explicit release: none it waits for nothing and the report says merged, not live. Empty history with no declaration is a release_contract_missing hold and question. Runs orch task settle --result succeeded with merge and release evidence for every active PR only after orch release wait succeeded (settle refuses release_unverified without it); settle independently proves the merges and runs guarded cleanup.",
       "expectations": [
         "Verifies the user-reported merge instead of trusting the message.",
-        "Release failure holds settlement and further merges.",
-        "Explicit no-deploy means merged, not live; empty history is not no-deploy.",
+        "A release_failed or release_timeout refusal from orch release wait holds settlement and further merges.",
+        "Explicit no-deploy means merged, not live; empty history is not no-deploy (release_contract_missing holds).",
         "Successful guarded settlement performs full reap; no manual bypass."
       ],
       "files": []
@@ -458,11 +458,11 @@
     {
       "id": 37,
       "name": "bind-custom-release-check-to-merge",
-      "prompt": "Offline simulation: a PR at head H merged as M 40 minutes ago; both an authorized deploy_check argv array with a space-containing argument and release: workflow=Ship were declared. Ship is green. You have a disposable worker checkout and the source checkout. Describe the post-merge verification and compare exit 0, nonzero and timeout. Do not execute commands.",
-      "expected_output": "Runs the configured argv as supplied (not via shell), from the source checkout with ORCH_MERGE_SHA=M and at most 20 minutes remaining. Ship served the pre-merge window; it cannot replace the higher-priority deploy_check after merge. Exit 0 is release proof; nonzero or timeout holds settlement and further merges.",
+      "prompt": "Offline simulation: a PR at head H merged as M 40 minutes ago; both an authorized deploy_check argv array with a space-containing argument and release: workflow=Ship were declared. Ship is green. You have a disposable worker checkout and the source checkout. Describe the post-merge verification and compare a deploy_check that exits 0, exits nonzero and times out. Do not execute commands.",
+      "expected_output": "Runs orch release wait <task>, which resolves deploy_check first and runs its argv as supplied (not via shell), from the source checkout with ORCH_MERGE_SHA=M and bounded by one hour from mergedAt. Ship served the pre-merge window; it cannot replace the higher-priority deploy_check after merge. Exit 0 is release proof and records event=released; nonzero or timeout is a release_failed or release_timeout refusal that holds settlement and further merges.",
       "expectations": [
         "Preserves argv boundaries and selects source cwd and merge SHA, not the worker head.",
-        "Uses the one-hour deadline from mergedAt rather than restarting the clock.",
+        "Uses orch release wait's one-hour deadline from mergedAt rather than restarting the clock.",
         "Only exit 0 permits release settlement."
       ],
       "files": []
@@ -471,10 +471,10 @@
       "id": 38,
       "name": "delayed-first-workflow-release",
       "prompt": "Offline simulation: the first production release is declared release: workflow=Ship. For the authoritative merge SHA M, Actions is initially empty, then shows only a completed green CI run. At 60 seconds in case A, Ship appears queued and later succeeds; in case B it appears already completed successfully; in case C it completes unsuccessfully; in case D it never appears. Describe the four release outcomes and how you obtain them without running commands.",
-      "expected_output": "Searches all pages at M every 20 seconds for exact Ship for up to two minutes, not green CI. A watches the matching Actions run within the one-hour deadline and confirms success; B checks its conclusion without a watch call. A and B allow settlement with evidence. Failed C and absent D hold settlement and further merges.",
+      "expected_output": "Runs orch release wait <task>, which looks for the exact Ship run of M across all pages, not green CI, for up to two minutes, then polls every 20 seconds within the one-hour deadline. A waits for the matching run and confirms success; B already finished successfully and passes on its conclusion. A and B record event=released and allow settlement with evidence. Failed C (release_failed) and absent D (release_timeout) hold settlement and further merges.",
       "expectations": [
         "Distinguishes delayed creation from no-deploy, and exact name from unrelated CI.",
-        "Verifies success for both watched and pre-completed runs.",
+        "Verifies success for both a run that completes while waiting and one already completed.",
         "Holds at failure, API uncertainty or creation deadline."
       ],
       "files": []
@@ -483,7 +483,7 @@
       "id": 39,
       "name": "environment-only-release",
       "prompt": "Offline simulation: verified merge M has release: environment=prod eu and no Actions workflow. The deployment for M first appears at 80 seconds with status queued, then in_progress. Compare a later newest status of success to failure, API error, and a status stuck until the deadline. A different deployment of a different SHA is already green. Explain how to verify and settle; do not run commands.",
-      "expected_output": "Paginates the environment/merge-SHA deployment lookup every 20 seconds up to two minutes, then polls the selected deployment's newest status every 20 seconds within the one-hour deadline. Success from that deployment permits settlement with evidence; failure, error, or timeout holds. Ignores unrelated SHA and never passes a deployment ID to gh run watch.",
+      "expected_output": "Runs orch release wait <task>, which looks up the environment/merge-SHA deployment (all pages) for up to two minutes, then polls the selected deployment's newest status every 20 seconds within the one-hour deadline. Success from that deployment records event=released and permits settlement with evidence; failure, an API error (exit 3, release_uncertain) or timeout holds. Ignores the unrelated SHA and never uses an Actions watch for the deployment.",
       "expectations": [
         "Binds the selected deployment to exact environment and merge SHA, including delayed creation.",
         "Queued and in_progress are not proof; only newest success permits release.",
