@@ -2,10 +2,10 @@ import { buildCommand, buildRouteMap } from '@stricli/core';
 import timers from 'node:timers/promises';
 import { addComment } from './bd.ts';
 import { encode, refuse } from './activity.ts';
-import { CommandError, gh, run } from './exec.ts';
+import { CommandError, gh, run, uncertain } from './exec.ts';
 import { object } from './bd.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
-import { describe, deploymentState, deployments, pages, releasedEvent, resolveContract, workflowRuns } from './release-contract.ts';
+import { describe, deploymentState, deployments, proofContract, releasedEvent, resolveContract, workflowRuns } from './release-contract.ts';
 import type { Contract } from './release-contract.ts';
 import { locked, verifyPr } from './settle.ts';
 import type { History } from './events.ts';
@@ -29,17 +29,22 @@ function fail(code: string, message: string, next?: string): never {
 type Reading = { readonly state: 'absent' | 'pending' } | { readonly state: 'success' | 'failed' | 'approval'; readonly evidence: string };
 
 /** Probe until success; absent beyond the appearance window or pending beyond `deadline` is a timeout. */
-async function settleReading(what: string, task: string, deadline: number, probe: () => Promise<Reading>): Promise<string> {
+async function settleReading(what: string, task: string, deadline: number, probe: (signal: AbortSignal) => Promise<Reading>): Promise<string> {
   const { interval, appear } = pace();
   const started = Date.now();
+  const signal = AbortSignal.timeout(Math.max(0, deadline - started));
+  const timeout = () => fail('release_timeout', `${what} not finished by the deadline (one hour after merge)`);
   for (;;) {
-    const reading = await probe();
+    if (Date.now() >= deadline) return timeout();
+    const reading = await probe(signal).catch(error => {
+      if (signal.aborted) return timeout();
+      throw error;
+    });
     if (reading.state === 'success') return reading.evidence;
     if (reading.state === 'failed') fail('release_failed', `${what} did not succeed: ${reading.evidence}`);
     if (reading.state === 'approval') fail('release_pending_approval', `${what} waits for approval: ${reading.evidence}`, `approve the deployment, then rerun: orch release wait ${task}`);
     const now = Date.now();
     if (reading.state === 'absent' && now - started >= appear) fail('release_timeout', `${what} did not appear within ${appear / 1000}s of the first lookup`);
-    if (now >= deadline) fail('release_timeout', `${what} not finished by the deadline (one hour after merge)`);
     await timers.setTimeout(Math.min(interval, Math.max(0, deadline - now)));
   }
 }
@@ -63,8 +68,8 @@ async function verifyRelease(contract: Exclude<Contract, { kind: 'none' }>, merg
   }
   if (contract.kind === 'workflow') {
     const { name } = contract;
-    return settleReading(`workflow ${name}`, task, deadline, async () => {
-      const [run] = (await workflowRuns(repo, `head_sha=${sha}`, cwd)).filter((entry) => entry.name === name && entry.headSha === sha).toSorted((a, b) => b.id - a.id);
+    return settleReading(`workflow ${name}`, task, deadline, async (signal) => {
+      const [run] = (await workflowRuns(repo, `head_sha=${sha}`, cwd, signal)).filter((entry) => entry.name === name && entry.headSha === sha).toSorted((a, b) => b.id - a.id);
       if (!run) return { state: 'absent' };
       if (run.status === 'completed') return { state: run.conclusion === 'success' ? 'success' : 'failed', evidence: `${run.url} conclusion=${run.conclusion ?? 'none'}` };
       if (run.status === 'waiting') return { state: 'approval', evidence: run.url };
@@ -72,10 +77,10 @@ async function verifyRelease(contract: Exclude<Contract, { kind: 'none' }>, merg
     });
   }
   const { name } = contract;
-  return settleReading(`environment ${name}`, task, deadline, async () => {
-    const [deployment] = (await deployments(repo, `sha=${sha}&environment=${encodeURIComponent(name)}`, cwd)).filter((entry) => entry.environment === name).toSorted((a, b) => b.id - a.id);
+  return settleReading(`environment ${name}`, task, deadline, async (signal) => {
+    const [deployment] = (await deployments(repo, `sha=${sha}&environment=${encodeURIComponent(name)}`, cwd, signal)).filter((entry) => entry.environment === name).toSorted((a, b) => b.id - a.id);
     if (!deployment) return { state: 'absent' };
-    const state = await deploymentState(repo, deployment.id, cwd);
+    const state = await deploymentState(repo, deployment.id, cwd, signal);
     const evidence = `deployment ${deployment.id} state=${state ?? 'none'}`;
     if (state === 'success') return { state: 'success', evidence };
     if (state === 'failure' || state === 'error' || state === 'inactive') return { state: 'failed', evidence };
@@ -89,21 +94,18 @@ async function verifyRelease(contract: Exclude<Contract, { kind: 'none' }>, merg
 async function candidates(repo: string, base: string, cwd: string): Promise<readonly string[]> {
   const found: string[] = [];
   try {
-    const slurped = await pages(`repos/${repo}/actions/runs?branch=${encodeURIComponent(base)}&status=success&per_page=30`, cwd);
-    for (const page of slurped) {
-      const runs = object(page) ? page['workflow_runs'] : undefined;
-      if (Array.isArray(runs)) for (const entry of runs) if (object(entry) && typeof entry['name'] === 'string') found.push(`workflow=${entry['name']}`);
-    }
+    const page: unknown = JSON.parse(await gh(['api', `repos/${repo}/actions/runs?branch=${encodeURIComponent(base)}&status=success&per_page=30`], { cwd }));
+    if (!object(page) || !Array.isArray(page['workflow_runs'])) throw new Error('invalid workflow listing');
+    for (const entry of page['workflow_runs']) if (object(entry) && typeof entry['name'] === 'string') found.push(`workflow=${entry['name']}`);
     const environments = new Set<string>();
     const listing = JSON.parse(await gh(['api', `repos/${repo}/deployments?per_page=30`], { cwd })) as unknown;
-    if (Array.isArray(listing)) {
-      for (const entry of listing) if (object(entry) && entry['ref'] === base && typeof entry['environment'] === 'string' && typeof entry['id'] === 'number' && environments.size < 10 && !environments.has(entry['environment'])) {
-        environments.add(entry['environment']);
-        if (await deploymentState(repo, entry['id'], cwd) === 'success') found.push(`environment=${entry['environment']}`);
-      }
+    if (!Array.isArray(listing)) throw new Error('invalid deployment listing');
+    for (const entry of listing) if (object(entry) && entry['ref'] === base && typeof entry['environment'] === 'string' && typeof entry['id'] === 'number' && environments.size < 10 && !environments.has(entry['environment'])) {
+      environments.add(entry['environment']);
+      if (await deploymentState(repo, entry['id'], cwd) === 'success') found.push(`environment=${entry['environment']}`);
     }
   } catch (error) {
-    if (!(error instanceof Error)) throw error;
+    return uncertain(`release candidates: ${error instanceof Error ? error.message : String(error)}`, { error: 'release_uncertain' });
   }
   return [...new Set(found)].filter((entry) => !/["\n\r]/.test(entry) && entry.length <= 150);
 }
@@ -133,7 +135,7 @@ async function releaseWait(flags: { readonly pr?: string; readonly json: boolean
   const results: Released[] = [];
   for (const merge of merges) {
     const label = describe(contract);
-    const prior = releasedEvent(events, merge.url, merge.sha);
+    const prior = releasedEvent(events, merge.url, merge.sha, contract);
     if (prior || contract.kind === 'none') {
       results.push({ pr: merge.url, merge_sha: merge.sha, contract: label, evidence: prior?.fields.get('evidence') ?? null, recorded: false });
       continue;
@@ -141,9 +143,9 @@ async function releaseWait(flags: { readonly pr?: string; readonly json: boolean
     if (!Number.isFinite(merge.mergedAt)) fail('pr_merge_unverified', `no mergedAt for ${merge.url}`);
     const evidence = await verifyRelease(contract, merge, { task: id, repo: merge.authorized, cwd: repo });
     await locked(id, { dryRun: false, json: flags.json }, async (scope, facts) => {
-      if (releasedEvent(facts.events, merge.url, merge.sha)) return;
+      if (releasedEvent(facts.events, merge.url, merge.sha, contract)) return;
       scope.writing();
-      await addComment(facts.task.id, `o-${scope.owner}`, `event=released pr=${merge.url} merge_sha=${merge.sha} contract=${encode(label)} evidence=${encode(evidence)}`);
+      await addComment(facts.task.id, `o-${scope.owner}`, `event=released pr=${merge.url} merge_sha=${merge.sha} contract=${encode(proofContract(contract))} evidence=${encode(evidence)}`);
     });
     results.push({ pr: merge.url, merge_sha: merge.sha, contract: label, evidence, recorded: true });
   }

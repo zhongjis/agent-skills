@@ -60,7 +60,7 @@ Use a consult for an open question about a committed snapshot. Use `orch reviewe
 
 ## release: prove a merge shipped
 
-- `orch release wait <task> [--pr <url>] [--json]` verifies each active PR’s merge and records `event=released` with PR, merge SHA, contract and evidence. A matching event skips polling. `release: none` needs no event.
+- `orch release wait <task> [--pr <url>] [--json]` verifies each active PR’s merge and records `event=released` with PR, merge SHA, contract and evidence. Matching PR, merge SHA and contract (including `deploy_check` argv) skip polling. `release: none` needs no event.
 - First match wins. Use task metadata `deploy_check` (argv in the source checkout with `ORCH_MERGE_SHA`), then a lowercase `release: none|workflow=<name>|environment=<name>` line in the task definition, then repository `AGENTS.md`, then a recorded decision. Conflicting declarations in one source refuse `release_ambiguous`.
 - For `release_contract_missing`, inspect the candidates and record the choice, e.g. `orch task note <task> decided by=orchestrator "q=release contract" "a=release: workflow=<name>"`. Empty history proves nothing.
 - The newest matching run or deployment for the exact merge SHA has two minutes to appear. Polling runs every 20 seconds until one hour after merge. On `release_pending_approval`, approve and rerun. Inspect failures, timeouts and uncertain reads (exit 3) before retrying.

@@ -100,6 +100,8 @@ test('release wait runs deploy_check argv without a shell in the source checkout
   const [sha, cwd] = readFileSync(trace, 'utf8').split(' ');
   assert.equal(sha, f.sha);
   assert.equal(cwd, realpathSync(f.repo));
+  f.bd(['update', f.bead, '--set-metadata', `deploy_check=${JSON.stringify([script, 'new'])}`]);
+  assert.match((await f.settle(1, ['--dry-run'])).stderr, /^error=release_unverified/);
   assert.match(f.events().find((text) => text.startsWith('event=released')) ?? '', /contract=deploy_check/);
 });
 
@@ -117,7 +119,7 @@ test('release wait refuses a failing or overdue deploy_check', async () => {
 
 test('release wait takes the contract from the task definition before the repo AGENTS.md and a recorded decision', async () => {
   const f = await merged('workflow=Deploy');
-  writeFileSync(join(f.repo, 'AGENTS.md'), '- `release: environment=prod`\n');
+  writeFileSync(join(f.repo, 'AGENTS.md'), '- `release: environment=prod`\nrelease: workflow=Other\n');
   f.seed({ runs: [workflowRun(8, f.sha)] });
   assert.match((await f.wait()).stdout, /contract=workflow=Deploy/);
   const agents = await merged(false);
@@ -154,8 +156,10 @@ test('release wait refuses release_contract_missing with candidates and the deci
   const many = await f.wait(fast, 1);
   assert.match(many.stderr, /^error=release_contract_missing message="[^"]*candidates[^"]*workflow=CI, workflow=Deploy, environment=prod\./);
   assert.match(many.stderr, /next="orch task note \S+ decided by=orchestrator \\"q=release contract\\" \\"a=release: workflow=<name>\|environment=<name>\|none\\""/);
+  f.seed({ broken: ['deployments'] });
+  assert.match((await f.wait(fast, 3)).stderr, /^error=release_uncertain/);
   const lone = await merged(false);
-  lone.seed({ runs: [workflowRun(1, lone.tip)] });
+  lone.seed({ pageSize: 1, runs: [workflowRun(1, lone.tip, { name: 'Older' }), workflowRun(2, lone.tip)] });
   assert.match((await lone.wait(fast, 1)).stderr, /next="orch task note \S+ decided by=orchestrator \\"q=release contract\\" \\"a=release: workflow=Deploy\\""/);
   const none = await merged(false);
   assert.match((await none.wait(fast, 1)).stderr, /^error=release_contract_missing message="[^"]*candidates[^"]*: none\./);
@@ -198,6 +202,17 @@ test('release wait is idempotent once the released event is recorded', async () 
   assert.match(again.released[0]?.evidence ?? '', /runs\/12/);
   assert.equal(f.github().calls?.length, before);
   assert.equal(f.events().filter((text) => text.startsWith('event=released')).length, 1);
+});
+
+test('release proof must match the current contract', async () => {
+  const f = await merged('workflow=Deploy');
+  f.seed({ runs: [workflowRun(12, f.sha)] });
+  await f.wait();
+  f.bd(['update', f.bead, '--description', 'release: environment=prod']);
+  assert.match((await f.settle(1, ['--dry-run'])).stderr, /^error=release_unverified/);
+  f.seed({ deployments: [deployment(1, f.sha)], statuses: { 1: ['success'] } });
+  assert.match((await f.wait()).stdout, /evidence=deployment 1/);
+  await f.settle(0, ['--dry-run']);
 });
 
 test('release wait refuses a PR that is not an active PR of the task', async () => {
