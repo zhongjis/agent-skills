@@ -122,7 +122,7 @@ export function designSkills(design: string): readonly string[] { return [...new
 
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
 export function pointer(bead: BeadId, name: string): string {
-  return `Load the orchestrate-worker skill, run bd prime, read bead ${bead} with bd show ${bead} --json, and work that bead. Read its latest event=re-instructed comment with agent=${name} in bd comments ${bead}, if any. Later instructions arrive as new messages; never poll the bead for them.`;
+  return `Load the orchestrate-worker skill, run orch session context worker, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
 /** A design skill's SKILL.md where the reviewer's checkout or the user's skill folders hold it. */

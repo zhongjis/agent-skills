@@ -357,7 +357,7 @@ test('Pi new restarts with the bead bootstrap when /new exits Pi', async () => {
   const replacement = f.state().find(({ name }) => name === f.name);
   assert.ok(replacement);
   assert.deepEqual(out, { agent: f.name, address: replacement.address, context: 'new', handoff: false });
-  assert.match(replacement.argv.at(-1) ?? '', new RegExp(`bd show ${f.bead} --json, and work that bead.*ulw$`));
+  assert.match(replacement.argv.at(-1) ?? '', new RegExp(`orch session context worker.*expected ${f.bead}.*ulw$`));
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
   assert.equal((await f.run(['agent', f.name, 'new'], { AGENT_CONTEXT: 'pi' })).stdout,
     `${JSON.stringify({ address: f.term.address, context: 'new' })}\n`);

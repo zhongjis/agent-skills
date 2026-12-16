@@ -197,7 +197,7 @@ export function idList(value: unknown, name: string): readonly BeadId[] {
   return [...new Set(value)];
 }
 
-type Dependency = { readonly id: BeadId; readonly type: string; readonly status: string };
+type Dependency = { readonly id: BeadId; readonly type: string; readonly status: string; readonly title: string };
 export type Bead = {
   readonly id: BeadId;
   readonly title: string;
@@ -236,7 +236,7 @@ function decodeDeps(raw: unknown, id: BeadId): readonly Dependency[] {
     const depId = dep['id'] ?? dep['depends_on_id'];
     const type = dep['dependency_type'] ?? dep['type'];
     if (!isBeadId(depId) || typeof type !== 'string') throw new CommandError('invalid dependency identity', 1, '', { error: 'bd_invalid_output' });
-    return { id: depId, type, status: field(dep, 'status') };
+    return { id: depId, type, status: field(dep, 'status'), title: field(dep, 'title') };
   });
 }
 

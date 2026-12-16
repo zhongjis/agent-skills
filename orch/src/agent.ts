@@ -57,7 +57,7 @@ const live = (term: Terminal) => term.state === 'live';
 const ready = (term: Terminal) => live(term) && (term.status === 'idle' || term.status === 'done');
 const blocked = (term: Terminal) => live(term) && (term.status === 'blocked' || term.status === 'error');
 const note = (bead: string, name: string) =>
-  `Read the latest event=re-instructed comment with agent=${name} in bd comments ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
+  `Run orch session context worker and follow the latest event=re-instructed comment with agent=${name} for bead ${bead}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 const savedLabels = (term: Terminal) => Object.entries(term.labels).flatMap(([k, v]) => typeof v === 'string'
   && (!/^(resume(?:\.pid)?|hibernated|hibernate|settled|snoozed|orch\.in|where)$|^herdr\./.test(k) || (k === 'hibernate' && v === 'ok')) ? [[k, v] as const] : []);
 
@@ -196,7 +196,7 @@ async function context(target: string, verb: 'compact' | 'new' | 'handoff', { fi
     const bead = await currentBead(term.name, envOf(term, 'ORCH_BEAD')) ?? refused(`no current bead for ${term.name}`, { error: 'current_bead_missing' });
     await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address} handoff=true`, text);
     if (kind === 'pi') {
-      const request = `Run bd prime and bd show ${bead}. Read bd comments ${bead} and follow the latest event=re-instructed comment with agent=${term.name}.`;
+      const request = `Run orch session context worker and follow the latest event=re-instructed comment with agent=${term.name} for bead ${bead}.`;
       await typeCommand(term.address, `/handoff ${request} ulw`);
       let preloaded: Terminal | undefined;
       for (let n = 0; n < 90 && !preloaded; n++) {
