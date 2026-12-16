@@ -11,13 +11,14 @@ test('task notes validate event names, fields, head, claims and long input befor
   const f = decisionFixture(ctx), id = f.create('Notes');
   const invalidName = await f.run(['task', 'note', id, 'unknown']);
   assert.equal(invalidName.status, 1);
-  assert.match(invalidName.stderr, /^error=invalid_event_name /);
+  assert.match(invalidName.stderr, /^error=invalid_event_name .* next="orch task note \S+ <note\|queued/);
   const invalidField = await f.run(['task', 'note', id, 'note', 'broken']);
   assert.equal(invalidField.status, 1);
-  assert.match(invalidField.stderr, /^error=invalid_event_field /);
+  assert.match(invalidField.stderr, /^error=invalid_event_field .* next="orch task note \S+ note <key>=<value>/);
   for (const fields of [['note', 'event=x'], ['note', 'x=a', 'x=b'], ['blocked', 'reason=needs-user'], ['ready'], ['ready', 'head=no'], ['claims', 'head=abcdef0', 'result=bad'], ['decided', 'by=user', 'q=Q', 'a=A']]) {
     assert.equal((await f.run(['task', 'note', id, ...fields])).status, 1, fields.join(' '));
   }
+  assert.match((await f.run(['task', 'note', id, 'decided', 'by=user', 'q=Q', 'a=A'])).stderr, /^error=invalid_decided_event .* next="orch task note \S+ decided by=orchestrator q=<question> a=<answer>/);
   for (const value of ['line\nbreak', 'x'.repeat(201)]) {
     const out = await f.run(['task', 'note', id, 'note', `phase=${value}`]);
     assert.equal(out.status, 2); assert.match(out.stderr, /phase= must be one line .* --file/);

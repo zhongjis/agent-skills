@@ -605,6 +605,7 @@ async function settleTask(flags: SettleFlags, id: string) {
   const evidence = file ? await readInput(file) : '';
   await locked(id, flags, async (scope, facts) => {
     const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
+    if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch reviewer close ${task.id}` });
     const own = events.filter(e => e.comment.author === actor);
     const projected: ReapEvent[] = [...events];
     const receipts: Awaited<ReturnType<typeof verifyPr>>[] = [];

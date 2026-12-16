@@ -354,7 +354,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       try { await git(['--no-replace-objects', 'merge-base', '--is-ancestor', prev.head, head], { cwd: prev.worktree }); }
       catch (error) {
         if (error instanceof CommandError && error.code === 1) {
-          refused(`not_ancestor: ${prev.head} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the full range`);
+          refused(`not_ancestor: ${prev.head} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the full range`, { error: 'not_ancestor', next: `orch reviewer round ${prev.bead.id} --target ${target} --repin` });
         }
         throw error;
       }

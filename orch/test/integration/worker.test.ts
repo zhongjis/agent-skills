@@ -47,6 +47,11 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
 });
 
+test('worker start names the accepted --name form when the name does not match the task key', async () => {
+  const f = setup(testContext());
+  assert.match((await f.start(['--name', 'w-other'], {}, 1)).stderr, /^error=invalid_dispatch_worker .* next="orch worker start <task> --name w-ship-<slug>/);
+});
+
 test('worker start launches with --model and records the kind and model on the task', async () => {
   const ctx = testContext();
   const f = setup(ctx);
