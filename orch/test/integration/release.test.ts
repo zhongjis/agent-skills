@@ -70,6 +70,20 @@ test('release wait times out when the workflow run never appears or never finish
   assert.match((await running.wait({ ...fast, ORCH_RELEASE_DEADLINE_MS: '30' }, 1)).stderr, /^error=release_timeout message="workflow Deploy not finished by the deadline/);
 });
 
+test('late release wait reads completed evidence once without restarting polling', async () => {
+  const overdue = { ...fast, ORCH_RELEASE_DEADLINE_MS: '0' };
+  const workflow = await merged('workflow=Deploy');
+  workflow.seed({ runs: [workflowRun(7, workflow.sha)] });
+  assert.match((await workflow.wait(overdue)).stdout, /runs\/7/);
+  const env = await merged('environment=prod');
+  env.seed({ deployments: [deployment(1, env.sha)], statuses: { 1: ['success'] } });
+  assert.match((await env.wait(overdue)).stdout, /deployment 1 state=success/);
+  const pending = await merged('workflow=Deploy');
+  pending.seed({ runs: [workflowRun(8, pending.sha, { status: 'queued', conclusion: null })] });
+  assert.match((await pending.wait(overdue, 1)).stderr, /^error=release_timeout/);
+  assert.equal(pending.github().calls?.length, 1);
+});
+
 test('release wait follows the newest deployment status of the exact SHA and environment', async () => {
   const ok = await merged('environment=prod');
   ok.seed({ pageSize: 1, deployments: [deployment(1, ok.tip), deployment(2, ok.sha, 'staging'), deployment(3, ok.sha)],

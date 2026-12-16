@@ -32,10 +32,10 @@ type Reading = { readonly state: 'absent' | 'pending' } | { readonly state: 'suc
 async function settleReading(what: string, task: string, deadline: number, probe: (signal: AbortSignal) => Promise<Reading>): Promise<string> {
   const { interval, appear } = pace();
   const started = Date.now();
-  const signal = AbortSignal.timeout(Math.max(0, deadline - started));
+  // A late first lookup may recover completed evidence without restarting the polling window.
+  const signal = AbortSignal.timeout(started >= deadline ? 20_000 : deadline - started);
   const timeout = () => fail('release_timeout', `${what} not finished by the deadline (one hour after merge)`);
   for (;;) {
-    if (Date.now() >= deadline) return timeout();
     const reading = await probe(signal).catch(error => {
       if (signal.aborted) return timeout();
       throw error;
@@ -45,7 +45,9 @@ async function settleReading(what: string, task: string, deadline: number, probe
     if (reading.state === 'approval') fail('release_pending_approval', `${what} waits for approval: ${reading.evidence}`, `approve the deployment, then rerun: orch release wait ${task}`);
     const now = Date.now();
     if (reading.state === 'absent' && now - started >= appear) fail('release_timeout', `${what} did not appear within ${appear / 1000}s of the first lookup`);
-    await timers.setTimeout(Math.min(interval, Math.max(0, deadline - now)));
+    if (now >= deadline) return timeout();
+    await timers.setTimeout(Math.min(interval, deadline - now));
+    if (Date.now() >= deadline) return timeout();
   }
 }
 
