@@ -8,7 +8,9 @@ The repository ships a Nix dev shell, loaded through [direnv](https://direnv.net
 direnv allow
 ```
 
-The shell provides `bun`, `bd` (beads), `git`, `gh`, `jq`, `python3`, and a dev-mode `orch`. Without direnv, run `nix develop` and export `ORCH_DEV_ROOT` to the checkout root yourself.
+The shell provides `bun`, `git`, `gh`, `jq`, `python3`, and a dev-mode `orch`. Without direnv, run `nix develop` and export `ORCH_DEV_ROOT` to the checkout root yourself.
+
+For Beads commands, put the host's `bd` on `PATH` before entering the shell. Its version must support the shared database schema.
 
 ## `orch` dev mode
 

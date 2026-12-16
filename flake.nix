@@ -68,7 +68,6 @@
               bashInteractive
               orchDev
               bun
-              beads
               git
               gh
               jq
