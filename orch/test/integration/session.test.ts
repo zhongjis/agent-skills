@@ -488,6 +488,13 @@ test('worker context refuses with an error code when no bead resolves or the ski
   const missing = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: 'no-such-bead', HC_TERMINAL_ID: undefined });
   assert.equal(missing.status, 1);
   assert.match(missing.stderr, /^error=/);
+  const bd = f.fakes.get('bd');
+  assert.ok(bd);
+  f.fakes.set('bd', (args, options) => args[0] === 'list' ? { code: 1, stdout: '', stderr: 'offline' } : bd(args, options));
+  const offline = await f.run(['session', 'context', 'worker'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: task.id });
+  assert.equal(offline.status, 1);
+  assert.equal(offline.stdout, '');
+  assert.match(offline.stderr, /^error=worker_context_unavailable /);
 });
 
 test('kernel locks exclude other processes and release after the owner is killed', async () => {

@@ -7,9 +7,9 @@ description: Standing contract for agents dispatched a bead as a w- worker or r-
 
 ## Find your work
 
-Run `orch session context worker`. It prints this skill, then your current bead: the latest `in_progress` bead assigned to `$BEADS_ACTOR`, else `$ORCH_BEAD`. For dispatched `w-` workers and `r-` reviewers this overrides PRIME.md's generic "finding your work" guidance; skip `bd prime`.
+Run `orch session context worker`. It prints this skill, then your current bead: the latest `in_progress` bead assigned to `$BEADS_ACTOR`, or `$ORCH_BEAD` when no assignment exists. Stop if the lookup fails. For dispatched `w-` workers and `r-` reviewers this overrides PRIME.md's generic "finding your work" guidance; skip `bd prime`.
 
-Read the task definition it prints: `description` names what to build; `acceptance` holds acceptance criteria, named checks and the `Broad run:` decision; `design` holds decisions, unchanged behavior, context, exclusions and deliverables; dependencies and linked inputs list prerequisites with their status; metadata names the assigned worktree, branch and base. Then read any open question, decisions and the re-instructions since your latest dispatch, which are binding. Load skills named in `design` using your harness's skill-loading convention; Pi uses literal `$skill:<name>` tokens.
+Read the task definition it prints: `description` names what to build; `acceptance` holds acceptance criteria, named checks and the `Broad run:` decision; `design` holds decisions, unchanged behavior, context, exclusions and deliverables; dependencies and linked inputs list prerequisites with their status; metadata names the assigned worktree, branch and base. Open relevant linked records with `bd show <id>`. Then read any open question, decisions and the re-instructions since your latest dispatch, which are binding. Load skills named in `design` using your harness's skill-loading convention; Pi uses literal `$skill:<name>` tokens.
 
 Use the printed bead ID for every notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the command refuses (`error=<code>`) or required inputs are missing, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database. After a re-instruction or recovery, run it again.
 
