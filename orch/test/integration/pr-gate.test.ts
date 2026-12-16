@@ -126,6 +126,17 @@ test('pr gate reports an enabled auto-merge or merge queue entry as merge in pro
   assert.deepEqual(await f.codes(), ['merge_in_progress']);
 });
 
+test('pr gate matches the latest worker report for the selected PR', async () => {
+  const f = await ready();
+  const other = url.replace(/7$/, '8');
+  const report = (pr: string, head: string) => f.bd(['comments', 'add', f.bead, `event=report kind=pr-opened head=${head} pr=${pr}`, '--actor', 'w-topic']);
+  report(other, 'b'.repeat(40));
+  assert.equal((await f.gate(0, {}, ['--pr', url])).value?.verdict, 'ok');
+  report(url, 'c'.repeat(40));
+  report(other, f.tip);
+  assert.deepEqual((await f.gate(1, {}, ['--pr', url])).value?.holds.map(h => h.code), ['report_head_mismatch']);
+});
+
 test('pr gate holds a missing ready event and a worker report for another head', async () => {
   const f = await ready('none', { record: false });
   assert.deepEqual(await f.codes(), ['ready_missing']);
@@ -180,6 +191,10 @@ test('pr gate reads uncertain when GitHub answers are malformed or the snapshot 
   const rules = await ready();
   rules.seed({ rules: { not: 'a list' } as unknown as unknown[] });
   assert.match((await rules.gate(3)).out.stderr, /"code":"gate_uncertain"/);
+  rules.seed({ rules: [{}] });
+  assert.match((await rules.gate(3)).out.stderr, /gate_uncertain/);
+  rules.seed({ rules: [], protection: { required_approving_review_count: -1 } });
+  assert.match((await rules.gate(3)).out.stderr, /gate_uncertain/);
   const state = await ready();
   state.pr({ state: 'WEIRD' });
   assert.match((await state.gate(3)).out.stderr, /"code":"gate_uncertain".*unexpected PR state/);

@@ -28,7 +28,9 @@ function text(value: unknown, field: string): string {
 /** `gh` JSON output, with any failure or malformed value an uncertain read, never a pass. */
 async function read(args: readonly string[], cwd: string, what: string, absent?: unknown): Promise<unknown> {
   try {
-    return JSON.parse(await gh(args, { cwd }));
+    const result: unknown = JSON.parse(await gh(args, { cwd }));
+    if (result === null) return unread(`${what}: unexpected null response`);
+    return result;
   } catch (error) {
     if (absent !== undefined && error instanceof CommandError && error.message.includes('HTTP 404')) return absent;
     return unread(`${what}: ${error instanceof Error ? error.message : String(error)}`);
@@ -39,9 +41,10 @@ function sameHead(recorded: string | undefined, head: string): boolean {
   return recorded !== undefined && recorded.length >= 7 && head.startsWith(recorded);
 }
 
-function eventsHolds(events: History, workers: ReadonlySet<string>, head: string): readonly Hold[] {
+function eventsHolds(events: History, workers: ReadonlySet<string>, head: string, url: string, single: boolean): readonly Hold[] {
   const holds: Hold[] = [];
-  const report = events.findLast((event) => event.name === 'report' && workers.has(event.comment.author));
+  const report = events.findLast((event) => event.name === 'report' && workers.has(event.comment.author)
+    && (event.fields.has('pr') ? event.fields.get('pr') === url : single));
   const reported = report?.fields.get('head');
   if (!sameHead(reported, head)) holds.push({ code: 'report_head_mismatch', detail: `latest worker report ${reported ? `names head ${reported}` : 'is missing or has no head'}, PR head is ${head}` });
   if (!events.some((event) => orchestrator(event) && event.name === 'ready' && sameHead(event.fields.get('head'), head))) {
@@ -79,22 +82,24 @@ function snapshotHolds(snapshot: Record<string, unknown>): readonly Hold[] {
 function requiredApprovals(rules: readonly unknown[], protection: unknown): number {
   const counts = [0];
   for (const rule of rules) {
-    if (object(rule) && rule['type'] === 'pull_request') {
+    if (!object(rule) || typeof rule['type'] !== 'string') return unread('unexpected branch rule from GitHub');
+    if (rule['type'] === 'pull_request') {
       const count = object(rule['parameters']) ? rule['parameters']['required_approving_review_count'] : undefined;
-      if (typeof count !== 'number') return unread('unexpected pull_request rule from GitHub');
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return unread('unexpected pull_request rule from GitHub');
       counts.push(count);
     }
   }
-  if (object(protection)) {
+  if (protection !== null) {
+    if (!object(protection)) return unread('unexpected branch protection from GitHub');
     const count = protection['required_approving_review_count'];
-    if (count !== undefined && typeof count !== 'number') return unread('unexpected branch protection from GitHub');
-    counts.push(count ?? 0);
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return unread('unexpected branch protection from GitHub');
+    counts.push(count);
   }
   return Math.max(...counts);
 }
 
 async function prGate(flags: { readonly pr?: string; readonly json: boolean }, id: string): Promise<void> {
-  const found: { prepared?: { readonly checkout: string; readonly authorized: string; readonly number: string; readonly url: string; readonly expected: unknown;
+  const found: { prepared?: { readonly checkout: string; readonly authorized: string; readonly number: string; readonly single: boolean; readonly url: string; readonly expected: unknown;
     readonly task: Bead; readonly events: History; readonly workers: ReadonlySet<string>; readonly held: readonly Hold[] } } = {};
   await locked(id, { dryRun: true, json: flags.json }, async (scope, facts) => {
     const { task, events, urls, workers } = facts;
@@ -111,7 +116,7 @@ async function prGate(flags: { readonly pr?: string; readonly json: boolean }, i
       const settled = (await history(dep.id)).findLast((event) => orchestrator(event) && event.name === 'settled');
       if ((await show(dep.id)).status !== 'closed' || settled?.fields.get('result') !== 'succeeded') held.push({ code: 'prerequisite_unsettled', detail: `${dep.id} is not settled succeeded` });
     }
-    found.prepared = { checkout: scope.repo, authorized, number: match[2] ?? '', url, expected: expectedTarget(task, scope.epic), task, events, workers, held };
+    found.prepared = { checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected: expectedTarget(task, scope.epic), task, events, workers, held };
   });
   const { prepared } = found;
   if (!prepared) return refuse('pr gate: no result', 1, { error: 'internal' });
@@ -141,12 +146,13 @@ async function prGate(flags: { readonly pr?: string; readonly json: boolean }, i
   holds.push(...snapshotHolds(snapshot));
   const bot = botHold(snapshot, events, head);
   if (bot) holds.push(bot);
-  holds.push(...eventsHolds(events, workers, head));
+  holds.push(...eventsHolds(events, workers, head, url, prepared.single));
   if (typeof expected === 'string' && base !== expected) holds.push({ code: 'target_mismatch', detail: `PR targets ${base}, task expects ${expected}` });
   if (view['state'] === 'OPEN' && view['isDraft']) holds.push({ code: 'pr_draft', detail: 'the PR is a draft' });
   if (view['mergeable'] !== 'MERGEABLE') holds.push({ code: 'not_mergeable', detail: `mergeable=${String(view['mergeable'])}` });
   const decision = view['reviewDecision'];
-  if (!(decision === null || decision === undefined || decision === '' || decision === 'APPROVED')) holds.push({ code: 'review_decision', detail: `reviewDecision=${String(decision)}` });
+  if (decision !== null && typeof decision !== 'string') return unread('unexpected reviewDecision from GitHub');
+  if (!(decision === null || decision === '' || decision === 'APPROVED')) holds.push({ code: 'review_decision', detail: `reviewDecision=${String(decision)}` });
   const required = requiredApprovals(rules, protection);
   const approvals = view['latestReviews'].filter((review) => object(review) && review['state'] === 'APPROVED').length;
   if (approvals < required) holds.push({ code: 'approvals_missing', detail: `target rules require ${required} approving reviews, found ${approvals}` });
