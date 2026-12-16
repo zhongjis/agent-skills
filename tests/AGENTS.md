@@ -2,7 +2,7 @@
 
 ## Purpose
 
-- Repository verification for the Nix selection API and pack runner.
+- Repository verification for the Nix selection API and pack runner, plus the orchestration skill eval runner.
 
 ## Ownership
 
@@ -11,6 +11,7 @@
 - `exclusion.nix` — asserts root-only global exclusion, stale-name rejection, source preservation, and valid excluded project projections.
 - `check-updates.sh` — exercises root `check-updates.sh` through a synthetic lock root with a fake Skills CLI.
 - `packs.sh` — exercises the root pack runner through synthetic fixtures and every repository manifest with a fake Skills CLI.
+- `skill-evals.py` — runs the `orchestrate-mode`, `orchestrate-worker` and `swarm-mind` `evals/evals.json` suites through headless `claude -p`; baseline in `docs/evals/orchestration-baseline.md`.
 
 ## Local Contracts
 
@@ -25,6 +26,8 @@
   - `nix eval --file tests/selector.nix`
   - `bash tests/packs.sh`
   - `bash tests/check-updates.sh`
+
+- Skill evals (manual; calls a model): `python3 tests/skill-evals.py --out <dir>`, optional `--suite`, `--model`, `--jobs`, `--rerun <prev dir>`. It copies the three skills without `evals/` plus `orch/src/skill.md` as `orch-skill.md` into a temp cwd, runs the executor with `--tools Read,Glob,Grep --strict-mcp-config --setting-sources ""` and a tool-less grader (retry once on bad JSON), and writes per-eval JSON and `summary.txt`. Only `apiKeyHelper` and `ANTHROPIC_*` env are carried over from user settings; timeouts and errors count as failed expectations.
 
 ## Child DOX Index
 
