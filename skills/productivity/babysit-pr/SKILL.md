@@ -46,16 +46,17 @@ of this skill's directory. Set `until` to `green` or `any-change` to override
 `ready`. Probe the `--until` flag, not the exit status of help.
 
 ```bash pr-watch
-if orch pr wait --help 2>/dev/null | grep -q -- '--until'; then
-  orch pr wait "$pr_url" --until "${until:-ready}"
+if orch gh wait --help 2>/dev/null | grep -q -- '--until'; then
+  orch gh wait --pr "$pr_url" --until "${until:-ready}"
 else
   "$babysit_pr_dir/scripts/pr-wait" "$pr_url" --until "${until:-ready}"
 fi
 ```
 
-It prints one line per real event. It exits 0 when the `--until` condition is
-met or the PR merges, 1 when it needs you (a required check failed, conflicts,
-unresolved threads, PR closed), and 2 on bad input.
+The text watcher reports PR events. The Python fallback ends on merge.
+`orch gh wait` switches to Actions for the merge commit. Inspect the phase
+and exit status before acting. A post-merge failure needs investigation
+under project instructions, never a repair push to a merged PR.
 
 - `ready` (default): required checks green, every review bot that has appeared
   on the PR (Codex, CodeRabbit) reviewed the head, and no unresolved threads.

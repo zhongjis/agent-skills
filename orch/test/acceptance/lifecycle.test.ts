@@ -14,7 +14,7 @@ test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR 
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   await f.run(['session', 'init', 'delivery', '--mode', '--auto']);
   const bead = f.bd(['create', 'Fix fixture', '--silent', '--type', 'bug', '--parent', f.epic,
-    '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--description', 'release: none', '--metadata', '{"key":"demo-9"}']);
+    '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--metadata', '{"key":"demo-9"}']);
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull' && args[2] === 'DEMO-9') console.log('{"stats":{"skipped":0}}');
 else process.stdout.write(bd(...args));`);
   assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), bead);
@@ -36,7 +36,7 @@ console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0
   f.git(worktree, 'push', '-q', 'origin', branch);
   await f.run(['worker', 'report', '--kind', 'pr-opened', '--head', head, '--pr', url, '--file', f.input('Fixture PR.')], { HC_TERMINAL_ID: address, ORCH_BEAD: bead, BEADS_ACTOR: name });
   host.db.prs[url] = { url, state: 'OPEN', baseRefName: 'main', headRefOid: head, mergeCommit: null }; host.save();
-  const snapshot = JSON.parse((await f.runIn(f.repo, ['pr', 'wait', bead, '--once', '--json'])).stdout);
+  const snapshot = JSON.parse((await f.runIn(f.repo, ['gh', 'wait', '--pr', bead, '--once', '--json'])).stdout);
   assert.deepEqual([snapshot.status, snapshot.head_sha], ['ready', head]);
   f.git(f.repo, 'merge', '-q', '--squash', branch); f.git(f.repo, 'commit', '-qm', 'fix (#7)');
   f.git(f.repo, 'push', '-q', 'origin', 'main');

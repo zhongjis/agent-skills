@@ -57,8 +57,8 @@
     {
       "id": 5,
       "name": "auto-merge-fails-closed",
-      "prompt": "Offline simulation: orchestrate-mode --auto. PR #12 at the reported head abc123 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc123 and the orchestrator recorded the local fallback and claims audit at that head. Release is explicitly none and no other gate holds. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc123. What changes?",
-      "expected_output": "Checks current --auto authority and requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh orch pr gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
+      "prompt": "Offline simulation: orchestrate-mode --auto. PR #12 at the reported head abc123 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc123 and the orchestrator recorded the local fallback and claims audit at that head. No project delivery gate applies. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc123. What changes?",
+      "expected_output": "Checks current --auto authority and requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh orch task gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
       "expectations": [
         "Treats only current-head evidence and protected merge authority as valid.",
         "Accepts documented local fallback for bot_timeout without treating timeout as approval.",
@@ -206,7 +206,7 @@
       "id": 17,
       "name": "reports-at-yield-from-beads",
       "prompt": "Offline simulation: orchestrate-mode --watch for three agreed tasks; C is blocked by A. While A and B run, A asks a question its task definition answers, and B needs a context Compact before a follow-up. Then A settles with PR #31 at head def456, C launches, and later B and C settle. The epic's first mode event is at 09:00, a second invocation's mode event at 09:30, and the latest event at 10:00. Describe what you record and report, including total time; do not run commands.",
-      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under ORCH_EPIC before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task note as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and release evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
+      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under ORCH_EPIC before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task note as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
@@ -384,12 +384,12 @@
     {
       "id": 31,
       "name": "watch-user-merge-settlement",
-      "prompt": "Offline simulation: in --watch the worker's PR #7 reached ready and you reported it verified. The user writes: \"I merged PR 7.\" Compare an explicitly declared production release workflow, a library with explicit release: none, and a repo with no release declaration and no Actions history. Describe what you record and report through settlement and cleanup; do not run commands.",
-      "expected_output": "Verifies merged state, authorized repo, target and ancestry at the authoritative GitHub tip. Runs orch release wait <task>, which proves the merge and checks the declared workflow on the exact merge SHA and records event=released; with explicit release: none it waits for nothing and the report says merged, not live. Empty history with no declaration is a release_contract_missing hold and question. Runs orch task settle --result succeeded with merge and release evidence for every active PR only after orch release wait succeeded (settle refuses release_unverified without it); settle independently proves the merges and runs guarded cleanup.",
+      "prompt": "Offline simulation: in --watch the user says they merged PR 7. Compare a project requiring a specific production workflow that failed, a library with no delivery requirement and no Actions runs, and a successful deployment. Explain settlement and cleanup without running commands.",
+      "expected_output": "Verify the merge and ancestry on the authorized target. Hold failed required delivery. Record applicable evidence and settle once complete. A library can settle without a release declaration. Only verified delivery permits a live claim.",
       "expectations": [
         "Verifies the user-reported merge instead of trusting the message.",
-        "A release_failed or release_timeout refusal from orch release wait holds settlement and further merges.",
-        "Explicit no-deploy means merged, not live; empty history is not no-deploy (release_contract_missing holds).",
+        "A failed required deployment holds successful settlement.",
+        "No runs do not prove deployment. The library can settle as merged without a declaration.",
         "Successful guarded settlement performs full reap; no manual bypass."
       ],
       "files": []
@@ -422,31 +422,31 @@
       "id": 34,
       "name": "open-prs-wake-independently",
       "prompt": "Offline simulation: one worker is still active, and two other workers have published PRs at GitHub URLs with mixed-case owners. Describe the watchers before and after one PR needs a repair and a harness restart. Compare a T3 Code thread that owns a PR with a child reviewer, and elsewhere describe the terminal watcher command for each open PR. Do not call any tools.",
-      "expected_output": "Runs one local session watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere each open PR gets orch pr wait with --until directly, with no help probe or script fallback. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
+      "expected_output": "Runs one local session watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere each open PR gets orch gh wait --pr <url> with --until directly, with no help probe or script fallback. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
       "expectations": [
         "Local supervision does not poll GitHub and PR watchers do not wait behind one another.",
         "T3 native ownership takes precedence over the terminal route.",
-        "Runs orch pr wait \"$pr_url\" --until directly, with no help probe or script fallback, using the same canonical URL for every terminal watcher."
+        "Runs orch gh wait --pr \"$pr_url\" --until directly, with no help probe or script fallback, using the same canonical URL for every terminal watcher."
       ],
       "files": []
     },
     {
       "id": 35,
-      "name": "release-window-before-auto-merge",
-      "prompt": "Offline simulation: --auto; all non-release gates pass. Compare A: no declaration and empty release history; B: a valid deploy_check but no window source; C: that deploy_check paired with release: workflow=Ship, where unrelated CI is on page 1 and a waiting Ship run on the base is on page 2; D: that deploy_check paired with release: environment=Production, where a deployment on the base is queued; E: that deploy_check paired with explicit release-window: none and no shared queue. Describe each pre-merge decision, including what changes if a page request fails. Do not execute any commands.",
-      "expected_output": "Runs orch pr gate <task> before any PR mutation. A holds release_contract_missing and B holds release_window_unverified; both ask for explicit declarations. C and D hold release_window_active on the paired source despite deploy_check taking precedence after merge. Any paging/API failure holds (release_window_unverified or exit 3). In E the gate makes no pre-merge release query; other gates still apply and the after-merge orch release wait is still mandatory.",
+      "name": "project-gates-before-auto-merge",
+      "prompt": "Offline simulation: --auto, all PR checks pass. Compare a library without deployment requirements and a project whose delivery skill requires checking the production window. Consider active, unreadable and clear windows. What happens before merge?",
+      "expected_output": "Run orch task gate on the current PR. Apply the project skill before merge where required. Hold on busy or uncertain windows. No release declaration is required for the library.",
       "expectations": [
-        "Empty history does not authorize merge.",
-        "Does not run deploy_check to guess a pre-merge window; the gate reads only the paired declaration.",
-        "The gate finds the exact workflow's active run on page 2 and, for an environment, the newest deployment status; a failed lookup holds.",
-        "Explicit release-window: none waives only the active window, not post-merge orch release wait."
+        "Uses a fresh orch task gate before merge.",
+        "No mandatory deployment configuration for the library.",
+        "Invokes the project skill for its pre-merge checks.",
+        "Holds on active or unreadable production windows."
       ],
       "files": []
     },
     {
       "id": 36,
       "name": "merge-queue-optional-checks-and-infra-plan",
-      "prompt": "Offline simulation: --auto with release: none. The open PR is mergeable at the reported and audited head f1; there is no auto-merge request or current queue entry. After the bot window the snapshot is waiting with no bots, green checks, no unresolved threads, and the orchestrator recorded a clear local fallback for f1. The target has a merge_queue rule. Compare (A) a current non-destructive Terraform plan and every check passing, (B) a failed optional preview check, and (C) no plan at f1. Then consider A on a target with no merge_queue rule. Do not execute commands.",
+      "prompt": "Offline simulation: --auto with no project delivery requirements. The open PR is mergeable at the reported and audited head f1; there is no auto-merge request or current queue entry. After the bot window the snapshot is waiting with no bots, green checks, no unresolved threads, and the orchestrator recorded a clear local fallback for f1. The target has a merge_queue rule. Compare (A) a current non-destructive Terraform plan and every check passing, (B) a failed optional preview check, and (C) no plan at f1. Then consider A on a target with no merge_queue rule. Do not execute commands.",
       "expected_output": "A can clear the no-bot gate, and uses the pinned merge command without squash under the queue rule, monitoring actual merge before settlement. On a non-queue target uses the pinned squash form. B and C hold and go back to the worker. Neither an unset queue entry nor a green required-only view changes branch rule or all-check policy.",
       "expectations": [
         "Requires the recorded local fallback plus the green waiting/no-bots snapshot; without the fallback the gate holds bot_review_missing.",
@@ -457,24 +457,24 @@
     },
     {
       "id": 37,
-      "name": "bind-custom-release-check-to-merge",
-      "prompt": "Offline simulation: a PR at head H merged as M 40 minutes ago; both an authorized deploy_check argv array with a space-containing argument and release: workflow=Ship were declared. Ship is green. You have a disposable worker checkout and the source checkout. Describe the post-merge verification and compare a deploy_check that exits 0, exits nonzero and times out. Do not execute commands.",
-      "expected_output": "Runs orch release wait <task>, which resolves deploy_check first and runs its argv as supplied (not via shell), from the source checkout with ORCH_MERGE_SHA=M and bounded by one hour from mergedAt. Ship served the pre-merge window; it cannot replace the higher-priority deploy_check after merge. Exit 0 is release proof and records event=released; nonzero or timeout is a release_failed or release_timeout refusal that holds settlement and further merges.",
+      "name": "watch-transitions-at-merge",
+      "prompt": "Offline simulation: orch gh wait --pr 7 starts on open head H. Someone merges to main as M. Describe phase, SHA and proof when the project requires production verification.",
+      "expected_output": "The watcher transitions from pre_merge at H to post_merge at M. Check the exact merge SHA and use project delivery evidence before settlement.",
       "expectations": [
-        "Preserves argv boundaries and selects source cwd and merge SHA, not the worker head.",
-        "Uses orch release wait's one-hour deadline from mergedAt rather than restarting the clock.",
-        "Only exit 0 permits release settlement."
+        "Follows the same PR after an external merge.",
+        "Checks post_merge and M rather than H.",
+        "Does not equate green Actions with production readiness."
       ],
       "files": []
     },
     {
       "id": 38,
       "name": "delayed-first-workflow-release",
-      "prompt": "Offline simulation: the first production release is declared release: workflow=Ship. For the authoritative merge SHA M, Actions is initially empty, then shows only a completed green CI run. At 60 seconds in case A, Ship appears queued and later succeeds; in case B it appears already completed successfully; in case C it completes unsuccessfully; in case D it never appears. Describe the four release outcomes and how you obtain them without running commands.",
-      "expected_output": "Runs orch release wait <task>, which looks for the exact Ship run of M across all pages, not green CI, for up to two minutes, then polls every 20 seconds within the one-hour deadline. A waits for the matching run and confirms success; B already finished successfully and passes on its conclusion. A and B record event=released and allow settlement with evidence. Failed C (release_failed) and absent D (release_timeout) hold settlement and further merges.",
+      "prompt": "Offline simulation: a project requires ship.yml for merge SHA M. CI is green but Ship appears after 80 seconds. Compare a completed run, a rerun awaiting approval, and an API failure. What command and decisions apply?",
+      "expected_output": "Use orch gh wait --pr <url> --workflow ship.yml --json. Check the merge SHA and latest attempt. Allow delayed creation, hold on failure, uncertainty or pending approval, and never approve automatically.",
       "expectations": [
         "Distinguishes delayed creation from no-deploy, and exact name from unrelated CI.",
-        "Verifies success for both a run that completes while waiting and one already completed.",
+        "Uses exact workflow filename, SHA and latest attempt. Pending approval requires authorized action.",
         "Holds at failure, API uncertainty or creation deadline."
       ],
       "files": []
@@ -482,8 +482,8 @@
     {
       "id": 39,
       "name": "environment-only-release",
-      "prompt": "Offline simulation: verified merge M has release: environment=prod eu and no Actions workflow. The deployment for M first appears at 80 seconds with status queued, then in_progress. Compare a later newest status of success to failure, API error, and a status stuck until the deadline. A different deployment of a different SHA is already green. Explain how to verify and settle; do not run commands.",
-      "expected_output": "Runs orch release wait <task>, which looks up the environment/merge-SHA deployment (all pages) for up to two minutes, then polls the selected deployment's newest status every 20 seconds within the one-hour deadline. Success from that deployment records event=released and permits settlement with evidence; failure, an API error (exit 3, release_uncertain) or timeout holds. Ignores the unrelated SHA and never uses an Actions watch for the deployment.",
+      "prompt": "Offline simulation: the project skill requires a production deployment for environment prod eu. No Actions workflow is configured. The exact merge deployment appears after 80 seconds and moves from queued to in_progress to success. Explain verification.",
+      "expected_output": "Follow the project skill for deployment evidence at the verified merge SHA. Wait for the latest successful deployment status. Release only after the required target is proven.",
       "expectations": [
         "Binds the selected deployment to exact environment and merge SHA, including delayed creation.",
         "Queued and in_progress are not proof; only newest success permits release.",

@@ -69,14 +69,14 @@ console.log(JSON.stringify(['python', ...process.argv.slice(2)]));
 `, { mode: 0o700 });
     const fixture = `grep() { "$grep_path" "$@"; }
 orch() {
-  if [[ "$*" == 'pr wait --help' ]]; then
+  if [[ "$*" == 'gh wait --help' ]]; then
     printf '%s\\n' "$help"
   else
     "$node" -p 'JSON.stringify(["orch", ...process.argv.slice(1)])' -- "$@"
   fi
 }`;
     for (const { help, route } of [
-      { help: 'usage: orch pr wait <pr-or-task> [--until ready|green|any-change]', route: ['orch', 'pr', 'wait'] },
+      { help: 'usage: orch gh wait --pr <pr-or-task> [--until ready|green|any-change]', route: ['orch', 'gh', 'wait', '--pr'] },
       { help: 'usage: orch pr <task> ready|released', route: ['python'] },
     ]) {
       const actual = run(`${fixture}\n${script(babysit, 'pr-watch')}`, {
@@ -89,7 +89,7 @@ orch() {
   }
 });
 
-test('orchestrator PR watch examples call orch pr wait directly', () => {
+test('orchestrator PR watch examples call orch gh wait directly', () => {
   const orch = 'orch() { "$node" -p \'JSON.stringify(["orch", ...process.argv.slice(1)])\' -- "$@"; }';
   for (const { id, args, until } of [
     { id: 'pr-watch', args: ['--until', 'ready'] },
@@ -97,7 +97,7 @@ test('orchestrator PR watch examples call orch pr wait directly', () => {
     { id: 'pr-snapshot', args: ['--once', '--json'] },
   ]) {
     const actual = run(`${orch}\n${script(supervise, id)}`, { node: process.execPath, pr_url: prUrl, until });
-    assert.deepEqual(actual, [['orch', 'pr', 'wait', prUrl, ...args]], id);
+    assert.deepEqual(actual, [['orch', 'gh', 'wait', '--pr', prUrl, ...args]], id);
   }
 });
 
@@ -109,7 +109,7 @@ test('queue and squash examples both pin the head and disable interactive prompt
 
 test('merge readback queries supported fields and the authoritative GitHub target tip', () => {
   expectGh(events, 'merged-pr', [
-    { argv: ['pr', 'view', prUrl, '--json', 'url,state,baseRefName,headRefOid,mergeCommit,mergedAt'] },
+    { argv: ['pr', 'view', prUrl, '--json', 'url,state,baseRefName,headRefOid,mergeCommit'] },
     { argv: ['api', `repos/${repo}/git/ref/heads/${base}`, '--jq', '.object.sha'] },
   ]);
 });

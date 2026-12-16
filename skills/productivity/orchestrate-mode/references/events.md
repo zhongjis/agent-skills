@@ -16,32 +16,24 @@ Use `orch task settle <task> --result succeeded|failed|blocked|uncertain --file 
 
 ## Merged work
 
-Applies whoever merged: you under `--auto`, the user under `--watch` or after unsupervised dispatch. For each active PR (excluding replaced PRs), verify its canonical URL, authorized repo, expected target and `MERGED` state; a user's message or queue entry is not proof. In the source checkout obtain the authoritative GitHub tip, fetch that exact tip and the merge SHA if absent without moving local refs, and prove merge ancestry with Git replacement objects disabled. `orch task settle` repeats this merge proof independently and also requires the release proof below.
+Applies whoever merged: you under `--auto`, the user under `--watch` or after unsupervised dispatch. For each active PR (excluding replaced PRs), verify its canonical URL, authorized repo, expected target and `MERGED` state; a user's message or queue entry is not proof. In the source checkout obtain the authoritative GitHub tip, fetch that exact tip and the merge SHA if absent without moving local refs, and prove merge ancestry with Git replacement objects disabled. `orch task settle` repeats this merge proof independently.
 
-In the examples, `repo` is the authorized lowercase `owner/name`, `pr_url` is canonical, and `target_path` is the URL-encoded target branch name (preserve `/` between ref path segments). Read `mergeCommit.oid` as `merge_sha` and use `mergedAt` for the release deadline.
+In the examples, `repo` is the authorized lowercase `owner/name`, `pr_url` is canonical, and `target_path` is the URL-encoded target branch name (preserve `/` between ref path segments). Read `mergeCommit.oid` as `merge_sha`.
 
 ```bash merged-pr
-gh pr view "$pr_url" --json url,state,baseRefName,headRefOid,mergeCommit,mergedAt &&
+gh pr view "$pr_url" --json url,state,baseRefName,headRefOid,mergeCommit &&
   gh api "repos/$repo/git/ref/heads/$target_path" --jq .object.sha
 ```
 
-### Release contract
+### Project delivery and settlement
 
-Resolve the contract from the first applicable explicit source before `--auto` submits a merge, and reuse it after merge; after a user merge where it was not resolved, resolve it before settlement. The order is `task.metadata.deploy_check`, then `release: none|workflow=<name>|environment=<name>` in the task definition or repo `AGENTS.md`, then a recorded orchestrator `decided` event. `deploy_check` is post-merge only; see the [separate pre-merge window requirement](supervise-and-merge.md#merge-gates).
+For every active PR, follow the project's delivery instructions and invoke its release skill when required. Observe Actions with `orch gh wait --pr <url> --json` or reuse the watcher's post-merge result. Require `phase=post_merge` and the verified merge SHA. Use `--workflow <file-or-id>` for a required workflow. Investigate failures. Missing runs, pending approval, timeouts and unreadable results cannot prove delivery. Without deployment requirements, `no_runs` permits settlement as merged after verified ancestry. It never proves deployment.
 
-When no source declares one, choose it from evidence: the one GitHub Deployments environment or workflow whose recent successful runs on the base branch release the changed service. `orch release wait` lists those candidates and the exact `next=` command that records your choice; the active window and the exact-merge-SHA check still apply to it. Record the decision, and list it under Risks. Hold and ask only when the evidence names no candidate or several. Empty histories are never a no-deploy declaration.
-
-### Release verification
-
-After the merge, whoever merged it, run `orch release wait <task>` (mechanics and refusal codes in `orch --skill`). It verifies every active PR against the contract, fails closed on API errors and partial results, and records `event=released` as proof. Stay inside its refusals: `release_failed`, `release_timeout`, `release_pending_approval` and `release_contract_missing` hold release, and exit 3 (`release_uncertain`) is inspected, not retried blindly. Keep this bounded wait independent of local and other PR watchers. Release failure or timeout is a shared blocker: merge nothing more until understood and pause affected dependents.
-
-### Settle after release
-
-Write the merge and release evidence for **every active PR** in `<evidence.md>`: repo/target, merge SHA, selected contract and the `released` evidence (or the explicit `release: none` declaration). Run `orch task settle <task> --result succeeded --file <evidence.md>` only after `orch release wait` succeeded; settle refuses `release_unverified` without it. It records merges, closes the bead as its claimant, reconciles the batch parent, records `settled` and [cleans up](#settlement-and-cleanup). Report live only with successful release evidence, and apply this gate in every mode.
+Hold successful settlement until required checks and project delivery evidence are complete. Record each PR's repo, target, merge SHA and applicable evidence in `<evidence.md>`. Run `orch task settle <task> --result succeeded --file <evidence.md>`. It verifies merge ancestry, closes as claimant, reconciles the batch parent and [cleans up](#settlement-and-cleanup). Claim live only with project-specific proof.
 
 ## Settlement and cleanup
 
-Settlement accounts for the outcome and runs cleanup; stopping a terminal alone leaves browsers and daemons. On merged work verify release for every active PR first.
+Settlement accounts for the outcome and runs cleanup; stopping a terminal alone leaves browsers and daemons.
 
 - **What settle cleans:** it closes the task's open review beads and their reviewers, then runs `orch worker reap <task> --full <branch>` after `--result succeeded` on merge work with a recorded PR (terminal, worktree, local and remote branches, sibling branches of split PRs; a remote branch the host already deleted counts as deleted), or `--keep-agent` for a local task without a PR and for any other result (browsers, dev servers and Compose stop; terminal, worktree and branch stay as evidence, and only a confirmed non-Codex agent gets `hibernate=ok`). Non-success keeps the bead open and its claim intact, so dependents stay blocked.
 - **Cleanup pending:** a guard refusal (unpushed or unmerged commits, a changed remote tip, a reviewer serving a newer round) leaves the settlement in place and prints `cleanup pending` with the rerun command. Inspect the named guard, resolve it, then rerun `orch task settle <task> --result <result>`; it skips verified steps. List every retained branch or worktree in Risks.

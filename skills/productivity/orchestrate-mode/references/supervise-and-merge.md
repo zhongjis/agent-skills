@@ -12,18 +12,18 @@ Under `--watch` or `--auto`, supervise until every task is settled. Under `--aut
 
 ### Watch open PRs independently
 
-Keep one watcher per open PR alongside the local session watcher. Use independent harness tasks so neither a slow PR nor a working agent delays another wake. Re-arm after handling a wake, after a push, or after resuming; stop the old watcher before replacing it. Canonical `https://github.com/owner/name/pull/42` URLs with lowercase `owner/name` keep the terminal watchers' shared lock and event cache consistent across restarts; `orch pr wait` also preserves the per-head bot window.
+Keep one watcher per open PR alongside the local session watcher. Use independent harness tasks so neither a slow PR nor a working agent delays another wake. Re-arm after handling a wake, after a push, or after resuming; stop the old watcher before replacing it. Canonical `https://github.com/owner/name/pull/42` URLs with lowercase `owner/name` keep the terminal watchers' shared lock and event cache consistent across restarts; `orch gh wait` also preserves the per-head bot window.
 
 In T3 Code use `watch_pull_request` first, with `babysit-pr`'s ownership and unwatch rules. Elsewhere set `pr_url` and run:
 
 ```bash pr-watch
-orch pr wait "$pr_url" --until "${until:-ready}"
+orch gh wait --pr "$pr_url" --until "${until:-ready}"
 ```
 
-A wake is news, not a gate. For a head-pinned read, use the following single-shot route (it does not start a second watcher). A JSON snapshot may come with exit 1, 3 or 4; inspect its state, not just the exit code. Exit 2 or an unusable snapshot holds the PR. If the terminal watcher reaches `ready` before the all-check gate does, re-arm with `until=any-change` while waiting for new evidence, rather than cycling on the same ready wake.
+Check the phase on every wake. For `post_merge` follow [merged work](events.md#merged-work). A pre-merge wake alone never authorizes a merge. For a head-pinned read, use the following single-shot route (it does not start a second watcher). A JSON snapshot may come with exit 1, 3 or 4; inspect its state, not just the exit code. Exit 2 or an unusable snapshot holds the PR. If the terminal watcher reaches `ready` before the all-check gate does, re-arm with `until=any-change` while waiting for new evidence, rather than cycling on the same ready wake.
 
 ```bash pr-snapshot
-orch pr wait "$pr_url" --once --json
+orch gh wait --pr "$pr_url" --once --json
 ```
 
 Follow `babysit-pr`'s failed-check rerun and untouched-flaky-test rules. Send required repairs, including test skips, to the worker. Check merged PRs through [events.md](events.md#merged-work), not the local watcher.
@@ -83,7 +83,7 @@ A canonical bead that already has an `external_ref` is listed with its existing 
 
 ## Merge gates
 
-Immediately before merging, run `orch pr gate <task> [--pr <url>] --json` (hold codes in `orch --skill`). It reads, fail-closed, the head-pinned snapshot, the PR's GitHub fields, required approvals, the target's `merge_queue` rule, the [release contract](events.md#release-contract) with its active-release window, and the task's open questions, prerequisites, worker report and `event=ready` at that head. `verdict=ok` names the merge `method`. A hold or exit 3 (uncertain) holds the merge: leave the PR open with the evidence, send in-scope repairs to the worker and rerun the gate. Rerun it for every merge attempt; an old `ok` proves nothing. Resolve a `release_contract_missing` hold from its candidates before any merge request, per the [release contract](events.md#release-contract); a `deploy_check` also needs a declared pre-merge window (`release: workflow=<name>`, `release: environment=<name>` or `release-window: none`). A blocked release is shared: stop further merges until understood, and treat a running release past its deadline as blocked.
+Immediately before each merge attempt, run `orch task gate <task> [--pr <url>] --json`. Check the fresh `head_sha` and `method`. A hold or uncertain read leaves the PR open. Send in-scope repairs to the worker. Follow the project's pre-merge instructions and invoke its delivery skill when required. A blocked shared release holds affected merges until resolved.
 
 The gate does not judge these; uncertainty on any of them holds the merge:
 

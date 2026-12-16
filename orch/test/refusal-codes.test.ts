@@ -47,7 +47,7 @@ function uncodedRefusals(file: string): string[] {
 }
 
 test('every exit-1 refusal names its own stable error code', () => {
-  const files = readdirSync(src).filter((file) => file.endsWith('.ts') && !file.endsWith('.d.md.ts') && file !== 'pr-wait.ts');
+  const files = readdirSync(src).filter((file) => file.endsWith('.ts') && !file.endsWith('.d.md.ts') && file !== 'gh-pr.ts');
   assert.deepEqual(files.flatMap(uncodedRefusals), []);
 });
 

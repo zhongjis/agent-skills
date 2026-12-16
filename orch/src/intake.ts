@@ -1,3 +1,4 @@
+import { gate } from './task-gate.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder } from './bd.ts';
 import type { BeadId, Bead, JsonObject } from './bd.ts';
@@ -732,6 +733,6 @@ export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
     import: importCommand, add: addCommand, show: showCommand, ready: readyCommand,
-    note, ack, ask, answer, settle, followUp: followUpCommand, handoff: handoffCommand,
+    note, ack, ask, answer, gate, settle, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

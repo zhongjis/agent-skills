@@ -17,7 +17,7 @@ test('CLI help prints the requested mutating verb usage without dispatching', as
 test('CLI short help resolves agent and PR verbs', async () => {
   for (const [args, usage] of [
     [['agent', 'w-example', 'stop', '-h'], /^USAGE\n  orch agent <name> stop \[--json\]\n/],
-    [['pr', 'wait', '-h'], /^USAGE\n  orch pr wait .*--until/],
+    [['gh', 'wait', '-h'], /^USAGE\n  orch gh wait .*--until/],
   ] as const) {
     const out = await run(args);
     assert.equal(out.status, 0, out.stderr);
@@ -90,9 +90,8 @@ const usageLines = [
   'orch agent <name> interrupt [--json]',
   'orch agent <name> stop [--json]',
   'orch agent <name> revive',
-  'orch release wait <task> [--pr <url>] [--json]',
-  'orch pr wait <pr-or-task> [--repo <owner/name>] (--once --json | [--until <green|ready|any-change>] [--interval <sec>])',
-  'orch pr gate <task> [--pr <url>] [--json]',
+  'orch gh wait (--pr <pr-or-task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>] [--once] [--json] [--until <green|ready|any-change>] [--interval <sec>] [--timeout <dur>]',
+  'orch task gate <task> [--pr <url>] [--json]',
 ] as const;
 
 test('CLI help shows each verb its own usage line', async () => {

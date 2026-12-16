@@ -12,10 +12,10 @@
 These decisions are settled with the user and govern every slice below:
 
 1. **Thin host & agent-quirks wrapper:** Slim `orch`'s core orchestration plumbing back to a single flat TypeScript layer absorbing `hc`, `herdr-app`, coding-agent quirks, worktrees, and `bd` mechanics — not workflow policy, GitHub Actions YAML parsing, or Markdown scraping.
-   - *Size accounting:* Report **core plumbing** (`orch/src/` excluding `pr-wait.ts` and `skill.md`) separately from the ported **`pr-wait.ts`** module (~700–900 LOC replacing Python `pr-wait` on `orch` hosts). With full v2 intake/handoff, session rendering/context, multi-lane watch, and checkout/OID-safe reap preserved in readable formatting (without line-packing), core plumbing settles around ~4,960 LOC (down from 5,401 LOC baseline across 34 nested files to 18 flat modules, with the ~580-LOC Actions YAML/release-gate subsystem and post-launch `/mode-model` switching deleted).
-2. **PR watching (`orch pr wait`) with dual-path first draft:** Delete `orch pr ready`, `orch pr released`, and the 581-LOC GitHub Actions YAML / Go `yq` / NFA glob / cross-repo `unreleasedPeers()` subsystem. Translate `skills/productivity/babysit-pr/scripts/pr-wait` into TypeScript inside `orch` as `orch pr wait`. In the first draft, keep **both**: `babysit-pr/SKILL.md` keeps T3 Code's `watch_pull_request` routing first, detects v3 `orch pr wait` using a positive command-specific probe (`orch pr wait --help 2>/dev/null | grep -q -- '--until'`), and falls back to `scripts/pr-wait` (Python) otherwise.
-3. **Lighter `orch task settle` & slim safe cleanup:** Remove the GitHub Actions release gate from `settle`. For `result=succeeded` tasks with recorded PRs, `settle` verifies trusted PR provenance and live merge onto the authorized target branch (using the authoritative GitHub branch tip) before closing as claimant, reconciling batch parents, recording settlement, and cleaning up (non-success outcomes preserve claims, open status, and worktrees). Slim `agent-reap.ts` preserving all anti-data-loss, linked-worktree checkout + atomic expected-OID protection, ref/owner/remote checks, `--keep-remote`, and `--ported`, while dropping `reap/*.json` journal creation/draining (refusing cleanup with an actionable path message if a leftover v2 journal exists), `insteadof` URL parsers, and dead `--reviewer` reap code. Post-merge deploy verification lives in `orchestrate-mode` against an explicit non-YAML release contract established before merge.
-4. **Local-only `orch session watch` (after Slice 2 PR cutover):** Drop GitHub PR/release polling from `orch session watch` in Slice 2 (PR waiting moves to `orch pr wait`). Watch local `herdr` terminals and local `bd` task/review events, waking immediately on unhandled reports with explicit report-ID acknowledgement, plus a non-blocking `--once` mode.
+   - *Size accounting:* Report core orchestration separately from the three observation modules and the built-in guide.
+2. **Observation:** `orch gh wait` follows a PR through merge or watches Actions for a commit. Preserve the Python fallback for standalone `babysit-pr` and share PR state. `orch task gate` combines a fresh PR snapshot with task constraints.
+3. **Lighter `orch task settle` & slim safe cleanup:** Remove the GitHub Actions release gate from `settle`. For `result=succeeded` tasks with recorded PRs, `settle` verifies trusted PR provenance and live merge onto the authorized target branch (using the authoritative GitHub branch tip) before closing as claimant, reconciling batch parents, recording settlement, and cleaning up (non-success outcomes preserve claims, open status, and worktrees). Slim `agent-reap.ts` preserving all anti-data-loss, linked-worktree checkout + atomic expected-OID protection, ref/owner/remote checks, `--keep-remote`, and `--ported`, while dropping `reap/*.json` journal creation/draining (refusing cleanup with an actionable path message if a leftover v2 journal exists), `insteadof` URL parsers, and dead `--reviewer` reap code. Project instructions own deployment verification.
+4. **Local-only `orch session watch` (after Slice 2 PR cutover):** Drop GitHub PR/release polling from `orch session watch` in Slice 2 (PR waiting moves to `orch gh wait`). Watch local `herdr` terminals and local `bd` task/review events, waking immediately on unhandled reports with explicit report-ID acknowledgement, plus a non-blocking `--once` mode.
 5. **Models & optional `--model`:**
    - Workers **always** launch with each agent's default model — never pass `--model` for workers.
    - Add `orch agent models [kind]` so `orch` discovers available models and families per agent (`pi`, `agy`, `claude`, `codex`, `copilot`).
@@ -32,7 +32,7 @@ These decisions are settled with the user and govern every slice below:
 - **No multi-host abstraction or T3 Code adapter:** `T3_MCP_URL` remains an explicit refusal in `orch`. Do not introduce a host-driver interface for a hypothetical second host.
 - **No replacement of `withLocks` (`python3` flock daemon):** `orch/src/exec.ts` keeps its existing kernel flock helper and `flake.nix` keeps `python3` in `orchRuntimeInputs`.
 - **No changes to `hc` binary or `bd` binary:** Work within `hc` (0.1.23+) and `bd` (≥ 1.3.4) as installed.
-- **No deletion of `babysit-pr/scripts/pr-wait` (Python):** Both `orch pr wait` and Python `pr-wait` remain shipped in this first draft.
+- **No deletion of `babysit-pr/scripts/pr-wait` (Python):** Both `orch gh wait` and Python `pr-wait` remain shipped in this first draft.
 - **No workflow scheduler or remote auto-mutation:** `orch` still never merges PRs, posts GitHub comments, pushes beads, or writes tracker close-out comments.
 - **No rewrite of `swarm-mind` review principles or `orchestrate-worker` core contract:** Only `swarm-mind`'s host/model pointers (`SKILL.md`, `references/run-on-host.md`) and `orchestrate-worker`'s report-evidence clarity change.
 
@@ -53,12 +53,12 @@ These decisions are settled with the user and govern every slice below:
    - **Two distinct cross-repo verification gates (`land-env-change` ordering):**
      - **Gate A (`agent-skills` Slice 3 boundary):** Run `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR=<pinned-d1b057c-mods>` against the currently installed `nix-config` (`d1b057c`) — proves `agent-skills` Slices 1–3 push safely without breaking existing `herdr-app`. Keep distinct contract assertions for modern `orch:orchestrator|worker` revive JSON + compaction context and legacy `orch-labels.golden.ts` classification.
      - **Gate B (`nix-config` staged checkout boundary, before switch):** Run `ORCH_REQUIRE_MODS=1 HERDR_MODS_STAGE=v3 HERDR_MODS_DIR=<staged-nix-config-mods>` against the staged `nix-config` checkout containing the `fleet/model.js` `slotsOf` Pi-`bg` parity change and `revive.js` legacy missing-script guard.
-     - Rollback reverts the `nix-config` pin cleanly because `babysit-pr` and `orchestrate-mode` both probe `orch pr wait --help 2>/dev/null | grep -q -- '--until'` and fall back to Python `pr-wait` if `orch` rolls back to v2.
+     - Roll back the CLI and orchestration skills together. Standalone `babysit-pr` retains the Python fallback.
    - **Live bead compatibility:** Retain `handoff_receipt`, `handoff_signature`, and `orch_intent` in `intake.ts` (active incomplete-handoff guard at `intake-handoff.ts:162-186`). Retain read-only fallback for `orch_definition.landing.target` on in-flight beads while stopping new writes. Delete only dead v1 relics (`meta['gen']` / `generation`, `orch.receipt`).
 3. **Long input & role guards:** Plain flag values with newlines or >200 chars remain refused (`--file` / `--<flag>-file <path|->` / stdin). Worker/reviewer terminals (`orch=<owner>`) remain restricted to `worker report`, `task follow-up`, and read-only commands (`role_denied`, exit 1).
 4. **Exit codes:**
    - Core `orch`: `0` success; `1` refused; `2` usage / bad input; `3` uncertain effect; `4` no free slot (also `session watch --once` quiet); `5` intake duplicate `external_ref`; `6` review findings pending; `7` launched program not installed; `13` intake claim/identity race.
-   - `orch pr wait` (exact Python `pr-wait` parity): `0` ready/merged; `1` blocked/closed/failed; `2` bad input/error/duplicate watcher; `3` bot timeout; `4` waiting (`--once --json` only).
+   - `orch gh wait`: 0 ready, matching event or successful Actions, 1 blocked, closed or failed, 2 input or observation error, 3 bot timeout or pending approval, 4 waiting, timeout or no runs.
 
 ---
 
@@ -101,8 +101,8 @@ orch agent    models [kind]
                      compact [--file <f>] | new | handoff --file <f|->
                      interrupt | stop | revive | model <model-id>
 
-orch pr       wait <pr-or-task> [--repo <owner/name>] [--until green|ready|any-change] [--interval <sec>]
-              wait <pr-or-task> [--repo <owner/name>] --once --json
+orch gh       wait (--pr <pr-or-task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>] [--once] [--json] [--until <green|ready|any-change>] [--interval <sec>] [--timeout <dur>]
+orch task     gate <task> [--pr <url>] [--json]
 ```
 
 ### 4.2 Detailed Behavioral Contracts
@@ -162,7 +162,7 @@ orch pr       wait <pr-or-task> [--repo <owner/name>] [--until green|ready|any-c
 5. **Cursor-safe `watch` & confirmed explicit report-ID acknowledgement (`activity.ts`, `watch.ts`, `records.ts`, `agent.ts`):**
    - **Slice split for `watch.ts`:**
      - *Slice 1* delivers unified `activity.ts` `effectiveStatus()`, explicit report-ID acknowledgement, `--after`, `--once`, `--terminal`-to-bead resolution, and `AbortSignal` cancellation while **retaining** the temporary `pr-legacy.ts` PR/release wake lane so the active Slice 1 playbook continues receiving PR/release wakes.
-     - *Slice 2* removes the `pr-legacy.ts` PR/release wake lane from `watch.ts` atomically when `orch pr wait` and the updated PR playbooks land.
+     - *Slice 2* removes the `pr-legacy.ts` PR/release wake lane from `watch.ts` atomically when `orch gh wait` and the updated PR playbooks land.
    - `activity.ts` owns one `effectiveStatus(terminal)` function used by `status`, `agent info`, `watch`, `reviewer`, and `slot`: promotes a live `pi` terminal whose own status is `idle` or `done` and whose `labels.bg` is a positive safe integer (`/^[1-9]\d*$/` and `Number.isSafeInteger`) — or whose screen shows `◉ N bg tasks` when screen fallback applies — to `working`; never promotes `blocked`/`error`/finished/non-Pi.
    - **Single explicit report-ID acknowledgement protocol (zero write-ahead or inferred suppression!):** A watched non-closed task or review bead (including one resolved from `--terminal <name>` via `assignee`/`ORCH_BEAD`) has an **unhandled** report iff there exists an assigned-actor `event=report` comment `R` (with ID `R.id`) on that bead such that NONE of the following holds:
      1. The bead is `closed`, OR
@@ -200,51 +200,37 @@ orch pr       wait <pr-or-task> [--repo <owner/name>] [--until green|ready|any-c
      - **Interrupted recovery without v3 journals:** If the recorded worktree path is already absent on rerun, allow resuming ref cleanup ONLY when `task.status === 'closed'`, an orchestrator `event=merged` receipt exists naming `<head>`/`<target>`, no replacement terminal/worktree now owns the branch, and the ref tip still matches the verified merged proof; otherwise refuse safely (`cleanup pending`).
      - **Legacy v2 journal drain:** Look up `${ORCH_STATE_DIR}/reap/${sha256(JSON.stringify([owner, bead, root, name]))}.json` (matching v2 `agent-reap.ts:314-338`, plus scanning `reap/*.json` by `bead` as safety fallback). If found, validate its pinned worktree/branch/head identity, finish draining or refuse with an actionable message, and unlink only after completion.
 
-7. **TypeScript `orch pr wait` & dual-runtime lock/cache/timer parity (`pr-wait.ts`):**
+7. **TypeScript `orch gh wait` & dual-runtime lock/cache/timer parity (`gh-pr.ts`):**
    - **Shared state & lock paths (exact byte-level parity with Python `pr-wait:100,337-356,629-657,907-923`):**
      - `STATE_DIR = join(homedir(), '.local', 'state', 'pr-wait')` (honors `HOME` in tests, matching Python `Path.home() / ".local" / "state" / "pr-wait"`).
-     - **Watcher lock file:** `${STATE_DIR}/${repo.replace('/', '__')}__${pr}.lock` (case-preserving `repo`). Acquired via a dedicated **nonblocking** `fcntl.flock(LOCK_EX | LOCK_NB)` helper (NOT `withLocks`, which hashes into `orch/locks` and blocks!), writing `process.pid` and exiting `2` immediately with the PID message on `BlockingIOError` / `EAGAIN`. Both Python `pr-wait` and `orch pr wait` lock the exact same inode!
+     - **Watcher lock file:** `${STATE_DIR}/${repo.replace('/', '__')}__${pr}.lock` (case-preserving `repo`). Acquired via a dedicated **nonblocking** `fcntl.flock(LOCK_EX | LOCK_NB)` helper (NOT `withLocks`, which hashes into `orch/locks` and blocks!), writing `process.pid` and exiting `2` immediately with the PID message on `BlockingIOError` / `EAGAIN`. Both Python `pr-wait` and `orch gh wait` lock the exact same inode!
        - *Documented casing limit:* Because Python `pr-wait` preserves `<owner>/<repo>` case in lock/cache filenames (`pr-wait:307-325,337-340`), shared dual-runtime locking holds for identical canonical repo spellings; both playbooks pass canonical lowercase `owner/name` URLs so both runtimes target the same inode.
      - **Event cache file:** `${STATE_DIR}/${repo.replace('/', '__')}__${pr}.json` (identical JSON `{ reported, summaries, base_oid, merge_state }`, 6h `STALE_STATE_SECONDS`, atomic `.tmp` replace) so stopping one runtime and starting the other never replays old events.
-     - **Bot-window timer file:** `${process.env['PR_WAIT_STATE_DIR'] || STATE_DIR}/bot-windows/${repo.toLowerCase().replace('/', '#')}#${pr}#${sha256(head)}` (creation mtime = first green observation). Used by BOTH `orch pr wait --once --json` AND `orch pr wait` continuous mode (deliberate improvement over Python continuous mode's in-memory timer so mid-window restarts of `orch pr wait` preserve elapsed bot wait; Python fallback keeps its existing in-memory watch timer).
-   - **Two-mode CLI parity:**
-     - *Watch mode:* `orch pr wait <pr-or-task> [--repo owner/name] [--until green|ready|any-change] [--interval <sec>]` (default `ready`, default interval 20s, min 5s; rejects `--once`/`--json` mixed with `--until`/`--interval` with exit 2). Two-poll debounce, transient retry backoff (`MAX_FAILED_POLLS = 10`), `any-change` exit, and head-pinned check reads (deliberate improvement eliminating the `gh pr checks` head race).
-     - *Single-shot mode:* `orch pr wait <pr-or-task> [--repo owner/name] --once --json` (requires both `--once` and `--json`, rejects `--until`/`--interval`, skips watcher lock, reads head-pinned checks, emits identical JSON schema & exit codes `0/1/2/3/4`).
+     - **Bot-window timer file:** `${process.env['PR_WAIT_STATE_DIR'] || STATE_DIR}/bot-windows/${repo.toLowerCase().replace('/', '#')}#${pr}#${sha256(head)}` (creation mtime = first green observation). Used by BOTH `orch gh wait --pr <url> --once --json` AND `orch gh wait` continuous mode (deliberate improvement over Python continuous mode's in-memory timer so mid-window restarts of `orch gh wait` preserve elapsed bot wait; Python fallback keeps its existing in-memory watch timer).
+   - **Observation modes:**
+     - Text PR streams retain the shared watcher lock, event cache, debounce, retries and `--until` conditions. Poll every 20 seconds by default with a 5-second minimum. `--timeout` bounds the whole observation.
+     - `--once` reads a single snapshot without the watcher lock. `--json` prints one result. The pre-merge snapshot includes the exact head, all check buckets, threads, bot evidence, base, draft, approvals, review decision, mergeability, auto-merge and queue facts.
    - **Task-bead target resolution:** If `<pr-or-task>` is a bead ID, resolves its single active PR URL from attributed worker reports / `prs` metadata (exits 2 if 0 or >1 active PRs, listing them).
-   - **Positive capability probe (used identically in BOTH `babysit-pr/SKILL.md` AND `orchestrate-mode`):**
+   - **Capability probe for standalone `babysit-pr`:**
      - Preserve T3 Code `watch_pull_request` routing first.
-     - Elsewhere: `if orch pr wait --help 2>/dev/null | grep -q -- '--until'; then orch pr wait ...; else <babysit-pr-dir>/scripts/pr-wait ...; fi` (guaranteed FALSE on v2 `orch`, which prints `usage: orch pr <task> ready|released` and exits 0; guaranteed TRUE on v3 `orch`).
+     - Elsewhere probe `orch gh wait --help` for `--until` and fall back to Python if unavailable. The orchestrator calls `orch gh wait --pr <url>` directly.
 
-8. **Complete merge & post-merge release policy in `orchestrate-mode` (Slice 2, release contract resolved pre-merge, paginated server-side checks):**
-   - **Concurrent watching:** Run `orch session watch` for local agents/beads and one `orch pr wait <pr> --until ready` per open PR (canonical lowercase URL; single watcher per PR; re-arm cleanly on restart using shared state/bot-window files).
-   - **Explicit release contract (resolved BEFORE `--auto` merges; empty history is NEVER no-deploy):**
-     - **Post-merge verification source (highest priority first):**
-       1. **`task.metadata.deploy_check`** (preserved v2 contract): non-empty argv array executed after merge with `cwd = source checkout`, env `ORCH_MERGE_SHA=<merge-sha>`, and 1-hour deadline from `mergedAt`; exit `0` = released, non-zero or timeout = hold/blocker.
-       2. **Explicit `release: none`** declared in the task definition, repo `AGENTS.md`, or explicit user agreement → confirmed no-deploy.
-       3. **Explicit `release: workflow=<name>`** declared in the task definition or repo `AGENTS.md` → GitHub Actions workflow `<name>` on `<authorized-repo>` `<base>` branch.
-       4. **Explicit `release: environment=<name>`** declared in the task definition or repo `AGENTS.md` → GitHub Deployments environment `<name>` on `<authorized-repo>`.
-       5. **Unconfigured (none of 1–4 declared):** infer the source from recent successful base-branch releases of the changed service and record it as an orchestrator decision. When that evidence names no candidate or several, **fail closed BEFORE merging under `--auto`!** Do NOT mutate the PR or settle `succeeded`; raise a blocking question asking the user to declare `release: none`, `release: workflow=<name>`, `release: environment=<name>`, or `deploy_check`.
-     - **Pre-merge active-release window source for `deploy_check`:** Because `deploy_check` runs only *after* merge with `ORCH_MERGE_SHA`, a task using `deploy_check` MUST ALSO pair with an explicit pre-merge window declaration (`release: workflow=<name>`, `release: environment=<name>`, or explicit `release-window: none` when the target has no shared serial deploy queue); if no pre-merge window source can be established, **fail closed (hold auto-merge)**!
+8. **Merge and delivery:**
+   - **Concurrent watching:** Run `orch session watch` for local agents/beads and one `orch gh wait --pr <pr> --until ready` per open PR (canonical lowercase URL; single watcher per PR; re-arm cleanly on restart using shared state/bot-window files).
+   - Run `orch task gate <task> [--pr <url>] --json` immediately before merging. Check project-specific prerequisites and invoke the project delivery skill when required.
    - **All retained merge gates (under `--auto`, scoped to `<authorized-repo>`, failing closed on any uncertain/missing fact):**
-     1. Mode is `--auto`; task has no open `blocked_reason` / unresolved blocking question; release contract above is resolved by declaration or deployment evidence (not unresolved after evidence lookup).
+     1. Mode is `--auto` and the task has no open blocking question.
      2. All `blocks` prerequisites are settled `succeeded`.
-     3. Latest worker `event=report` head SHA matches `orch pr wait --once --json` `head_sha`, and claims evidence is verified at that head.
-     4. `orch pr wait --once --json` confirms `state === "OPEN"`, `unresolved_threads === 0`, `merge_state` in `CLEAN|HAS_HOOKS|UNSTABLE` (not `BEHIND`/`DIRTY`/`BLOCKED`), **every** check bucket on `head_sha` (required AND optional) is `pass`/`skipping`, and bot state is EITHER:
+     3. Latest worker `event=report` head SHA matches `orch gh wait --pr <url> --once --json` `head_sha`, and claims evidence is verified at that head.
+     4. `orch gh wait --pr <url> --once --json` confirms `state === "OPEN"`, `unresolved_threads === 0`, `merge_state` in `CLEAN|HAS_HOOKS|UNSTABLE` (not `BEHIND`/`DIRTY`/`BLOCKED`), **every** check bucket on `head_sha` (required AND optional) is `pass`/`skipping`, and bot state is EITHER:
         - `status === "ready"` (at least one gating bot done, none pending), OR
         - documented local-review fallback (`event=ready head=<sha> fallback=local` recorded by orchestrator) when EITHER `status === "bot_timeout"` OR **no review bot appeared** (`status === "waiting"` with `bots` empty and `checks.status === "green"` after the 3-min `bot-active.sh` / 15-min bot window).
-     5. Valid `gh pr view <url> --json state,isDraft,mergeable,reviewDecision,autoMergeRequest` confirms `state === "OPEN"`, `!isDraft`, `mergeable === "MERGEABLE"`, and acceptable `reviewDecision` (`APPROVED`, `""`, or `null`). (Queue-entry state comes from `orch pr wait --once --json` `merge_queue_state`.)
+     5. Valid `gh pr view <url> --json state,isDraft,mergeable,reviewDecision,autoMergeRequest` confirms `state === "OPEN"`, `!isDraft`, `mergeable === "MERGEABLE"`, and acceptable `reviewDecision` (`APPROVED`, `""`, or `null`). (Queue-entry state comes from `orch gh wait --pr <url> --once --json` `merge_queue_state`.)
      6. **Infrastructure plan gate:** If the PR touches infrastructure/Terraform/migration definitions requiring a plan, a current-head (`head=<sha>`) nondestructive plan is verified in worker/CI evidence before merging.
-     7. **Target-branch merge-queue policy:** Check `gh api repos/<authorized-repo>/rules/branches/<base>` for a `merge_queue` rule (in addition to `merge_queue_state` from `orch pr wait --once --json`): if the target branch requires a merge queue, run `GH_PROMPT_DISABLED=1 gh pr merge <url> --match-head-commit <head_sha>` (omitting `--squash`); otherwise include `--squash`.
-     8. **Paginated active-release window check (scoped to `<authorized-repo>`, using the resolved pre-merge window source):**
-        - If `release: workflow=<name>` (standalone or paired with `deploy_check`): query `gh api --paginate "repos/<authorized-repo>/actions/runs?branch=<base>&status=<state>&per_page=100"` for each active status (`in_progress`, `queued`, `waiting`, `pending`, `requested`), matching `name === <workflow>` — hold merge if any run is active or if any paginated API request fails/truncates!
-        - If `release: environment=<name>` (standalone or paired with `deploy_check`): query `gh api --paginate "repos/<authorized-repo>/deployments?environment=<name>&per_page=100"` (recent active deployments on `<base>`), inspect latest status via `gh api "repos/<authorized-repo>/deployments/<id>/statuses?per_page=100"`, and hold merge if any deployment's latest state is `queued`, `in_progress`, or `pending` (or if API fails).
-        - If `release: none` (or `deploy_check` paired with explicit `release-window: none`): no active-release block.
-        - If `deploy_check` has no declared pre-merge window source: **fail closed (hold merge)**.
-   - **Post-merge release verification (before `orch task settle --result succeeded`, scoped to `<authorized-repo>`):**
-     - `deploy_check`: run the configured argv with `cwd = source checkout` and `ORCH_MERGE_SHA=<merge-sha>` (1-hour deadline from `mergedAt`).
-     - `release: none`: confirmed no-deploy; proceed directly to `orch task settle --result succeeded`.
-     - `release: workflow=<name>`: poll `gh api --paginate "repos/<authorized-repo>/actions/runs?head_sha=<merge-sha>&per_page=100"` matching exact `name === <workflow>` (ignoring unrelated CI runs!). Wait up to 2 minutes (every 20s) for delayed creation even when initial reads return `[]` on a first deployment; if still absent after 2m → **fail closed (hold)**. If already completed, verify `conclusion === "success"`; if active, wait with `gh run watch <id> --repo <authorized-repo>` (1-hour cap) and verify `conclusion === "success"`.
-     - `release: environment=<name>`: poll `gh api --paginate "repos/<authorized-repo>/deployments?sha=<merge-sha>&environment=<name>&per_page=100"` up to 2 minutes (every 20s) for delayed creation (fail closed if absent after 2m). Then poll `gh api "repos/<authorized-repo>/deployments/<id>/statuses?per_page=100"` every 20s up to the 1-hour cap until the newest status's `state` is `success` (fail closed on `failure`, `error`, `inactive`, timeout, or API error — never invoking `gh run watch`, which only accepts Actions run IDs!).
+     7. **Target-branch merge-queue policy:** Check `gh api repos/<authorized-repo>/rules/branches/<base>` for a `merge_queue` rule (in addition to `merge_queue_state` from `orch gh wait --pr <url> --once --json`): if the target branch requires a merge queue, run `GH_PROMPT_DISABLED=1 gh pr merge <url> --match-head-commit <head_sha>` (omitting `--squash`); otherwise include `--squash`.
+     8. Verify project-specific pre-merge checks. Hold affected merges on missing or uncertain required evidence.
+   - **After merge:** `orch gh wait --pr <url>` switches to Actions at the exact merge SHA. `--commit <sha>` starts there directly. Use `--workflow <file-or-id>` to scope runs. Read all pages and report latest attempts, pending approvals, failures and missing runs. Allow two minutes for initial discovery. No runs never implies success.
+   - The orchestrator follows project delivery instructions and records required evidence before successful settlement. No release declaration is required. `orch task settle` independently verifies merge provenance and ancestry.
 
 ### 4.3 Target Flat `orch/src/` Module Map
 
@@ -269,7 +255,10 @@ orch/src/
 ├── settle.ts           # Authoritative GitHub tip merge proof, outcome-gated 5-step settle, checkout+OID-safe reap
 ├── resources.ts        # ORCH_BEAD /proc + KERN_PROCARGS2 process cleanup, browser & Compose teardown
 ├── watch.ts            # Cursor-safe watch (hc events + confirmed report-ID ack, --after, --once; drops PR lane in Slice 2)
-└── pr-wait.ts          # TypeScript port of babysit-pr/scripts/pr-wait (`orch pr wait`, Slice 2)
+├── gh-wait.ts          # CLI and phase transitions
+├── gh-pr.ts            # Shared PR snapshots and watcher state
+├── gh-runs.ts          # Actions observations by commit
+└── task-gate.ts        # Task constraints and merge verdict
 ```
 
 ---
@@ -302,30 +291,30 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
 
 ---
 
-### Slice 2 — Atomic PR & Settlement Cutover (`orch pr wait`, Slim Safe `settle`/Reap, Delete Actions YAML & Update PR Playbooks Together)
+### Slice 2 — Atomic PR & Settlement Cutover (`orch gh wait`, Slim Safe `settle`/Reap, Delete Actions YAML & Update PR Playbooks Together)
 
-**Scope:** Atomically replace `orch pr ready|released` and `watch`'s PR/release wake lane with TypeScript `orch pr wait`, slim `settle` + `reap` (preserving non-success claim retention, linked-worktree checkout + atomic expected-OID protection, trusted provenance, authoritative GitHub branch tip fetch, and 5-step batch recovery), drop `yq-go`/`ORCH_PR_WAIT` from `flake.nix` and `doctor`, and update `babysit-pr` + `orchestrate-mode`'s PR/merge/release playbooks in the **same slice** so CLI and callers never diverge.
+**Scope:** Atomically replace `orch pr ready|released` and `watch`'s PR/release wake lane with TypeScript `orch gh wait`, slim `settle` + `reap` (preserving non-success claim retention, linked-worktree checkout + atomic expected-OID protection, trusted provenance, authoritative GitHub branch tip fetch, and 5-step batch recovery), drop `yq-go`/`ORCH_PR_WAIT` from `flake.nix` and `doctor`, and update `babysit-pr` + `orchestrate-mode`'s PR/merge/release playbooks in the **same slice** so CLI and callers never diverge.
 
 **Exact file changes:**
-- Add `orch/src/pr-wait.ts` implementing §4.2 item 7 (watch mode + `--once --json` mode, shared `pr-wait` lock inode & event cache & `bot-windows/` path, nonblocking `flock` with PID, head-pinned checks in both modes, task-bead PR resolution).
+- Add `orch/src/gh-pr.ts` implementing §4.2 item 7 (watch mode + `--once --json` mode, shared `pr-wait` lock inode & event cache & `bot-windows/` path, nonblocking `flock` with PID, head-pinned checks in both modes, task-bead PR resolution).
 - Delete `orch/src/pr-legacy.ts` and remove the PR/release wake lane from `orch/src/watch.ts`.
 - Implement §4.2 item 6 in `orch/src/settle.ts` (trusted active-PR resolution, repo/target validation, authoritative GitHub branch tip via `gh api repos/<authorized-repo>/git/ref/heads/<target>` + `git --no-replace-objects fetch`, outcome-gated 5-step idempotent settle, ~180-LOC `git branch -D` + expected-OID `reference-transaction` guard + `--force-with-lease` reap, `--keep-remote`/`--ported`/split-PR proof, and real v2 `reap/<sha256([owner,bead,root,name])>.json` drain/refusal).
-- Update `orch/src/cli.ts` (`pr` noun → `wait`), `orch/src/session.ts` (`doctor` removes `ORCH_PR_WAIT` check), `flake.nix` (drop `yq-go` from `orchRuntimeInputs` and `export ORCH_PR_WAIT=...`), `orch/RULES.md`, `orch/AGENTS.md`.
-- Delete `orch/test/state/gates.test.ts`, `orch/test/integration/{github-pr,pr-v2}.test.ts`, `orch/test/fixtures/merge-tools.mjs`; update `orch/test/integration/{cli-help,lifecycle,session,watch}.test.ts` and `orch/test/fixtures/session.ts`; add `orch/test/integration/pr-wait.test.ts` and offline merge/release policy tests (`orch/test/integration/pr-policy.test.ts` validating exact real-`gh` argv allowlists).
-- Update `skills/productivity/babysit-pr/SKILL.md` (T3 `watch_pull_request` first; else positive capability probe `orch pr wait --help 2>/dev/null | grep -q -- '--until'` → `orch pr wait`, else Python `scripts/pr-wait`; keep Python `scripts/pr-wait` & `tests/check.py` intact).
-- Update `skills/productivity/orchestrate-mode/references/{supervise,auto-merge,events,reap}.md` and `evals/evals.json` to implement §4.2 item 8 (same capability probe, valid paginated `gh` commands scoped to `<authorized-repo>`, pre-merge release-contract resolution, all retained merge gates incl. infra plan & target-branch merge-queue rule & no-bot local fallback, workflow vs. environment-only post-merge verification).
+- Update `orch/src/cli.ts` (`gh wait` and `task gate`), `orch/src/session.ts` (`doctor` removes `ORCH_PR_WAIT` check), `flake.nix` (drop `yq-go` from `orchRuntimeInputs` and `export ORCH_PR_WAIT=...`), `orch/RULES.md`, `orch/AGENTS.md`.
+- Delete `orch/test/state/gates.test.ts`, `orch/test/integration/{github-pr,pr-v2}.test.ts`, `orch/test/fixtures/merge-tools.mjs`; update `orch/test/integration/{cli-help,lifecycle,session,watch}.test.ts` and `orch/test/fixtures/session.ts`; add `orch/test/integration/gh-wait.test.ts` and offline merge/release policy tests (`orch/test/integration/pr-policy.test.ts` validating exact real-`gh` argv allowlists).
+- Update `skills/productivity/babysit-pr/SKILL.md` (T3 `watch_pull_request` first; else positive capability probe `orch gh wait --help 2>/dev/null | grep -q -- '--until'` → `orch gh wait`, else Python `scripts/pr-wait`; keep Python `scripts/pr-wait` & `tests/check.py` intact).
+- Update the orchestration references and evals to use the shared snapshot, task gate and project-specific delivery instructions.
 
 **Slice 2 acceptance criteria (all runnable from uncommitted working tree without a human):**
 - `rg -n 'yq-go|pr-legacy|unreleasedPeers|ORCH_PR_WAIT' flake.nix orch/` returns zero matches.
 - `nix flake check path:.` and `nix build path:.#orch` exit 0 without `yq-go`.
-- Capability probe verified: `./result/bin/orch pr wait --help | grep -q -- '--until'` exits 0; `./result/bin/orch pr ready --help` exits 2; and a test asserts the exact probe returns false against v2's `usage: orch pr <task> ready|released` output.
-- `orch/test/integration/pr-wait.test.ts` passes offline covering:
+- Capability probe verified: `./result/bin/orch gh wait --help | grep -q -- '--until'` exits 0; `./result/bin/orch pr ready --help` exits 2; and a test asserts the exact probe returns false against v2's `usage: orch pr <task> ready|released` output.
+- `orch/test/integration/gh-wait.test.ts` passes offline covering:
   - Every `babysit-pr/tests/check.py` single-shot scenario (`--once --json` exit codes `0/1/2/3/4`, Codex marker, CodeRabbit skip, 15m bot timeout, truncated threads, 403/404 errors).
   - Watch-mode scenarios: event lines, two-poll debounce, transient retry, `any-change` exit, event-cache handoff across restart, mid-window bot-timer restart continuity, malformed flag combinations (`--once` without `--json`, `--once --json --until ready` → exit 2), task-bead resolution (0 / 1 / >1 PRs).
-  - **Dual-runtime contention & handoff tests:** With `HOME` and `PR_WAIT_STATE_DIR` set and canonical repo spelling, Python `scripts/pr-wait` holding the lock causes `orch pr wait` to exit 2 immediately (and vice versa), and handoff preserves event cache without replaying prior events.
+  - **Dual-runtime contention & handoff tests:** With `HOME` and `PR_WAIT_STATE_DIR` set and canonical repo spelling, Python `scripts/pr-wait` holding the lock causes `orch gh wait` to exit 2 immediately (and vice versa), and handoff preserves event cache without replaying prior events.
 - `orch/test/integration/pr-policy.test.ts` (strictly validating real `gh` argv/field allowlists so invalid flags/fields like `--json mergeQueueEntry` or `--status in_progress,queued` fail the fixture!) + `evals/evals.json` verify offline at Slice 2:
-  - Merge gates: a release contract unresolved after evidence lookup blocks `--auto` merge before mutation; `deploy_check` paired with an active release blocks merge (and `deploy_check` without a pre-merge window source holds merge); active deploy on page 2+ (paginated server-side active-status query) blocks merge; target-branch merge queue vs `--squash`; new head mismatch; failed optional check (refused); missing approval; missing infra plan; no-bot local fallback (`status=waiting`, empty `bots`, green checks).
-  - Release contract: `deploy_check` (argv, cwd, `ORCH_MERGE_SHA`, 1h timeout); explicit `release: none`; `release: workflow=<name>` first deployment with empty initial `[]` reads then delayed creation → success; unrelated CI run passing while named deploy is pending/missing (held); expected deploy never appearing after 2m (held); pre-completed success run; failed deploy run (held); and **`release: environment=<name>`** deployment creation + deployment-status polling (`queued`/`in_progress` → `success`, plus `failure`/timeout held, zero `gh run watch` calls).
+  - Gate checks cover PR identity, approvals, branch rules, current-head local fallback and task evidence.
+  - Actions tests cover PR transitions, delayed runs, pagination, retries, missing evidence and pending approvals.
 - `orch/test/integration/{lifecycle,worker-reap}.test.ts` pass offline proving:
   - **Authoritative provenance & transport-rewrite protection:** Wrong repo, retargeted PR, **Git transport rewrite (`insteadOf`) where the rewritten `origin` advertises a different target tip than GitHub's authoritative `repos/<authorized-repo>/git/ref/heads/<target>`**: (a) refused when the GitHub-pinned tip object is absent locally and the rewritten remote cannot supply it (or the merge commit is not an ancestor of the GitHub-pinned tip), even if the merge commit IS an ancestor of the remote's advertised tip, and (b) succeeds when the rewritten remote does supply the exact GitHub-pinned object and the merge commit is its ancestor; fresh GitHub target tip absent locally while its ancestor merge commit IS already present locally (`--no-replace-objects`); split/replaced PRs; and published task with zero recorded PRs.
   - **All 4 settle outcomes + 5-step retry:** `succeeded` (merged) closes + full reap; `succeeded` (local-only) closes + retains branch/worktree; `failed`, `blocked`, and `uncertain` preserve claim, open status, and worktree; failure after child close still closes batch parent on retry; failure after `settled` receipt retries cleanup idempotently; concurrent retries under lock succeed cleanly.
@@ -366,9 +355,9 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
 - **Gate A (`agent-skills` boundary vs pinned `nix-config` `d1b057c`):** `ORCH_REQUIRE_MODS=1 HERDR_MODS_DIR=<pinned-d1b057c-mods> bun test orch/test/contracts/herdr-compat.test.ts orch/test/acceptance/herdr-compat.test.ts` exits 0.
 - **Gate B (`nix-config` staged boundary before switch):** `ORCH_REQUIRE_MODS=1 HERDR_MODS_STAGE=v3 HERDR_MODS_DIR="$HOME/personal/nix-config/modules/home-manager/services/herdr-app/mods" bun test orch/test/contracts/herdr-compat.test.ts orch/test/acceptance/herdr-compat.test.ts` exits 0.
 - `bash skills/productivity/swarm-mind/tests/check.sh` and `python3 skills/productivity/babysit-pr/tests/check.py` both exit 0.
-- Pinned offline end-to-end acceptance test in `orch/test/acceptance/lifecycle.test.ts` exercises the full v3 flow (local-only task, Linear `bug` task → review → `orch pr wait` → merge → `settle`, and standalone scoped review open → auto-close) with zero network or live-tracker access.
+- Pinned offline end-to-end acceptance test in `orch/test/acceptance/lifecycle.test.ts` exercises the full v3 flow (local-only task, Linear `bug` task → review → `orch gh wait` → merge → `settle`, and standalone scoped review open → auto-close) with zero network or live-tracker access.
 
 **Cutover & optional post-switch verification (separately authorized during `land-env-change`):**
 1. Audit `hc ls --all` + `hc get` to drain live legacy terminals and strip/remove finished resumable legacy terminals (`orch-context` not starting with `orch:`).
 2. Land `agent-skills` first (Gate A green), then bump `nix-config` input + `fleet/model.js` + `revive.js` (Gate B green) and switch.
-3. Optional: run one live smoke on a dedicated disposable test PR verifying `[o]` scoped session open/close, `orch pr wait`, and `settle`.
+3. Optional: run one live smoke on a dedicated disposable test PR verifying `[o]` scoped session open/close, `orch gh wait`, and `settle`.

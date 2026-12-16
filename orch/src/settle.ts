@@ -12,7 +12,6 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, refuse, repoOf, str } from './activity.ts';
 import { cleanResources, inside, planResources, removeTerm } from './resources.ts';
 import { parseEvent, taskFacts } from './events.ts';
-import { requireReleased } from './release-contract.ts';
 import type { History } from './events.ts';
 import { closeReviewUnlocked } from './reviewer.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
@@ -570,13 +569,13 @@ export function expectedTarget(task: Bead, epic: Bead) {
   return task.metadata['target'] ?? (object(landing) ? landing['target'] : undefined) ?? epic.metadata['target'];
 }
 
-export async function verifyPr(scope: Scope, task: Bead, url: string) {
+async function verifyPr(scope: Scope, task: Bead, url: string) {
   const {repo, epic, proofGit} = scope;
   if (!isAbsolute(field(task.metadata,'repo') || field(epic.metadata,'repo'))) refuse('PR requires a recorded source checkout', 1, { error: 'pr_source_missing' });
   const authorized = githubRepoOf(await sourceOrigins(repo));
   const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
   if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
-  const pr = json(await gh(['pr','view',url,'--json','url,state,baseRefName,headRefOid,mergeCommit,mergedAt'],{cwd:repo}),'gh pr view');
+  const pr = json(await gh(['pr','view',url,'--json','url,state,baseRefName,headRefOid,mergeCommit'],{cwd:repo}),'gh pr view');
   if (!object(pr)
     || str(pr['url']).toLowerCase() !== `https://github.com/${authorized}/pull/${match[2]}`
     || pr['state'] !== 'MERGED'
@@ -591,7 +590,7 @@ export async function verifyPr(scope: Scope, task: Bead, url: string) {
   const sha = pr['mergeCommit']['oid'], tip = await githubTip(scope,target,authorized);
   await ensureCommit(proofGit, sha);
   if (!await succeeds(proofGit('merge-base','--is-ancestor',sha,tip))) refuse(`merge ${sha} is not on GitHub's ${target}`, 1, { error: 'pr_merge_not_on_target' });
-  return {url, sha, head:pr['headRefOid'], target, authorized, mergedAt: typeof pr['mergedAt'] === 'string' ? Date.parse(pr['mergedAt']) : NaN};
+  return {url, sha, head:pr['headRefOid'], target};
 }
 
 const settleResults = ['succeeded', 'failed', 'blocked', 'uncertain'] as const;
@@ -636,7 +635,6 @@ async function settleTask(flags: SettleFlags, id: string) {
     if (result === 'succeeded') {
       if (!urls.length && events.some(e => e.name === 'report' && workers.has(e.comment.author) && ['pushed','pr-opened'].includes(e.fields.get('kind') ?? ''))) refuse('published work has no recorded PR', 1, { error: 'published_pr_missing' });
       for (const url of urls) receipts.push(await verifyPr(scope,task,url));
-      await requireReleased({ task, repo: scope.repo, events, merges: receipts });
       for (const {url,sha,head,target} of receipts) {
         if (own.some(e => e.name === 'merged' && e.fields.get('pr') === url && e.fields.get('merged_sha') === sha && e.fields.get('head') === head && e.fields.get('target') === target)) continue;
         await comment(`event=merged sha=${sha} merged_sha=${sha} head=${head} target=${target} pr=${url}`);

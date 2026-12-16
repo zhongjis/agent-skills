@@ -284,10 +284,10 @@
     {
       "id": "pr",
       "type": "backend",
-      "label": "pr wait",
+      "label": "gh wait",
       "sublabel": "--until … | --once --json",
       "tag": "Observe only",
-      "explanation": "Streams or snapshots a head-pinned PR state. It never merges, comments or decides release policy; it shares the Python pr-wait fallback's lock and cache. Its exit codes follow pr-wait.",
+      "explanation": "Observe a PR through merge or watch Actions for a commit. It never merges, comments or decides release policy; it shares the Python pr-wait fallback's lock and cache.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -617,7 +617,7 @@
         "stderr: error=<code> message=… next=… (JSON with --json)",
         "0 ok · 1 refused · 2 usage · 3 uncertain, never auto-retried",
         "4 no slot · 5 duplicate_ref · 6 pending · 7 not installed · 13 race",
-        "pr wait: 0 ready · 1 blocked · 2 error · 3 bot timeout · 4 waiting"
+        "gh wait: 0 ready/success · 1 blocked/failed · 2 error · 3 attention · 4 pending"
       ]
     },
     {

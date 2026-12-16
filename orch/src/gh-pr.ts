@@ -3,11 +3,9 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import timers from 'node:timers/promises';
-import { buildCommand } from '@stricli/core';
 import { isBeadId, object } from './bd.ts';
 import { taskFacts } from './events.ts';
-import { CommandError, gh, home, setExitCode, sha256, usage } from './exec.ts';
-import { stringFlag, usageLine } from './flags.ts';
+import { CommandError, gh, home, sha256 } from './exec.ts';
 import { tryLockFd } from './lock.ts';
 
 const BOT_WINDOW = 900;
@@ -22,13 +20,12 @@ const ONCE_EXIT = { ready: 0, merged: 0, blocked: 1, closed: 1, bot_timeout: 3, 
 type Bot = typeof BOTS[number];
 type BotStatus = 'pending' | 'done' | 'skipped';
 type Bucket = keyof typeof RANK;
-const conditions = ['green', 'ready', 'any-change'] as const;
-type Until = typeof conditions[number];
-type Mode = { readonly once: true } | { readonly once: false; readonly until: Until; readonly interval: number };
-export type Target = { readonly repo: string; readonly number: number };
+export const conditions = ['green', 'ready', 'any-change'] as const;
+export type Until = typeof conditions[number];
+export type Target = { readonly repo: string; readonly number: number; readonly signal?: AbortSignal | undefined; readonly cwd?: string };
 type Json = Readonly<Record<string, unknown>>;
 
-class WaitError extends CommandError {
+export class WaitError extends CommandError {
   readonly transient: boolean;
 
   constructor(message: string, transient = false) {
@@ -42,7 +39,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      url state headRefOid baseRefName mergeStateStatus
+      url state headRefOid baseRefName mergeStateStatus mergeCommit { oid }
       author { login }
       baseRef { target { oid } }
       comments(last: 100) { nodes { id url body author { login __typename } } }
@@ -59,7 +56,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 const ONCE_QUERY = PR_QUERY.replace('      author { login }',
-  '      mergeCommit { oid }\n      mergeQueueEntry { state }\n      author { login }')
+  '      mergeQueueEntry { state }\n      author { login }')
   .replace('reviewThreads(last: 100) {', 'reviewThreads(last: 100) {\n        pageInfo { hasPreviousPage }');
 const CHECK_QUERY = `
 query($owner: String!, $name: String!, $head: GitObjectID!, $endCursor: String) {
@@ -85,7 +82,7 @@ query($owner: String!, $name: String!, $head: GitObjectID!, $endCursor: String) 
   }
 }`;
 
-function log(message: string): void { console.error(`pr-wait: ${message}`); }
+function log(message: string): void { console.error(`gh wait: ${message}`); }
 function repoArgs(repo: string): readonly string[] {
   const [owner, name] = repo.split('/');
   return ['-f', `owner=${owner}`, '-f', `name=${name}`];
@@ -97,10 +94,10 @@ function fsError(error: unknown, code: string): boolean {
   return error instanceof Error && 'code' in error && error.code === code;
 }
 
-async function github(args: readonly string[]): Promise<string> {
+export async function github(args: readonly string[], signal?: AbortSignal, cwd?: string): Promise<string> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await gh(args);
+      return await gh(args, { signal, ...(cwd ? { cwd } : {}) });
     } catch (error) {
       if (!(error instanceof CommandError)) throw error;
       const transient = TRANSIENT.test(error.message);
@@ -108,32 +105,16 @@ async function github(args: readonly string[]): Promise<string> {
       if (!transient || attempt === 4) throw new WaitError(message, transient);
       const seconds = 2 ** (attempt + 1);
       log(`gh ${args.slice(0, 2).join(' ')}: ${message}; retry in ${seconds}s`);
-      await timers.setTimeout(seconds * 1000);
+      await timers.setTimeout(seconds * 1000, undefined, { signal });
     }
   }
 }
 
-type WaitFlags = {
-  readonly once: boolean;
-  readonly json: boolean;
-  readonly repo?: string;
-  readonly until?: Until;
-  readonly interval?: number;
-};
-
-function intervalSeconds(input: string): number {
-  const seconds = Number(input);
-  if (!/^[+-]?\d+$/.test(input) || !Number.isSafeInteger(seconds) || seconds > 2_147_483) {
-    usage('--interval must be an integer number of seconds');
-  }
-  return Math.max(5, seconds);
-}
-
 const PR_URL = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]\S*)?$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
-async function resolveTarget(raw: string, givenRepo: string | undefined): Promise<Target> {
+export async function resolveTarget(raw: string, givenRepo: string | undefined, signal: AbortSignal): Promise<Target> {
   const input = raw.trim();
-  if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: pr-wait <pr> [--repo owner/name]');
+  if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: orch gh wait --pr <pr> [--repo owner/name]');
   let url = PR_URL.exec(input);
   let spelling = /^#?(\d+)$/.exec(input)?.[1] ?? url?.[2];
   if (spelling === undefined && isBeadId(input)) {
@@ -159,20 +140,25 @@ async function resolveTarget(raw: string, givenRepo: string | undefined): Promis
   if (spelling === undefined) throw new WaitError(`'${input}' is not a PR number, URL or task ID`);
   const number = Number(spelling);
   if (number <= 0 || number > 2_147_483_647) throw new WaitError(`'${input}' is not a valid PR number`);
-  let repo = givenRepo || url?.[1];
+  if (url && givenRepo && givenRepo.toLowerCase() !== url[1]?.toLowerCase()) throw new WaitError('--repo disagrees with the PR URL');
+  return { repo: await resolveRepo(givenRepo ?? url?.[1], signal), number, signal };
+}
+
+export async function resolveRepo(givenRepo: string | undefined, signal: AbortSignal): Promise<string> {
+  let repo = givenRepo;
   if (!repo) {
     try {
-      repo = (await github(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'])).trim();
+      repo = (await github(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], signal)).trim();
     } catch (error) {
       if (!(error instanceof WaitError)) throw error;
       throw new WaitError(`no --repo given and the current directory has no GitHub repo (${error.message})`);
     }
   }
   if (!REPO.test(repo) || repo.split('/').some(part => part === '.' || part === '..')) throw new WaitError(`'${repo}' is not owner/name`);
-  return { repo, number };
+  return repo;
 }
 
-async function withWatcherLock(target: Target, watch: () => Promise<void>): Promise<void> {
+export async function withWatcherLock(target: Target, watch: () => Promise<void>): Promise<void> {
   await mkdir(stateRoot(), { recursive: true });
   // Open without truncation: the current holder's PID is part of the protocol.
   const handle = await open(`${stem(target)}.lock`, 'a+', 0o600);
@@ -235,7 +221,7 @@ function oid(value: unknown, field: string): string | null {
 
 async function readPr(target: Target, once: boolean) {
   const output = await github(['api', 'graphql', '-f', `query=${once ? ONCE_QUERY : PR_QUERY}`,
-    ...repoArgs(target.repo), '-F', `number=${target.number}`]);
+    ...repoArgs(target.repo), '-F', `number=${target.number}`], target.signal);
   try {
     const payload = decode(output);
     const pr = record(repository(payload)['pullRequest'], 'pull request');
@@ -243,8 +229,13 @@ async function readPr(target: Target, once: boolean) {
     const threads = record(pr['reviewThreads'], 'reviewThreads');
     const state = text(pr['state'], 'state');
     if (state !== 'OPEN' && state !== 'MERGED' && state !== 'CLOSED') throw new WaitError(`unexpected PR state: ${state}`);
+    const url = text(pr['url'], 'pull request URL');
+    const head = text(pr['headRefOid'], 'headRefOid');
+    if (url.toLowerCase() !== `https://github.com/${target.repo}/pull/${target.number}`.toLowerCase() || !/^[0-9a-f]{40}$/.test(head)) {
+      throw new WaitError('unexpected pull request URL or head SHA');
+    }
     return {
-      state, url: text(pr['url'], 'pull request URL'), head: text(pr['headRefOid'], 'headRefOid'),
+      state, url, head,
       base: text(pr['baseRefName'], 'baseRefName'), mergeState: text(pr['mergeStateStatus'], 'mergeStateStatus'),
       baseOid: oid(nullable(pr['baseRef'], 'baseRef')['target'], 'base target'),
       author: text(nullable(pr['author'], 'author')['login'] ?? 'ghost', 'author login'), viewer: text(viewer['login'], 'viewer login'),
@@ -326,7 +317,7 @@ function keepWorst(checks: Map<string, Check>, check: Check): void {
 
 async function readHeadChecks(target: Target, head: string) {
   const output = await github(['api', 'graphql', '--paginate', '--slurp', '-f', `query=${CHECK_QUERY}`,
-    ...repoArgs(target.repo), '-f', `head=${head}`]);
+    ...repoArgs(target.repo), '-f', `head=${head}`], target.signal);
   const latest = new Map<string, Check>();
   try {
     const pages = decode(output);
@@ -366,25 +357,69 @@ async function readHeadChecks(target: Target, head: string) {
 }
 type HeadChecks = Awaited<ReturnType<typeof readHeadChecks>>;
 
-async function requiredChecks({ repo }: Target, base: string, strict: boolean): Promise<ReadonlySet<string>> {
-  const branch = encodeURIComponent(base).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
-  const sources = [
-    [`repos/${repo}/rules/branches/${branch}`, '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context'],
-    [`repos/${repo}/branches/${branch}/protection/required_status_checks`, '.contexts[]?, .checks[]?.context'],
-  ] as const;
-  const names = new Set<string>();
-  for (const [path, jq] of sources) {
-    try {
-      for (const line of (await github(['api', path, '--jq', jq])).split(/\r?\n/)) if (line) names.add(line);
-    } catch (error) {
-      if (!(error instanceof WaitError)) throw error;
-      if (error.message.includes('HTTP 404')) continue;
-      const message = `could not read required checks from ${path}: ${error.message}`;
-      if (strict) throw new WaitError(message, error.transient);
-      log(message);
+/** Required approving reviews from the target's rules and branch protection; 404 protection means none. */
+function requiredApprovals(rules: readonly unknown[], protection: unknown): number {
+  const counts = [0];
+  for (const rule of rules) {
+    if (!object(rule) || typeof rule['type'] !== 'string') throw new WaitError('unexpected branch rule from GitHub');
+    if (rule['type'] === 'pull_request') {
+      const count = object(rule['parameters']) ? rule['parameters']['required_approving_review_count'] : undefined;
+      if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new WaitError('unexpected pull_request rule from GitHub');
+      counts.push(count);
     }
   }
-  return names;
+  if (protection !== null) {
+    if (!object(protection)) throw new WaitError('unexpected branch protection from GitHub');
+    const count = protection['required_approving_review_count'];
+    if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) throw new WaitError('unexpected branch protection from GitHub');
+    counts.push(count);
+  }
+  return Math.max(...counts);
+}
+
+async function branchFacts(target: Target, base: string, strict: boolean) {
+  const { repo, signal, cwd } = target;
+  const branch = encodeURIComponent(base).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const names = new Set<string>();
+  let rules: unknown[] = [];
+  const protection = `repos/${repo}/branches/${branch}/protection`;
+  const path = `repos/${repo}/rules/branches/${branch}`;
+  try {
+    const data = decode(await github(['api', path], signal, cwd));
+    if (!Array.isArray(data)) throw new WaitError('unexpected branch rules from GitHub');
+    rules = data;
+    for (const rule of rules) {
+      if (!object(rule) || rule['type'] !== 'required_status_checks') continue;
+      const checks = record(rule['parameters'], 'rule parameters')['required_status_checks'];
+      if (!Array.isArray(checks)) throw new WaitError('unexpected required checks');
+      for (const check of checks) names.add(text(record(check, 'check')['context'], 'context'));
+    }
+  } catch (error) {
+    if (!(error instanceof WaitError)) throw error;
+    if (strict) throw new WaitError(`could not read required checks from ${path}: ${error.message}`, error.transient);
+    log(`could not read required checks from ${path}: ${error.message}`);
+  }
+  try {
+    const contexts = await github(['api', protection + '/required_status_checks', '--jq', '.contexts[]?, .checks[]?.context'], signal, cwd);
+    for (const line of contexts.split(/\r?\n/)) if (line) names.add(line);
+  } catch (error) {
+    if (!(error instanceof WaitError)) throw error;
+    if (!error.message.includes('HTTP 404')) {
+      if (strict) throw error;
+      log(error.message);
+    }
+  }
+  let reviews: unknown = null;
+  if (strict) {
+    try {
+      reviews = decode(await github(['api', protection + '/required_pull_request_reviews'], signal, cwd));
+      if (!object(reviews)) throw new WaitError('unexpected branch protection from GitHub');
+    } catch (error) {
+      if (!(error instanceof WaitError && error.message.includes('HTTP 404'))) throw error;
+    }
+  }
+  return { names, required_approvals: requiredApprovals(rules, reviews),
+    method: rules.some(rule => object(rule) && rule['type'] === 'merge_queue') ? 'queue' : 'squash' };
 }
 
 function codexReviewed(summaries: readonly Activity[], head: string): boolean {
@@ -473,26 +508,38 @@ async function botStart(target: Target, head: string, green: boolean): Promise<n
 
 export async function evaluateOnce(target: Target) {
   const pr = await readPr(target, true);
-  if (pr.state === 'OPEN' && pr.truncated) throw new WaitError(`review threads for ${targetLabel(target)} exceed the single-shot limit`);
+  const common = { state: pr.state, head_sha: pr.head, merge_commit_sha: pr.mergeCommit, base: pr.base, pr: pr.url };
+  if (pr.state === 'MERGED') return { ...common, phase: 'post_merge' as const, sha: pr.mergeCommit, status: 'merged', exit_code: 0 };
+  if (pr.state === 'CLOSED') return { ...common, phase: 'closed' as const, sha: pr.head, status: 'closed', exit_code: 1 };
+  if (pr.truncated) throw new WaitError(`review threads for ${targetLabel(target)} exceed the single-shot limit`);
   const checks = await readHeadChecks(target, pr.head);
-  const required = pr.state === 'OPEN' ? await requiredChecks(target, pr.base, true) : new Set<string>();
+  const { names: required, required_approvals, method } = await branchFacts(target, pr.base, true);
+  const view = record(decode(await github(['pr', 'view', pr.url, '--json',
+    'url,state,baseRefName,headRefOid,isDraft,mergeable,reviewDecision,autoMergeRequest,latestReviews'], target.signal, target.cwd)), 'gh pr view');
+  if (view['headRefOid'] !== pr.head || view['url'] !== pr.url || view['state'] !== pr.state || view['baseRefName'] !== pr.base) {
+    throw new WaitError('the snapshot and gh pr view disagree about the PR; the head or base may have moved');
+  }
+  const reviews = view['latestReviews'];
+  if (!Array.isArray(reviews) || !('autoMergeRequest' in view)) throw new WaitError('unexpected gh pr view output');
+  const approvals = reviews.filter(review => text(record(review, 'review')['state'], 'review state') === 'APPROVED').length;
+  const decision = view['reviewDecision'] === null ? null : text(view['reviewDecision'], 'reviewDecision');
   const buckets = new Map([...checks.all].map(([name, row]) => [name, row.bucket]));
   for (const name of required) if (!buckets.has(name)) buckets.set(name, 'pending');
   const values = [...buckets.values()];
   const checkStatus = values.some(failed) ? 'failed' : values.length && values.every(passed) ? 'green' : 'pending';
   const bots = botSnapshot(pr, botReviews(pr, checks, true));
   const gating = Object.values(bots.bots);
-  const unresolved = pr.truncated ? null : pr.threads.filter(thread => !thread.resolved).length;
+  const unresolved = pr.threads.filter(thread => !thread.resolved).length;
   const gate = required.size ? required : checks.ci;
   const green = gate.size > 0 && [...gate].every(name => passed(buckets.get(name) ?? 'pending'));
-  const started = await botStart(target, pr.head, green && pr.state === 'OPEN');
+  const started = await botStart(target, pr.head, green);
   let status: keyof typeof ONCE_EXIT = 'waiting';
-  if (pr.state === 'MERGED') status = 'merged';
-  else if (pr.state === 'CLOSED') status = 'closed';
-  else if (checkStatus === 'failed' || pr.mergeState === 'DIRTY' || pr.mergeState === 'BEHIND' || unresolved) status = 'blocked';
+  if (checkStatus === 'failed' || pr.mergeState === 'DIRTY' || pr.mergeState === 'BEHIND' || unresolved) status = 'blocked';
   else if (green && started !== null && gating.includes('pending') && Date.now() / 1000 - started >= BOT_WINDOW) status = 'bot_timeout';
   else if (green && checkStatus === 'green' && gating.includes('done') && !gating.includes('pending')) status = 'ready';
-  return { state: pr.state, head_sha: pr.head, merge_commit_sha: pr.state === 'MERGED' ? pr.mergeCommit : null,
+  return { ...common, phase: 'pre_merge' as const, sha: pr.head, draft: flag(view['isDraft'], 'isDraft'),
+    mergeable: text(view['mergeable'], 'mergeable'), review_decision: decision, approvals, required_approvals, method,
+    auto_merge: view['autoMergeRequest'] !== null,
     merge_queue_state: pr.mergeQueue, merge_state: pr.mergeState, checks: { status: checkStatus, buckets: Object.fromEntries(buckets) },
     ...bots, unresolved_threads: unresolved, bot_window_started_at: started, status, exit_code: ONCE_EXIT[status] };
 }
@@ -543,7 +590,7 @@ function digest(body: string): string {
   return createHash('sha1').update(collapseSpace(plain(body))).digest('hex').slice(0, 12);
 }
 
-async function loadCache(target: Target) {
+export async function loadCache(target: Target) {
   const path = `${stem(target)}.json`;
   try {
     if (Date.now() / 1000 - (await stat(path)).mtimeMs / 1000 > STALE_STATE_SECONDS) return null;
@@ -560,7 +607,8 @@ async function loadCache(target: Target) {
   }
 }
 
-class Watcher {
+export class Watcher {
+  merged: string | null = null;
   private readonly target: Target;
   private readonly until: Until;
   private baseline: boolean;
@@ -613,10 +661,10 @@ class Watcher {
     try {
       let files = this.prFiles.get(pr.head);
       if (!files) {
-        files = new Set((await github(['pr', 'diff', String(number), '-R', repo, '--name-only'])).split(/\r?\n/).filter(Boolean));
+        files = new Set((await github(['pr', 'diff', String(number), '-R', repo, '--name-only'], this.target.signal)).split(/\r?\n/).filter(Boolean));
         this.prFiles.set(pr.head, files);
       }
-      const moved = await github(['api', `repos/${repo}/compare/${encodeURIComponent(old)}...${encodeURIComponent(current)}`, '--jq', '.files[].filename']);
+      const moved = await github(['api', `repos/${repo}/compare/${encodeURIComponent(old)}...${encodeURIComponent(current)}`, '--jq', '.files[].filename'], this.target.signal);
       return moved.split(/\r?\n/).filter(file => files.has(file)).sort();
     } catch (error) {
       if (!(error instanceof WaitError)) throw error;
@@ -628,7 +676,7 @@ class Watcher {
   private async behind(pr: Pr): Promise<string> {
     if (!pr.baseOid) return '';
     try {
-      const count = (await github(['api', `repos/${this.target.repo}/compare/${encodeURIComponent(pr.baseOid)}...${encodeURIComponent(pr.head)}`, '--jq', '.behind_by'])).trim();
+      const count = (await github(['api', `repos/${this.target.repo}/compare/${encodeURIComponent(pr.baseOid)}...${encodeURIComponent(pr.head)}`, '--jq', '.behind_by'], this.target.signal)).trim();
       return `; ${count} commit${count === '1' ? '' : 's'} behind ${pr.base}`;
     } catch (error) {
       if (!(error instanceof WaitError)) throw error;
@@ -703,11 +751,16 @@ class Watcher {
 
   private async poll(): Promise<number | undefined> {
     const pr = await readPr(this.target, false);
-    if (pr.state === 'MERGED') { this.say(`merged: ${pr.url}`); return 0; }
+    if (pr.state === 'MERGED') {
+      if (!pr.mergeCommit) throw new WaitError('missing merge SHA');
+      this.merged = pr.mergeCommit;
+      this.say(`merged: ${pr.url}`);
+      return 0;
+    }
     if (pr.state === 'CLOSED') { this.say(`closed without merging: ${pr.url}`); return 1; }
     const head = pr.head, short = head.slice(0, 7);
     if (this.required?.base !== pr.base) {
-      const names = await requiredChecks(this.target, pr.base, false);
+      const { names } = await branchFacts(this.target, pr.base, false);
       this.required = { base: pr.base, names };
       log(`watching ${targetLabel(this.target)} until ${this.until}; required checks: ${[...names].sort().join(', ') || 'none set, so every CI check gates'}`);
     }
@@ -804,55 +857,7 @@ class Watcher {
           return 1;
         }
       }
-      await timers.setTimeout(interval * 1000);
+      await timers.setTimeout(interval * 1000, undefined, { signal: this.target.signal });
     }
   }
 }
-
-async function prWait({ once, json, repo, until, interval }: WaitFlags, raw: string): Promise<void> {
-  if (once !== json) usage('--once and --json must be used together');
-  if (once && (until !== undefined || interval !== undefined)) usage('--until and --interval apply only to watch mode');
-  const mode: Mode = once ? { once } : { once, until: until ?? 'ready', interval: interval ?? 20 };
-  try {
-    const target = await resolveTarget(raw, repo);
-    if (mode.once) {
-      const snapshot = await evaluateOnce(target);
-      console.log(JSON.stringify(snapshot));
-      setExitCode(snapshot.exit_code);
-    } else {
-      await withWatcherLock(target, async () => {
-        try {
-          await github(['pr', 'view', String(target.number), '-R', target.repo, '--json', 'number']);
-        } catch (error) {
-          if (!(error instanceof WaitError)) throw error;
-          if (!error.transient) throw new WaitError(`cannot read ${targetLabel(target)}: ${error.message}`);
-        }
-        setExitCode(await new Watcher(target, mode.until, await loadCache(target)).run(mode.interval));
-      });
-    }
-  } catch (error) {
-    // CLI boundary: one-shot errors are part of the JSON protocol; watch failures are visible to monitors.
-    if (!(error instanceof CommandError || error instanceof SyntaxError) && !(error instanceof Error && 'code' in error)) throw error;
-    const message = error.message;
-    if (mode.once) {
-      log(message);
-      console.log(JSON.stringify({ status: 'error', exit_code: 2, error: message }));
-    } else console.log(`pr-wait: ${message}`);
-    setExitCode(2);
-  }
-}
-
-export const wait = buildCommand({
-  func: prWait,
-  parameters: {
-    positional: { kind: 'tuple', parameters: [{ placeholder: 'pr-or-task', brief: 'PR number, URL or task ID.', parse: String }] },
-    flags: {
-      repo: stringFlag('GitHub repository for a PR number.', 'owner/name'),
-      until: { kind: 'enum', values: conditions, optional: true, brief: 'Watch condition (default = ready).' },
-      interval: { kind: 'parsed', parse: intervalSeconds, optional: true, placeholder: 'sec', brief: 'Polling seconds (default = 20, minimum = 5).' },
-      once: { kind: 'boolean', withNegated: false, default: false, brief: 'Read one snapshot; requires --json.' },
-      json: { kind: 'boolean', withNegated: false, default: false, brief: 'Print the snapshot as JSON; requires --once.' },
-    },
-  },
-  docs: { brief: 'Watch a pull request or read a single snapshot.', ...usageLine('<pr-or-task> [--repo <owner/name>] (--once --json | [--until <green|ready|any-change>] [--interval <sec>])') },
-});

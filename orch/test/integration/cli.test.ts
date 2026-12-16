@@ -61,28 +61,28 @@ test('CLI unknown noun points to the root help', async () => {
   assert.match(out.stderr, /^No command registered for `nope`[^\n]*\nrun: orch --help\n$/);
 });
 
-test('CLI unknown PR verb points to the PR route help', async () => {
-  const out = await run(['pr', 'unknown']);
+test('CLI unknown gh verb points to the gh route help', async () => {
+  const out = await run(['gh', 'unknown']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No command registered for `unknown`\nrun: orch pr --help\n');
+  assert.equal(out.stderr, 'No command registered for `unknown`\nrun: orch gh --help\n');
 });
 
 test('CLI rejects unregistered PR wait flags and points to the command help', async () => {
-  const out = await run(['pr', 'wait', '17', '--bogus']);
+  const out = await run(['gh', 'wait', '--pr', '17', '--bogus']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch pr wait --help\n');
+  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch gh wait --help\n');
 });
 
-test('CLI missing PR wait argument points to the command help', async () => {
-  const out = await run(['pr', 'wait']);
+test('CLI gh wait requires one target', async () => {
+  const out = await run(['gh', 'wait']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'Expected argument for pr-or-task\nrun: orch pr wait --help\n');
+  assert.equal(out.stderr, 'specify exactly one of --pr or --commit\n');
 });
 
 test('CLI PR wait help includes a generated usage line and flag briefs', async () => {
-  const out = await run(['pr', 'wait', '--help']);
+  const out = await run(['gh', 'wait', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch pr wait <pr-or-task> [^\n]*\n/);
+  assert.match(out.stdout, /^USAGE\n  orch gh wait \(--pr <pr-or-task> [^\n]*\n/);
   assert.match(out.stdout, /\nFLAGS\n[\s\S]*--repo\]\s+\S[^\n]*\n/);
 });
 
@@ -182,9 +182,9 @@ test('Stricli accepts kebab-case and repeated flags in one command', async () =>
 });
 
 test('CLI short help still works after an otherwise invalid command flag', async () => {
-  const out = await run(['pr', 'wait', '--bogus', '-h']);
+  const out = await run(['gh', 'wait', '--bogus', '-h']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch pr wait /);
+  assert.match(out.stdout, /^USAGE\n  orch gh wait /);
 });
 
 test('Stricli inline and file flag twins are mutually exclusive', async () => {
@@ -324,7 +324,7 @@ test('CLI agent read rejects repeated --lines', async () => {
 
 test('every command the skill guide names resolves to a route', async () => {
   const guide = await Bun.file(fileURLToPath(new URL('../../src/skill.md', import.meta.url))).text();
-  const commands = new Set([...guide.matchAll(/orch (session|task|worker|reviewer|consult|agent|pr)(?: <name>| self)? ([a-z][a-z-]*)/g)]
+  const commands = new Set([...guide.matchAll(/orch (session|task|worker|reviewer|consult|agent|gh)(?: <name>| self)? ([a-z][a-z-]*)/g)]
     .map(([, noun, verb]) => `${noun} ${verb}`));
   assert.ok(commands.size > 0, 'skill.md names no commands');
   const sink = { write: () => true };

@@ -32,7 +32,7 @@ export function prWaitTool(tool, a, dir) {
       assert.deepEqual(args.slice(6), ['-F', 'number=1']);
       if ((fixture.retryPr && prCalls === 0) || f.transientPr) { return done(1, 'gh: Something went wrong (HTTP 503)'); }
       if (f.badPr) { out({}); return done(); }
-      const watch = earlier.some(v => v[0] === 'pr' && v[1] === 'view');
+      const watch = earlier.some(v => v[0] === 'pr' && v[1] === 'view' && v[2] === '1');
       assert.equal(args[1].includes('mergeQueueEntry { state }'), !watch);
       const reviewThreads = { nodes: f.threads.map(thread => ({ ...thread, comments: { nodes: thread.comments } })),
         ...(f.missingPageInfo ? {} : { pageInfo: { hasPreviousPage: f.truncated } }) };
@@ -49,6 +49,10 @@ export function prWaitTool(tool, a, dir) {
       out(f.pages.map((rows, i) => page(rows, i + 1 < f.pages.length || f.incomplete === true)));
     }
   } else if (a[0] === 'pr' && a[1] === 'view') {
+    if (a[2] === f.url) {
+      out({url:f.url,state:f.state,headRefOid:f.head,baseRefName:f.base,isDraft:false,mergeable:'MERGEABLE',reviewDecision:'',autoMergeRequest:null,latestReviews:[]});
+      return done();
+    }
     assert.deepEqual(a, ['pr','view','1','-R',repo,'--json','number']); out({number:1});
   } else if (a[0] === 'pr' && a[1] === 'checks') {
     assert.deepEqual(a, ['pr','checks','1','-R',repo,'--json','name,bucket,link,description']);
@@ -58,12 +62,25 @@ export function prWaitTool(tool, a, dir) {
   } else if (a[0] === 'pr' && a[1] === 'diff') {
     assert.deepEqual(a, ['pr','diff','1','-R',repo,'--name-only']); print('src/main.ts');
   } else if (a[0] === 'api' && a[1] === 'repos/' + repo + '/rules/branches/' + encoded) {
+    if (a.length === 2) {
+      if (f.forbidden) return done(1, 'gh: Forbidden (HTTP 403)');
+      out([{type:'required_status_checks', parameters:{required_status_checks:f.required.map(context => ({context}))}}]);
+      return done();
+    }
     assert.deepEqual(a.slice(2), ['--jq', '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context']);
     if (f.forbidden) { return done(1, 'gh: Forbidden (HTTP 403)'); }
     for (const name of f.required) print(name);
   } else if (a[0] === 'api' && a[1] === 'repos/' + repo + '/branches/' + encoded + '/protection/required_status_checks') {
     assert.deepEqual(a.slice(2), ['--jq', '.contexts[]?, .checks[]?.context']);
     return done(1, 'gh: Not Found (HTTP 404)');
+  } else if (a[0] === 'api' && a[1] === 'repos/' + repo + '/branches/' + encoded + '/protection/required_pull_request_reviews') {
+    return done(1, 'gh: Not Found (HTTP 404)');
+  } else if (a[0] === 'api' && a[1] === '--paginate') {
+    assert.deepEqual(a.slice(1,3), ['--paginate','--slurp']);
+    const path = 'repos/' + repo + '/actions/' + (f.workflow ? 'workflows/' + f.workflow + '/' : '') + 'runs?head_sha=' + f.merge + '&per_page=100';
+    assert.equal(a[3], path);
+    const reads = earlier.filter(call => call[3] === path).length;
+    out(f.runPages?.[Math.min(reads, f.runPages.length - 1)] ?? [{total_count:0,workflow_runs:[]}]);
   } else if (a[0] === 'api' && a[1].startsWith('repos/' + repo + '/compare/')) {
     assert.equal(a[2], '--jq');
     if (a[3] === '.behind_by') print('1');
