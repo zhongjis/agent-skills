@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { object } from './bd.ts';
 import type { Bead } from './bd.ts';
-import { CommandError, gh, uncertain } from './exec.ts';
+import { CommandError, gh, sha256, uncertain } from './exec.ts';
 import { orchestrator } from './events.ts';
 import type { History } from './events.ts';
 
@@ -83,34 +83,44 @@ async function agentsText(repo: string): Promise<string> {
 export async function resolveContract(input: { readonly task: Bead; readonly repo: string; readonly events: History }): Promise<Contract | undefined> {
   const { task, repo, events } = input;
   const definition = [task.description, task.design, task.acceptance].join('\n');
-  const sources: Declared[] = [declared(definition, 'task'), declared(await agentsText(repo), 'agents'), declared(decision(events), 'decision')];
-  const release = sources.find((entry) => entry.release)?.release;
   const argv = deployCheck(task);
-  if (!argv) return release;
-  const window: WindowSource = release?.kind === 'workflow' || release?.kind === 'environment' ? release
-    : sources.some((entry) => entry.windowNone) ? { kind: 'none' } : undefined;
-  return { kind: 'deploy_check', source: 'deploy_check', argv, window };
+  for (const source of ['task', 'agents', 'decision'] as const) {
+    const text = source === 'task' ? definition : source === 'agents' ? await agentsText(repo) : decision(events);
+    const { release, windowNone } = declared(text, source);
+    if (!argv && release) return release;
+    if (argv && (windowNone || release?.kind === 'workflow' || release?.kind === 'environment')) {
+      return { kind: 'deploy_check', source: 'deploy_check', argv, window: release && release.kind !== 'none' ? release : { kind: 'none' } };
+    }
+  }
+  if (!argv) return undefined;
+  return { kind: 'deploy_check', source: 'deploy_check', argv, window: undefined };
 }
 
-export function releasedEvent(events: History, pr: string, sha: string) {
+export function proofContract(contract: Contract): string {
+  return contract.kind === 'deploy_check' ? `deploy_check:${sha256(JSON.stringify(contract.argv))}` : describe(contract);
+}
+
+export function releasedEvent(events: History, pr: string, sha: string, contract: Contract) {
   return events.find((event) => orchestrator(event) && event.name === 'released'
-    && event.fields.get('pr') === pr && event.fields.get('merge_sha') === sha);
+    && event.fields.get('pr') === pr && event.fields.get('merge_sha') === sha && event.fields.get('contract') === proofContract(contract));
 }
 
 /** Settlement gate: every merged PR needs a `released` event for its merge SHA unless the contract is `release: none`. */
 export async function requireReleased(input: { readonly task: Bead; readonly repo: string; readonly events: History; readonly merges: readonly { readonly url: string; readonly sha: string }[] }): Promise<void> {
   const { task, repo, events, merges } = input;
   if (!merges.length) return;
-  const missing = merges.filter(({ url, sha }) => !releasedEvent(events, url, sha));
-  if (!missing.length || (await resolveContract({ task, repo, events }))?.kind === 'none') return;
+  const contract = await resolveContract({ task, repo, events });
+  if (contract?.kind === 'none') return;
+  const missing = merges.filter(({ url, sha }) => !contract || !releasedEvent(events, url, sha, contract));
+  if (!missing.length) return;
   throw new CommandError(`release_unverified: no released event for ${missing.map(({ url, sha }) => `${url} (${sha})`).join(', ')}`, 1, '', { error: 'release_unverified', next: `orch release wait ${task.id}` });
 }
 
 /** Every page of a GitHub list endpoint; an API error or malformed pages are uncertain, never an empty list. */
-export async function pages(path: string, cwd: string): Promise<readonly unknown[]> {
+export async function pages(path: string, cwd: string, signal?: AbortSignal): Promise<readonly unknown[]> {
   let slurped: unknown;
   try {
-    slurped = JSON.parse(await gh(['api', '--paginate', '--slurp', path], { cwd }));
+    slurped = JSON.parse(await gh(['api', '--paginate', '--slurp', path], { cwd, signal }));
   } catch (error) {
     if (error instanceof CommandError && error.code === 3) throw error;
     return uncertain(`GitHub ${path.split('?')[0]}: ${error instanceof Error ? error.message : String(error)}`, { error: 'release_uncertain' });
@@ -122,11 +132,11 @@ export async function pages(path: string, cwd: string): Promise<readonly unknown
 export type Run = { readonly id: number; readonly name: string; readonly status: string; readonly conclusion: string | null; readonly headSha: string; readonly url: string };
 
 /** Workflow runs across all pages of `actions/runs?<query>`; `total_count` above what was read means partial pages. */
-export async function workflowRuns(repo: string, query: string, cwd: string): Promise<readonly Run[]> {
+export async function workflowRuns(repo: string, query: string, cwd: string, signal?: AbortSignal): Promise<readonly Run[]> {
   const where = `repos/${repo}/actions/runs`;
   const runs: Run[] = [];
   let total = 0;
-  for (const page of await pages(`${where}?${query}&per_page=100`, cwd)) {
+  for (const page of await pages(`${where}?${query}&per_page=100`, cwd, signal)) {
     const list = object(page) ? page['workflow_runs'] : undefined;
     if (!object(page) || !Array.isArray(list) || typeof page['total_count'] !== 'number') uncertain(`GitHub ${where}: unexpected response`, { error: 'release_uncertain' });
     total = Math.max(total, page['total_count']);
@@ -144,9 +154,9 @@ export async function workflowRuns(repo: string, query: string, cwd: string): Pr
 
 export type Deployment = { readonly id: number; readonly environment: string; readonly createdAt: number };
 
-export async function deployments(repo: string, query: string, cwd: string): Promise<readonly Deployment[]> {
+export async function deployments(repo: string, query: string, cwd: string, signal?: AbortSignal): Promise<readonly Deployment[]> {
   const where = `repos/${repo}/deployments`;
-  return (await pages(`${where}?${query}&per_page=100`, cwd)).flatMap((page) => {
+  return (await pages(`${where}?${query}&per_page=100`, cwd, signal)).flatMap((page) => {
     if (!Array.isArray(page)) uncertain(`GitHub ${where}: unexpected response`, { error: 'release_uncertain' });
     return page.map((row: unknown) => {
       const created = object(row) && typeof row['created_at'] === 'string' ? Date.parse(row['created_at']) : NaN;
@@ -157,10 +167,10 @@ export async function deployments(repo: string, query: string, cwd: string): Pro
 }
 
 /** Newest status first; `undefined` when the deployment has no status yet. */
-export async function deploymentState(repo: string, id: number, cwd: string): Promise<string | undefined> {
+export async function deploymentState(repo: string, id: number, cwd: string, signal?: AbortSignal): Promise<string | undefined> {
   const where = `repos/${repo}/deployments/${id}/statuses`;
   let rows: unknown;
-  try { rows = JSON.parse(await gh(['api', `${where}?per_page=100`], { cwd })); } catch (error) {
+  try { rows = JSON.parse(await gh(['api', `${where}?per_page=100`], { cwd, signal })); } catch (error) {
     return uncertain(`GitHub ${where}: ${error instanceof Error ? error.message : String(error)}`, { error: 'release_uncertain' });
   }
   if (!Array.isArray(rows)) return uncertain(`GitHub ${where}: unexpected response`, { error: 'release_uncertain' });
