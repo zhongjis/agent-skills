@@ -62,7 +62,7 @@ function expectGh(doc: URL, id: string, calls: readonly GhCall[]): void {
   assert.deepEqual(actual, calls);
 }
 
-test('both PR watch examples select the capable CLI and fall back on successful v2 help', () => {
+test('babysit PR watch example selects the capable CLI and falls back on successful v2 help', () => {
   const grepPath = execFileSync('bash', ['-c', 'command -v grep'], {
     env: { PATH: process.env['PATH'] }, encoding: 'utf8', timeout: commandTimeout,
   }).trim();
@@ -80,25 +80,29 @@ orch() {
     "$node" -p 'JSON.stringify(["orch", ...process.argv.slice(1)])' -- "$@"
   fi
 }`;
-    const examples = [
-      { doc: babysit, id: 'pr-watch', args: ['--until', 'ready'] },
-      { doc: supervise, id: 'pr-watch', args: ['--until', 'ready'] },
-      { doc: supervise, id: 'pr-watch', args: ['--until', 'any-change'], until: 'any-change' },
-      { doc: supervise, id: 'pr-snapshot', args: ['--once', '--json'] },
-    ];
-    for (const { doc, id, args, until } of examples) {
-      for (const { help, route } of [
-        { help: 'usage: orch pr wait <pr-or-task> [--until ready|green|any-change]', route: ['orch', 'pr', 'wait'] },
-        { help: 'usage: orch pr <task> ready|released', route: ['python'] },
-      ]) {
-        const actual = run(`${fixture}\n${script(doc, id)}`, {
-          node: process.execPath, grep_path: grepPath, babysit_pr_dir: dir, pr_url: prUrl, help, until,
-        });
-        assert.deepEqual(actual, [[...route, prUrl, ...args]], `${doc.pathname}#${id}: ${help}`);
-      }
+    for (const { help, route } of [
+      { help: 'usage: orch pr wait <pr-or-task> [--until ready|green|any-change]', route: ['orch', 'pr', 'wait'] },
+      { help: 'usage: orch pr <task> ready|released', route: ['python'] },
+    ]) {
+      const actual = run(`${fixture}\n${script(babysit, 'pr-watch')}`, {
+        node: process.execPath, grep_path: grepPath, babysit_pr_dir: dir, pr_url: prUrl, help,
+      });
+      assert.deepEqual(actual, [[...route, prUrl, '--until', 'ready']], help);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('orchestrator PR watch examples call orch pr wait directly', () => {
+  const orch = 'orch() { "$node" -p \'JSON.stringify(["orch", ...process.argv.slice(1)])\' -- "$@"; }';
+  for (const { id, args, until } of [
+    { id: 'pr-watch', args: ['--until', 'ready'] },
+    { id: 'pr-watch', args: ['--until', 'any-change'], until: 'any-change' },
+    { id: 'pr-snapshot', args: ['--once', '--json'] },
+  ]) {
+    const actual = run(`${orch}\n${script(supervise, id)}`, { node: process.execPath, pr_url: prUrl, until });
+    assert.deepEqual(actual, [['orch', 'pr', 'wait', prUrl, ...args]], id);
   }
 });
 
