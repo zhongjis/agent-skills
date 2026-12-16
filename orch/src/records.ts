@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { buildCommand } from '@stricli/core';
 import { addComment, comments, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
 import type { BeadId } from './bd.ts';
-import { CommandError, hostTerminal, readInput, requireOrchestrator, usage } from './exec.ts';
+import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
 import { hasReport, parseEvent } from './events.ts';
 import { withLocks } from './exec.ts';
@@ -25,7 +25,8 @@ type JsonFlags = { readonly json: boolean };
 type LogFlags = JsonFlags & { readonly file?: string };
 type AskFlags = JsonFlags & { readonly file: string };
 const answerAuthors = ['user', 'orchestrator'] as const;
-type AnswerFlags = AskFlags & { readonly question: string; readonly by: typeof answerAuthors[number] };
+const logEvents: readonly string[] = ['note', 'queued', 'blocked', 'ready', 'claims'];
+type AnswerFlags = AskFlags & { readonly question?: string; readonly by: typeof answerAuthors[number] };
 type RecordRequest =
   | ({ readonly verb: 'log'; readonly name: string | undefined; readonly inputs: readonly string[] } & LogFlags)
   | ({ readonly verb: 'ack'; readonly report: string } & JsonFlags)
@@ -44,7 +45,11 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     if (name === 'acked') {
       throw new CommandError('acknowledge a report with orch task ack', 1, '', { error: 'use_task_ack', next: `orch task ack ${id} --report <report-id>` });
     }
-    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name', next: `orch task log ${id} --event <note|queued|blocked|ready|claims|decided> [--field key=value]…; free text goes in --file <path|->` });
+    if (!name || !logEvents.includes(name)) {
+      throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name', next: name === 'decided'
+        ? `orch task answer ${id} --by orchestrator --file <path|->`
+        : `orch task log ${id} --event <${logEvents.join('|')}> [--field key=value]…; free text goes in --file <path|->` });
+    }
     for (const input of inputs) {
       const match = /^([a-z][a-z0-9_-]*)=(.*)$/s.exec(input);
       const key = match?.[1], value = match?.[2];
@@ -58,10 +63,8 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
       if (name === 'claims' && !['clear', 'open'].includes(fields.get('result') ?? '')) throw new CommandError('claims requires result=clear|open', 1, '', { error: 'invalid_claims_result' });
       if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
     }
-    if (name === 'decided' && (fields.get('by') !== 'orchestrator' || !fields.get('q')?.trim() || !fields.get('a')?.trim() || fields.has('question'))) {
-      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event', next: `orch task log ${id} --event decided --field by=orchestrator --field q=<question> --field a=<answer>; for a user question use orch task answer ${id} --question <id> --by user --file <path|->` });
-    }
   } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
+  const decision = request.verb === 'answer' && request.question === undefined ? orchestratorDecision(request.by, body) : undefined;
   let owner = await show(id);
   while (owner.parents[0]) owner = await show(owner.parents[0]);
   const group = { kind: 'epic', id: owner.id } as const;
@@ -94,6 +97,11 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
       }
       case 'answer': {
         const { question, by } = request;
+        if (decision) {
+          await addComment(id, actor, `event=decided by=orchestrator q=${encode(decision.question)} a=${encode(decision.answer)}`);
+          emit(json, { task: id, question: null, by, released: false });
+          return;
+        }
         const history = await comments(id);
         const latest = history.findLast((comment) => comment.author === actor && parseEvent(comment)?.name === 'blocked' && parseEvent(comment)?.fields.get('reason') === 'needs-user');
         const open = latest && parseEvent(latest);
@@ -116,6 +124,15 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
   });
 }
 
+/** An orchestrator decision without an open question: the file holds `## Question` and `## Answer`. */
+function orchestratorDecision(by: typeof answerAuthors[number], body: string) {
+  if (by !== 'orchestrator') usage('--by user answers an open question; give --question <id>');
+  const found = sections(body).sections;
+  const question = found.get('question'), answer = found.get('answer');
+  if (!question || !answer) usage('without --question, --file needs ## Question and ## Answer sections');
+  return { question, answer };
+}
+
 const bodyFile = requiredFlag('Read the body from a file or stdin (-).', 'path|-');
 
 const taskArgument = { placeholder: 'task', brief: 'Task bead ID.', parse: String } as const;
@@ -125,7 +142,7 @@ export const log = buildCommand({
     taskRecord(task, { verb: 'log', name: event, inputs: field, ...flags }),
   parameters: {
     flags: {
-      event: requiredFlag('Event kind: note, queued, blocked, ready, claims or decided.', 'event'),
+      event: requiredFlag('Event kind: note, queued, blocked, ready or claims.', 'event'),
       field: { kind: 'parsed', variadic: true, default: [], placeholder: 'key=value', parse: String, brief: 'Event field. Repeat for each field.' },
       file: stringFlag(bodyFile.brief, bodyFile.placeholder), json: jsonFlag,
     },
@@ -151,12 +168,12 @@ export const answer = buildCommand({
   func: (flags: AnswerFlags, task: string) => taskRecord(task, { verb: 'answer', ...flags }),
   parameters: {
     flags: {
-      file: bodyFile,
-      question: requiredFlag('ID of the question to answer.', 'id'),
+      file: { ...bodyFile, brief: 'Read the answer from a file or stdin (-); without --question, a file with ## Question and ## Answer sections.' },
+      question: stringFlag('ID of the open question to answer; omit to record an orchestrator decision.', 'id'),
       by: { kind: 'enum', values: answerAuthors, brief: 'Answer author: user or orchestrator.' },
       json: jsonFlag,
     },
     positional: { kind: 'tuple', parameters: [taskArgument] },
   },
-  docs: { brief: 'Record an answer to a task’s open question.', ...usageLine('<task> --question <id> --by <user|orchestrator> --file <path|-> [--json]') },
+  docs: { brief: 'Answer a task’s open question, or record an orchestrator decision.', ...usageLine('<task> --by <user|orchestrator> [--question <id>] --file <path|-> [--json]') },
 });

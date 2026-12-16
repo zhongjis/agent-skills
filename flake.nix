@@ -119,7 +119,7 @@
                     bun run test:real
                     ${orch}/bin/orch --help >/dev/null
                     ${orch}/bin/orch --skill | grep -q orch
-                    status=0; ${orch}/bin/orch session nope 2>/dev/null || status=$?
+                    status=0; ${orch}/bin/orch epic nope 2>/dev/null || status=$?
                     [ "$status" = 2 ]
                     # Reap's Git hook must work from the compiled binary, not only under bun. The unwrapped
                     # binary keeps the fixtures' fake tools first on PATH.

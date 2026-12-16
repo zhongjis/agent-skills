@@ -1,5 +1,5 @@
 import timers from 'node:timers/promises';
-import { buildCommand } from '@stricli/core';
+import { buildCommand, buildRouteMap } from '@stricli/core';
 import { CommandError, setExitCode, usage } from './exec.ts';
 import { stringFlag, jsonFlag, usageLine } from './flags.ts';
 import { conditions, evaluateOnce, github, loadCache, resolveRepo, resolveTarget, WaitError, Watcher, withWatcherLock } from './gh-pr.ts';
@@ -7,10 +7,13 @@ import type { Until } from './gh-pr.ts';
 import { readRuns, resolveCommit } from './gh-runs.ts';
 import { bounded, duration } from './watch.ts';
 
-type Flags = {
-  pr?: string; task?: string; commit?: string; repo?: string; workflow?: string; json: boolean;
-  until?: Until; interval?: number; timeout?: string;
-};
+type Common = { readonly repo?: string; readonly json: boolean; readonly interval?: number; readonly timeout?: string };
+type PrFlags = Common & { readonly task?: string; readonly until?: Until };
+type CommitFlags = Common & { readonly workflow?: string };
+/** One observation: a PR by number, URL or task, or the Actions runs of one commit. */
+type Observation =
+  | ({ readonly phase: 'pr'; readonly pr?: string } & PrFlags)
+  | ({ readonly phase: 'commit'; readonly commit: string } & CommitFlags);
 
 function intervalSeconds(input: string): number {
   const seconds = Number(input.replace(/s$/, ''));
@@ -18,11 +21,10 @@ function intervalSeconds(input: string): number {
   return Math.max(5, seconds);
 }
 
-async function observe(flags: Flags, watching: boolean) {
-  const { pr, task, commit, repo, workflow, json, until, interval = 20, timeout } = flags;
-  if ([pr, task, commit].filter(v => v !== undefined).length !== 1) usage('specify exactly one of --pr, --task or --commit');
-  if (until && commit !== undefined) usage('--until applies only to PRs');
-  if (workflow !== undefined && commit === undefined) usage('--workflow requires --commit');
+async function observe(request: Observation, watching: boolean) {
+  const { repo, json, interval = 20, timeout } = request;
+  if (request.phase === 'pr' && [request.pr, request.task].filter(v => v !== undefined).length !== 1) usage('specify exactly one of <pr> or --task');
+  const workflow = request.phase === 'commit' ? request.workflow : undefined;
   if (workflow !== undefined && !/^(?:[1-9]\d*|[^/\\\r\n]+\.ya?ml)$/.test(workflow)) usage('expected a workflow filename or numeric ID');
   const ms = timeout === undefined ? undefined : duration(timeout);
   let identity: Record<string, unknown> = {};
@@ -49,10 +51,11 @@ async function observe(flags: Flags, watching: boolean) {
   const deadline = new CommandError('watch timed out', 6, '', { error: 'timeout' });
   try {
     await bounded(ms, deadline, async signal => {
-      if (commit !== undefined) {
+      if (request.phase === 'commit') {
         const repository = await resolveRepo(repo, signal);
-        return actions(repository, await resolveCommit(repository, commit, signal), signal);
+        return actions(repository, await resolveCommit(repository, request.commit, signal), signal);
       }
+      const { pr, task, until } = request;
       const target = await resolveTarget(pr ?? task ?? '', repo, signal, task !== undefined);
       if (!watching) {
         const snapshot = await evaluateOnce(target);
@@ -81,29 +84,48 @@ async function observe(flags: Flags, watching: boolean) {
   }
 }
 
-const targets = {
-  pr: stringFlag('PR number or URL.', 'pr'),
-  task: stringFlag('Task bead with one active PR.', 'task'),
-  commit: stringFlag('Observe Actions for this commit.', 'sha'),
-  repo: stringFlag('Repository for a number or commit.', 'owner/name'),
-  workflow: stringFlag('Filter --commit by workflow filename or ID.', 'file-or-id'),
-  json: jsonFlag,
-};
-const targetUsage = '(--pr <pr> | --task <task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>]';
+const repoFlag = stringFlag('Repository for a PR number or commit.', 'owner/name');
+const workflowFlag = stringFlag('Filter by workflow filename or ID.', 'file-or-id');
+const taskFlag = stringFlag('Task bead with one active PR, instead of <pr>.', 'task');
+const prArgument = { kind: 'tuple', parameters: [{ placeholder: 'pr', brief: 'PR number or URL.', parse: String, optional: true }] } as const;
+const shaArgument = { kind: 'tuple', parameters: [{ placeholder: 'sha', brief: 'Commit whose Actions runs to observe.', parse: String }] } as const;
+const waitFlags = {
+  interval: { kind: 'parsed', parse: intervalSeconds, optional: true, placeholder: 'sec', brief: 'Polling seconds (default 20, minimum 5).' },
+  timeout: stringFlag('Limit total wait time, e.g. 30m.', 'dur'),
+} as const;
 
-export const status = buildCommand({
-  func: (flags: Omit<Flags, 'until' | 'interval' | 'timeout'>) => observe(flags, false),
-  parameters: { flags: targets },
-  docs: { brief: 'Read one PR or Actions snapshot.', ...usageLine(`${targetUsage} [--json]`) },
+export const status = buildRouteMap({
+  docs: { brief: 'Read one PR or Actions snapshot.' },
+  routes: {
+    pr: buildCommand({
+      func: (flags: Omit<PrFlags, 'until' | 'interval' | 'timeout'>, pr?: string) => observe({ phase: 'pr', ...flags, ...(pr === undefined ? {} : { pr }) }, false),
+      parameters: { positional: prArgument, flags: { task: taskFlag, repo: repoFlag, json: jsonFlag } },
+      docs: { brief: 'Read one head-pinned PR snapshot.', ...usageLine('(<pr> | --task <task>) [--repo <owner/name>] [--json]') },
+    }),
+    commit: buildCommand({
+      func: (flags: Omit<CommitFlags, 'interval' | 'timeout'>, commit: string) => observe({ phase: 'commit', ...flags, commit }, false),
+      parameters: { positional: shaArgument, flags: { repo: repoFlag, workflow: workflowFlag, json: jsonFlag } },
+      docs: { brief: 'Read the Actions runs of one commit.', ...usageLine('<sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json]') },
+    }),
+  },
 });
 
-export const watch = buildCommand({
-  func: (flags: Flags) => observe(flags, true),
-  parameters: { flags: {
-    ...targets,
-    until: { kind: 'enum', values: conditions, optional: true, brief: 'PR condition (default ready). Merged PRs return their merge SHA.' },
-    interval: { kind: 'parsed', parse: intervalSeconds, optional: true, placeholder: 'sec', brief: 'Polling seconds (default 20, minimum 5).' },
-    timeout: stringFlag('Limit total wait time, e.g. 30m.', 'dur'),
-  } },
-  docs: { brief: 'Watch a PR or Actions on a commit.', ...usageLine(`${targetUsage} [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]`) },
+export const watch = buildRouteMap({
+  docs: { brief: 'Watch a PR or the Actions runs of a commit.' },
+  routes: {
+    pr: buildCommand({
+      func: (flags: PrFlags, pr?: string) => observe({ phase: 'pr', ...flags, ...(pr === undefined ? {} : { pr }) }, true),
+      parameters: { positional: prArgument, flags: {
+        task: taskFlag, repo: repoFlag,
+        until: { kind: 'enum', values: conditions, optional: true, brief: 'PR condition (default ready). Merged PRs return their merge SHA.' },
+        ...waitFlags, json: jsonFlag,
+      } },
+      docs: { brief: 'Watch PR activity until a condition, closure or merge.', ...usageLine('(<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]') },
+    }),
+    commit: buildCommand({
+      func: (flags: CommitFlags, commit: string) => observe({ phase: 'commit', ...flags, commit }, true),
+      parameters: { positional: shaArgument, flags: { repo: repoFlag, workflow: workflowFlag, ...waitFlags, json: jsonFlag } },
+      docs: { brief: 'Watch the Actions runs of one commit.', ...usageLine('<sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json]') },
+    }),
+  },
 });

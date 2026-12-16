@@ -20,7 +20,7 @@ export function familyOfModel(model: string): Family {
 export const modelFlag = (kind: string) => kind === 'codex' ? '-m' : '--model';
 
 type Model = { readonly id: string; readonly family: Family; readonly name?: string };
-type Models = { readonly kind: Kind; readonly installed: boolean; readonly listable: boolean; readonly models: readonly Model[]; readonly hint?: string };
+type Models = { readonly harness: Kind; readonly installed: boolean; readonly listable: boolean; readonly models: readonly Model[]; readonly hint?: string };
 
 const model = (id: string, name?: string): Model => ({ id, family: familyOfModel(id), ...(name ? { name } : {}) });
 const interactive = (kind: Kind, alias = '') =>
@@ -77,19 +77,19 @@ const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[];
   },
 };
 
-export async function listModels(kind: Kind): Promise<Models> {
-  const installed = executable(kind);
-  const lister = listers[kind];
-  if (!lister) return { kind, installed, listable: false, models: [], hint: interactive(kind, kind === 'claude' ? ' or a documented alias' : '') };
-  if (!installed) return { kind, installed, listable: false, models: [], hint: `${kind} is not installed on PATH` };
+export async function listModels(harness: Kind): Promise<Models> {
+  const installed = executable(harness);
+  const lister = listers[harness];
+  if (!lister) return { harness, installed, listable: false, models: [], hint: interactive(harness, harness === 'claude' ? ' or a documented alias' : '') };
+  if (!installed) return { harness, installed, listable: false, models: [], hint: `${harness} is not installed on PATH` };
   let out: string;
-  try { out = await run(kind, lister.args); }
+  try { out = await run(harness, lister.args); }
   catch (error) {
-    if (error instanceof CommandError) return { kind, installed, listable: false, models: [], hint: lister.hint };
+    if (error instanceof CommandError) return { harness, installed, listable: false, models: [], hint: lister.hint };
     throw error;
   }
   const models = lister.parse(out);
-  return models ? { kind, installed, listable: true, models } : { kind, installed, listable: false, models: [], hint: lister.hint };
+  return models ? { harness, installed, listable: true, models } : { harness, installed, listable: false, models: [], hint: lister.hint };
 }
 
 async function modelsCommand({ harness: kind }: { harness?: string; json: boolean }): Promise<void> {
@@ -100,5 +100,5 @@ async function modelsCommand({ harness: kind }: { harness?: string; json: boolea
 export const models = buildCommand({
   func: modelsCommand,
   parameters: { flags: { harness: stringFlag('Filter by agent harness.', 'harness'), json: jsonFlag } },
-  docs: { brief: 'List the models each agent kind can start with.', ...usageLine('[--harness <harness>] [--json]') },
+  docs: { brief: 'List the models each agent harness can start with.', ...usageLine('[--harness <harness>] [--json]') },
 });

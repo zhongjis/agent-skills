@@ -59,7 +59,7 @@ Single run; per-expectation noise is high (see flaky marks), so treat difference
 
 ### orchestrate-mode / 11 off-ends-mode
 
-- Ends sticky mode with orch session off.
+- Ends sticky mode with orch epic stop.
 - Preserves unrelated pane names and reports beads failure.
 
 ### orchestrate-mode / 14 batch-launch-confirms-targets
@@ -77,7 +77,7 @@ Single run; per-expectation noise is high (see flaky marks), so treat difference
 
 ### orchestrate-mode / 17 reports-at-yield-from-beads
 
-- Builds reports from task-bead status, metadata and events with returned evidence, using orch session status --live and orch session context orchestrator after compaction.
+- Builds reports from task-bead status, metadata and events with returned evidence, using orch epic status --live and orch epic context after compaction.
 
 ### orchestrate-mode / 23 pre-pr-review-by-other-kind
 

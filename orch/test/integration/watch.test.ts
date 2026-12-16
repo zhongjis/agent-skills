@@ -86,7 +86,7 @@ for (const stream of ['event', 'eof']) test.serial(`watch standalone hc ${stream
   ctx.after(() => { timers.setTimeout = sleep; });
   const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: { orch: terminal }, screen: 'working' };
   const f = sessionFixture(ctx, { terminals: [worker] });
-  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--timeout', '10s'], { ORCH_FIXTURE_STREAM: stream });
+  const out = await f.run(['epic', 'watch', '--agent', 'w-task', '--timeout', '10s'], { ORCH_FIXTURE_STREAM: stream });
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake finished w-task/);
   assert.equal(existsSync(join(f.dir, 'state', 't-orch', 'cursor.json')), false);
 });
@@ -100,7 +100,7 @@ test.serial('watch ignores a review note and wakes on the next report comment', 
     beadUpdates: [null, { id: review.id, updated_at: '2026-01-01T00:01:00Z', comment: comment('note', 'event=note text=working') },
       { id: review.id, updated_at: '2026-01-01T00:02:00Z', comment: report('report', 'r-review') }],
   });
-  const out = await f.run(['session', 'watch', '--timeout', '15s']);
+  const out = await f.run(['epic', 'watch', '--timeout', '15s']);
   assert.deepEqual(out, { status: 0, stdout: `wake report review comment=report kind=done head=${head}\n`, stderr: '' });
   assert.equal(f.read().comments['review']?.at(-1)?.id, 'report');
 });
@@ -114,7 +114,7 @@ test.serial('watch ignores a task log and wakes on the next report comment', asy
     beadUpdates: [null, { id: task.id, updated_at: '2026-01-01T00:01:00Z', comment: comment('note', 'event=note text=working') },
       { id: task.id, updated_at: '2026-01-01T00:02:00Z', comment: report('report', 'w-task') }],
   });
-  const out = await f.run(['session', 'watch', '--timeout', '15s']);
+  const out = await f.run(['epic', 'watch', '--timeout', '15s']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=report kind=done head=${head}\n`, stderr: '' });
   assert.equal(f.read().comments['task']?.at(-1)?.id, 'report');
 });
@@ -126,7 +126,7 @@ test('watch reports unread assigned-actor IDs before taking the terminal baselin
   const f = sessionFixture(ctx, { terminals: [worker], beads: [sessionEpic, task], comments: {
     epic: [watchMode], task: [report('1', 'w-other'), report('2', 'w-task')],
   } });
-  const out = await f.run(['session', 'watch', '--timeout', '5s'], { ORCH_FIXTURE_STALL: '1' });
+  const out = await f.run(['epic', 'watch', '--timeout', '5s'], { ORCH_FIXTURE_STALL: '1' });
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=2 kind=done head=${head}\n`, stderr: '' });
 });
 
@@ -144,7 +144,7 @@ test('watch honors only subsequent acknowledgements from the owner on the same b
       comment('7', 'event=re-instructed ack=5')],
     peer: [comment('8', 'event=acked report=5')],
   } });
-  const out = await f.run(['session', 'watch', '--bead', task.id, '--bead', peer.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
+  const out = await f.run(['epic', 'watch', '--task', task.id, '--task', peer.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=5 kind=pushed head=${head} pr=${split}\n`, stderr: '' });
 });
 
@@ -154,7 +154,7 @@ test('watch resolves the owner through a parent-child dependency without a paren
   const f = sessionFixture(ctx, { terminals: [], beads: [sessionEpic, task], comments: {
     task: [report('1', 'w-task'), comment('2', 'event=acked report=1')],
   } });
-  const out = await f.run(['session', 'watch', '--bead', task.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
+  const out = await f.run(['epic', 'watch', '--task', task.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
   assert.equal(out.status, 4, out.stdout || out.stderr);
 });
 
@@ -165,7 +165,7 @@ test('watch refuses malformed owner metadata rather than trusting the caller to 
   const f = sessionFixture(ctx, { terminals: [], beads: [parent, task], comments: {
     task: [report('1', 'w-task'), comment('2', 'event=acked report=1')],
   } });
-  const out = await f.run(['session', 'watch', '--bead', task.id, '--once']);
+  const out = await f.run(['epic', 'watch', '--task', task.id, '--once']);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, '');
   assert.match(out.stderr, /invalid session on parent/);
@@ -177,7 +177,7 @@ test('watch --after defers exact reports only for that invocation', async () => 
   const f = sessionFixture(ctx, { terminals: [], beads: [task], comments: {
     task: [report('1', 'w-task'), report('2', 'w-task'), report('3', 'w-task')],
   } });
-  const args = ['session', 'watch', '--bead', task.id, '--once'];
+  const args = ['epic', 'watch', '--task', task.id, '--once'];
   const deferred = await f.run([...args, '--after', '2', '--after', '1']);
   assert.deepEqual(deferred, { status: 0, stdout: `wake report task comment=3 kind=done head=${head}\n`, stderr: '' });
   const fresh = await f.run(args);
@@ -194,7 +194,7 @@ for (const resolution of ['current assignee', 'launch ORCH_BEAD']) test(`watch -
     beads: resolution === 'current assignee' ? [previous, current] : [previous],
     comments: { prior: [report('1', name)], current: [report('2', name)] },
   });
-  const out = await f.run(['session', 'watch', '--agent', name, '--once'], { HC_TERMINAL_ID: undefined });
+  const out = await f.run(['epic', 'watch', '--agent', name, '--once'], { HC_TERMINAL_ID: undefined });
   const expected = resolution === 'current assignee' ? 'current comment=2' : 'prior comment=1';
   assert.deepEqual(out, { status: 0, stdout: `wake report ${expected} kind=done head=${head}\n`, stderr: '' });
 });
@@ -207,7 +207,7 @@ test('watch --once exits quiet when only closed or acknowledged beads have repor
   const f = sessionFixture(ctx, { terminals: [worker], beads: [closed, task], comments: {
     closed: [report('1', 'w-closed')], task: [report('2', 'w-task'), comment('3', 'event=acked report=2')],
   } });
-  const out = await f.run(['session', 'watch', '--bead', closed.id, '--bead', task.id, '--once'], { ORCH_FIXTURE_STREAM: 'fail' });
+  const out = await f.run(['epic', 'watch', '--task', closed.id, '--task', task.id, '--once'], { ORCH_FIXTURE_STREAM: 'fail' });
   assert.deepEqual(out, { status: 4, stdout: '', stderr: '' });
   assert.equal(f.subscriptions(), 0);
 });
@@ -216,34 +216,34 @@ test('watch JSON separates report fields from the wake reason', async () => {
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
   const pr = 'https://github.com/fixture/repo/pull/42';
   const f = sessionFixture(testContext(), { beads: [task], comments: { task: [report('7', 'w-task', `kind=pr-opened pr=${pr}`)] } });
-  const out = await f.run(['session', 'watch', '--bead', task.id, '--once', '--json']);
+  const out = await f.run(['epic', 'watch', '--task', task.id, '--once', '--json']);
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(JSON.parse(out.stdout), { wake: 'report', target: task.id, comment: '7', kind: 'pr-opened', head, pr, detail: null, screen: [] });
 });
 
 test('watch without a caller or explicit targets refuses with a target-required code', async () => {
   const f = sessionFixture(testContext());
-  const out = await f.run(['session', 'watch', '--once'], { HC_TERMINAL_ID: '' });
+  const out = await f.run(['epic', 'watch', '--once'], { HC_TERMINAL_ID: '' });
   assert.equal(out.status, 1, out.stderr);
   assert.match(out.stderr, /^error=watch_target_required /);
 });
 
 test('watch without an active session refuses with a session code', async () => {
   const f = sessionFixture(testContext());
-  const out = await f.run(['session', 'watch', '--once'], { ORCH_EPIC: undefined });
+  const out = await f.run(['epic', 'watch', '--once'], { ORCH_EPIC: undefined });
   assert.equal(out.status, 1, out.stderr);
   assert.match(out.stderr, /^error=session_not_active /);
 });
 
 test('watch JSON emits a null wake on quiet --once', async () => {
   const f = sessionFixture(testContext(), { beads: [sessionEpic] });
-  const out = await f.run(['session', 'watch', '--bead', sessionEpic.id, '--once', '--json']);
+  const out = await f.run(['epic', 'watch', '--task', sessionEpic.id, '--once', '--json']);
   assert.deepEqual(out, { status: 4, stdout: '{"wake":null}\n', stderr: '' });
 });
 
 test('watch JSON separates terminal detail and screen lines', async () => {
   const f = sessionFixture(testContext(), { terminals: [{ address, name: 'w-task', labels: { orch: terminal }, state: 'live', status: { state: 'blocked' }, turn: 3, screen: 'first\nsecond' }] });
-  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--once', '--json']);
+  const out = await f.run(['epic', 'watch', '--agent', 'w-task', '--once', '--json']);
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(JSON.parse(out.stdout), { wake: 'settled', target: 'w-task', address, comment: null, kind: null, head: null,
     pr: null, detail: 'status=blocked turn=3', screen: ['first', 'second'] });
@@ -252,7 +252,7 @@ test('watch JSON separates terminal detail and screen lines', async () => {
 test('watch --once immediately wakes on a finished standalone terminal', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { terminals: [{ address, state: 'finished', name: 'w-task', labels: { orch: terminal } }] });
-  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--once']);
+  const out = await f.run(['epic', 'watch', '--agent', 'w-task', '--once']);
   assert.deepEqual(out, { status: 0, stdout: `wake finished w-task\n`, stderr: '' });
 });
 
@@ -264,7 +264,7 @@ test('watch --once immediately wakes on a blocked or error terminal and stays qu
       terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: status }, turn: 2, labels: { orch: terminal }, screen: 'Prompt?' }],
       beads: [sessionEpic], comments: { epic: [watchMode] },
     });
-    const out = await f.run(['session', 'watch', '--once']);
+    const out = await f.run(['epic', 'watch', '--once']);
     assert.equal(out.status, 0, out.stderr);
     assert.match(out.stdout, new RegExp(`^wake settled w-task status=${status} turn=2`));
   }
@@ -272,16 +272,16 @@ test('watch --once immediately wakes on a blocked or error terminal and stays qu
     terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 2, labels: { orch: terminal }, screen: 'Working' }],
     beads: [sessionEpic], comments: { epic: [watchMode] },
   });
-  assert.deepEqual(await f.run(['session', 'watch', '--once']), { status: 4, stdout: '', stderr: '' });
+  assert.deepEqual(await f.run(['epic', 'watch', '--once']), { status: 4, stdout: '', stderr: '' });
 });
 
-test.serial('watch --bead also watches the assigned worker terminal and wakes when it settles', async () => {
+test.serial('watch --task also watches the assigned worker terminal and wakes when it settles', async () => {
   const ctx = testContext();
   fastClock(ctx, true);
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
   const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: { orch: terminal }, screen: 'boom' };
   const f = sessionFixture(ctx, { terminals: [worker], beads: [task], comments: {} });
-  const out = await f.run(['session', 'watch', '--bead', 'task', '--timeout', '15s']);
+  const out = await f.run(['epic', 'watch', '--task', 'task', '--timeout', '15s']);
   assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake settled w-task status=error/);
 });
 
@@ -297,7 +297,7 @@ test('watch session baseline ignores already-settled idle terminals but wakes wh
   if (typeof wake !== 'number') assert.equal(wake.reason, 'settled');
 });
 
-test.serial('watch with explicit --agent excludes other --bead assignee terminals while still waking on bead changes', async () => {
+test.serial('watch with explicit --agent excludes other --task assignee terminals while still waking on bead changes', async () => {
   const ctx = testContext();
   fastClock(ctx);
   const taskA = bead('task-a', { assignee: 'w-a', status: 'in_progress' });
@@ -311,7 +311,7 @@ test.serial('watch with explicit --agent excludes other --bead assignee terminal
     beadUpdatesOnId: true,
     beadUpdates: [null, { id: taskA.id, updated_at: '2026-01-01T00:01:00Z', comment: report('r', 'w-a', 'kind=pushed') }],
   });
-  const out = await f.run(['session', 'watch', '--agent', 'w-b', '--bead', 'task-a', '--bead', 'task-b', '--timeout', '15s']);
+  const out = await f.run(['epic', 'watch', '--agent', 'w-b', '--task', 'task-a', '--task', 'task-b', '--timeout', '15s']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task-a comment=r kind=pushed head=${head}\n`, stderr: '' });
 });
 
@@ -324,14 +324,14 @@ test.serial('watch wakes on an epic comment without an update timestamp change',
   const sleep = timers.setTimeout;
   timers.setTimeout = (ms, ...args) => sleep(ms === 10_000 ? 1 : ms, ...args);
   ctx.after(() => { timers.setTimeout = sleep; });
-  const out = await f.run(['session', 'watch', '--bead', sessionEpic.id, '--timeout', '10s']);
+  const out = await f.run(['epic', 'watch', '--task', sessionEpic.id, '--timeout', '10s']);
   assert.deepEqual(out, { status: 0, stdout: `wake bead ${sessionEpic.id}\n`, stderr: '' });
 });
 
 test('watch stays quiet on a brief epic fixture with no comment count', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [sessionEpic] });
-  const out = await f.run(['session', 'watch', '--bead', sessionEpic.id, '--once']);
+  const out = await f.run(['epic', 'watch', '--task', sessionEpic.id, '--once']);
   assert.deepEqual(out, { status: 4, stdout: '', stderr: '' });
 });
 
@@ -339,7 +339,7 @@ test('watch refuses a malformed epic comment count', async () => {
   const ctx = testContext();
   const row = { ...sessionEpic, comment_count: '1' };
   const f = sessionFixture(ctx, { beads: [row] });
-  const out = await f.run(['session', 'watch', '--bead', row.id, '--once']);
+  const out = await f.run(['epic', 'watch', '--task', row.id, '--once']);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, '');
   assert.match(out.stderr, /invalid comment count on epic/);
@@ -381,7 +381,7 @@ test.serial('watch resubscription backs off exponentially after short failed str
     if (args[0] === 'events') times.push(elapsed);
     return baseHc(args, call);
   });
-  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--timeout', '4s'], { ORCH_FIXTURE_STREAM: 'fail' });
+  const out = await f.run(['epic', 'watch', '--agent', 'w-task', '--timeout', '4s'], { ORCH_FIXTURE_STREAM: 'fail' });
   assert.equal(out.status, 6, out.stderr);
   assert.match(out.stderr, /^error=timeout /);
   assert.ok(times.length >= 4, JSON.stringify(times));

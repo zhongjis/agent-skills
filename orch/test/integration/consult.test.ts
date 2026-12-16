@@ -121,7 +121,7 @@ test('consult does not reuse the name of a gone consultant owned by another call
   await f.run(['close', name]);
   const next = await f.start(['--not', 'claude'], { HC_TERMINAL_ID: caller });
   assert.equal(next.name, `${name}-2`);
-  const rows = JSON.parse((await f.run(['list', '--role', 'council', '--json'], { HC_TERMINAL_ID: caller })).stdout);
+  const rows = JSON.parse((await f.run(['ls', '--role', 'council', '--json'], { HC_TERMINAL_ID: caller })).stdout);
   assert.deepEqual(rows.map((row: { readonly name: string }) => row.name), [next.name]);
 });
 
@@ -164,7 +164,7 @@ test('consult wait and ask refuse idle without an answer, blocked, and gone', as
   const f = setup();
   const { name, term, answer } = await f.start();
   writeFileSync(answer, '');
-  const next = `orch agent read ${name}`;
+  const next = `orch agent screen ${name}`;
   for (const [status, code, why] of [
     ['idle', 'no_answer', 'idle without an answer'], ['blocked', 'dialog', 'blocked'], ['error', 'dialog', 'error'], ['gone', 'gone', 'gone'],
   ] as const) {
@@ -222,7 +222,7 @@ test('consult list recovers the last answer for a gone consultant', async () => 
   f.save(f.author, { ...term, status: { state: 'idle' } });
   const next = (await f.run(['send', name, '--file', f.file])).stdout.trim();
   f.save(f.author);
-  assert.deepEqual(JSON.parse((await f.run(['list', '--role', 'council', '--json'])).stdout), [{ name, address: null, role: 'council', question: 2, kind: 'codex', family: 'gpt', status: 'gone', head, answer: next }]);
+  assert.deepEqual(JSON.parse((await f.run(['ls', '--role', 'council', '--json'])).stdout), [{ name, address: null, role: 'council', question: 2, harness: 'codex', family: 'gpt', status: 'gone', head, answer: next }]);
   assert.equal(f.bdCalls(), 0);
 });
 

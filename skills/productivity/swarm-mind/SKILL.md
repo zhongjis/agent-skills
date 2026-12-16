@@ -12,7 +12,7 @@ Use `orch` by default. If you are a dispatched worker or reviewer, hand the requ
 - For a code change or plan (spec, ticket breakdown), use `orch agent start reviewer`: read [Run reviews](references/run-reviews.md) and either [Code review](references/code-review.md) or [Plan review](references/plan-review.md).
 - For an open question (repo audit, design question), use `orch agent start council`: read [Consult](references/consult.md).
 
-Use your harness only if `orch` is not installed or the first operation refuses the host: `orch agent start council` for a consult or `orch session init --name <slug> --scoped` for a standalone review. `orch session doctor` checks tools, not host eligibility.
+Use your harness only if `orch` is not installed or the first operation refuses the host: `orch agent start council` for a consult or `orch epic start --name <slug> --mode scoped` for a standalone review. `orch doctor` checks tools, not host eligibility.
 
 ## Principles
 
@@ -27,8 +27,8 @@ Use your harness only if `orch` is not installed or the first operation refuses 
 
 ## Pick reviewers
 
-- Honor a kind or model the user names. If the backend refuses that choice, explain why and ask before substituting.
-- **On `orch`:** you pick the kind and model. If no other family is available for a review, confirm the fallback without asking the user. Use `orch agent models --harness <harness>` and `orch agent status self`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
+- Honor a harness or model the user names. If the backend refuses that choice, explain why and ask before substituting.
+- **On `orch`:** you pick the harness and model. If no other family is available for a review, confirm the fallback without asking the user. Use `orch agent models --harness <harness>` and `orch agent status self`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
 - **Harness fallback:** exclude the author's family (the caller's for a consult): `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`. Prefer Claude, Codex, Pi, Agy in that order, with Agy first for a visual review, and skip models whose eligibility you cannot establish.
 - Skip kinds with a quota or outage seen this session (see the [quota rule](../orchestrate-mode/references/supervise-and-merge.md#steering)) and, when using several reviewers, families already picked. If none are eligible, ask the user; if some are eligible but fewer than requested, use those and report the shortfall.
 

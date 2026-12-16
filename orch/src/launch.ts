@@ -124,14 +124,14 @@ export async function slot(owner: TerminalId, name?: string, options?: { readonl
   const agents = listed.filter((t) => t.state === 'live' && /^[wrc]-/.test(t.name));
   const held = new Set((await Promise.all(agents.map(async (t) => ({ t, ...await effectiveStatus(t) })))).filter((a) => a.status === 'working').map((a) => a.t.name));
   if (held.size >= Number(max) && !(name && held.has(name))) {
-    throw new CommandError(`${held.size} of max ${max} working: ${[...held].join(' ')}`, exit.noSlot, '', { error: 'no_slot', next: 'orch session watch' });
+    throw new CommandError(`${held.size} of max ${max} working: ${[...held].join(' ')}`, exit.noSlot, '', { error: 'no_slot', next: 'orch epic watch' });
   }
 }
 
-/** The model flag a relaunch of `kind` needs to keep the model recorded on its bead (`reviewer` on reviews, `agent_kind` on tasks). */
+/** The model flag a relaunch of `kind` needs to keep the model recorded on its bead (`reviewer` on reviews, `agent_harness` on tasks). */
 export function recordedModelArgs(kind: string, metadata: Readonly<Record<string, unknown>>): readonly string[] {
   const id = field(metadata, 'model_id');
-  const recorded = field(metadata, 'reviewer') || field(metadata, 'agent_kind');
+  const recorded = field(metadata, 'reviewer') || field(metadata, 'agent_harness');
   return id && recorded === kind ? [modelFlag(kind), id] : [];
 }
 
@@ -139,7 +139,7 @@ export function designSkills(design: string): readonly string[] { return [...new
 
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
 export function pointer(bead: BeadId, name: string): string {
-  return `Load the orchestrate-worker skill, run orch session context agent, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
+  return `Load the orchestrate-worker skill, run orch agent context, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
 /** A design skill's SKILL.md where the reviewer's checkout or the user's skill folders hold it. */
@@ -389,7 +389,7 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
     if (t.state !== 'live') {
       if (previous === undefined) await refuseMissingProgram(t, l.kind);
       uncertain(`agent ${l.name}: process ${t.state}${t.exitCode === undefined ? '' : ` with exit code ${t.exitCode}`}`,
-        { error: 'uncertain', next: `orch agent read ${l.name}` });
+        { error: 'uncertain', next: `orch agent screen ${l.name}` });
     }
     if (copilot && !answered && trustable(t)) {
       const step = await copilotStep(t);

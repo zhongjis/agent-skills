@@ -3,7 +3,7 @@ import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { decisionFixture } from '../fixtures/decision-db.ts';
 
-test('task ready reads embedded beads and releases tasks blocked by local or external prerequisites', async () => {
+test('task ls --ready reads embedded beads and releases tasks blocked by local or external prerequisites', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx, { real: true });
   const epic = f.create('Readiness', ['--type', 'epic']);
@@ -14,7 +14,7 @@ test('task ready reads embedded beads and releases tasks blocked by local or ext
   f.bd(['dep', 'add', local, first]);
   f.bd(['dep', 'add', external, out]);
   const ready = async (args: readonly string[], extra?: NodeJS.ProcessEnv) => {
-    const result = await f.run(['task', 'ready', ...args], extra);
+    const result = await f.run(['task', 'ls', '--ready', ...args], extra);
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim().split('\n');
   };
@@ -24,11 +24,11 @@ test('task ready reads embedded beads and releases tasks blocked by local or ext
   f.bd(['close', first, out]);
   assert.deepEqual(await ready(['--epic', epic]), [local, external]);
   assert.deepEqual(await ready([], { ORCH_EPIC: epic }), [local, external]);
-  const json = await f.run(['task', 'ready', '--epic', epic, '--json']);
+  const json = await f.run(['task', 'ls', '--ready', '--epic', epic, '--json']);
   assert.equal(json.status, 0, json.stderr);
   assert.deepEqual((JSON.parse(json.stdout) as { readonly id: string }[]).map(({ id }) => id), [local, external]);
-  const unknown = await f.run(['task', 'ready', '--all']);
+  const unknown = await f.run(['task', 'ls', '--ready', '--all']);
   assert.equal(unknown.status, 2);
-  assert.match(unknown.stderr, /^No flag registered for --all[^\n]*\nrun: orch task ready --help\n$/);
-  assert.equal((await f.run(['task', 'ready', '--epic', 'decision-nonexistent'])).status, 1);
+  assert.match(unknown.stderr, /^No flag registered for --all[^\n]*\nrun: orch task ls --help\n$/);
+  assert.equal((await f.run(['task', 'ls', '--ready', '--epic', 'decision-nonexistent'])).status, 1);
 });

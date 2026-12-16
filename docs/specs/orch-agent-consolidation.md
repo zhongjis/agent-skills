@@ -1,5 +1,7 @@
 # Consolidate `orch` agent commands and rename consultant to council
 
+The [epic and entity naming contract](orch-epic-and-entity-naming.md) supersedes this spec’s command names and syntax only.
+
 **Command contract** — [Issue #19](https://github.com/zhongjis/agent-skills/issues/19). This spec governs command names, flags and role lifecycles. Retain the [v3 safety constraints](orch-v3-simplification.md), [thin host wrapper](../adr/0001-orch-thin-host-wrapper.md) and [orchestration glossary](../../skills/productivity/orchestrate-mode/GLOSSARY.md).
 
 ## Problem Statement

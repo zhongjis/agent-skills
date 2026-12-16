@@ -12,7 +12,7 @@ import { encode, effectiveStatus, fleet, uniqueAgent, type Terminal } from './ac
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, unreadReport } from './events.ts';
 import { currentBead } from './launch.ts';
 import { watch } from './watch.ts';
-import { emit, jsonFlag, requiredFlag, modeFlags, modeOf, type ModeFlags, stringFlag, usageLine } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, modeFlags, modeOf, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -66,7 +66,8 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 }
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'] as const;
-const initUsage = '--name <slug> [--scoped | --watch | --auto] [--max <n>] [--track] [--from <handoff>] [--json]';
+const epicModes = ['scoped', 'dispatch', 'watch', 'auto'] as const;
+const startUsage = '--name <slug> [--mode <scoped|dispatch|watch|auto>] [--max <n>] [--track] [--from <handoff>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -111,21 +112,19 @@ async function doctor({ json }: JsonFlags): Promise<void> {
     ...helpers,
   ];
   const failure = (hasBd ? hcMessage ?? versionError : bdMessage) ?? helpers.find((check) => !check.ok)?.message;
-  emit(json, { ok: failure === undefined, checks }, failure === undefined ? `orch session doctor: ${rawVersion}; hc and helper paths available` : undefined);
+  emit(json, { ok: failure === undefined, checks }, failure === undefined ? `orch doctor: ${rawVersion}; hc and helper paths available` : undefined);
   // A failing `bd --version` keeps bd's own exit code, as before.
   const exit = hasBd && hasHc && failure === versionError ? versionExit : 1;
   if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
 }
 
-type InitFlags = JsonFlags & ModeFlags & { readonly scoped: boolean; readonly from?: string };
+type StartFlags = JsonFlags & ModeFlags<typeof epicModes[number]> & { readonly from?: string };
 
-function initOptions(flags: InitFlags, slug: string) {
-  const { scoped, from } = flags;
+function startOptions(flags: StartFlags, slug: string) {
+  const { from } = flags;
   const mode = modeOf(flags);
-  if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from)) || (scoped && mode)) {
-    usage(`usage: orch session init ${initUsage}`);
-  }
-  return { slug, mode: mode || 'none', scoped, max: flags.max ?? 'none', from };
+  if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from))) usage(`usage: orch epic start ${startUsage}`);
+  return { slug, mode: mode || 'none', scoped: flags.mode === 'scoped', max: flags.max ?? 'none', from };
 }
 
 async function pingBeads(): Promise<void> {
@@ -214,8 +213,8 @@ function handoffActor(bead: Bead): string | undefined {
   return bead.issueType === 'task' && bead.parent === undefined && bead.assignee?.startsWith('h-') ? bead.assignee : undefined;
 }
 
-async function init(flags: InitFlags, slug: string): Promise<void> {
-  const options = initOptions(flags, slug);
+async function start(flags: StartFlags, slug: string): Promise<void> {
+  const options = startOptions(flags, slug);
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   await pingBeads();
@@ -228,18 +227,18 @@ async function init(flags: InitFlags, slug: string): Promise<void> {
       }
     }
     const [existing] = await activeEpics(terminal);
-    if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before init; retry', 1, '', { error: 'session_epic_changed' });
+    if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before start; retry', 1, '', { error: 'session_epic_changed' });
     if (options.scoped && existing && !existsSync(offFence(terminal)) && isActiveMode(latestMode(await comments(existing.id)))) {
       emit(flags.json, { epic: existing.id, scoped: true, reused: true, env: { ORCH_EPIC: existing.id } },
         `epic=${shellWord(existing.id)}\nexport ORCH_EPIC=${shellWord(existing.id)}`);
       return;
     }
     const repo = await repoRoot();
-    if (flags.watch || flags.auto) {
+    if (supervises(flags.mode)) {
       const source = (existing && field(existing.metadata, 'repo')) || repo;
       const origins = await sourceOrigins(source);
       if (!githubRepoOf(origins)) {
-        throw new CommandError(`no_pr_host: ${source} origin ${origins.join(', ') || 'none'} is not a supported PR host; --watch/--auto need GitHub PRs`);
+        throw new CommandError(`no_pr_host: ${source} origin ${origins.join(', ') || 'none'} is not a supported PR host; --mode watch|auto needs GitHub PRs`);
       }
     }
     const epic = existing?.id ?? await create({ type: 'epic', actor, title: options.slug, metadata: {
@@ -306,7 +305,7 @@ export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: Bea
   return closed;
 }
 
-async function off({ json }: JsonFlags): Promise<void> {
+async function stop({ json }: JsonFlags): Promise<void> {
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   const known = await activeEpics(terminal).catch((error: unknown) => {
@@ -322,7 +321,7 @@ async function off({ json }: JsonFlags): Promise<void> {
       throw error;
     });
     const epic = current[0];
-    if (epic && epic.id !== pinned?.id) throw new CommandError('session epic changed before off; retry', 1, '', { error: 'session_epic_changed' });
+    if (epic && epic.id !== pinned?.id) throw new CommandError('session epic changed before stop; retry', 1, '', { error: 'session_epic_changed' });
     await clearSession(terminal, signal);
     await pingBeads();
     let openChildren = 0;
@@ -341,7 +340,7 @@ async function off({ json }: JsonFlags): Promise<void> {
   });
 }
 
-const statusUsage = '[<epic>] [--live | --summary | --all-sessions] [--json]';
+const statusUsage = '[<epic>] [--live | --summary | --all] [--json]';
 const eventPattern = /^event=[a-z-]+( |$)/;
 const skillsDir = resolve(import.meta.dirname, '../../skills/productivity');
 
@@ -522,26 +521,35 @@ function latestMode(history: readonly BeadComment[]): string | undefined {
   return summaryEvents(history).findLast(({ name }) => name === 'mode')?.line;
 }
 
-export async function readyTasks(epic: BeadId) {
+/** Every task bead of the epic, batch targets included, in creation order. */
+async function epicTasks(epic: BeadId): Promise<readonly { readonly bead: Bead; readonly batch: Bead | undefined }[]> {
   await show(epic, 'exists');
-  const ready: { readonly id: BeadId; readonly key: string | null; readonly title: string }[] = [];
   const list = (parent: BeadId) => readBeads(['list', '--parent', parent, '--all', '--limit', '0']);
   const rows = await list(epic);
   const tasks = rows.map((bead) => ({ bead, batch: undefined }));
   const candidates = [...tasks, ...(await Promise.all(rows.filter((batch) => isBatchOf(batch, epic)).map(async (batch) =>
     (await list(batch.id)).map((bead) => ({ bead, batch }))))).flat()];
-  for (const task of candidates.toSorted((a, b) => compareText(a.bead.created_at, b.bead.created_at) || compareText(a.bead.id, b.bead.id))) {
+  return candidates.toSorted((a, b) => compareText(a.bead.created_at, b.bead.created_at) || compareText(a.bead.id, b.bead.id));
+}
+
+export async function listTasks(epic: BeadId) {
+  return (await epicTasks(epic)).map(({ bead: { id, key, title, status } }) => ({ id, key: key ?? null, title, status }));
+}
+
+export async function readyTasks(epic: BeadId) {
+  const ready: { readonly id: BeadId; readonly key: string | null; readonly title: string }[] = [];
+  for (const task of await epicTasks(epic)) {
     const { id, key, title } = task.bead;
     if (await isFirstDispatchReady(task.bead, epic, task.batch)) ready.push({ id, key: key ?? null, title });
   }
   return ready;
 }
 
-const statusModes = ['--live', '--summary', '--all-sessions'] as const;
+const statusModes = ['--live', '--summary', '--all'] as const;
 type StatusMode = typeof statusModes[number];
 
 async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undefined, json: boolean): Promise<void> {
-  if (mode === '--all-sessions') {
+  if (mode === '--all') {
     const views: StatusView[] = [];
     for (const epic of (await activeEpics()).toSorted(byCreation)) {
       if (!epic.session || existsSync(offFence(epic.session))) continue;
@@ -593,7 +601,7 @@ function renderContext(epic: BeadId, line: string, view?: { readonly scoped: boo
   return `${mode}. Latest mode event: ${line}\n`
     + `Read ${skill} and run orch --skill. Epic: ${epic}\n\n${reviews}`
     + (view === undefined
-      ? 'Warning: bd is unavailable; showing locally saved mode only. Restore bd and run orch session context orchestrator before acting.\n'
+      ? 'Warning: bd is unavailable; showing locally saved mode only. Restore bd and run orch epic context before acting.\n'
       : `Use this live session table, not the compaction summary.\n\n${view.table}`);
 }
 
@@ -687,23 +695,27 @@ async function workerContext(): Promise<string> {
   return `${skill}\n\n${task.replace(/\n+$/, '')}\n`;
 }
 
-async function context({ json }: JsonFlags, role: string): Promise<void> {
-  if (role !== 'orchestrator' && role !== 'agent') usage('usage: orch session context orchestrator|agent');
+function requireHc(): void {
   if (!executable('hc')) throw new CommandError('hc is not on PATH', 1, '', { error: 'hc_missing' });
-  if (role === 'agent') {
-    // A worker acts on this text, so a failure refuses with the error envelope; the compaction hooks drop a non-zero result.
-    try {
-      const text = await workerContext();
-      if (json) emit(true, { context: text });
-      else process.stdout.write(text);
-    } catch (error) {
-      if (error instanceof SyntaxError || (error instanceof Error && 'syscall' in error)) {
-        throw new CommandError(`worker context unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
-      }
-      throw error;
+}
+
+async function agentContext({ json }: JsonFlags): Promise<void> {
+  requireHc();
+  // A worker acts on this text, so a failure refuses with the error envelope; the compaction hooks drop a non-zero result.
+  try {
+    const text = await workerContext();
+    if (json) emit(true, { context: text });
+    else process.stdout.write(text);
+  } catch (error) {
+    if (error instanceof SyntaxError || (error instanceof Error && 'syscall' in error)) {
+      throw new CommandError(`worker context unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
     }
-    return;
+    throw error;
   }
+}
+
+async function epicContext({ json }: JsonFlags): Promise<void> {
+  requireHc();
   try {
     const text = await orchestratorContext();
     if (json) emit(true, { context: text ?? null });
@@ -716,31 +728,40 @@ async function context({ json }: JsonFlags, role: string): Promise<void> {
   }
 }
 
+/** `orch agent context`: the worker's and reviewer's startup and recovery read. */
+export const agentContextCommand = buildCommand({
+  func: agentContext,
+  parameters: { flags: { json: jsonFlag } },
+  docs: { brief: 'Print the current assignment context for a worker or reviewer.', ...usageLine('[--json]') },
+});
+
+/** `orch doctor`: a root meta command. */
+export const doctorCommand = buildCommand({ func: doctor, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'Check required tools and helper paths.', ...usageLine('[--json]') } });
+
 export const routes = buildRouteMap({
-  docs: { brief: 'Manage orchestration sessions.' },
+  docs: { brief: 'Start, inspect and stop the orchestration epic.' },
   routes: {
-    init: buildCommand({
-      func: (flags: InitFlags & { name: string }) => init(flags, flags.name),
+    start: buildCommand({
+      func: (flags: StartFlags & { name: string }) => start(flags, flags.name),
       parameters: {
         flags: {
-          name: requiredFlag('Name for the session epic.', 'slug'),
-          scoped: { kind: 'boolean', default: false, brief: 'Start a temporary scoped session instead of setting a mode.' },
-          ...modeFlags,
+          name: requiredFlag('Name for the epic.', 'slug'),
+          ...modeFlags(epicModes, 'dispatch', 'scoped: a temporary review epic; dispatch (default): dispatch only; watch: supervise work until settlement; auto: supervise and authorize gated merging.'),
           from: stringFlag('Link an active handoff task.', 'handoff'),
           json: jsonFlag,
         },
       },
-      docs: { brief: 'Activate an orchestration session.', ...usageLine(initUsage) },
+      docs: { brief: 'Start or update the orchestration epic.', ...usageLine(startUsage) },
     }),
-    off: buildCommand({ func: off, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'End the active orchestration session.', ...usageLine('[--json]') } }),
+    stop: buildCommand({ func: stop, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'End the active orchestration epic.', ...usageLine('[--json]') } }),
     status: buildCommand<JsonFlags & {
-      readonly live: boolean; readonly summary: boolean; readonly allSessions: boolean;
+      readonly live: boolean; readonly summary: boolean; readonly all: boolean;
     }, readonly [string?]>({
-      async func({ live, summary, allSessions, json }, epic) {
-        const enabled = { '--live': live, '--summary': summary, '--all-sessions': allSessions };
+      async func({ live, summary, all, json }, epic) {
+        const enabled = { '--live': live, '--summary': summary, '--all': all };
         const modes = statusModes.filter(mode => enabled[mode]);
         const [mode] = modes;
-        if (modes.length > 1 || (epic !== undefined && (!isBeadId(epic) || mode === '--all-sessions'))) usage(`usage: orch session status ${statusUsage}`);
+        if (modes.length > 1 || (epic !== undefined && (!isBeadId(epic) || mode === '--all'))) usage(`usage: orch epic status ${statusUsage}`);
         await showStatus(mode, epic, json);
       },
       parameters: {
@@ -749,30 +770,29 @@ export const routes = buildRouteMap({
           live: { kind: 'boolean', default: false, brief: 'Include live agent state.' },
           summary: { kind: 'boolean', default: false, brief: 'Summarize progress and outcomes.' },
           json: jsonFlag,
-          allSessions: { kind: 'boolean', default: false, brief: 'Show all active sessions; do not specify an epic.' },
+          all: { kind: 'boolean', default: false, brief: 'Show every active epic; do not specify an epic.' },
         },
       },
-      docs: { brief: 'Inspect session progress and attention items.', ...usageLine(statusUsage) },
+      docs: { brief: 'Inspect epic progress and attention items.', ...usageLine(statusUsage) },
     }),
     watch: buildCommand({
       func: watch,
       parameters: {
         flags: {
           agent: { kind: 'parsed', variadic: true, default: [], placeholder: 'name', parse: String, brief: 'Watch this agent.' },
-          bead: { kind: 'parsed', variadic: true, default: [], placeholder: 'id', parse: String, brief: 'Watch this bead and its assigned agent.' },
+          task: { kind: 'parsed', variadic: true, default: [], placeholder: 'id', parse: String, brief: 'Watch this task and its assigned agent.' },
           timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'dur'),
           after: { kind: 'parsed', variadic: true, default: [], placeholder: 'comment-id', parse: String, brief: 'Defer this report comment for this invocation.' },
           once: { kind: 'boolean', default: false, brief: 'Check once without waiting.' },
           json: jsonFlag,
         },
       },
-      docs: { brief: 'Wait for session, agent or bead activity.', ...usageLine('[--agent <name>]… [--bead <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
+      docs: { brief: 'Wait for epic, agent or task activity.', ...usageLine('[--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
     }),
     context: buildCommand({
-      func: context,
-      parameters: { flags: { json: jsonFlag }, positional: { kind: 'tuple', parameters: [{ placeholder: 'orchestrator|agent', brief: 'Role whose context to restore.', parse: String }] } },
-      docs: { brief: 'Restore context for an orchestrator or worker.', ...usageLine('<orchestrator|agent> [--json]') },
+      func: epicContext,
+      parameters: { flags: { json: jsonFlag } },
+      docs: { brief: 'Print the orchestrator recovery context for the active epic.', ...usageLine('[--json]') },
     }),
-    doctor: buildCommand({ func: doctor, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'Check required tools and helper paths.', ...usageLine('[--json]') } }),
   },
 });

@@ -16,7 +16,7 @@ test('reviewer start pins a detached checkout and launches a parentless review',
   const out = JSON.parse((await f.start()).stdout);
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
   const worktree = join(f.root, 'r-topic');
-  assert.deepEqual(out, { role: 'reviewer', review: out.review, name: 'r-topic', address: out.address, worktree, head, kind: 'codex', family: 'gpt' });
+  assert.deepEqual(out, { role: 'reviewer', review: out.review, name: 'r-topic', address: out.address, worktree, head, harness: 'codex', family: 'gpt' });
   const bead = f.show(out.review);
   assert.equal(bead.parent, undefined);
   assert.deepEqual([bead.status, bead.assignee, bead.metadata.session, bead.metadata.review_task, bead.metadata.review_head], ['in_progress', out.name, caller, f.task, head]);
@@ -117,7 +117,7 @@ test('reviewer starts Pi with --model and its brief in one launch', async () => 
   assert.equal(out.family, 'gpt');
   const launched = f.state().find(({ address }) => address === out.address);
   assert.deepEqual(launched?.argv.slice(-4, -1), ['pi', '--model', 'openai/gpt-6']);
-  assert.match(launched?.argv.at(-1) ?? '', new RegExp(`orch session context agent.*expected ${out.review}.*\\$skill:axis-review ulw$`));
+  assert.match(launched?.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${out.review}.*\\$skill:axis-review ulw$`));
   const bead = f.show(out.review);
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id], ['pi', 'gpt', 'openai/gpt-6']);
   assert.equal(f.calls('send').length, 0);
@@ -137,7 +137,7 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   const ctx = testContext();
   const f = setup(ctx);
   const out = JSON.parse((await f.start(['--harness', 'copilot', '--model', 'gpt-6'])).stdout);
-  assert.deepEqual([out.kind, out.family], ['copilot', 'gpt']);
+  assert.deepEqual([out.harness, out.family], ['copilot', 'gpt']);
   const launched = f.state().find(({ address }) => address === out.address);
   assert.ok(launched);
   assert.deepEqual(launched.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
@@ -200,11 +200,11 @@ test('reviewer start reads the author family from the recorded task model withou
   const f = setup(ctx);
   f.save({ ...f.worker, argv: ['env', `ORCH_BEAD=${f.task}`, 'copilot'], status: { state: 'idle', app: 'copilot' } });
   assert.match((await f.start(['--confirm-same-model-family'], 1)).stderr, /^error=model_family_unknown /);
-  f.bd(['update', f.task, '--set-metadata', 'agent_kind=copilot', '--set-metadata', 'model_id=gpt-6']);
+  f.bd(['update', f.task, '--set-metadata', 'agent_harness=copilot', '--set-metadata', 'model_id=gpt-6']);
   assert.match((await f.start([], 1)).stderr, /^error=same_family /);
   assert.match((await f.start(['--harness', 'claude', '--model', 'opus', '--not', 'claude'], 1)).stderr, /^error=author_family_conflict /);
   const out = JSON.parse((await f.start(['--harness', 'claude', '--model', 'opus', '--not', 'gpt'])).stdout);
-  assert.deepEqual([out.kind, out.family, f.show(out.review).metadata.review_excluded], ['claude', 'claude', 'gpt']);
+  assert.deepEqual([out.harness, out.family, f.show(out.review).metadata.review_excluded], ['claude', 'claude', 'gpt']);
 });
 
 test('a review recorded without a model continues its round only with an explicit kind and model', async () => {
@@ -505,7 +505,7 @@ test('reviewer findings require the assigned actor\'s done report at the round h
   const notes = '## Findings\n- the cache key ignores locale';
   f.bd(['update', out.review, '--notes', notes]);
   const message = `${out.name} has not reported at ${out.head} on ${out.review}`;
-  const next = `orch session watch --bead ${out.review}`;
+  const next = `orch epic watch --task ${out.review}`;
   assert.equal((await f.run(['agent', 'result', out.name], {}, 6)).stderr.trim(), `error=pending message="${message}" next="${next}"`);
   f.bd(['comments', 'add', out.review, `event=report kind=done head=${out.head}`, '--actor', 'w-topic']);
   f.bd(['comments', 'add', out.review, 'event=report kind=done head=abcdef1', '--actor', out.name]);

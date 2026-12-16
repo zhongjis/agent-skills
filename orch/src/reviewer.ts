@@ -286,13 +286,13 @@ async function start(v: StartFlags): Promise<void> {
       if (task) await bumpReviewRound(task, owner);
       const l: Launch = { name, cwd: worktree, kind: chosen.kind, bead };
       const prompt = bootstrap(
-        `Load the orchestrate-worker skill, run orch session context agent, and review the bead it prints (expected ${bead}) per its design. `
+        `Load the orchestrate-worker skill, run orch agent context, and review the bead it prints (expected ${bead}) per its design. `
         + `It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`,
         design,
         l,
       );
       const { address, family } = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, max, assigned: true });
-      console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, kind: chosen.kind, family }));
+      console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family }));
     } catch (error) {
       if (error instanceof CommandError && error.code !== exit.uncertain && error.info.error !== 'same_family') {
         await rollbackReview({
@@ -308,7 +308,7 @@ async function start(v: StartFlags): Promise<void> {
   });
 }
 
-const roundPointer = (bead: BeadId, name: string, instruction?: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Run orch session context agent, then follow ${instruction ? `event=re-instructed comment ${instruction} for ${name}` : 'the pinned design on this bead'}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
+const roundPointer = (bead: BeadId, name: string, instruction?: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Run orch agent context, then follow ${instruction ? `event=re-instructed comment ${instruction} for ${name}` : 'the pinned design on this bead'}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
 async function currentReview(name: string, owner: TerminalId) {
   if (!name.startsWith('r-')) usage('expected a reviewer name');
@@ -375,7 +375,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     const relaunch = term?.state === 'live' ? undefined
       : chosen ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });
     if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
-    if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent read ${prev.name}` });
+    if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent screen ${prev.name}` });
     const max = (await sessionMode(owner))?.max;
     await slot(owner, undefined, { max });
     if (prev.bead.status !== 'closed') await closeBead(prev.bead.id, { actor: prev.name });
@@ -447,7 +447,7 @@ export async function findings(json: boolean, id: BeadId, owner: TerminalId): Pr
     if (!done && r.bead.status === 'in_progress' && r.bead.assignee === r.name && term?.state === 'live'
       && ['', 'unknown', 'working'].includes((await effectiveStatus(term)).status) && isTerminalId(session) && term.labels['orch'] === session && inside(r.worktree, term.cwd)) {
       throw new CommandError(`pending: ${r.name} has not reported at ${r.head} on ${r.bead.id}`, exit.pending, '',
-        { error: 'pending', next: `orch session watch --bead ${r.bead.id}` });
+        { error: 'pending', next: `orch epic watch --task ${r.bead.id}` });
     }
     refused(`review_incomplete: ${r.name} cannot report at ${r.head} on ${r.bead.id}`);
   }

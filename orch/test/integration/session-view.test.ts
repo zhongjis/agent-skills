@@ -12,7 +12,7 @@ const epic = bead('session', { issue_type: 'epic', metadata: { session: terminal
 const watch = 'event=mode flags=--watch max=none';
 const off = 'event=mode flags=--off max=none';
 
-test('status --all-sessions includes only tagged epics whose newest orchestrator mode is on', async () => {
+test('status --all includes only tagged epics whose newest orchestrator mode is on', async () => {
   const ctx = testContext();
   const stopped = bead('stopped', { issue_type: 'epic', metadata: { session: 't-stopped' } });
   const uncommitted = bead('uncommitted', { issue_type: 'epic', metadata: { session: 't-uncommitted' } });
@@ -23,12 +23,12 @@ test('status --all-sessions includes only tagged epics whose newest orchestrator
     [uncommitted.id]: [{ ...comment('1', watch), author: 'w-task' }],
     [untagged.id]: [comment('1', watch)],
   } });
-  const out = await f.run(['session', 'status', '--all-sessions']);
+  const out = await f.run(['epic', 'status', '--all']);
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(out.stdout.match(/^Epic: .+$/gm), [`Epic: ${epic.id}`]);
 });
 
-test('task ready lists only dispatchable children with closed blocking prerequisites', async () => {
+test('task ls --ready lists only dispatchable children with closed blocking prerequisites', async () => {
   const ctx = testContext();
   const blocks = (depends_on_id: string) => ({ type: 'blocks', depends_on_id });
   const f = sessionFixture(ctx, { beads: [epic,
@@ -42,26 +42,43 @@ test('task ready lists only dispatchable children with closed blocking prerequis
     bead('closed-external', { status: 'closed', dependencies: [blocks('open-external')] }),
     bead('open-external'),
   ] });
-  assert.deepEqual(await f.run(['task', 'ready', '--epic', epic.id]), {
+  assert.deepEqual(await f.run(['task', 'ls', '--ready', '--epic', epic.id]), {
     status: 0, stdout: 'open-status\n', stderr: '',
   });
 });
 
-test('task ready refuses a child with an unclassifiable dependency', async () => {
+test('task ls --ready refuses a child with an unclassifiable dependency', async () => {
   const ctx = testContext();
   const task = bead('task', { parent: epic.id, dependencies: [{ depends_on_id: 'outside' }] });
   const f = sessionFixture(ctx, { beads: [epic, task, bead('outside')] });
-  const out = await f.run(['task', 'ready']);
+  const out = await f.run(['task', 'ls', '--ready']);
   assert.equal(out.status, 1);
   assert.equal(out.stdout, '');
   assert.match(out.stderr, /invalid dependency identity/);
 });
 
-test('task ready emits dispatchable task data in creation order', async () => {
+test('task ls lists every epic task with its status, batch targets included, in creation order', async () => {
+  const done = bead('z-done', { parent: epic.id, status: 'closed' });
+  const batch = bead('a-batch', { parent: epic.id, metadata: { batch: true, key: 'batch-key' }, created_at: '2026-01-02T00:00:00Z' });
+  const target = bead('m-target', { parent: batch.id, status: 'in_progress', created_at: '2026-01-03T00:00:00Z' });
+  const f = sessionFixture(testContext(), { beads: [epic, target, batch, done, bead('outside')] });
+  assert.deepEqual(await f.run(['task', 'ls', '--epic', epic.id]), {
+    status: 0, stdout: 'z-done closed\na-batch open\nm-target in_progress\n', stderr: '',
+  });
+  const out = await f.run(['task', 'ls', '--epic', epic.id, '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), [
+    { id: done.id, key: null, title: done.title, status: 'closed' },
+    { id: batch.id, key: 'batch-key', title: batch.title, status: 'open' },
+    { id: target.id, key: null, title: target.title, status: 'in_progress' },
+  ]);
+});
+
+test('task ls --ready emits dispatchable task data in creation order', async () => {
   const first = bead('z-first', { parent: epic.id, title: 'First task' });
   const second = bead('a-second', { parent: epic.id, title: 'Second task', created_at: '2026-01-02T00:00:00Z', metadata: { key: 'next-task' } });
   const f = sessionFixture(testContext(), { beads: [epic, second, first, bead('done', { parent: epic.id, status: 'closed' })] });
-  const out = await f.run(['task', 'ready', '--epic', epic.id, '--json']);
+  const out = await f.run(['task', 'ls', '--ready', '--epic', epic.id, '--json']);
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(JSON.parse(out.stdout), [
     { id: first.id, key: null, title: first.title }, { id: second.id, key: 'next-task', title: second.title },
@@ -71,10 +88,10 @@ test('task ready emits dispatchable task data in creation order', async () => {
 test('orchestrator context restores persisted mode and skill paths when bd is down', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--auto', '--max', '7']);
+  const init = await f.run(['epic', 'start', '--name', 'resume', '--mode', 'auto', '--max', '7']);
   assert.equal(init.status, 0, init.stderr);
   f.save({ ...f.read(), outage: true });
-  const out = await f.run(['session', 'context', 'orchestrator']);
+  const out = await f.run(['epic', 'context']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /event=mode flags=--auto --max 7 max=7$/m);
   assert.ok(out.stdout.includes(`${f.env['ORCH_MODE_SKILL_DIR']}/SKILL.md`));
@@ -87,41 +104,41 @@ test('orchestrator context restores persisted mode and skill paths when bd is do
 test('orchestrator context refuses an off record as active outage recovery', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
+  const init = await f.run(['epic', 'start', '--name', 'resume', '--mode', 'watch']);
   assert.equal(init.status, 0, init.stderr);
   const dir = join(f.dir, 'state', 'sessions');
   const [file] = readdirSync(dir);
   assert.ok(file);
   writeFileSync(join(dir, file), JSON.stringify({ epic: epic.id, mode: off }));
   f.save({ ...f.read(), outage: true });
-  assert.deepEqual(await f.run(['session', 'context', 'orchestrator']), { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(await f.run(['epic', 'context']), { status: 0, stdout: '', stderr: '' });
 });
 
 for (const status of ['open', 'closed']) {
   test(`orchestrator context never restores cached mode after legacy off leaves its epic ${status}`, async () => {
     const ctx = testContext();
     const f = sessionFixture(ctx, { beads: [epic] });
-    const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
+    const init = await f.run(['epic', 'start', '--name', 'resume', '--mode', 'watch']);
     assert.equal(init.status, 0, init.stderr);
     const state = f.read();
     const history = state.comments[epic.id] ?? [];
     f.save({ ...state, beads: [{ ...epic, status }], comments: { [epic.id]: [...history, comment('1', off, '2026-01-02T00:00:00Z')] } });
-    assert.deepEqual(await f.run(['session', 'context', 'orchestrator']), { status: 0, stdout: '', stderr: '' });
+    assert.deepEqual(await f.run(['epic', 'context']), { status: 0, stdout: '', stderr: '' });
     f.save({ ...f.read(), outage: true });
-    assert.deepEqual(await f.run(['session', 'context', 'orchestrator']), { status: 0, stdout: '', stderr: '' });
+    assert.deepEqual(await f.run(['epic', 'context']), { status: 0, stdout: '', stderr: '' });
   });
 }
 
 test('orchestrator context preserves a restart that commits after its initial off read', async () => {
   const ctx = testContext();
   const f = fixture(ctx, { beads: [epic] });
-  assert.equal(f.run(['session', 'init', '--name', 'start', '--watch']).status, 0);
+  assert.equal(f.run(['epic', 'start', '--name', 'start', '--mode', 'watch']).status, 0);
   const state = f.read();
   const history = state.comments[epic.id] ?? [];
   f.save({ ...state, comments: { [epic.id]: [...history, comment('1', off, '2026-01-01T00:04:00Z')] } });
   const pause = join(f.dir, 'release-comments');
   const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
-  const observer = spawn(process.execPath, [cli, 'session', 'context', 'orchestrator'], {
+  const observer = spawn(process.execPath, [cli, 'epic', 'context'], {
     cwd: f.dir, env: { ...f.env, ORCH_FIXTURE_PAUSE_COMMENTS: pause }, detached: true,
   });
   const closed = once(observer, 'close');
@@ -131,30 +148,30 @@ test('orchestrator context preserves a restart that commits after its initial of
     if (observer.exitCode === null && observer.signalCode === null && observer.pid) process.kill(-observer.pid, 'SIGKILL');
   });
   await ctx.waitFor(() => assert.ok(existsSync(`${pause}.read`)), { timeout: 5_000 });
-  const restart = f.run(['session', 'init', '--name', 'restart', '--auto']);
+  const restart = f.run(['epic', 'start', '--name', 'restart', '--mode', 'auto']);
   writeFileSync(pause, '');
   assert.equal(restart.status, 0, restart.stderr);
   assert.deepEqual(await closed, [0, null]);
   f.save({ ...f.read(), outage: true });
-  assert.match(f.run(['session', 'context', 'orchestrator']).stdout, /event=mode flags=--auto max=none$/m);
+  assert.match(f.run(['epic', 'context']).stdout, /event=mode flags=--auto max=none$/m);
 }, 10_000);
 
 test('orchestrator context does not restore a missing epic when bd is healthy', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
+  const init = await f.run(['epic', 'start', '--name', 'resume', '--mode', 'watch']);
   assert.equal(init.status, 0, init.stderr);
   f.save({ ...f.read(), beads: [] });
-  assert.deepEqual(await f.run(['session', 'context', 'orchestrator'], { ORCH_EPIC: epic.id }), { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(await f.run(['epic', 'context'], { ORCH_EPIC: epic.id }), { status: 0, stdout: '', stderr: '' });
 });
 
 test('orchestrator context does not restore a different requested epic during an outage', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
+  const init = await f.run(['epic', 'start', '--name', 'resume', '--mode', 'watch']);
   assert.equal(init.status, 0, init.stderr);
   f.save({ ...f.read(), outage: true });
-  assert.deepEqual(await f.run(['session', 'context', 'orchestrator'], { ORCH_EPIC: 'different-session' }), { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(await f.run(['epic', 'context'], { ORCH_EPIC: 'different-session' }), { status: 0, stdout: '', stderr: '' });
 });
 
 test('worker context lists tied re-instruction timestamps in numeric comment ID order', async () => {
@@ -164,7 +181,7 @@ test('worker context lists tied re-instruction timestamps in numeric comment ID 
     comment('10', 'event=re-instructed agent=w-task\n\nnew instruction'),
     comment('2', 'event=re-instructed agent=w-task\n\nold instruction'),
   ] } });
-  const out = await f.run(['session', 'context', 'agent'], { BEADS_ACTOR: 'w-task' });
+  const out = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-task' });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /full task logs/);
   assert.ok(out.stdout.indexOf('old instruction') < out.stdout.indexOf('new instruction'));
@@ -178,7 +195,7 @@ test('status --live breaks tied worker dispatch and latest event timestamps by n
     comment('10', 'event=dispatched agent=w-new terminal=t-gone'),
     comment('2', 'event=dispatched agent=w-old terminal=t-error'),
   ] } });
-  const out = await f.run(['session', 'status', '--live']);
+  const out = await f.run(['epic', 'status', '--live']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\| w-new \| note \| open \| detail=newest \|.*\| gone \|/);
   assert.doesNotMatch(out.stdout, /w-old/);
@@ -190,7 +207,7 @@ test('status --summary breaks tied mode timestamps by numeric comment ID', async
     comment('10', 'event=mode flags=--watch --max 7 max=7'),
     comment('2', 'event=mode flags=--watch --max 3 max=3'),
   ] } });
-  const out = await f.run(['session', 'status', '--summary']);
+  const out = await f.run(['epic', 'status', '--summary']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /max 7 working/);
 });

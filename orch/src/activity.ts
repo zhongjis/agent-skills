@@ -43,7 +43,7 @@ export async function fleet(label?: string, name?: string, options?: RunOptions)
 }
 export function uniqueAgent(terms: readonly Terminal[], name: string, owner?: TerminalId): Terminal | undefined {
   const matches = terms.filter(t => t.name === name && (!owner || t.labels['orch'] === owner));
-  if (matches.length > 1) refuse(`multiple instances of ${name}; inspect agent list`, 1, { error: 'ambiguous_agent' });
+  if (matches.length > 1) refuse(`multiple instances of ${name}; inspect agent ls`, 1, { error: 'ambiguous_agent' });
   return matches[0];
 }
 

@@ -21,8 +21,8 @@
       "type": "frontend",
       "label": "orchestrate-mode",
       "sublabel": "Orchestrator terminal",
-      "tag": "Picks order, kind and model",
-      "explanation": "The orchestrator terminal may run every verb. The skill decides the order of commands and which agent kind and model review or consult; orch only makes each building block safe.",
+      "tag": "Picks order, harness and model",
+      "explanation": "The orchestrator terminal may run every verb. The skill decides the order of commands and which harness and model review or consult; orch only makes each building block safe.",
       "sources": [
         {
           "path": "orch/AGENTS.md",
@@ -50,7 +50,7 @@
       "label": "swarm-mind",
       "sublabel": "Standalone second opinions",
       "tag": "Scoped session or no session",
-      "explanation": "Runs scoped reviews (session init --name <slug> --scoped, reviewer verbs) or bead-free consults. Reuses an active sticky session when called inside orchestrate-mode.",
+      "explanation": "Runs scoped reviews (orch epic start --name <slug> --mode scoped, reviewer verbs) or bead-free consults. Reuses an active sticky session when called inside orchestrate-mode.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -106,7 +106,7 @@
       "label": "orch entry",
       "sublabel": "orch <noun> <verb> [--json]",
       "tag": "Guards · error=<code> next=",
-      "explanation": "The CLI exposes session, task, agent and gh. Each launch role has its own help and validation. Use --json for structured results and errors. Host and role guards run before mutations.",
+      "explanation": "The CLI exposes epic, task and agent entities, gh for GitHub observation, and meta commands at the root. Each launch role has its own help and validation. Use --json for structured results and errors. Host and role guards run before mutations.",
       "sources": [
         {
           "path": "orch/src/cli.ts",
@@ -136,8 +136,8 @@
     {
       "id": "session",
       "type": "backend",
-      "label": "session",
-      "sublabel": "init · off · status · watch",
+      "label": "epic",
+      "sublabel": "start · stop · status · watch · context",
       "tag": "context · doctor",
       "explanation": "Owns the sticky or scoped session epic, the [o] pane mark and orch-context label, the status table and the single local watcher. watch wakes on agents and on unacknowledged bead reports; it no longer polls GitHub.",
       "sources": [
@@ -160,7 +160,7 @@
       "id": "task",
       "type": "backend",
       "label": "task",
-      "sublabel": "import · add · show · ready · log · ack",
+      "sublabel": "import · add · show · ls · log · ack",
       "tag": "ask · answer · settle · follow-up · handoff",
       "explanation": "Defines delivery work as task beads and records what happens to it: events, report acknowledgements (task ack), question holds and settlement. settle proves the merge against the authoritative GitHub tip; --dry-run prints the proof and cleanup plan without writing.",
       "sources": [
@@ -262,8 +262,8 @@
       "id": "agent",
       "type": "backend",
       "label": "agent",
-      "sublabel": "list · models · status · read · send",
-      "tag": "compact · interrupt · stop · revive",
+      "sublabel": "ls · models · status · screen · send",
+      "tag": "context · compact · interrupt · kill · revive",
       "explanation": "Use agent <action> <name> to select an owned agent. Send identifies the recorded comment or numbered council question. Watch checks current evidence before waiting. Result leaves reports pending.",
       "sources": [
         {
@@ -285,9 +285,9 @@
       "id": "pr",
       "type": "backend",
       "label": "gh status / watch",
-      "sublabel": "PR or commit · --timeout",
+      "sublabel": "pr or commit variant · --timeout",
       "tag": "Observe only",
-      "explanation": "PR watches stop at merge. Watch Actions separately by commit. It never merges, comments or decides release policy; it shares the Python pr-wait fallback's lock and cache.",
+      "explanation": "Use gh watch pr --task <task> for a task PR or gh watch pr <url> for a standalone PR. PR watches stop at merge. Use gh watch commit <sha> for Actions. It never merges, comments or decides release policy; it shares the Python pr-wait fallback's lock and cache.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -549,7 +549,7 @@
       "id": "agent_hc",
       "from": "agent",
       "to": "hc",
-      "label": "send · stop"
+      "label": "send · kill"
     },
     {
       "id": "pr_gh",

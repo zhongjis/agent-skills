@@ -24,7 +24,7 @@ export function bd(args: readonly string[], options?: RunOptions): Promise<strin
 }
 
 export type MetaKey =
-  | 'agent_kind' | 'base' | 'batch' | 'blocked_question' | 'blocked_reason' | 'branch' | 'checkout_identity'
+  | 'agent_harness' | 'base' | 'batch' | 'blocked_question' | 'blocked_reason' | 'branch' | 'checkout_identity'
   | 'handoff_receipt' | 'handoff_signature' | 'handoff_tab' | 'handoff_terminal' | 'head_sha' | 'key'
   | 'merged_sha' | 'mode' | 'model' | 'model_id'
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo'

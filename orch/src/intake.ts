@@ -9,13 +9,16 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { readyTasks } from './session.ts';
+import { listTasks, readyTasks } from './session.ts';
 import { eventField, byCommentCreation, parseEvent } from './events.ts';
 import { requireAgyExclusive } from './launch.ts';
 import { settle, reapCommand } from './settle.ts';
 import { encode } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
 import { emit, jsonFlag, modeFlags, modeOf, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+
+const handoffModes = ['plain', 'dispatch', 'watch', 'auto'] as const;
+type HandoffMode = typeof handoffModes[number];
 
 type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
@@ -410,13 +413,13 @@ function kindOf(value: string): Kind {
   throw new CommandError(`unsupported handoff agent kind: ${value || 'unknown'}`, 1, '', { error: 'unsupported_handoff_agent' });
 }
 
-function prompt(bead: BeadId, claimant: string, options: { readonly kind: Kind; readonly flags: string }): string {
-  const { kind, flags } = options;
+function prompt(bead: BeadId, claimant: string, options: { readonly kind: Kind; readonly mode: HandoffMode; readonly flags: string }): string {
+  const { kind, mode, flags } = options;
   const pointer = `Run bd prime, then bd show ${bead}.`;
   const plain = `${pointer} Do that work yourself on your own branch; when finished run bd close ${bead} --actor ${claimant}.`;
   const skill = kind === 'pi' ? '$skill:orchestrate-mode' : kind === 'claude' ? '/orchestrate-mode' : 'Load the orchestrate-mode skill with flags';
-  const orchestrated = `${skill} ${flags}\n${pointer} Pass --from ${bead} when running orch session init.`;
-  return `${flags ? orchestrated : plain}${kind === 'pi' ? ' ulw' : ''}`;
+  const orchestrated = `${[skill, flags].filter(Boolean).join(' ')}\n${pointer} Pass --from ${bead} when running orch epic start.`;
+  return `${mode === 'plain' ? plain : orchestrated}${kind === 'pi' ? ' ulw' : ''}`;
 }
 
 type Tab = { readonly id: string; readonly name: string; readonly terminals: readonly TerminalId[] };
@@ -512,7 +515,7 @@ async function recordCut(id: BeadId, peer: Peer, pointers: Pointers): Promise<vo
   await update(id, { actor: pointers.actor, unset: ['orch_intent'] });
 }
 
-async function handoff(input: JsonObject): Promise<void> {
+async function handoff(input: JsonObject, mode: HandoffMode): Promise<void> {
   const name = textField(input, 'slug');
   const title = textField(input, 'title');
   const description = textField(input, 'description');
@@ -530,7 +533,7 @@ async function handoff(input: JsonObject): Promise<void> {
   const epic = isBeadId(configured) ? configured : (await activeEpics(terminal))[0]?.id;
   if (tasks.length && !epic) throw new CommandError('handoff task beads require an active epic', 1, '', { error: 'active_epic_required' });
   const receipt = `${epic ?? terminal}:handoff:${request}`;
-  const signature = sha256(JSON.stringify({ name, title, description, kind, flags, tasks: [...tasks].sort() }));
+  const signature = sha256(JSON.stringify({ name, title, description, kind, mode, flags, tasks: [...tasks].sort() }));
   const result = await withLocks({ session: terminal, ...(epic ? { group: { kind: 'epic' as const, id: epic } } : {}),
     ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     if (epic) await openEpic(epic, terminal);
@@ -562,7 +565,7 @@ async function handoff(input: JsonObject): Promise<void> {
     const claimant = `h-${name}`;
     await update(id, { claim: true, actor: claimant });
     const tabName = `${name} (${id})`;
-    await run('herdr-app', ['do', 'tab.new', JSON.stringify({ name: tabName, space: space.id, folder, argv: [kind], task: prompt(id, claimant, { kind, flags }) })]);
+    await run('herdr-app', ['do', 'tab.new', JSON.stringify({ name: tabName, space: space.id, folder, argv: [kind], task: prompt(id, claimant, { kind, mode, flags }) })]);
     // tab.new can return before the terminal and its first agent turn are visible.
     for (let attempt = 0; attempt < 120; attempt++) {
       const peer = await locatePeer(tabName);
@@ -586,7 +589,7 @@ function slug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
-type HandoffFlags = ModeFlags & {
+type HandoffFlags = ModeFlags<HandoffMode> & {
   readonly json: boolean;
   readonly file: string;
   readonly task?: readonly string[];
@@ -631,7 +634,7 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
   if (!key) taskUsage(taskTitleUsage);
   const kind = values.harness;
   try {
-    await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags });
+    await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags }, values.mode);
   } catch (error) {
     if (error instanceof CommandError && /unknown-state|peer.*(verified|top-level|start)|ambiguous handoff|launch connection lost|cannot open tab/.test(error.message)) uncertain(error.message, carriedInfo(error, 'uncertain'));
     throw error;
@@ -683,13 +686,22 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
   docs: { brief: 'Show the task bead and its recorded events.', ...usageLine('<task> [--json]') },
 });
 
-const readyCommand = buildCommand({
-  func: async ({ epic, json }: { readonly epic?: string; readonly json: boolean }) => {
-    const tasks = await readyTasks(epic === undefined ? await sessionId() : isBeadId(epic) ? epic : taskUsage(`expected a bead id for --epic, got ${epic}`));
-    emit(json, tasks, tasks.map(({ id }) => `${id}\n`).join(''));
+const lsCommand = buildCommand({
+  func: async ({ ready, epic, json }: { readonly ready: boolean; readonly epic?: string; readonly json: boolean }) => {
+    const epicId = epic === undefined ? await sessionId() : isBeadId(epic) ? epic : taskUsage(`expected a bead id for --epic, got ${epic}`);
+    if (ready) {
+      const tasks = await readyTasks(epicId);
+      emit(json, tasks, tasks.map(({ id }) => `${id}\n`).join(''));
+      return;
+    }
+    const tasks = await listTasks(epicId);
+    emit(json, tasks, tasks.map(({ id, status }) => `${id} ${status}\n`).join(''));
   },
-  parameters: { flags: { epic: stringFlag('Epic to inspect (default = current session).', 'id'), json: jsonFlag } },
-  docs: { brief: 'List dispatchable tasks in an epic.', ...usageLine('[--epic <id>] [--json]') },
+  parameters: { flags: {
+    ready: { kind: 'boolean', default: false, brief: 'List only first-dispatchable tasks.' },
+    epic: stringFlag('Epic to inspect (default = current epic).', 'id'), json: jsonFlag,
+  } },
+  docs: { brief: 'List the epic\'s tasks and their status, or only the dispatchable ones.', ...usageLine('[--ready] [--epic <id>] [--json]') },
 });
 
 const followUpCommand = buildCommand({
@@ -704,15 +716,15 @@ const handoffCommand = buildCommand({
     file: documentFile,
     task: { ...stringFlag('Source task bead ID; repeat for each task.', 'task'), variadic: true },
     json: jsonFlag, harness: stringFlag('Agent harness for the handoff peer.', 'harness'),
-    ...modeFlags,
+    ...modeFlags(handoffModes, 'plain', 'plain (default): a plain peer agent; dispatch, watch or auto: a peer orchestrator in that mode.'),
   } },
-  docs: { brief: 'Hand work off to a verified peer agent.', ...usageLine('--file <path|-> [--task <task>]… [--harness <harness>] [--watch | --auto] [--max <n>] [--track] [--json]') },
+  docs: { brief: 'Hand work off to a verified peer agent.', ...usageLine('--file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json]') },
 });
 
 export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
-    import: importCommand, add: addCommand, show: showCommand, ready: readyCommand,
+    import: importCommand, add: addCommand, show: showCommand, ls: lsCommand,
     log, ack, ask, answer, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

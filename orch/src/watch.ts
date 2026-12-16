@@ -295,7 +295,7 @@ async function watchFacts(options: {
   readonly caller: ReturnType<typeof terminalArg> | undefined;
   readonly session: Session | undefined;
   readonly terminals: readonly ReturnType<typeof terminalArg>[];
-  readonly beads: readonly ReturnType<typeof beadArg>[];
+  readonly beads: readonly ReturnType<typeof taskArg>[];
   readonly after: ReadonlySet<string>;
   readonly once: boolean;
 }, deadline: AbortSignal): Promise<Wake | undefined> {
@@ -378,14 +378,14 @@ function terminalArg(value: string) {
   return value;
 }
 
-function beadArg(value: string) {
-  if (!isBeadId(value)) usage(`Invalid bead: ${value}`);
+function taskArg(value: string) {
+  if (!isBeadId(value)) usage(`Invalid task: ${value}`);
   return value;
 }
 
 type WatchFlags = {
   readonly agent: readonly string[];
-  readonly bead: readonly string[];
+  readonly task: readonly string[];
   readonly timeout?: string;
   readonly after: readonly string[];
   readonly once: boolean;
@@ -394,7 +394,7 @@ type WatchFlags = {
 
 export async function watch(flags: WatchFlags): Promise<void> {
   const terminals = [...new Set(flags.agent.map(name => terminalArg(publicName(name))))];
-  const beads = [...new Set(flags.bead.map(beadArg))];
+  const beads = [...new Set(flags.task.map(taskArg))];
   const after = new Set(flags.after);
   for (const id of after) if (!/^\S+$/.test(id)) usage('Invalid --after comment ID');
   const standalone = terminals.length > 0 || beads.length > 0;
@@ -402,10 +402,10 @@ export async function watch(flags: WatchFlags): Promise<void> {
   const timeout = rawTimeout === undefined ? undefined : duration(rawTimeout);
   const raw = process.env['HC_TERMINAL_ID'];
   const caller = isTerminalId(raw) ? raw : undefined;
-  if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --agent/--bead', 1, '', { error: 'watch_target_required' });
+  if (!standalone && !caller) throw new CommandError('orch epic watch needs HC_TERMINAL_ID or --agent/--task', 1, '', { error: 'watch_target_required' });
   const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 6, '', { error: 'timeout' }), async (signal) => {
     const session = !standalone && caller ? await owningSession(caller) : undefined;
-    if (!standalone && !session) throw new CommandError('watch requires an active session or --agent/--bead', 1, '', { error: 'session_not_active' });
+    if (!standalone && !session) throw new CommandError('watch requires an active epic or --agent/--task', 1, '', { error: 'session_not_active' });
     return watchFacts({ caller, session, terminals, beads, after, once: flags.once }, signal);
   });
   if (!wake) {

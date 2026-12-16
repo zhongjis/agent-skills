@@ -4,7 +4,7 @@ import { routes as agentRoutes } from './agent.ts';
 import { CommandError, envelope, formatEnvelope } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
 import { status, watch } from './gh-wait.ts';
-import { routes as sessionRoutes } from './session.ts';
+import { doctorCommand, routes as epicRoutes } from './session.ts';
 
 const documentation = {
   caseStyle: 'convert-camel-to-kebab', onlyRequiredInUsageLine: false, useAliasInUsageLine: false,
@@ -13,10 +13,11 @@ const documentation = {
 const root = buildRouteMap({
   docs: { brief: 'Orchestrate agent workers across Git worktrees and beads tasks. Run orch --skill for the command guide.' },
   routes: {
-    session: sessionRoutes,
+    epic: epicRoutes,
     task: taskRoutes,
     agent: agentRoutes,
     gh: buildRouteMap({ docs: { brief: 'Observe pull requests and Actions runs.' }, routes: { status, watch } }),
+    doctor: doctorCommand,
   },
 });
 

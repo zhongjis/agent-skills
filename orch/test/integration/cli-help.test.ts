@@ -16,8 +16,8 @@ test('CLI help prints the requested mutating verb usage without dispatching', as
 
 test('CLI short help resolves agent and PR verbs', async () => {
   for (const [args, usage] of [
-    [['agent', 'stop', 'w-example', '-h'], /^USAGE\n  orch agent stop <name> \[--json\]\n/],
-    [['gh', 'watch', '-h'], /^USAGE\n  orch gh watch .*--until/],
+    [['agent', 'kill', 'w-example', '-h'], /^USAGE\n  orch agent kill <name> \[--json\]\n/],
+    [['gh', 'watch', 'pr', '-h'], /^USAGE\n  orch gh watch pr .*--until/],
   ] as const) {
     const out = await run(args);
     assert.equal(out.status, 0, out.stderr);
@@ -34,9 +34,9 @@ test('CLI noun help lists verbs instead of dispatching', async () => {
 });
 
 test('CLI rejects invalid watch arguments with usage exit before accessing the host', async () => {
-  const out = await run(['session', 'watch', '--unknown']);
+  const out = await run(['epic', 'watch', '--unknown']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No flag registered for --unknown\nrun: orch session watch --help\n');
+  assert.equal(out.stderr, 'No flag registered for --unknown\nrun: orch epic watch --help\n');
 });
 
 test('CLI help refuses an unknown noun or verb as a usage error', async () => {
@@ -52,51 +52,59 @@ test('CLI help refuses an unknown noun or verb as a usage error', async () => {
 });
 
 const usageLines = [
-  'orch session init --name <slug> [--scoped | --watch | --auto] [--max <n>] [--track] [--from <handoff>] [--json]',
-  'orch session off [--json]',
-  'orch session status [<epic>] [--live | --summary | --all-sessions] [--json]',
-  'orch session watch [--agent <name>]… [--bead <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]',
-  'orch session context <orchestrator|agent> [--json]',
-  'orch session doctor [--json]',
+  'orch epic start --name <slug> [--mode <scoped|dispatch|watch|auto>] [--max <n>] [--track] [--from <handoff>] [--json]',
+  'orch epic stop [--json]',
+  'orch epic status [<epic>] [--live | --summary | --all] [--json]',
+  'orch epic watch [--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]',
+  'orch epic context [--json]',
+  'orch doctor [--json]',
   'orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--json]',
   'orch task add --file <path|-> [--key <slug>] [--json]',
   'orch task show <task> [--json]',
-  'orch task ready [--epic <id>] [--json]',
+  'orch task ls [--ready] [--epic <id>] [--json]',
   'orch task log <task> --event <event> [--field <key=value>]… [--file <path|->] [--json]',
   'orch task ack <task> --report <report-id> [--json]',
   'orch task ask <task> --file <path|-> [--json]',
-  'orch task answer <task> --question <id> --by <user|orchestrator> --file <path|-> [--json]',
+  'orch task answer <task> --by <user|orchestrator> [--question <id>] --file <path|-> [--json]',
   'orch task gate <task> [--pr <url>] [--json]',
   'orch task settle <task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]',
   'orch task reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]',
   'orch task follow-up --file <path|-> [--json]',
-  'orch task handoff --file <path|-> [--task <task>]… [--harness <harness>] [--watch | --auto] [--max <n>] [--track] [--json]',
+  'orch task handoff --file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json]',
+  'orch agent context [--json]',
   'orch agent report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]',
   'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--confirm-same-model-family]] [--json]',
-  'orch agent list [--role <worker|reviewer|council>] [--json]',
+  'orch agent ls [--role <worker|reviewer|council>] [--json]',
   'orch agent watch <name> [--timeout <dur>] [--json]',
   'orch agent result <name> [--json]',
   'orch agent close <name> [--json]',
   'orch agent status <name> [--json]',
-  'orch agent read <name> [--lines <n>] [--json]',
-  'orch agent send <name> --file <path|-> [--fresh | --handoff] [--ack <report-id>] [--json]',
+  'orch agent screen <name> [--lines <n>] [--json]',
+  'orch agent send <name> --file <path|-> [--clear | --handoff] [--ack <report-id>] [--json]',
   'orch agent compact <name> [--file <path|->] [--json]',
   'orch agent interrupt <name> [--json]',
-  'orch agent stop <name> [--json]',
+  'orch agent kill <name> [--json]',
   'orch agent revive <name> [--json]',
   'orch agent models [--harness <harness>] [--json]',
-  'orch gh status (--pr <pr> | --task <task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>] [--json]',
-  'orch gh watch (--pr <pr> | --task <task> | --commit <sha>) [--repo <owner/name>] [--workflow <file-or-id>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]',
+  'orch gh status pr (<pr> | --task <task>) [--repo <owner/name>] [--json]',
+  'orch gh status commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json]',
+  'orch gh watch pr (<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]',
+  'orch gh watch commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json]',
   'orch agent start worker --task <task> [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--name <name>] [--json]',
   'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--not <family>] [--scope <name>] [--confirm-same-model-family] [--json]',
   'orch agent start council --file <path|-> --harness <harness> --model <id> [--not <family>] [--target <commit-ish>] [--json]',
 ] as const;
 
+/** The route words of a usage line: everything after `orch` up to the first argument or flag. */
+function route(line: string): readonly string[] {
+  const words = line.split(' ').slice(1);
+  const end = words.findIndex((word) => /^[-<[(]/.test(word));
+  return end === -1 ? words : words.slice(0, end);
+}
+
 test('CLI help shows each verb its own usage line', async () => {
   for (const line of usageLines) {
-    const words = line.split(' ');
-    const args = words.slice(1, words[2] === 'start' ? 4 : 3);
-    const out = await run([...args, '--help']);
+    const out = await run([...route(line), '--help']);
     assert.equal(out.status, 0, `${line}: ${out.stderr}`);
     assert.equal(out.stdout.split('\n')[1], `  ${line}`);
     const flags = (text: string) => [...new Set(text.match(/--[a-z][a-z-]*/g) ?? [])].filter((flag) => flag !== '--help').toSorted();
@@ -105,18 +113,19 @@ test('CLI help shows each verb its own usage line', async () => {
 });
 
 test('CLI help lists exactly the verbs of each noun', async () => {
-  const verbs = new Map<string, string[]>();
+  const verbs = new Map<string, Set<string>>();
   for (const line of usageLines) {
-    const [, noun = '', second = '', third = ''] = line.split(' ');
-    const key = second === 'start' ? 'agent start' : noun;
-    verbs.set(key, [...verbs.get(key) ?? [], second === 'start' ? third : second]);
+    const words = route(line);
+    for (const [index, word] of words.entries()) {
+      const prefix = words.slice(0, index).join(' ');
+      verbs.set(prefix, (verbs.get(prefix) ?? new Set()).add(word));
+    }
   }
   for (const [noun, expected] of verbs) {
-    const out = await run([...noun.split(' '), '--help']);
-    if (noun === 'agent') expected.push('start');
+    const out = await run([...noun.split(' ').filter(Boolean), '--help']);
     assert.equal(out.status, 0, out.stderr);
     const listed = /\nCOMMANDS\n([\s\S]*?)(?:\n\n|$)/.exec(out.stdout)?.[1]?.split('\n').flatMap((row) => /^  (\S+)/.exec(row)?.[1] ?? []) ?? [];
-    assert.deepEqual(listed.filter((verb) => verb !== '--help').toSorted(), expected.toSorted(), noun);
+    assert.deepEqual(listed.filter((verb) => verb !== '--help').toSorted(), [...expected].toSorted(), noun);
   }
 });
 
@@ -127,25 +136,33 @@ test('CLI refuses a flag that belongs to another verb as a usage error', async (
   assert.match(out.stderr, /--harness[\s\S]*\nrun: orch task add --help\n$/);
 });
 
-test('CLI session status refuses the retired --ready flag with its help hint', async () => {
-  const out = await run(['session', 'status', '--ready']);
+test('CLI epic status refuses the retired --ready flag with its help hint', async () => {
+  const out = await run(['epic', 'status', '--ready']);
   assert.equal(out.status, 2);
   assert.equal(out.stdout, '');
-  assert.match(out.stderr, /^No flag registered for --ready[^\n]*\nrun: orch session status --help\n$/);
+  assert.match(out.stderr, /^No flag registered for --ready[^\n]*\nrun: orch epic status --help\n$/);
 });
 
 test('retired forms fail with structured usage errors before dispatch', async () => {
   for (const args of [
     ['agent', 'info', 'self'], ['agent', 'wait', 'w-example'], ['agent', 'new', 'w-example'],
     ['agent', 'send', 'w-example', '--file', 'x', '--new-context'], ['task', 'note', 't1', '--event', 'note'],
-    ['session', 'init', '--name', 'demo', '--mode', '--auto'], ['session', 'init', '--name', 'demo', '--mode-file', 'x'],
+    ['epic', 'start', '--name', 'demo', '--mode-file', 'x'],
     ['task', 'handoff', '--file', 'x', '--flags', '--watch'], ['task', 'handoff', '--file', 'x', '--flags-file', 'x'],
-    ['session', 'watch', '--terminal', 'w-a'], ['gh', 'wait', '--pr', '42'], ['gh', 'watch', '--pr', '42', '--until', 'green'],
-    ['gh', 'watch', '--pr', '42', '--until', 'any-change'], ['gh', 'watch', '--pr', '42', '--until', 'actions'],
+    ['epic', 'watch', '--terminal', 'w-a'], ['gh', 'wait', '--pr', '42'], ['gh', 'watch', 'pr', '42', '--until', 'green'],
+    ['gh', 'watch', 'pr', '42', '--until', 'any-change'], ['gh', 'watch', 'pr', '42', '--until', 'actions'],
     ['worker', 'start', 'task-1'], ['reviewer', 'findings', 'review-1'], ['consult', 'list'],
-    ['agent', 'w-api', 'stop'], ['agent', 'stop', 'info'], ['agent', 'models', 'pi'], ['agent', 'start', 'worker', '--kind', 'pi', '--task', 'task-1'],
-    ['session', 'init', 'demo', '--scoped'], ['session', 'context', 'worker'],
+    ['agent', 'w-api', 'stop'], ['agent', 'kill', 'info'], ['agent', 'models', 'pi'], ['agent', 'start', 'worker', '--kind', 'pi', '--task', 'task-1'],
+    ['epic', 'start', 'demo', '--mode', 'scoped'], ['epic', 'context', 'worker'], ['agent', 'context', 'worker'],
     ['task', 'ack', 'task-1', 'report-1'], ['task', 'log', 'task-1', 'queued'],
+    ['session', 'init', '--name', 'demo'], ['session', 'off'], ['session', 'doctor'], ['session', 'status'], ['session', 'watch'],
+    ['session', 'context', 'orchestrator'], ['session', 'context', 'agent'], ['epic', 'init', '--name', 'demo'], ['epic', 'off'], ['epic', 'doctor'],
+    ['epic', 'start', '--name', 'demo', '--watch'], ['epic', 'start', '--name', 'demo', '--auto'], ['epic', 'start', '--name', 'demo', '--scoped'],
+    ['epic', 'status', '--all-sessions'], ['epic', 'watch', '--bead', 'task-1'], ['epic', 'context', 'orchestrator'], ['epic', 'context', 'agent'],
+    ['agent', 'list'], ['agent', 'read', 'w-example'], ['agent', 'stop', 'w-example'], ['agent', 'send', 'w-example', '--file', 'x', '--fresh'],
+    ['task', 'ready'], ['task', 'ready', '--epic', 'epic-1'], ['task', 'handoff', '--file', 'x', '--watch'], ['task', 'handoff', '--file', 'x', '--auto'],
+    ['gh', 'status', '--pr', '42'], ['gh', 'watch', '--pr', '42'], ['gh', 'status', '--task', 'task-1'], ['gh', 'watch', '--commit', 'abc1234'],
+    ['gh', 'status', 'pr', '42', '--until', 'ready'], ['gh', 'watch', 'commit', 'abc1234', '--until', 'checks'], ['gh', 'status', 'pr', '42', '--workflow', 'ship.yml'],
   ]) {
     const out = await run([...args, '--json']);
     assert.equal(out.status, 2, args.join(' '));

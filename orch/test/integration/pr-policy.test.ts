@@ -15,6 +15,7 @@ const prUrl = `https://github.com/${repo}/pull/17`;
 const headSha = 'f'.repeat(40);
 const mergeSha = 'a'.repeat(40);
 const base = 'release/next';
+const task = 'widget-17';
 
 function script(doc: URL, id: string): string {
   const fence = '```';
@@ -69,14 +70,14 @@ console.log(JSON.stringify(['python', ...process.argv.slice(2)]));
 `, { mode: 0o700 });
     const fixture = `grep() { "$grep_path" "$@"; }
 orch() {
-  if [[ "$*" == 'gh watch --help' ]]; then
+  if [[ "$*" == 'gh watch pr --help' ]]; then
     printf '%s\\n' "$help"
   else
     "$node" -p 'JSON.stringify(["orch", ...process.argv.slice(1)])' -- "$@"
   fi
 }`;
     for (const { help, route } of [
-      { help: 'usage: orch gh watch --pr <pr-or-task> [--until checks|ready|merged|next-event]', route: ['orch', 'gh', 'watch', '--pr'] },
+      { help: 'usage: orch gh watch pr (<pr> | --task <task>) [--until checks|ready|merged|next-event]', route: ['orch', 'gh', 'watch', 'pr'] },
       { help: 'usage: orch pr <task> ready|released', route: ['python'] },
     ]) {
       for (const [until, legacy] of [['ready', 'ready'], ['checks', 'green'], ['next-event', 'any-change']] as const) {
@@ -98,8 +99,8 @@ test('orchestrator PR watch examples call orch gh watch directly', () => {
     { id: 'pr-watch', args: ['--until', 'next-event'], until: 'next-event' },
     { id: 'pr-snapshot', args: ['--json'] },
   ]) {
-    const actual = run(`${orch}\n${script(supervise, id)}`, { node: process.execPath, pr_url: prUrl, until });
-    assert.deepEqual(actual, [['orch', 'gh', id === 'pr-watch' ? 'watch' : 'status', '--pr', prUrl, ...args]], id);
+    const actual = run(`${orch}\n${script(supervise, id)}`, { node: process.execPath, task, until });
+    assert.deepEqual(actual, [['orch', 'gh', id === 'pr-watch' ? 'watch' : 'status', 'pr', '--task', task, ...args]], id);
   }
 });
 

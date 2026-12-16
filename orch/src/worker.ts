@@ -123,7 +123,7 @@ async function start(flags: StartFlags): Promise<void> {
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
-  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`, { error: 'session_not_active', next: 'orch session init --name <slug>' });
+  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch epic start`, { error: 'session_not_active', next: 'orch epic start --name <slug>' });
   const epic = await openEpic(mode.epic, owner);
   if (!executable(kind)) refused(`agent program ${kind} not found on PATH`, { error: 'agent_program_missing' });
   const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
@@ -162,10 +162,10 @@ async function start(flags: StartFlags): Promise<void> {
     const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), design, l), args: model === undefined ? [] : [modelFlag(kind), model] });
     const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
-    await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_kind: kind, ...(model === undefined ? {} : { model_id: model }) },
+    await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_harness: kind, ...(model === undefined ? {} : { model_id: model }) },
       ...(model === undefined ? { unset: ['model_id'] } : {}) });
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
-    if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent read ${worker}`);
+    if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent screen ${worker}`);
     await stamp(address, 'dispatched');
     console.log(JSON.stringify({ role: 'worker', harness: kind, task, name: worker, address, worktree, branch, base, result }));
   });
@@ -225,7 +225,7 @@ export const startWorker = buildCommand({
       harness: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'harness', brief: 'Choose the worker harness.' },
       model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
       resume: stringFlag('Resume the given agent session.', 'session'),
-      base: stringFlag('Base ref, required unless the task already records one.', 'ref'),
+      base: stringFlag('Base ref the worktree branches from; also the PR target task gate checks and task settle proves the merge onto, and the start of the review range. Required unless the task records one.', 'ref'),
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },

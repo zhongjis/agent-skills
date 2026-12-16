@@ -4,7 +4,7 @@ Under `--watch` or `--auto`, supervise until every task is settled. Under `--aut
 
 ## Waiting
 
-- Run one `orch session watch` for local agents and bead reports, in a background task when supported or foreground otherwise. On wake inspect the named target and capped screen tail, read assigned-actor reports with `bd comments <task> --json`, act, then re-arm the watcher. Quiet wakes are check-ins, not failures. Never leave workers unwatched after a harness kills a background task: resume the same command in foreground.
+- Run one `orch epic watch` for local agents and bead reports, in a background task when supported or foreground otherwise. On wake inspect the named target and capped screen tail, read assigned-actor reports with `bd comments <task> --json`, act, then re-arm the watcher. Quiet wakes are check-ins, not failures. Never leave workers unwatched after a harness kills a background task: resume the same command in foreground.
 - After handling a report wake, acknowledge the report as `orch --skill` describes (`task ack`, `agent send --ack`, `agent result` followed by `task ack`).
 - Workers report to beads and end their turns; they never type into your input. See `orch --skill` for how to recognize child data, which never carries user authority. Inspect and revive through `orch agent revive <name>` when more work remains.
 - A visible chooser is not settled. See `orch --skill` for authorized chooser answers, compaction and interrupts.
@@ -12,18 +12,18 @@ Under `--watch` or `--auto`, supervise until every task is settled. Under `--aut
 
 ### Watch open PRs independently
 
-Keep one watcher per open PR alongside the local session watcher. Use independent harness tasks so neither a slow PR nor a working agent delays another wake. Re-arm after handling a wake, after a push, or after resuming; stop the old watcher before replacing it. Canonical `https://github.com/owner/name/pull/42` URLs with lowercase `owner/name` keep the terminal watchers' shared lock and event cache consistent across restarts; `orch gh watch` also preserves the per-head bot window.
+Keep one watcher per open PR alongside the local watcher. Use independent harness tasks so neither a slow PR nor a working agent delays another wake. Re-arm after handling a wake, after a push, or after resuming; stop the old watcher before replacing it. Canonical `https://github.com/owner/name/pull/42` URLs with lowercase `owner/name` keep the terminal watchers' shared lock and event cache consistent across restarts; `orch gh watch pr` also preserves the per-head bot window.
 
-In T3 Code use `watch_pull_request` first, with `babysit-pr`'s ownership and unwatch rules. Elsewhere set `pr_url` and run:
+In T3 Code use `watch_pull_request` first, with `babysit-pr`'s ownership and unwatch rules. Elsewhere set `task` to the task bead ID and run:
 
 ```bash pr-watch
-orch gh watch --pr "$pr_url" --until "${until:-ready}"
+orch gh watch pr --task "$task" --until "${until:-ready}"
 ```
 
 Check the phase on every wake. Use `--until merged` when waiting for a merge through CI changes. For `post_merge` use the returned merge SHA and follow [merged work](events.md#merged-work). A pre-merge wake alone never authorizes a merge. For a head-pinned read, use the following single-shot route (it does not start a second watcher). A JSON snapshot may come with exit 1, 3 or 4; inspect its state, not just the exit code. Exit 2 or an unusable snapshot holds the PR. If a PR reaches `ready` while the task gate still needs evidence, re-arm with `until=next-event` while waiting for new evidence, rather than cycling on the same ready wake.
 
 ```bash pr-snapshot
-orch gh status --pr "$pr_url" --json
+orch gh status pr --task "$task" --json
 ```
 
 Follow `babysit-pr`'s failed-check rerun and untouched-flaky-test rules. Send required repairs, including test skips, to the worker. Check merged PRs through [events.md](events.md#merged-work), not the local watcher.
@@ -59,7 +59,7 @@ Relay every bot and fallback finding through a worker re-instruction, citing PR 
 At either cap with a real bug still open:
 
 - Under `--watch`, stop and ask the user exactly these choices: **one more round, a separate ticket, or merge it as a known issue**.
-- Under `--auto`, decide and record it with `orch task log <task> --event note --field k=v…`. Trace each open blocker to the commit that introduced it (`git log -L` or blame on the flagged lines). When the repair rounds introduced it, restart the repair in a fresh worker session, or with the other kind, from the last reviewed-good head, with the task definition and findings references. Otherwise allow up to 2 more repair rounds for an in-scope correctness or security blocker, and capture out-of-scope findings as deferred follow-up beads. Ask before merging with a known issue; follow-up publication still needs the approval below.
+- Under `--auto`, decide and record it with `orch task log <task> --event note --field k=v…`. Trace each open blocker to the commit that introduced it (`git log -L` or blame on the flagged lines). When the repair rounds introduced it, restart the repair in a fresh worker session, or with the other harness, from the last reviewed-good head, with the task definition and findings references. Otherwise allow up to 2 more repair rounds for an in-scope correctness or security blocker, and capture out-of-scope findings as deferred follow-up beads. Ask before merging with a known issue; follow-up publication still needs the approval below.
 
 Never bypass protection.
 
@@ -75,10 +75,10 @@ A canonical bead that already has an `external_ref` is listed with its existing 
 
 - Answer worker questions and approval prompts you can settle from the task definition. Only a blocking question ([SKILL.md](../SKILL.md#blocking-questions)) reaches the user.
 - Before you report a blocker or ask the user, exhaust every access path the user's authorization covers: authenticated CLI or SDK sessions for the services involved, credential stores and env files, and the user's browser session for checks that need a signed-in user. Report only what those cannot settle, and name each path you tried.
-- A provider quota or outage that another kind or model avoids is not shared: switch the affected worker or reviewer to the next eligible kind and model (check `orch agent models --harness <harness>`) and record the decision. On a shared blocker (expired auth, an outage nothing avoids), stop new dispatch, report it, and wait for the user; unaffected active work may finish. Keep independent tasks going after an isolated failure. Keep a queued task queued when a prerequisite failed.
+- A provider quota or outage that another harness or model avoids is not shared: switch the affected worker or reviewer to the next eligible harness and model (check `orch agent models --harness <harness>`) and record the decision. On a shared blocker (expired auth, an outage nothing avoids), stop new dispatch, report it, and wait for the user; unaffected active work may finish. Keep independent tasks going after an isolated failure. Keep a queued task queued when a prerequisite failed.
 - A broken **verification surface** is a shared blocker: the environment a required acceptance check needs, such as a browser for UI judged against a visual target, or a database for a migration. Fix it first as a prerequisite task, or ask the user. Substituting a weaker check (DOM assertions for a visual comparison) is the user's decision.
 - Settle each task once its result is accounted for; settlement cleans it up ([settlement and cleanup](events.md#settlement-and-cleanup)).
-- **Pause:** on a user pause, run `orch agent interrupt <name>` on each working agent and stop the processes it started; never `orch agent stop`, which deletes the resume data `revive` needs. Record `orch task log <task> --event note --field paused=by-user`. On resume, steer each paused agent with what the pause interrupted.
+- **Pause:** on a user pause, run `orch agent interrupt <name>` on each working agent and stop the processes it started; never `orch agent kill`, which deletes the resume data `revive` needs. Record `orch task log <task> --event note --field paused=by-user`. On resume, steer each paused agent with what the pause interrupted.
 - For an authorized history-rewriting push pinned to main, use the `git-master` skill's `scripts/push-pinned.sh` (absolute path) `<worktree> <branch> <expected-main-sha> [-- <build-command> [args...]]`; pass the repository's package build command when it has one. This is not the atomic-landing update path; `land-pr-change` owns that decision.
 
 ## Merge gates

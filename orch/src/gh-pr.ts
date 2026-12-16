@@ -114,7 +114,7 @@ const PR_URL = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 export async function resolveTarget(raw: string, givenRepo: string | undefined, signal: AbortSignal, task: boolean): Promise<Target> {
   const input = raw.trim();
-  if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: orch gh status --pr <pr> [--repo owner/name]');
+  if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: orch gh status pr <pr> [--repo owner/name]');
   let url = PR_URL.exec(input);
   let spelling = /^#?(\d+)$/.exec(input)?.[1] ?? url?.[2];
   if (task) {

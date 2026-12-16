@@ -42,7 +42,7 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
   for (const entry of ['AGENT_BROWSER_NAMESPACE=w-ship', 'BEADS_ACTOR=w-ship', `ORCH_BEAD=${f.task}`, `BEADS_DIR=${join(f.dir, '.beads')}`]) assert.ok(child.argv.includes(entry), entry);
-  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch session context agent.*expected ${f.task}.*.*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
+  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*.*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
 });
@@ -59,7 +59,7 @@ test('worker start launches with --model and records the kind and model on the t
   const child = f.state().find(({ address }) => address === out.address);
   assert.deepEqual(child?.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
   const bead = f.show(f.task);
-  assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['copilot', 'gpt-6']);
+  assert.deepEqual([bead.metadata.agent_harness, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });
 
 test('a refused worker restart keeps the recorded author kind and model', async () => {
@@ -68,7 +68,7 @@ test('a refused worker restart keeps the recorded author kind and model', async 
   f.save();
   assert.match((await f.start(['--harness', 'codex', '--model', 'claude-test', '--resume', 's1'], {}, 1)).stderr, /^error=resume_unsupported /);
   const bead = f.show(f.task);
-  assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['copilot', 'gpt-6']);
+  assert.deepEqual([bead.metadata.agent_harness, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });
 
 test('worker start without --model records the kind only', async () => {
@@ -78,7 +78,7 @@ test('worker start without --model records the kind only', async () => {
   const out = JSON.parse((await f.start()).stdout);
   assert.equal(f.state().find(({ address }) => address === out.address)?.argv.includes('--model'), false);
   const bead = f.show(f.task);
-  assert.deepEqual([bead.metadata.agent_kind, bead.metadata.model_id], ['pi', undefined]);
+  assert.deepEqual([bead.metadata.agent_harness, bead.metadata.model_id], ['pi', undefined]);
 });
 
 test('worker resume preserves the dispatch pin after source HEAD moves', async () => {
@@ -128,7 +128,7 @@ test('worker start exits 4 without claiming when no slot is free', async () => {
   const f = setup(ctx);
   f.save(f.terminal('w-busy', f.create('w-busy'), { status: { state: 'working' } }));
   f.bd(['comments', 'add', f.epic, 'event=mode flags="--watch --max 1" max=1', '--actor', actor]);
-  assert.match((await f.start([], {}, 4)).stderr, /error=no_slot message="1 of max 1 working: w-busy" next="orch session watch"/);
+  assert.match((await f.start([], {}, 4)).stderr, /error=no_slot message="1 of max 1 working: w-busy" next="orch epic watch"/);
   assert.equal(f.show(f.task).assignee ?? '', '');
 });
 
@@ -186,7 +186,7 @@ test('worker start answers Copilot folder trust once for its checkout and never 
     ['copilot-trust', ['--resume', 'copilot-session']], ['copilot-read-fail', []]] as const) {
     const g = setup(ctx);
     const failed = await g.start(['--harness', 'copilot', ...flags], { ...g.fast, AGENT_FAULT: fault }, 3);
-    assert.match(failed.stderr, /launched as new-\S+ but its first turn is unconfirmed; read it with orch agent read w-\S+/, fault);
+    assert.match(failed.stderr, /launched as new-\S+ but its first turn is unconfirmed; read it with orch agent screen w-\S+/, fault);
     assert.match(g.history(g.task).at(-1)?.text ?? '', /terminal=new-\S+ .*result=unconfirmed$/, fault);
     assert.equal(g.calls('keys').length, 0, fault);
   }
@@ -242,7 +242,7 @@ test('worker names add task-title words that fit 32 characters', async () => {
 test('a Linear bug appears ready and re-pulls only before first dispatch', async () => {
   const ctx = testContext();
   const f = setup(ctx, 'demo-42', ['--type', 'bug', '--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
-  assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), f.task);
+  assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), f.task);
   const pulls = join(f.dir, 'pulls');
   f.interceptBd((args, next) => {
     if (args[0] !== 'linear' || args[1] !== 'pull') return next();
@@ -256,13 +256,13 @@ test('a Linear bug appears ready and re-pulls only before first dispatch', async
   assert.equal(readFileSync(pulls, 'utf8'), 'DEMO-42\n');
 });
 
-test('task ready and worker start share batch child eligibility', async () => {
+test('task ls --ready and worker start share batch child eligibility', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.bd(['update', f.task, '--set-metadata', 'batch=true']);
   const task = f.bd(['create', 'Batch target', '--silent', '--parent', f.task, '--metadata', '{"key":"target"}']);
   const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","blocked_reason":"needs-user"}']);
-  assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), task);
+  assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), task);
   assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
   assert.match((await f.run(['agent', 'start', 'worker', '--task', held, '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
   const out = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', task, '--base', 'main'])).stdout);
@@ -334,10 +334,10 @@ test('worker report refuses an actor not assigned to the bead', async () => {
   assert.equal(f.history(bead).length, 0);
 });
 
-test('missing --base leaves an undispatched task ready and unclaimed', async () => {
+test('missing --base leaves an undispatched task dispatchable and unclaimed', async () => {
   const f = setup(testContext());
   const out = await f.run(['agent', 'start', 'worker', '--task', f.task], {}, 2);
   assert.match(out.stderr, /--base/);
   assert.equal(f.show(f.task).status, 'open');
-  assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), f.task);
+  assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), f.task);
 });

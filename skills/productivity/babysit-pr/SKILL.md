@@ -46,8 +46,8 @@ of this skill's directory. Set `until` to `checks` or `next-event` to override
 `ready`. Probe the `--until` flag, not the exit status of help.
 
 ```bash pr-watch
-if orch gh watch --help 2>/dev/null | grep -q -- '--until'; then
-  orch gh watch --pr "$pr_url" --until "${until:-ready}"
+if orch gh watch pr --help 2>/dev/null | grep -q -- '--until'; then
+  orch gh watch pr "$pr_url" --until "${until:-ready}"
 else
   case "${until:-ready}" in
     checks) fallback=green ;;
@@ -59,7 +59,7 @@ else
 fi
 ```
 
-Both watchers stop on merge. For post-merge Actions use `orch gh watch --commit <merge-sha> --repo <owner/name>`. Investigate a post-merge failure under project instructions. Never push a repair to a merged PR.
+Both watchers stop on merge. For post-merge Actions use `orch gh watch commit <merge-sha> --repo <owner/name>`. Investigate a post-merge failure under project instructions. Never push a repair to a merged PR.
 
 - `ready` (default) waits for all checks, automated review on the current head and resolved threads.
 - `checks` waits for required CI, or all CI when no checks are required. Use it when the repo has no review bot.

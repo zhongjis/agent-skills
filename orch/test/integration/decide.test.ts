@@ -18,14 +18,14 @@ test('task logs validate event names, fields, head, claims and long input before
   for (const fields of [['note', 'event=x'], ['note', 'x=a', 'x=b'], ['blocked', 'reason=needs-user'], ['ready'], ['ready', 'head=no'], ['claims', 'head=abcdef0', 'result=bad'], ['decided', 'by=user', 'q=Q', 'a=A']]) {
     assert.equal((await f.run(['task', 'log', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field])])).status, 1, fields.join(' '));
   }
-  assert.match((await f.run(['task', 'log', id, '--event', 'decided', '--field', 'by=user', '--field', 'q=Q', '--field', 'a=A'])).stderr, /^error=invalid_decided_event .* next="orch task log \S+ --event decided --field by=orchestrator --field q=<question> --field a=<answer>/);
+  assert.match((await f.run(['task', 'log', id, '--event', 'decided', '--field', 'by=orchestrator', '--field', 'q=Q', '--field', 'a=A'])).stderr, /^error=invalid_event_name .* next="orch task answer \S+ --by orchestrator --file <path\|->"/);
   for (const value of ['line\nbreak', 'x'.repeat(201)]) {
     const out = await f.run(['task', 'log', id, '--event', 'note', '--field', `phase=${value}`]);
     assert.equal(out.status, 2); assert.match(out.stderr, /phase= must be one line .* --file/);
   }
   const file = join(f.dir, 'body'); writeFileSync(file, 'Long\nbody');
   assert.equal(f.history(id).length, 0);
-  for (const fields of [['note'], ['queued'], ['blocked', 'reason=infra'], ['ready', 'head=abcdef0', 'fallback=local'], ['claims', 'head=abcdef0', 'result=clear'], ['decided', 'by=orchestrator', 'q=Q', 'a=A']]) {
+  for (const fields of [['note'], ['queued'], ['blocked', 'reason=infra'], ['ready', 'head=abcdef0', 'fallback=local'], ['claims', 'head=abcdef0', 'result=clear']]) {
     const out = await f.run(['task', 'log', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field]), '--file', file]); assert.equal(out.status, 0, out.stderr);
   }
   assert.ok(f.history(id).every((c) => c.author === actor && c.text.endsWith('Long\nbody')));
@@ -53,6 +53,31 @@ test('task questions refuse concurrent asks, stale answers, superseded answers a
   f.bd(['comments', 'add', fake, 'event=blocked reason=needs-user question=fake', '--actor', 'w-impostor']);
   f.bd(['update', fake, '--set-metadata', 'blocked_reason=needs-user', '--set-metadata', 'blocked_question=fake']);
   assert.equal((await f.run(['task', 'answer', fake, '--question', 'fake', '--by', 'user', '--file', file])).status, 1);
+});
+
+test('task answer without --question records an orchestrator decision from its Question and Answer sections', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Decision'), file = join(f.dir, 'decision');
+  writeFileSync(file, '## Question\nWhich store?\n\n## Answer\nUse SQLite\n');
+  const out = await f.run(['task', 'answer', task, '--by', 'orchestrator', '--file', file, '--json']);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(JSON.parse(out.stdout), { task, question: null, by: 'orchestrator', released: false });
+  const [decision] = f.history(task);
+  assert.ok(decision);
+  const event = parseEvent(decision);
+  assert.equal(event?.name, 'decided');
+  assert.deepEqual([...event?.fields ?? []], [['by', 'orchestrator'], ['q', 'Which store?'], ['a', 'Use SQLite']]);
+  assert.equal(decision.author, actor);
+});
+
+test('task answer without --question refuses a user author or a file without both sections before writing', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Decision'), file = join(f.dir, 'decision');
+  writeFileSync(file, '## Question\nWhich store?\n\n## Answer\nUse SQLite\n');
+  assert.match((await f.run(['task', 'answer', task, '--by', 'user', '--file', file])).stderr, /^error=usage .*--question/);
+  writeFileSync(file, '## Question\nWhich store?\n');
+  const missing = await f.run(['task', 'answer', task, '--by', 'orchestrator', '--file', file]);
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /## Question and ## Answer/);
+  assert.equal(f.history(task).length, 0);
 });
 
 test('task ack acknowledges only a report on the same bead', async () => {

@@ -51,7 +51,7 @@ test('CLI root help lists agent and agent help lists its lifecycle verbs', async
   assert.match((await run(['--help'])).stdout, /\bagent\b/);
   const out = await run(['agent', '--help']);
   assert.equal(out.status, 0);
-  for (const verb of ['start', 'watch', 'send', 'list', 'close']) assert.match(out.stdout, new RegExp(`\\b${verb}\\b`));
+  for (const verb of ['start', 'watch', 'send', 'ls', 'close']) assert.match(out.stdout, new RegExp(`\\b${verb}\\b`));
 });
 
 test('CLI unknown noun points to the root help', async () => {
@@ -67,28 +67,28 @@ test('CLI unknown gh verb points to the gh route help', async () => {
 });
 
 test('CLI rejects unregistered PR wait flags and points to the command help', async () => {
-  const out = await run(['gh', 'watch', '--pr', '17', '--bogus']);
+  const out = await run(['gh', 'watch', 'pr', '17', '--bogus']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch gh watch --help\n');
+  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch gh watch pr --help\n');
 });
 
 test('CLI gh watch requires one target', async () => {
-  const out = await run(['gh', 'watch']);
+  const out = await run(['gh', 'watch', 'pr']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'specify exactly one of --pr, --task or --commit\n');
+  assert.equal(out.stderr, 'specify exactly one of <pr> or --task\n');
 });
 
 test('CLI PR wait help includes a generated usage line and flag briefs', async () => {
-  const out = await run(['gh', 'watch', '--help']);
+  const out = await run(['gh', 'watch', 'pr', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch gh watch \(--pr <pr> [^\n]*\n/);
+  assert.match(out.stdout, /^USAGE\n  orch gh watch pr \(<pr> \| --task <task>\) [^\n]*\n/);
   assert.match(out.stdout, /\nFLAGS\n[\s\S]*--repo\]\s+\S[^\n]*\n/);
 });
 
-test('CLI agent stop help keeps the public verb-first syntax', async () => {
-  const out = await run(['agent', 'stop', 'w-x', '--help']);
+test('CLI agent kill help keeps the public verb-first syntax', async () => {
+  const out = await run(['agent', 'kill', 'w-x', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch agent stop <name> \[--json\]\n/);
+  assert.match(out.stdout, /^USAGE\n  orch agent kill <name> \[--json\]\n/);
 });
 
 test('CLI --skill prints the embedded guide', () => {
@@ -109,9 +109,9 @@ test('CLI prints bare command errors and preserves their exit codes', async () =
 
 test('CLI error envelope names a stable code, message, next command and retry safety', async () => {
   const cases = [
-    [new CommandError('2 of max 2 working: w-a r-b', 4, '', { error: 'no_slot', next: 'orch session watch' }), 4,
-      'error=no_slot message="2 of max 2 working: w-a r-b" next="orch session watch"\n',
-      { code: 'no_slot', exit: 4, message: '2 of max 2 working: w-a r-b', next: 'orch session watch', retry: true }],
+    [new CommandError('2 of max 2 working: w-a r-b', 4, '', { error: 'no_slot', next: 'orch epic watch' }), 4,
+      'error=no_slot message="2 of max 2 working: w-a r-b" next="orch epic watch"\n',
+      { code: 'no_slot', exit: 4, message: '2 of max 2 working: w-a r-b', next: 'orch epic watch', retry: true }],
     [new CommandError('uncertain: stop_unknown: w-a is still live', 3, '', { error: 'uncertain', next: 'orch agent status w-a' }), 3,
       'error=uncertain message="stop_unknown: w-a is still live" next="orch agent status w-a" retry=false\n',
       { code: 'uncertain', exit: 3, message: 'stop_unknown: w-a is still live', next: 'orch agent status w-a', retry: false }],
@@ -155,9 +155,9 @@ test('Stricli accepts kebab-case and repeated flags in one command', async () =>
 });
 
 test('CLI short help still works after an otherwise invalid command flag', async () => {
-  const out = await run(['gh', 'watch', '--bogus', '-h']);
+  const out = await run(['gh', 'watch', 'pr', '--bogus', '-h']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch gh watch /);
+  assert.match(out.stdout, /^USAGE\n  orch gh watch pr /);
 });
 
 test('Stricli inline and file flag twins are mutually exclusive', async () => {
@@ -209,7 +209,7 @@ test('CLI task help lists every verb with a brief', async () => {
   const out = await run(['task', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['import', 'add', 'show', 'ready', 'log', 'ack', 'ask', 'answer', 'settle', 'follow-up', 'handoff']) {
+  for (const verb of ['import', 'add', 'show', 'ls', 'log', 'ack', 'ask', 'answer', 'settle', 'follow-up', 'handoff']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });
@@ -220,19 +220,19 @@ test('CLI rejects an unknown task flag and points to the command help', async ()
   assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch task show --help\n');
 });
 
-test('CLI session help lists each verb with a brief', async () => {
-  const out = await run(['session', '--help']);
+test('CLI epic help lists each verb with a brief', async () => {
+  const out = await run(['epic', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^USAGE\n[\s\S]*\nCOMMANDS\n/);
-  for (const verb of ['init', 'off', 'status', 'watch', 'context', 'doctor']) {
+  for (const verb of ['start', 'stop', 'status', 'watch', 'context']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });
 
-test('CLI points a watch flag missing its value to the session watch help', async () => {
-  const out = await run(['session', 'watch', '--after']);
+test('CLI points a watch flag missing its value to the epic watch help', async () => {
+  const out = await run(['epic', 'watch', '--after']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /^[^\n]*--after[^\n]*\nrun: orch session watch --help\n$/);
+  assert.match(out.stderr, /^[^\n]*--after[^\n]*\nrun: orch epic watch --help\n$/);
 });
 
 test('CLI worker help lists all three verbs with briefs', async () => {
@@ -278,27 +278,27 @@ test('CLI agent help lists each verb with a brief', async () => {
   const out = await run(['agent', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['status', 'read', 'send', 'compact', 'watch', 'interrupt', 'stop', 'revive', 'models']) {
+  for (const verb of ['status', 'screen', 'send', 'compact', 'watch', 'interrupt', 'kill', 'revive', 'models', 'context']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });
 
-test('CLI rejects an unknown agent read flag and points to the command help', async () => {
-  const out = await run(['agent', 'read', 'w-x', '--bogus']);
+test('CLI rejects an unknown agent screen flag and points to the command help', async () => {
+  const out = await run(['agent', 'screen', 'w-x', '--bogus']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch agent read --help\n');
+  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch agent screen --help\n');
 });
 
-test('CLI agent read rejects repeated --lines', async () => {
-  const out = await run(['agent', 'read', 'w-x', '--lines', '20', '--lines', '30']);
+test('CLI agent screen rejects repeated --lines', async () => {
+  const out = await run(['agent', 'screen', 'w-x', '--lines', '20', '--lines', '30']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /^Too many arguments for --lines[^\n]*\nrun: orch agent read --help\n$/);
+  assert.match(out.stderr, /^Too many arguments for --lines[^\n]*\nrun: orch agent screen --help\n$/);
 });
 
 test('every command the skill guide names resolves to a route', async () => {
   const guide = await Bun.file(fileURLToPath(new URL('../../src/skill.md', import.meta.url))).text();
-  const commands = new Set([...guide.matchAll(/orch (session|task|worker|reviewer|consult|agent|gh)(?: <name>| self)? ([a-z][a-z-]*)/g)]
-    .map(([, noun, verb]) => `${noun} ${verb}`));
+  const commands = new Set([...guide.matchAll(/orch (?:(session|epic|task|worker|reviewer|consult|agent|gh)(?: <name>| self)? ([a-z][a-z-]*)|(doctor)\b)/g)]
+    .map(([, noun, verb, meta]) => meta ?? `${noun} ${verb}`));
   assert.ok(commands.size > 0, 'skill.md names no commands');
   const sink = { write: () => true };
   for (const command of commands) {

@@ -160,7 +160,7 @@ async function answerExists(answer: string): Promise<boolean> {
 }
 
 function stateRefusal(name: string, status: string): never {
-  const next = `orch agent read ${name}`;
+  const next = `orch agent screen ${name}`;
   const error = status === 'gone' ? 'gone'
     : status === 'blocked' || status === 'error' ? 'dialog'
     : status === 'idle without an answer' ? 'no_answer'
@@ -254,7 +254,7 @@ export async function councilList(owner: TerminalId, terminals: readonly Termina
     const dir = dirOf(owner, name);
     const record = await readConsult(dir);
     if (record === undefined) return undefined;
-    return { name, role: 'council' as const, question: record.question, address: terms.get(name)?.address ?? null, kind: record.kind, family: record.family || 'unknown', status: await statusOf(terms.get(name)),
+    return { name, role: 'council' as const, question: record.question, address: terms.get(name)?.address ?? null, harness: record.kind, family: record.family || 'unknown', status: await statusOf(terms.get(name)),
       head: record.head, answer: answerPath(dir, record.question) };
   }))).filter(row => row !== undefined);
   return rows;

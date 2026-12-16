@@ -1,0 +1,43 @@
+# Name `orch` commands by entity
+
+**Command contract** — Supersedes only the command names and syntax in [agent consolidation](orch-agent-consolidation.md). That spec still governs role lifecycles and safety.
+
+## Problem Statement
+
+Callers learn two names for the same thing: the CLI calls an epic a “session,” but the harness also has its own session. Commands such as context retrieval and GitHub observation group operations by mechanism rather than naming what they act on.
+
+## Solution
+
+Use `orch <entity> <action> [variant] [subject]`. An entity is tracked by ID and has a lifecycle `orch` owns: `epic`, `task`, or `agent`. Worker, reviewer and council stay variants of `agent start`. `gh` is an external-observation namespace, not an entity. Meta commands such as `doctor` and `--skill` live at the root.
+
+## Implementation Decisions
+
+Invocations below omit the `orch` prefix unless needed for clarity.
+
+| Old | New |
+| --- | --- |
+| `orch session <verb>` | `orch epic <action>`, except for doctor and agent context below. |
+| `session init [--scoped\|--watch\|--auto]` | `epic start [--mode scoped\|dispatch\|watch\|auto]`. Default `dispatch`; `--max` still requires watch or auto. |
+| `session off` | `epic stop`. |
+| `session doctor` | `orch doctor`. |
+| `session status --all-sessions` | `epic status --all`. |
+| `session watch --bead <id>` | `epic watch --task <id>`. |
+| `session context orchestrator` · `session context agent` | `epic context` (no positional argument) · `agent context`. |
+| `task ready [--epic]` | `task ls [--ready] [--epic]`. `--ready` preserves the old selection and output; otherwise list all task beads in the epic with their status. |
+| `agent list [--role]` · `agent read <name> [--lines]` · `agent stop <name>` | `agent ls [--role]` · `agent screen <name> [--lines]` · `agent kill <name>`. Kill removes the process and resume data; it keeps the checkout. |
+| `agent send --fresh` | `agent send --clear`. |
+| `task answer` required `--question`; `task log --event decided` accepted `by=`, `q=` and `a=` | `task answer <task> --by user\|orchestrator [--question <id>] --file <path>`. Without `--question`, only the orchestrator can record a decision, using a file with `## Question` and `## Answer` sections. The `event=decided by=orchestrator q=… a=…` record stays the same; `task log` no longer accepts `decided`. |
+| `task handoff [--watch\|--auto]`; `--track` alone started a peer orchestrator | `task handoff [--mode plain\|dispatch\|watch\|auto]`. Default `plain`; use `--mode dispatch --track` for tracking without supervision. `--track` requires a non-plain mode; `--max` requires watch or auto. |
+| `gh status` or `gh watch` with `--pr`, `--task` or `--commit` | For each action, use `pr (<pr> \| --task <task>) [--repo]` or `commit <sha> [--repo] [--workflow]`. Teach `pr --task <task>` for task-backed PRs and positional PRs for standalone use. `--until` belongs only to `watch pr`; both watches take `--interval` and `--timeout`. |
+| `kind` in harness-facing output and guide; bead metadata `agent_kind` | `harness` in user-visible JSON and prose; `agent_harness` in bead metadata. Report `--kind` is unchanged. |
+| Send help describes a pointer; compact help describes one line of keep instructions | `agent send` delivers a context pointer to the recorded comment. `agent compact --file` supplies the prompt describing what the summary must preserve. |
+| Worker `--base` help describes the launch base | The base ref is the branch point, review-range start and PR target that task gate and settlement check. It is required unless the task already records one. |
+
+## Unchanged
+
+- Keep `--file`, `--target`, `watch`, `--after`, `--once`, `task log --event` for other events, `task ack`, `agent result`, `agent revive`, `agent send --handoff`, reviewer selection flags and `--dry-run`.
+- Preserve guards, refusal and exit codes, and Python-compatible GitHub watcher errors. Keep mode and report/event comments, terminal labels, and `ORCH_EPIC` / `ORCH_MAX` output byte-compatible.
+
+## Migration
+
+Cut over the CLI, guide, skills, docs, fixtures and the `herdr-app` panda-focus integrations in `nix-config` together. The integrations use `orch epic context`, `orch agent context` and the `orch epic status --live` hint. Ship no aliases: retired invocations fail with usage exit 2.

@@ -22,14 +22,14 @@ test('a guarded cross-verb launch permits only one agy without claiming the lose
   assert.equal(f.show(task).status, worker === 0 ? 'in_progress' : 'open');
 }, { timeout: commandTimeout });
 
-test('concurrent reviewer close and session off serialize cleanly on the session lock', async () => {
+test('concurrent reviewer close and epic stop serialize cleanly on the session lock', async () => {
   const ctx = testContext();
   const f = scopedSetup(ctx, { real: true });
   const started = JSON.parse((await f.startReview()).stdout);
   const env = { ...f.env, ORCH_EPIC: f.epic };
   const [closeCode, offCode] = await Promise.all([
     f.concurrent(['agent', 'close', started.name], env),
-    f.concurrent(['session', 'off'], env),
+    f.concurrent(['epic', 'stop'], env),
   ]);
   assert.deepEqual([closeCode, offCode], [0, 0]);
   assert.equal(f.show(started.review).status, 'closed');

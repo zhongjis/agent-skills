@@ -32,9 +32,9 @@ test('task add files create idempotent batch children with inherited long fields
     assert.equal(row['acceptance_criteria'], 'Name owner');
     assert.equal((await f.run(['task', 'show', target])).status, 0);
   }
-  assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).status, 0);
-  assert.equal(f.ok(await f.run(['task', 'ready'], { ORCH_EPIC: '' })), f.ok(await f.run(['task', 'ready'])));
-  const malformed = await f.run(['task', 'ready'], { ORCH_EPIC: 'invalid epic!' });
+  assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).status, 0);
+  assert.equal(f.ok(await f.run(['task', 'ls', '--ready'], { ORCH_EPIC: '' })), f.ok(await f.run(['task', 'ls', '--ready'])));
+  const malformed = await f.run(['task', 'ls', '--ready'], { ORCH_EPIC: 'invalid epic!' });
   assert.equal(malformed.status, 1); assert.match(malformed.stderr, /invalid session epic ID/);
 });
 
