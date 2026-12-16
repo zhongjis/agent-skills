@@ -93,7 +93,7 @@ async function verifyRelease(contract: Exclude<Contract, { kind: 'none' }>, merg
 }
 
 /** Bounded lookup (one page of runs, up to ten environments) of what recently released this base branch. */
-async function candidates(repo: string, base: string, cwd: string): Promise<readonly string[]> {
+export async function candidates(repo: string, base: string, cwd: string): Promise<readonly string[]> {
   const found: string[] = [];
   try {
     const page: unknown = JSON.parse(await gh(['api', `repos/${repo}/actions/runs?branch=${encodeURIComponent(base)}&status=success&per_page=30`], { cwd }));

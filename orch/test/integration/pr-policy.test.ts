@@ -14,10 +14,7 @@ const repo = 'example-widget/tools';
 const prUrl = `https://github.com/${repo}/pull/17`;
 const headSha = 'f'.repeat(40);
 const mergeSha = 'a'.repeat(40);
-const envName = 'prod eu';
 const base = 'release/next';
-const deploymentId = '228';
-const runId = '913';
 
 function script(doc: URL, id: string): string {
   const fence = '```';
@@ -55,9 +52,7 @@ function expectGh(doc: URL, id: string, calls: readonly GhCall[]): void {
 }`;
   const actual = run(`${fixture}\n${script(doc, id)}`, {
     node: process.execPath, allowed: JSON.stringify(calls), pr_url: prUrl,
-    repo, base_path: encodeURIComponent(base), base_query: encodeURIComponent(base),
-    target_path: base, head_sha: headSha, merge_sha: mergeSha, environment_query: encodeURIComponent(envName),
-    deployment_id: deploymentId, run_id: runId,
+    repo, target_path: base, head_sha: headSha, merge_sha: mergeSha,
   });
   assert.deepEqual(actual, calls);
 }
@@ -106,36 +101,10 @@ test('orchestrator PR watch examples call orch pr wait directly', () => {
   }
 });
 
-test('merge facts use supported PR fields and query the authorized branch rules', () => {
-  expectGh(supervise, 'merge-facts', [
-    { argv: ['pr', 'view', prUrl, '--json', 'state,isDraft,mergeable,reviewDecision,autoMergeRequest'] },
-    { argv: ['pr', 'view', prUrl, '--json', 'url,baseRefName,headRefOid'] },
-    { argv: ['api', `repos/${repo}/rules/branches/${encodeURIComponent(base)}`] },
-  ]);
-});
-
 test('queue and squash examples both pin the head and disable interactive prompts', () => {
   const pinned = ['pr', 'merge', prUrl, '--match-head-commit', headSha];
   expectGh(supervise, 'merge-queue', [{ argv: pinned, prompt: '1' }]);
   expectGh(supervise, 'merge-squash', [{ argv: [...pinned, '--squash'], prompt: '1' }]);
-});
-
-test('active workflow example paginates a separate server-side query for each active state', () => {
-  const calls = ['in_progress', 'queued', 'waiting', 'pending', 'requested'].map((state) => {
-    const query = new URLSearchParams({ branch: base, status: state, per_page: '100' });
-    return { argv: ['api', '--paginate', `repos/${repo}/actions/runs?${query}`] };
-  });
-  expectGh(supervise, 'active-workflow', calls);
-});
-
-test('environment examples use paginated deployment queries and the deployment status API', () => {
-  const environment = encodeURIComponent(envName);
-  expectGh(supervise, 'active-environment', [
-    { argv: ['api', '--paginate', `repos/${repo}/deployments?environment=${environment}&per_page=100`] },
-  ]);
-  expectGh(events, 'deployment-status', [
-    { argv: ['api', `repos/${repo}/deployments/${deploymentId}/statuses?per_page=100`] },
-  ]);
 });
 
 test('merge readback queries supported fields and the authoritative GitHub target tip', () => {

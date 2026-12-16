@@ -69,6 +69,10 @@ Use a consult for an open question about a committed snapshot. Use `orch reviewe
 
 - `orch pr wait <pr-or-task> [--repo <owner/name>] [--until green|ready|any-change] [--interval <sec>]` streams events. Pass canonical lowercase GitHub URLs so it shares the fallback watcher lock and cache. A task bead must resolve to exactly one active PR.
 - `orch pr wait <pr-or-task> [--repo <owner/name>] --once --json` returns a head-pinned snapshot without taking the watcher lock. Inspect all check buckets and the captured head. This command does not merge, post comments or determine release policy.
+- `orch pr gate <task> [--pr <url>] [--json]` checks one active PR against GitHub, target rules, task reports, readiness and the release window. Select `--pr` for multiple PRs. Output includes `verdict`, `holds` (code and detail), `method`, `head_sha`, `pr` and `contract`.
+- `ok` (0) selects `queue` or `squash`. Review plans and destructive changes before running `gh pr merge --match-head-commit` with that head. `hold` (1) gives reasons. Monitor an existing merge. Inspect `gate_uncertain` (3) before retrying.
+- An empty review decision cannot waive required approvals (`approvals_missing`). Only `bot_timeout` or green `waiting` with no bots accepts a current-head orchestrator `event=ready head=<sha> fallback=local` in place of bot review (`bot_review_missing`).
+- The gate reads all pages for the exact workflow on the base branch or checks the newest status of each matching environment deployment from the last 24 hours. Active releases and failed lookups hold the merge.
 
 ## Exit codes and authority
 

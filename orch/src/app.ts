@@ -4,6 +4,7 @@ import { routes as agentRoutes } from './agent.ts';
 import { routes as consultRoutes } from './consult.ts';
 import { CommandError, envelope, formatEnvelope } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
+import { gate } from './pr-gate.ts';
 import { wait } from './pr-wait.ts';
 import { routes as releaseRoutes } from './release.ts';
 import { routes as reviewerRoutes } from './reviewer.ts';
@@ -24,7 +25,7 @@ const root = buildRouteMap({
     consult: consultRoutes,
     release: releaseRoutes,
     agent: agentRoutes,
-    pr: buildRouteMap({ docs: { brief: 'Inspect GitHub pull requests.' }, routes: { wait } }),
+    pr: buildRouteMap({ docs: { brief: 'Inspect GitHub pull requests.' }, routes: { wait, gate } }),
   },
 });
 
@@ -46,7 +47,7 @@ function helpHint(root: RouteMap<CommandContext>, args: readonly string[]): stri
 export async function runOrch(args: readonly string[], streams: CommandContext['process'], routes = root): Promise<number> {
   const hint = helpHint(routes, args);
   // `pr wait` keeps the Python pr-wait error output; every other verb reports the error envelope.
-  const plain = args[0] === 'pr';
+  const plain = args[0] === 'pr' && args[1] === 'wait';
   const json = args.some((arg) => arg === '--json' || /^--json=(?:true|t|yes|y|on|1)$/i.test(arg));
   const app = buildApplication(routes, {
     name: 'orch',

@@ -35,14 +35,6 @@ When no source declares one, choose it from evidence: the one GitHub Deployments
 
 After the merge, whoever merged it, run `orch release wait <task>` (mechanics and refusal codes in `orch --skill`). It verifies every active PR against the contract, fails closed on API errors and partial results, and records `event=released` as proof. Stay inside its refusals: `release_failed`, `release_timeout`, `release_pending_approval` and `release_contract_missing` hold release, and exit 3 (`release_uncertain`) is inspected, not retried blindly. Keep this bounded wait independent of local and other PR watchers. Release failure or timeout is a shared blocker: merge nothing more until understood and pause affected dependents.
 
-#### Deployment status
-
-For a pre-merge window check, read the newest status (first in the returned newest-first list) of each deployment: `queued`, `in_progress` or `pending` is active, and a missing status counts as pending. `gh run watch` is for Actions only, not deployments.
-
-```bash deployment-status
-gh api "repos/$repo/deployments/$deployment_id/statuses?per_page=100"
-```
-
 ### Settle after release
 
 Write the merge and release evidence for **every active PR** in `<evidence.md>`: repo/target, merge SHA, selected contract and the `released` evidence (or the explicit `release: none` declaration). Run `orch task settle <task> --result succeeded --file <evidence.md>` only after `orch release wait` succeeded; settle refuses `release_unverified` without it. It records merges, closes the bead as its claimant, reconciles the batch parent, records `settled` and [cleans up](#settlement-and-cleanup). Report live only with successful release evidence, and apply this gate in every mode.

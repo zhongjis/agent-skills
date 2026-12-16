@@ -62,9 +62,9 @@ test('CLI unknown noun points to the root help', async () => {
 });
 
 test('CLI unknown PR verb points to the PR route help', async () => {
-  const out = await run(['pr', 'nope']);
+  const out = await run(['pr', 'unknown']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No command registered for `nope`\nrun: orch pr --help\n');
+  assert.equal(out.stderr, 'No command registered for `unknown`\nrun: orch pr --help\n');
 });
 
 test('CLI rejects unregistered PR wait flags and points to the command help', async () => {

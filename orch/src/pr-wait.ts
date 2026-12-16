@@ -25,7 +25,7 @@ type Bucket = keyof typeof RANK;
 const conditions = ['green', 'ready', 'any-change'] as const;
 type Until = typeof conditions[number];
 type Mode = { readonly once: true } | { readonly once: false; readonly until: Until; readonly interval: number };
-type Target = { readonly repo: string; readonly number: number };
+export type Target = { readonly repo: string; readonly number: number };
 type Json = Readonly<Record<string, unknown>>;
 
 class WaitError extends CommandError {
@@ -471,7 +471,7 @@ async function botStart(target: Target, head: string, green: boolean): Promise<n
   }
 }
 
-async function evaluateOnce(target: Target) {
+export async function evaluateOnce(target: Target) {
   const pr = await readPr(target, true);
   if (pr.state === 'OPEN' && pr.truncated) throw new WaitError(`review threads for ${targetLabel(target)} exceed the single-shot limit`);
   const checks = await readHeadChecks(target, pr.head);

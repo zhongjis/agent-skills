@@ -29,7 +29,7 @@ Skills decide; `orch` executes. Every `orch` command rebuilds state from `bd`, `
 6. **Review locally.** Under supervision, the orchestrator runs `swarm-mind`'s review loop on the branch and prefers a reviewer from a different model family. It judges the findings, sends valid ones back to the worker (`orch agent <worker> steer`), and repeats at most once more.
 7. **Publish.** After a claims audit, the orchestrator lets the worker push and open the PR.
 8. **Bot review and CI.** `orch pr wait` follows checks and review bots; findings go back to the worker, at most two bot rounds.
-9. **Merge.** `--auto` merges once every merge gate closes. `--watch` reports the verified PR and leaves the merge to you.
+9. **Merge.** `--auto` merges once `orch pr gate` reports `ok` and the orchestrator's judgment gates (plans, bot timeouts, claims) close; `orch` itself never merges. `--watch` reports the verified PR and leaves the merge to you.
 10. **Settle.** The orchestrator runs `orch release wait` to verify the release per the task's release contract, records the outcome with `orch task settle` (which requires that release proof), and cleans up with `orch worker reap`.
 11. **Finish.** When every task is settled it prints `ALL WORK FINISHED` and a summary. The session stays on until `/orchestrate-mode --off`.
 
