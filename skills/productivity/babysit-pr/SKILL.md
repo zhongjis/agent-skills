@@ -42,27 +42,28 @@ branch conflicts.
 ### Everywhere else: terminal watcher
 
 Set `pr_url` to the canonical URL and `babysit_pr_dir` to the absolute path
-of this skill's directory. Set `until` to `green` or `any-change` to override
+of this skill's directory. Set `until` to `checks` or `next-event` to override
 `ready`. Probe the `--until` flag, not the exit status of help.
 
 ```bash pr-watch
-if orch gh wait --help 2>/dev/null | grep -q -- '--until'; then
-  orch gh wait --pr "$pr_url" --until "${until:-ready}"
+if orch gh watch --help 2>/dev/null | grep -q -- '--until'; then
+  orch gh watch --pr "$pr_url" --until "${until:-ready}"
 else
-  "$babysit_pr_dir/scripts/pr-wait" "$pr_url" --until "${until:-ready}"
+  case "${until:-ready}" in
+    checks) fallback=green ;;
+    next-event) fallback=any-change ;;
+    ready) fallback=ready ;;
+    *) exit 2 ;;
+  esac
+  "$babysit_pr_dir/scripts/pr-wait" "$pr_url" --until "$fallback"
 fi
 ```
 
-The text watcher reports PR events. The Python fallback ends on merge.
-`orch gh wait` switches to Actions for the merge commit. Inspect the phase
-and exit status before acting. A post-merge failure needs investigation
-under project instructions, never a repair push to a merged PR.
+Both watchers stop on merge. For post-merge Actions use `orch gh watch --commit <merge-sha> --repo <owner/name>`. Investigate a post-merge failure under project instructions. Never push a repair to a merged PR.
 
-- `ready` (default): required checks green, every review bot that has appeared
-  on the PR (Codex, CodeRabbit) reviewed the head, and no unresolved threads.
-  Use this to babysit.
-- `green`: required checks only. Use it when the repo has no review bot.
-- `any-change`: exit on the first event.
+- `ready` (default) waits for all checks, automated review on the current head and resolved threads.
+- `checks` waits for required CI, or all CI when no checks are required. Use it when the repo has no review bot.
+- `next-event` exits on the next unreported event.
 
 In Claude Code, run it with the Monitor tool (`timeout_ms: 3600000`), so each
 line wakes you. Without a monitor, run it as one long command. It ends on its
@@ -96,7 +97,7 @@ on the new head. After you push a repair, comment `@codex review` once.
 
 CodeRabbit reviews each push on its own. When it says it is rate limited, it
 will not review that head: wait for CI alone and report its review as missing.
-Use `--until green` on the terminal route; in T3 Code stay on the native watcher.
+Use `--until checks` on the terminal route; in T3 Code stay on the native watcher.
 
 Give bots 15 minutes per head. Use the chosen watcher's `ready` route with a
 15-minute harness timeout for a terminal watcher (or prefix its command with

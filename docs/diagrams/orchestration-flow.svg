@@ -495,8 +495,8 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <text data-detail="context" x="148" y="919.6" class="t-muted" font-size="7.9" text-anchor="middle">orch task ask / task answer --by</text>
         </g>
 
-        <g id="node-audit" data-node-id="audit" data-node-label="Audit claims at this head" tabindex="0" role="button" aria-label="Focus Audit claims at this head, task note --event claims, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="task note --event claims" data-node-context="Local verification and publication">
-          <title>Audit claims at this head · task note --event claims · Local verification and publication</title>
+        <g id="node-audit" data-node-id="audit" data-node-label="Audit claims at this head" tabindex="0" role="button" aria-label="Focus Audit claims at this head, task log --event claims, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="task log --event claims" data-node-context="Local verification and publication">
+          <title>Audit claims at this head · task log --event claims · Local verification and publication</title>
           <rect x="342" y="876" width="164" height="52" rx="8" class="c-mask"/>
           <rect x="342" y="876" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(348 882) scale(0.6875)">
@@ -504,7 +504,7 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="424" y="907.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Audit claims at this head</text>
-          <text data-detail="context" x="424" y="919.6" class="t-muted" font-size="8" text-anchor="middle">task note --event claims</text>
+          <text data-detail="context" x="424" y="919.6" class="t-muted" font-size="8" text-anchor="middle">task log --event claims</text>
         </g>
 
         <g id="node-publish" data-node-id="publish" data-node-label="Authorize publication" tabindex="0" role="button" aria-label="Focus Authorize publication, orch agent send: push, open PR, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent send: push, open PR" data-node-tag="Worker: report --kind pr-opened" data-node-context="Local verification and publication">
@@ -568,15 +568,15 @@ svg[data-node-ui][data-preset="editorial"] :is([data-graph-role="structural-fram
           <text data-detail="context" x="148" y="1225.6" class="t-muted" font-size="8" text-anchor="middle">Worker fixes and pushes</text>
         </g>
 
-        <g id="node-bot" data-node-id="bot" data-node-label="Check bot review and CI" tabindex="0" role="button" aria-label="Focus Check bot review and CI, orch gh wait --pr · exact head, PR verification and merge" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="orch gh wait --pr · exact head" data-node-tag="Up to 2 bot rounds" data-node-context="PR verification and merge">
-          <title>Check bot review and CI · orch gh wait --pr · exact head · PR verification and merge · Up to 2 bot rounds</title>
+        <g id="node-bot" data-node-id="bot" data-node-label="Check bot review and CI" tabindex="0" role="button" aria-label="Focus Check bot review and CI, orch gh watch --pr · exact head, PR verification and merge" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="orch gh watch --pr · exact head" data-node-tag="Up to 2 bot rounds" data-node-context="PR verification and merge">
+          <title>Check bot review and CI · orch gh watch --pr · exact head · PR verification and merge · Up to 2 bot rounds</title>
           <rect x="348" y="1114" width="152" height="68" rx="8" class="c-mask"/>
           <rect x="348" y="1114" width="152" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:9" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(354 1120) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
           <text data-node-label="" data-detail-anchor="" x="424" y="1147.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Check bot review and CI</text>
-          <text data-detail="context" x="424" y="1162.3" class="t-muted" font-size="8" text-anchor="middle">orch gh wait --pr · exact head</text>
+          <text data-detail="context" x="424" y="1162.3" class="t-muted" font-size="8" text-anchor="middle">orch gh watch --pr · exact head</text>
         <text data-detail="fine" x="424" y="1175.1" class="t-cloud" font-size="7" text-anchor="middle">Up to 2 bot rounds</text>
         </g>
 

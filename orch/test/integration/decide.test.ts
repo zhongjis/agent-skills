@@ -6,27 +6,27 @@ import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { actor, decisionFixture } from '../fixtures/decision-db.ts';
 
-test('task notes validate event names, fields, head, claims and long input before writing', async () => {
+test('task logs validate event names, fields, head, claims and long input before writing', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx), id = f.create('Notes');
-  const invalidName = await f.run(['task', 'note', id, '--event', 'unknown']);
+  const invalidName = await f.run(['task', 'log', id, '--event', 'unknown']);
   assert.equal(invalidName.status, 1);
-  assert.match(invalidName.stderr, /^error=invalid_event_name .* next="orch task note \S+ --event <note\|queued/);
-  const invalidField = await f.run(['task', 'note', id, '--event', 'note', '--field', 'broken']);
+  assert.match(invalidName.stderr, /^error=invalid_event_name .* next="orch task log \S+ --event <note\|queued/);
+  const invalidField = await f.run(['task', 'log', id, '--event', 'note', '--field', 'broken']);
   assert.equal(invalidField.status, 1);
-  assert.match(invalidField.stderr, /^error=invalid_event_field .* next="orch task note \S+ --event note --field <key>=<value>/);
+  assert.match(invalidField.stderr, /^error=invalid_event_field .* next="orch task log \S+ --event note --field <key>=<value>/);
   for (const fields of [['note', 'event=x'], ['note', 'x=a', 'x=b'], ['blocked', 'reason=needs-user'], ['ready'], ['ready', 'head=no'], ['claims', 'head=abcdef0', 'result=bad'], ['decided', 'by=user', 'q=Q', 'a=A']]) {
-    assert.equal((await f.run(['task', 'note', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field])])).status, 1, fields.join(' '));
+    assert.equal((await f.run(['task', 'log', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field])])).status, 1, fields.join(' '));
   }
-  assert.match((await f.run(['task', 'note', id, '--event', 'decided', '--field', 'by=user', '--field', 'q=Q', '--field', 'a=A'])).stderr, /^error=invalid_decided_event .* next="orch task note \S+ --event decided --field by=orchestrator --field q=<question> --field a=<answer>/);
+  assert.match((await f.run(['task', 'log', id, '--event', 'decided', '--field', 'by=user', '--field', 'q=Q', '--field', 'a=A'])).stderr, /^error=invalid_decided_event .* next="orch task log \S+ --event decided --field by=orchestrator --field q=<question> --field a=<answer>/);
   for (const value of ['line\nbreak', 'x'.repeat(201)]) {
-    const out = await f.run(['task', 'note', id, '--event', 'note', '--field', `phase=${value}`]);
+    const out = await f.run(['task', 'log', id, '--event', 'note', '--field', `phase=${value}`]);
     assert.equal(out.status, 2); assert.match(out.stderr, /phase= must be one line .* --file/);
   }
   const file = join(f.dir, 'body'); writeFileSync(file, 'Long\nbody');
   assert.equal(f.history(id).length, 0);
   for (const fields of [['note'], ['queued'], ['blocked', 'reason=infra'], ['ready', 'head=abcdef0', 'fallback=local'], ['claims', 'head=abcdef0', 'result=clear'], ['decided', 'by=orchestrator', 'q=Q', 'a=A']]) {
-    const out = await f.run(['task', 'note', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field]), '--file', file]); assert.equal(out.status, 0, out.stderr);
+    const out = await f.run(['task', 'log', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field]), '--file', file]); assert.equal(out.status, 0, out.stderr);
   }
   assert.ok(f.history(id).every((c) => c.author === actor && c.text.endsWith('Long\nbody')));
 });
@@ -62,7 +62,7 @@ test('task ack acknowledges only a report on the same bead', async () => {
   f.bd(['comments', 'add', foreign, 'event=report kind=done head=abcdef1', '--actor', 'w-other']);
   const report = f.history(foreign).at(-1);
   assert.ok(report);
-  const legacy = await f.run(['task', 'note', foreign, '--event', 'acked', '--field', `report=${report.id}`, '--json']);
+  const legacy = await f.run(['task', 'log', foreign, '--event', 'acked', '--field', `report=${report.id}`, '--json']);
   assert.equal(legacy.status, 1);
   assert.deepEqual(JSON.parse(legacy.stderr), { error: { code: 'use_task_ack', exit: 1, message: 'acknowledge a report with orch task ack',
     next: `orch task ack ${foreign} --report <report-id>`, retry: false } });
@@ -87,9 +87,9 @@ test('task ack refuses a same-bead comment that is not a report', async () => {
   assert.equal(f.history(task).length, 1);
 });
 
-test('task note JSON returns the recorded comment ID and event name', async () => {
+test('task log JSON returns the recorded comment ID and event name', async () => {
   const f = decisionFixture(testContext()), task = f.create('Task');
-  const out = await f.run(['task', 'note', task, '--event', 'queued', '--field', 'phase=dispatch', '--json']);
+  const out = await f.run(['task', 'log', task, '--event', 'queued', '--field', 'phase=dispatch', '--json']);
   assert.equal(out.status, 0, out.stderr);
   const [comment] = f.history(task);
   assert.ok(comment);
@@ -144,11 +144,11 @@ for (const state of ['question is not open', 'already answered']) {
   });
 }
 
-test('task note encoding round trips embedded quotes and event-like fields', async () => {
+test('task log encoding round trips embedded quotes and event-like fields', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx), id = f.create('Encoding');
   const value = 'middle"quote with detail=not-a-field';
-  const out = await f.run(['task', 'note', id, '--event', 'note', '--field', `detail=${value}`]);
+  const out = await f.run(['task', 'log', id, '--event', 'note', '--field', `detail=${value}`]);
   assert.equal(out.status, 0, out.stderr);
   const event = f.history(id).at(-1);
   assert.ok(event);

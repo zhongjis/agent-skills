@@ -97,10 +97,16 @@ if (tool === 'bd') {
     if (state.failLabel) fail('label write failed', 4);
     state.label = rest[0];
     save();
+  } else if (command === 'ls') {
+    const label = option('--label');
+    const rows = (state.terminals ?? []).filter(t => !label || `orch=${t.labels?.orch}` === label);
+    print({ terminals: rows.map(({ name, address, state }) => ({ name, address, state })) });
   } else if (command === 'get') {
     if (sub === 't-gone') fail('unknown terminal', 3);
     if (sub === 't-error') fail('hc offline', 4);
-    if (state.terminalSnapshots?.[sub]) print({ address: sub, ...state.terminalSnapshots[sub] });
+    const term = state.terminals?.find(t => t.address === sub);
+    if (term) print(term);
+    else if (state.terminalSnapshots?.[sub]) print({ address: sub, ...state.terminalSnapshots[sub] });
     else print({ address: sub, state: state.terminalStates?.[sub] ?? 'live', ...(state.terminalStates?.[sub] === 'finished' ? {} : { status: { state: 'working' } }), labels: state.terminalLabels ?? {} });
   } else if (command === 'read') {
     if (sub === 't-gone') fail('unknown terminal', 3);

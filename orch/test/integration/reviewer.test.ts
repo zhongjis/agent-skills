@@ -160,7 +160,7 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   const live = f.state().find(({ address }) => address === out.address);
   assert.ok(live);
   f.save(f.worker, { ...live, state: 'finished', status: { state: 'done', app: 'copilot' }, labels: { ...live.labels, resume: 'copilot --resume=copilot-session' } });
-  const reviveOut = (await f.run(['agent', 'revive', out.address])).stdout;
+  const reviveOut = (await f.run(['agent', 'revive', out.name])).stdout;
   const revived = JSON.parse(reviveOut);
   assert.deepEqual(Object.keys(revived), ['address']);
   const replacement = f.state().find(({ address }) => address === revived.address);
@@ -537,7 +537,7 @@ test('reviewer results leave reports pending until the owner explicitly acknowle
   }
   f.bd(['comments', 'add', out.review, `event=report kind=blocked head=${out.head}`, '--actor', out.name]);
   const blocked = f.history(out.review).findLast((c) => c.text.includes('kind=blocked'));
-  const wake = JSON.parse((await f.run(['agent', 'wait', out.name, '--json'])).stdout);
+  const wake = JSON.parse((await f.run(['agent', 'watch', out.name, '--json'])).stdout);
   assert.deepEqual([wake.bead, wake.status, wake.report], [out.review, 'blocked', blocked?.id]);
   await f.run(['agent', 'result', out.name], {}, 1);
   assert.equal(f.history(out.review).some((c) => c.text === `event=acked report=${blocked?.id}`), false);

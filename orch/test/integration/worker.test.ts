@@ -333,3 +333,11 @@ test('worker report refuses an actor not assigned to the bead', async () => {
   assert.match((await f.run(args, { HC_TERMINAL_ID: worker.address, BEADS_ACTOR: 'w-intruder', ORCH_BEAD: bead }, 1)).stderr, /not_assigned/);
   assert.equal(f.history(bead).length, 0);
 });
+
+test('missing --base leaves an undispatched task ready and unclaimed', async () => {
+  const f = setup(testContext());
+  const out = await f.run(['agent', 'start', 'worker', '--task', f.task], {}, 2);
+  assert.match(out.stderr, /--base/);
+  assert.equal(f.show(f.task).status, 'open');
+  assert.equal((await f.run(['task', 'ready', '--epic', f.epic])).stdout.trim(), f.task);
+});

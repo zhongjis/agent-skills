@@ -5,7 +5,7 @@ Read /skills/orchestrate-mode/SKILL.md and run orch --skill. Epic: golden-1
 
 | Task | Worker | Event | Result | Evidence | Since | Live |
 | --- | --- | --- | --- | --- | --- | --- |
-| golden-key | w-golden (t-worker) | re-instructed | in_progress | receipt=golden-2:1:send:w-golden:verify agent=w-golden | 2026-12-01T08:01:00Z | working |
+| golden-key | w-golden | re-instructed | in_progress | receipt=golden-2:1:send:w-golden:verify agent=w-golden | 2026-12-01T08:01:00Z | working |
 
 0 notes (all).
 `;

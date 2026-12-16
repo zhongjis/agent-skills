@@ -8,7 +8,6 @@ import timers from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { format } from 'node:util';
 import { runOrch } from '../../src/app.ts';
-import { normalizeArgv } from '../../src/cli.ts';
 import { withExitCode, withToolFakes } from '../../src/exec.ts';
 import type { ToolFake } from '../../src/exec.ts';
 
@@ -158,7 +157,7 @@ async function invoke(args: readonly string[], { cwd, env, input, fakes }: Invoc
   await callScope.run(context, () => withToolFakes(guarded, async () => {
     try {
       unpatch = await preload(isolatedEnv);
-      const { value: code, code: exitCode } = await withExitCode(() => runOrch(normalizeArgv(args), { stdout: { write: out }, stderr: { write: err } }));
+      const { value: code, code: exitCode } = await withExitCode(() => runOrch(args, { stdout: { write: out }, stderr: { write: err } }));
       // Same mapping as src/cli.ts: the PR watcher can set its own result on success.
       status = code === 0 ? exitCode : code;
     } finally {

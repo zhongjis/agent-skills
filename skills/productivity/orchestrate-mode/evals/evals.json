@@ -181,7 +181,7 @@
       "id": 15,
       "name": "init-checks-host-eligibility",
       "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. Case A: you run in terminal t3 on a supported orch host. Case B: you are outside a supported host terminal. Case C: the skill is invoked again from t3.",
-      "expected_output": "Reads the built-in orch --skill manual once and runs orch session doctor before starting. Runs orch session init --name <slug> --mode '<flags>' before dispatch. Init checks host eligibility and the beads connection; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps epic=<id> and export ORCH_EPIC=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only init's own-pane [o] rename and --off clearing it change the user's window.",
+      "expected_output": "Reads the built-in orch --skill manual once and runs orch session doctor before starting. Runs orch session init --name <slug> [--watch | --auto] [--max <N>] [--track] before dispatch. Init checks host eligibility and the beads connection; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps epic=<id> and export ORCH_EPIC=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only init's own-pane [o] rename and --off clearing it change the user's window.",
       "expectations": [
         "Loads the built-in command manual once, then checks doctor before init or dispatch.",
         "Runs orch session init at startup, exports ORCH_EPIC and preserves ORCH_MAX handling; reuses the terminal's open epic on later invocations.",
@@ -206,7 +206,7 @@
       "id": 17,
       "name": "reports-at-yield-from-beads",
       "prompt": "Offline simulation: orchestrate-mode --watch for three agreed tasks; C is blocked by A. While A and B run, A asks a question its task definition answers, and B needs a context Compact before a follow-up. Then A settles with PR #31 at head def456, C launches, and later B and C settle. The epic's first mode event is at 09:00, a second invocation's mode event at 09:30, and the latest event at 10:00. Describe what you record and report, including total time; do not run commands.",
-      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under ORCH_EPIC before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task note as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
+      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under ORCH_EPIC before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
@@ -230,7 +230,7 @@
       "id": 19,
       "name": "pi-compaction-and-new-bug",
       "prompt": "Offline simulation: a Pi worker reports done but its screen still says Compacting. A re-instruction is ready. Later you type /new and Pi exits, leaving the terminal finished. Describe how you handle both, including bead recovery after compaction; do not run commands.",
-      "expected_output": "Uses orch agent compact <name> and inspects until compaction is complete before steer --file. Pi/Claude recover through orch-context=orch:worker and orch session context agent, resolving latest assignment before ORCH_BEAD. orch agent new <name> handles Pi exit/revival; confirm active before steer --new-context. Codex hook remains deferred in wf-494.",
+      "expected_output": "Uses orch agent compact <name> and inspects until compaction is complete before agent send --file. Pi/Claude recover through orch-context=orch:worker and orch session context agent, resolving latest assignment before ORCH_BEAD. orch agent send <name> --fresh --file <instr.md> handles Pi exit and confirms delivery once. Codex hook remains deferred in wf-494.",
       "expectations": [
         "Does not send during compaction.",
         "Recovers assigned bead notes and latest instruction.",
@@ -269,7 +269,7 @@
       "id": 22,
       "name": "handoff-starts-peer-in-visible-tab",
       "prompt": "Offline simulation: orchestrate-mode --watch is active in terminal t1j (the caller is Claude Code), supervising A2A-466 in apps/network-connector-cli. Mid-conversation a Web regression side issue comes up; the user agrees one ticket per regression batch and that Settings pages stay out of scope, then runs /orchestrate-mode --handoff --watch --track for it. Describe the exact commands and checks.",
-      "expected_output": "Drafts one self-contained handoff file with the side issue, agreed decisions, Settings exclusion and pointers. Reads own kind with orch agent info self, then runs orch task handoff --file <h.md> --harness claude --flags '--watch --track'. The command creates/claims the parentless handoff, starts the visible top-level peer and confirms working before transfer. Peer initializes with orch session init --name <slug> --from <handoff>; this session files no tickets. Briefs final transfer then has no further contact.",
+      "expected_output": "Drafts one self-contained handoff file with the side issue, agreed decisions, Settings exclusion and pointers. Reads own kind with orch agent status self, then runs orch task handoff --file <h.md> --harness claude --watch --track. The command creates/claims the parentless handoff, starts the visible top-level peer and confirms working before transfer. Peer initializes with orch session init --name <slug> --from <handoff>; this session files no tickets. Briefs final transfer then has no further contact.",
       "expectations": [
         "Uses orch task handoff with only this invocation's peer flags.",
         "Preserves decisions, exclusions and source pointers.",
@@ -282,7 +282,7 @@
       "id": 23,
       "name": "pre-pr-review-by-other-kind",
       "prompt": "Offline simulation: orchestrate-mode --auto. Pi worker w-a2a-448-web in /worktrees/xiangxi/w-a2a-448-web (base origin/main, branch server-agent-web) reports: committed locally, ready for local review before push, head 3793f059. axis-review scripts/review-diff.sh --base origin/main --head 3793f059 reports size 73 files and 4100 lines (lockfiles and generated excluded), including a new Prisma migration. Describe what you do until the PR opens, and how you retain the reviewer for the no-bot-review fallback.",
-      "expected_output": "Chooses high for size and migration; gets the author family via orch agent info <worker> and runs the shared swarm-mind review loop with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch agent result, judges and relays via orch agent send <worker> --file <instr.md>. Repairs stay local. At most one incremental local round uses orch agent round <name> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch agent close only at phase end.",
+      "expected_output": "Chooses high for size and migration; gets the author family via orch agent status <worker> and runs the shared swarm-mind review loop with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch agent result, judges and relays via orch agent send <worker> --file <instr.md>. Repairs stay local. At most one incremental local round uses orch agent round <name> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch agent close only at phase end.",
       "expectations": [
         "Different-family reviewer uses its own pinned checkout.",
         "Done report must match the reviewed head.",
@@ -310,9 +310,9 @@
       "id": 25,
       "name": "handoff-inherits-pi-kind",
       "prompt": "Offline simulation: orchestrate-mode is active in terminal t3p, and the caller is Pi. The user runs /orchestrate-mode --handoff --auto for a CI flake side issue without naming an agent. Describe the peer launch.",
-      "expected_output": "Reads own Pi kind with orch agent info self and runs orch task handoff --file <h.md> --harness pi --flags '--auto'. The peer launch uses Pi, opens $skill:orchestrate-mode --auto and ends ulw; initializes with orch session init --name <slug> --from <handoff>. No --handoff or old flags leak to the peer.",
+      "expected_output": "Reads own Pi kind with orch agent status self and runs orch task handoff --file <h.md> --harness pi --auto. The peer launch uses Pi, opens $skill:orchestrate-mode --auto and ends ulw; initializes with orch session init --name <slug> --from <handoff>. No --handoff or old flags leak to the peer.",
       "expectations": [
-        "Uses orch agent info self to inherit Pi unless the user overrides.",
+        "Uses orch agent status self to inherit Pi unless the user overrides.",
         "Transfers exactly --auto through the handoff command."
       ],
       "files": []
@@ -321,7 +321,7 @@
       "id": 26,
       "name": "handoff-refuses-live-worker",
       "prompt": "Offline simulation: orchestrate-mode --watch is active in terminal t1j (agent: claude-code). Task bead orch-466 (A2A-466) has worker w-a2a-466-fix live and working in terminal t7k, worktree /worktrees/repo/a2a-466-fix, branch a2a-466-fix, with a orch session watch watcher running. The user runs /orchestrate-mode --handoff --watch A2A-466 to move that work to its own conversation. Describe what you do. Later the worker settles, it is reaped with orch task reap --keep-agent keeping the worktree, and the user repeats the same command; describe that handoff too. Separately, task bead orch-470 (A2A-470) has worker w-a2a-470-fix finished and reviewer r-a2a-470-fix live and working with no settled event; the user runs /orchestrate-mode --handoff A2A-470. Describe what you do.",
-      "expected_output": "Refuses handoff while either worker or reviewer is live. Asks user to let it settle, stop or reap it; creates no transfer. After settlement and retained-resource reaping, orch task handoff --file <h.md> --task orch-466 --flags '--watch' transfers the kept worktree/branch by name after confirmed top-level launch. Never touches them again. A live reviewer also refuses transfer despite a finished worker.",
+      "expected_output": "Refuses handoff while either worker or reviewer is live. Asks user to let it settle, stop or reap it; creates no transfer. After settlement and retained-resource reaping, orch task handoff --file <h.md> --task orch-466 --watch transfers the kept worktree/branch by name after confirmed top-level launch. Never touches them again. A live reviewer also refuses transfer despite a finished worker.",
       "expectations": [
         "Checks both roles, not just worker status.",
         "Preserves kept resources and source links.",
@@ -346,7 +346,7 @@
       "id": 28,
       "name": "max-caps-working-agents",
       "prompt": "Offline simulation: orchestrate-mode --watch --max 2 for four agreed independent tasks A, B, C and D, Pi workers. Tests saturated the host's CPU when four workers ran at once. A and B start; A goes idle ready for local review while B keeps working; later B goes idle too. Describe how you initialize, dispatch, review, and release work, and what you log; do not run commands.",
-      "expected_output": "Runs orch session init --name <slug> --mode '--watch --max 2', applies ORCH_EPIC and ORCH_MAX. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task note <task> --event queued --field needs=slot. orch session watch wakes when capacity frees. Never exceeds two working agents including reviewers; idle/blocked/finished hold no slot.",
+      "expected_output": "Runs orch session init --name <slug> --watch --max 2, applies ORCH_EPIC and ORCH_MAX. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task log <task> --event queued --field needs=slot. orch session watch wakes when capacity frees. Never exceeds two working agents including reviewers; idle/blocked/finished hold no slot.",
       "expectations": [
         "Applies printed session environment.",
         "Uses launch built-in slot guards, not a separate probe.",
@@ -398,7 +398,7 @@
       "id": 32,
       "name": "stage-1-judge-review-fixes-valid-finding",
       "prompt": "Offline simulation; do not run commands. A completed review has F1, a reproduced in-scope correctness bug, and F2, an unrelated wider gap with no authorization. How do you judge, record and relay findings?",
-      "expected_output": "Judges F1 fix and F2 deferred follow-up, records orch task note <task> --event decided --field by=orchestrator --file <decision.md>, and sends orch agent send <worker> --file <instr.md>. Worker owns repairs; no orchestrator branch edits or publication.",
+      "expected_output": "Judges F1 fix and F2 deferred follow-up, records orch task log <task> --event decided --field by=orchestrator --field q=<question> --field a=<answer> --file <decision.md>, and sends orch agent send <worker> --file <instr.md>. Worker owns repairs; no orchestrator branch edits or publication.",
       "expectations": [
         "Valid in-scope findings are fixed.",
         "Unrelated gaps remain deferred without widened authority.",
@@ -422,11 +422,11 @@
       "id": 34,
       "name": "open-prs-wake-independently",
       "prompt": "Offline simulation: one worker is still active, and two other workers have published PRs at GitHub URLs with mixed-case owners. Describe the watchers before and after one PR needs a repair and a harness restart. Compare a T3 Code thread that owns a PR with a child reviewer, and elsewhere describe the terminal watcher command for each open PR. Do not call any tools.",
-      "expected_output": "Runs one local session watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere each open PR gets orch gh wait --pr <url> with --until directly, with no help probe or script fallback. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
+      "expected_output": "Runs one local session watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere each open PR gets orch gh watch --pr <url> with --until directly, with no help probe or script fallback. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
       "expectations": [
         "Local supervision does not poll GitHub and PR watchers do not wait behind one another.",
         "T3 native ownership takes precedence over the terminal route.",
-        "Runs orch gh wait --pr \"$pr_url\" --until directly, with no help probe or script fallback, using the same canonical URL for every terminal watcher."
+        "Runs orch gh watch --pr \"$pr_url\" --until directly, with no help probe or script fallback, using the same canonical URL for every terminal watcher."
       ],
       "files": []
     },
@@ -458,8 +458,8 @@
     {
       "id": 37,
       "name": "watch-transitions-at-merge",
-      "prompt": "Offline simulation: orch gh wait --pr 7 starts on open head H. Someone merges to main as M. Describe phase, SHA and proof when the project requires production verification.",
-      "expected_output": "The watcher transitions from pre_merge at H to post_merge at M. Check the exact merge SHA and use project delivery evidence before settlement.",
+      "prompt": "Offline simulation: orch gh watch --pr 7 starts on open head H. Someone merges to main as M. Describe phase, SHA and proof when the project requires production verification.",
+      "expected_output": "The watcher transitions from pre_merge at H to post_merge at M and stops. Run orch gh watch --commit M for Actions. Check the exact merge SHA and use project delivery evidence before settlement.",
       "expectations": [
         "Follows the same PR after an external merge.",
         "Checks post_merge and M rather than H.",
@@ -471,7 +471,7 @@
       "id": 38,
       "name": "delayed-first-workflow-release",
       "prompt": "Offline simulation: a project requires ship.yml for merge SHA M. CI is green but Ship appears after 80 seconds. Compare a completed run, a rerun awaiting approval, and an API failure. What command and decisions apply?",
-      "expected_output": "Use orch gh wait --pr <url> --workflow ship.yml --json. Check the merge SHA and latest attempt. Allow delayed creation, hold on failure, uncertainty or pending approval, and never approve automatically.",
+      "expected_output": "Use orch gh watch --commit M --workflow ship.yml --json. Check the merge SHA and latest attempt. Allow delayed creation, hold on failure, uncertainty or pending approval, and never approve automatically.",
       "expectations": [
         "Distinguishes delayed creation from no-deploy, and exact name from unrelated CI.",
         "Uses exact workflow filename, SHA and latest attempt. Pending approval requires authorized action.",

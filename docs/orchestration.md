@@ -22,15 +22,15 @@ Skills decide; `orch` executes. Every `orch` command rebuilds state from `bd`, `
 ## Life of a task
 
 1. **Plan.** You and the agent agree on tasks, their scope and blocking order, usually with `to-spec` and `to-tickets`.
-2. **Start a session.** `/orchestrate-mode [--watch | --auto] [--max N] [--track]` runs `orch session init`, which opens a sticky session epic in beads and marks your pane `[o]`.
+2. **Start a session.** `/orchestrate-mode [--watch | --auto] [--max N] [--track]` runs `orch session init --name <slug>` with the same mode flags, which opens a sticky session epic in beads and marks your pane `[o]`.
 3. **Intake.** Each agreed task becomes a task bead with a description, acceptance criteria and design notes: `orch task import` pulls a tracker ticket, `orch task add` defines ad-hoc work.
-4. **Dispatch.** `orch agent start worker` claims the bead, creates a worktree and branch, and launches a hidden worker terminal. Without `--watch` or `--auto`, the orchestrator reports the dispatch and stops here.
+4. **Dispatch.** `orch agent start worker` claims the bead, creates a worktree and branch, and launches a hidden worker agent. Without `--watch` or `--auto`, the orchestrator reports the dispatch and stops here.
 5. **Work.** The worker plans, implements and verifies inside its worktree, then writes a report comment on its bead (`orch agent report --kind ready-local`) and ends its turn. Workers never type into your terminal.
 6. **Review locally.** Under supervision, the orchestrator runs `swarm-mind`'s review loop on the branch and prefers a reviewer from a different model family. It reads findings with `orch agent result <name> --json`, acknowledges each handled report with `orch task ack <review> --report <id>`, sends valid ones back to the worker (`orch agent send <worker>`), and repeats at most once more.
 7. **Publish.** After a claims audit, the orchestrator lets the worker push and open the PR.
-8. **Bot review and CI.** `orch gh wait --pr <url>` follows checks and review bots; findings go back to the worker, at most two bot rounds.
+8. **Bot review and CI.** `orch gh watch --pr <url>` follows checks and review bots; findings go back to the worker, at most two bot rounds.
 9. **Merge.** `--auto` merges once `orch task gate` reports `ok` and the project and orchestrator gates (plans, bot timeouts, claims) close; `orch` itself never merges. `--watch` reports the verified PR and leaves the merge to you.
-10. **Settle.** On merge, `orch gh wait` follows Actions at the merge SHA. The orchestrator verifies delivery through the project's instructions and skills, then supplies evidence to `orch task settle`. Settlement verifies the merge and cleans up task resources.
+10. **Settle.** On merge, the PR watcher returns the merge SHA. Use `orch gh watch --commit <merge-sha>` for Actions. The orchestrator verifies delivery through the project's instructions and skills, then supplies evidence to `orch task settle`. Settlement verifies the merge and cleans up task resources.
 11. **Finish.** When every task is settled it prints `ALL WORK FINISHED` and a summary. The session stays on until `/orchestrate-mode --off`.
 
 A question only you can answer (a trade-off, a scope change, an unauthorized merge) holds its task with `orch task ask` until you answer; other tasks keep moving. `--handoff` transfers the tasks to a peer orchestrator in a new tab instead of running them here.
@@ -42,7 +42,7 @@ A question only you can answer (a trade-off, a scope change, an unauthorized mer
 | Need | Command | Records |
 | --- | --- | --- |
 | Review a code change or a plan | `orch agent start reviewer` / `result` / `round` / `close` ([run-reviews](../skills/productivity/swarm-mind/references/run-reviews.md)) | A review bead per round, under a scoped epic (or the active sticky epic) |
-| Ask an open question, such as a repo audit | `orch agent start council` / `wait` / `result` / `send` / `close` ([run-consults](../skills/productivity/swarm-mind/references/run-consults.md)) | None in beads; answers are files under `orch`'s state directory |
+| Ask an open question, such as a repo audit | `orch agent start council` / `watch` / `result` / `send` / `close` ([run-consults](../skills/productivity/swarm-mind/references/run-consults.md)) | None in beads; answers are files under `orch`'s state directory |
 
 Both pin the target to a commit in a detached checkout, so the reviewer or council cannot see or change your uncommitted work. Outside a supported host, `swarm-mind` falls back to the harness's own agents.
 

@@ -4,7 +4,7 @@ import { object } from './bd.ts';
 import { CommandError } from './exec.ts';
 import type { ErrorInfo, RunOptions } from './exec.ts';
 import { git } from './git-repo.ts';
-import { hc, isTerminalId } from './hc.ts';
+import { hc, isTerminalId, type TerminalId } from './hc.ts';
 
 export function refuse(message: string, code = 1, info?: ErrorInfo): never { throw new CommandError(message, code, '', info); }
 function strings(value: unknown): value is string[] { return Array.isArray(value) && value.every(x => typeof x === 'string'); }
@@ -34,13 +34,27 @@ export async function maybeTerminal(target: string, options?: RunOptions): Promi
   try { return await snapshot(target, options); }
   catch (error) { if (error instanceof CommandError && error.code === 3) return undefined; throw error; }
 }
-export async function fleet(label?: string): Promise<readonly Terminal[]> {
-  const raw: unknown = JSON.parse(await hc(['ls', '--all', ...(label ? ['--label', label] : []), '--json']));
+export async function fleet(label?: string, name?: string, options?: RunOptions): Promise<readonly Terminal[]> {
+  const raw: unknown = JSON.parse(await hc(['ls', '--all', ...(label ? ['--label', label] : []), '--json'], options));
   if (!object(raw) || !Array.isArray(raw['terminals'])) refuse('invalid hc terminal list', 1, { error: 'hc_invalid_list' });
   // hc ls omits labels, argv and the status app; only hc get returns the full record. Skip terminals removed since the list.
-  const listed = raw['terminals'].map(terminal);
-  return (await Promise.all(listed.map(t => maybeTerminal(t.address)))).filter(t => t !== undefined);
+  const listed = raw['terminals'].map(terminal).filter(t => !name || !t.name || t.name === name);
+  return (await Promise.all(listed.map(t => maybeTerminal(t.address, options)))).filter(t => t !== undefined);
 }
+export function uniqueAgent(terms: readonly Terminal[], name: string, owner?: TerminalId): Terminal | undefined {
+  const matches = terms.filter(t => t.name === name && (!owner || t.labels['orch'] === owner));
+  if (matches.length > 1) refuse(`multiple instances of ${name}; inspect agent list`, 1, { error: 'ambiguous_agent' });
+  return matches[0];
+}
+
+export async function namedAgent(name: string, owner?: TerminalId, options?: RunOptions) {
+  const terms = await fleet(undefined, name, options);
+  const term = uniqueAgent(terms, name, owner);
+  if (!term && terms.some(t => t.name === name)) refuse(`agent ${name} belongs to another owner`, 1, { error: 'agent_owner_mismatch' });
+  if (term && !term.labels['orch']) refuse(`${name} is not an orchestrated agent`, 1, { error: 'not_orchestrated_agent' });
+  return term;
+}
+
 export function argvParts(argv: readonly string[]) {
   let i = basename(argv[0] ?? '') === 'env' ? 1 : 0;
   if (i) while (argv[i] === '-u' && argv[i + 1] !== undefined) i += 2;

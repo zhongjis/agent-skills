@@ -3,16 +3,17 @@ import type { Bead, BeadId } from './bd.ts';
 import { activeFake, CommandError, setExitCode, sha256, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { argvParts, effectiveStatus, screenActivity, str, maybeTerminal } from './activity.ts';
-import { parseEvent, owningSession } from './events.ts';
+import { effectiveStatus, screenActivity, namedAgent, maybeTerminal } from './activity.ts';
+import { currentBead, envOf, publicName } from './launch.ts';
+import { byCommentCreation, parseEvent, owningSession, unreadReport } from './events.ts';
 import type { Session } from './events.ts';
-import { byCommentCreation } from './events.ts';
 import { spawn } from 'node:child_process';
 import timers from 'node:timers/promises';
 import { emit } from './flags.ts';
 
 type BeadFact = { readonly id: BeadId; readonly updated_at: string; readonly status: string; readonly comments: number };
 export type TerminalFact = {
+  readonly name?: string;
   readonly address: TerminalId;
   readonly created_ms: number | null;
   readonly status: string;
@@ -34,53 +35,38 @@ function fingerprint(turn: number, screen: string): string {
     .replace(/[ \t]+$/gm, '').trimEnd()}`).slice(0, 12);
 }
 
-async function observe(target: TerminalId, signal?: AbortSignal): Promise<TerminalObservation> {
-  const term = await maybeTerminal(target, { signal });
-  if (!term) return { target, screen: '' };
+async function observe(target: TerminalId, signal?: AbortSignal, owner?: TerminalId, byName = false): Promise<TerminalObservation> {
+  const term = byName ? await namedAgent(target, owner, { signal }) : await maybeTerminal(target, { signal });
+  if (!term || (owner && term.labels['orch'] !== owner)) return { target, screen: '' };
   const { address, status, turn, createdMs } = term;
   const state = Object.hasOwn(term.labels, 'hibernated') ? 'hibernated' : term.state;
   try {
     const screen = state === 'live' ? await hc(['read', address], { signal }) : '';
     const { bg } = await effectiveStatus(term, screen);
     const settled = state === 'live' && (status === 'idle' || status === 'done') && !screenActivity(screen).compacting && bg === 0;
-    return { target, fact: { address, created_ms: createdMs, state, status, turn, settled, bg, fingerprint: fingerprint(turn, screen) }, screen };
+    return { target, fact: { name: term.name, address, created_ms: createdMs, state, status, turn, settled, bg, fingerprint: fingerprint(turn, screen) }, screen };
   } catch (error) {
     if (error instanceof CommandError && error.code === 3) return { target, screen: '' };
     throw error;
   }
 }
 
-export async function observeTerminals(session: TerminalId | undefined, targets: readonly TerminalId[], signal?: AbortSignal) {
-  if (session === undefined) return Promise.all(targets.map((target) => observe(target, signal)));
+export async function observeTerminals(session: TerminalId | undefined, targets: readonly TerminalId[], signal?: AbortSignal, owner?: TerminalId) {
+  if (session === undefined) return Promise.all(targets.map((target) => observe(target, signal, owner, true)));
   const listing = json(await hc(['ls', '--all', '--label', `orch=${session}`, '--json'], signal ? { signal } : undefined), 'hc ls');
   if (!object(listing) || !Array.isArray(listing['terminals'])) throw new CommandError('Invalid hc terminal list', 1, '', { error: 'hc_invalid_output' });
   return Promise.all(listing['terminals'].map((terminal: unknown) => {
     if (!object(terminal) || !isTerminalId(terminal['address'])) throw new CommandError('Invalid hc terminal address', 1, '', { error: 'hc_invalid_output' });
-    return observe(terminal['address'], signal);
+    return observe(terminal['address'], signal, session);
   }));
 }
 
 const listing = ['list', '--all', '--brief', '--limit', '0'] as const;
 
-export async function assignedBead(target: TerminalId, signal: AbortSignal): Promise<BeadId | undefined> {
-  let raw: unknown;
-  try {
-    raw = json(await hc(['get', target, '--json'], { signal }), 'hc get');
-  } catch (error) {
-    if (error instanceof CommandError && error.code === 3 && !signal.aborted) return;
-    throw error;
-  }
-  if (!object(raw)) throw new CommandError('Invalid hc terminal snapshot', 1, '', { error: 'hc_invalid_output' });
-  const argv = Array.isArray(raw['argv']) ? raw['argv'].filter((arg: unknown): arg is string => typeof arg === 'string') : [];
-  const prefix = 'ORCH_BEAD=';
-  const launchedFor = argvParts(argv).env.find(arg => arg.startsWith(prefix))?.slice(prefix.length);
-  const name = str(raw['name']);
-  if (/^[wr]-/.test(name)) {
-    const assigned = await readBeads(['list', '--assignee', name, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '1'], { signal });
-    const bead = assigned.find(row => row.assignee === name && row.status === 'in_progress');
-    if (bead) return bead.id;
-  }
-  return isBeadId(launchedFor) ? launchedFor : undefined;
+async function assignedBead(name: string, owner: TerminalId | undefined, signal: AbortSignal) {
+  const term = await namedAgent(name, owner, { signal });
+  if (!term || name.startsWith('c-')) return;
+  return currentBead(name, envOf(term, 'ORCH_BEAD'), signal);
 }
 
 export async function observeBeads(ids: readonly BeadId[], options: {
@@ -135,19 +121,8 @@ export async function observeBeads(ids: readonly BeadId[], options: {
     const fact: BeadFact = { id, updated_at: epic ? row.updated : '', status, comments: epic ? row.commentCount : 0 };
     if (epic || status === 'closed' || !assignee) return { fact, assignee };
     const history = (await comments(id, runOptions)).toSorted(byCommentCreation);
-    const events = history.map(comment => ({ comment, event: parseEvent(comment) }));
-    const owner = events.some(({ event }) => event?.name === 'acked') ? await ownerOf(row) : undefined;
-    const suppressed = new Set(after);
-    // Walk newest to oldest so an acknowledgement can suppress only an earlier report.
-    let report;
-    for (const { comment, event } of events.toReversed()) {
-      if (owner && comment.author === `o-${owner}` && event?.name === 'acked') {
-        const acknowledged = event.fields.get('report');
-        if (acknowledged !== undefined) suppressed.add(acknowledged);
-      } else if (event?.name === 'report' && comment.author === assignee && !suppressed.has(comment.id)) {
-        report = { id: comment.id, kind: event.fields.get('kind') ?? '', head: event.fields.get('head') ?? '', pr: event.fields.get('pr') };
-      }
-    }
+    const owner = history.some(c => parseEvent(c)?.name === 'acked') ? await ownerOf(row) : undefined;
+    const report = unreadReport(history, assignee, owner, after);
     return { fact, assignee, report };
   }));
 }
@@ -160,6 +135,7 @@ const timerLimit = 2_147_483_647;
 
 type Wake = {
   readonly reason: string;
+  readonly address?: string;
   readonly target: string;
   readonly detail?: string;
   readonly screen?: readonly string[];
@@ -251,7 +227,7 @@ export class TerminalWatch {
   check(observed: readonly TerminalObservation[], now: number, immediate = false): Wake | number {
     const seen = new Set(observed.map(({ target }) => target));
     for (const target of this.#baseline.keys()) {
-      if (!seen.has(target)) return { reason: 'gone', target };
+      if (!seen.has(target)) return { reason: 'gone', target: this.#baseline.get(target)?.name || target, address: target };
     }
     let next = quietInterval;
     for (const entry of observed) {
@@ -265,7 +241,7 @@ export class TerminalWatch {
   #checkTerminal({ target, fact, screen }: TerminalObservation, now: number, immediate: boolean): Wake | number {
     const old = this.#baseline.get(target);
     const diff = JSON.stringify(fact) !== JSON.stringify(old);
-    const anchor = { target };
+    const anchor = fact?.name ? { target: fact.name, address: fact.address } : { target };
     if (!fact) return this.#standalone || old ? { reason: 'gone', ...anchor } : quietInterval;
     if (fact.state !== 'live') {
       return this.#standalone || diff ? { reason: fact.state, ...anchor } : quietInterval;
@@ -293,7 +269,7 @@ export class TerminalWatch {
       const excerpt = lines.filter((line) => line.trim()).slice(status === 'idle' || status === 'done' ? -8 : -20).map((line) => line.slice(0, 200));
       return { reason: 'settled', ...anchor, detail: `status=${status} turn=${fact.turn}`, screen: excerpt };
     }
-    if (!['working', ''].includes(fact.status) && !bg) throw new CommandError(`Unexpected terminal status ${fact.status} on ${target}`, 1, '', { error: 'terminal_status_unexpected' });
+    if (!['working', 'unknown', ''].includes(fact.status) && !bg) throw new CommandError(`Unexpected agent status ${fact.status} on ${target}`, 1, '', { error: 'agent_status_unexpected' });
     const elapsed = this.#elapsed(target, { kind: 'quiet', key: `${fact.address}/${fact.created_ms}/${fact.fingerprint}`, start: now });
     const remaining = 15 * 60_000 - elapsed;
     if (remaining > 0) return Math.min(remaining, quietInterval);
@@ -326,7 +302,7 @@ async function watchFacts(options: {
   const { session, caller, after } = options;
   const controller = new AbortController();
   const signal = AbortSignal.any([controller.signal, deadline]);
-  const assigned = await Promise.all(options.terminals.map(target => assignedBead(target, signal)));
+  const assigned = await Promise.all(options.terminals.map(target => assignedBead(target, caller, signal)));
   const beads = session ? [session.epic.id] : [...new Set([...options.beads, ...assigned.filter(id => id !== undefined)])];
   const read = () => observeBeads(beads, { session: session?.owner, caller, after, signal });
   const initial = await read();
@@ -337,12 +313,12 @@ async function watchFacts(options: {
   if (!session && beads.length && terminals.length === 0) {
     // A standalone bead watch also watches its assigned worker's terminal, if one exists.
     const names = new Set(initial.map(({ assignee }) => assignee).filter(name => /^[wr]-/.test(name)));
-    const found = await Promise.all([...names].map(name => maybeTerminal(name)));
-    terminals = [...new Set(found.flatMap(term => term ? [term.address] : []))];
+    const found = await Promise.all([...names].map(name => namedAgent(name, caller, { signal })));
+    terminals = [...new Set(found.flatMap(term => term ? [terminalArg(term.name)] : []))];
   }
   const prior = initial.map(({ fact }) => fact);
   if (options.once) {
-    const observed = await observeTerminals(session?.owner, terminals, signal);
+    const observed = await observeTerminals(session?.owner, terminals, signal, caller);
     const baseline = session ? observed.flatMap(entry => entry.fact ? [entry.fact] : []) : undefined;
     const result = new TerminalWatch(baseline).check(observed, performance.now(), true);
     return typeof result === 'number' ? undefined : result;
@@ -362,7 +338,7 @@ async function watchFacts(options: {
     lanes.push((async () => {
       for (;;) {
         const wakeEvent = event.signal;
-        const result = checker.check(await observeTerminals(baseline ? caller : undefined, terminals, signal), performance.now());
+        const result = checker.check(await observeTerminals(baseline ? caller : undefined, terminals, signal, caller), performance.now());
         if (typeof result !== 'number') return result;
         // Coalesce bursts; screen-only changes are sampled by the quiet/settle clock.
         await timers.setTimeout(Math.min(250, result), undefined, { signal });
@@ -409,7 +385,6 @@ function beadArg(value: string) {
 
 type WatchFlags = {
   readonly agent: readonly string[];
-  readonly terminal: readonly string[];
   readonly bead: readonly string[];
   readonly timeout?: string;
   readonly after: readonly string[];
@@ -418,7 +393,7 @@ type WatchFlags = {
 };
 
 export async function watch(flags: WatchFlags): Promise<void> {
-  const terminals = [...new Set([...flags.terminal, ...flags.agent].map(terminalArg))];
+  const terminals = [...new Set(flags.agent.map(name => terminalArg(publicName(name))))];
   const beads = [...new Set(flags.bead.map(beadArg))];
   const after = new Set(flags.after);
   for (const id of after) if (!/^\S+$/.test(id)) usage('Invalid --after comment ID');
@@ -427,10 +402,10 @@ export async function watch(flags: WatchFlags): Promise<void> {
   const timeout = rawTimeout === undefined ? undefined : duration(rawTimeout);
   const raw = process.env['HC_TERMINAL_ID'];
   const caller = isTerminalId(raw) ? raw : undefined;
-  if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --terminal/--bead', 1, '', { error: 'watch_target_required' });
-  const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 3, '', { error: 'watch_timeout' }), async (signal) => {
+  if (!standalone && !caller) throw new CommandError('orch session watch needs HC_TERMINAL_ID or --agent/--bead', 1, '', { error: 'watch_target_required' });
+  const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 6, '', { error: 'timeout' }), async (signal) => {
     const session = !standalone && caller ? await owningSession(caller) : undefined;
-    if (!standalone && !session) throw new CommandError('watch requires an active session or --terminal/--bead', 1, '', { error: 'session_not_active' });
+    if (!standalone && !session) throw new CommandError('watch requires an active session or --agent/--bead', 1, '', { error: 'session_not_active' });
     return watchFacts({ caller, session, terminals, beads, after, once: flags.once }, signal);
   });
   if (!wake) {
@@ -440,7 +415,7 @@ export async function watch(flags: WatchFlags): Promise<void> {
   }
   const { reason, target, report, detail, screen = [] } = wake;
   const suffix = report ? `comment=${report.id} kind=${report.kind} head=${report.head}${report.pr ? ` pr=${report.pr}` : ''}` : detail;
-  emit(flags.json, { wake: reason, target, comment: report?.id ?? null, kind: report?.kind || null,
+  emit(flags.json, { wake: reason, target, address: wake.address, comment: report?.id ?? null, kind: report?.kind || null,
     head: report?.head || null, pr: report?.pr || null, detail: detail ?? null, screen },
     [`wake ${reason} ${target}${suffix ? ` ${suffix}` : ''}`, ...screen, ''].join('\n'));
 }

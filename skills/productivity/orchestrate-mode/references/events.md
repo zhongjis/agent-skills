@@ -4,9 +4,9 @@ The routine recording rule is in [Records](../SKILL.md#records); user holds are 
 
 ## Events
 
-Use `orch task note <task> --event <event> [--field key=value]… [--file <body.md>]` for `note`, `queued`, `blocked` (not needs-user), `ready`, `claims` (`result=clear|open`) and `decided`. `decided` needs the question and answer: `orch task note <task> --event decided --field by=orchestrator --field "q=<question>" --field "a=<answer>"`. Each entire `k=v` is one shell argument; values are single-line and at most 200 characters. The command validates and encodes the comment as `o-<terminal>`; consume structured state rather than splitting event text on whitespace. Use `orch task ask` and `orch task answer` for question holds.
+Use `orch task log <task> --event <event> [--field key=value]… [--file <body.md>]` for `note`, `queued`, `blocked` (not needs-user), `ready`, `claims` (`result=clear|open`) and `decided`. `decided` needs the question and answer: `orch task log <task> --event decided --field by=orchestrator --field "q=<question>" --field "a=<answer>"`. Each entire `k=v` is one shell argument; values are single-line and at most 200 characters. The command validates and encodes the comment as `o-<terminal>`; consume structured state rather than splitting event text on whitespace. Use `orch task ask` and `orch task answer` for question holds.
 
-Record `orch task note <task> --event ready --field head=<sha>` only after that head's bot round with every check passed or skipped; add `--field fallback=local` for local fallback. Record the claims audit with `orch task note <task> --event claims --field head=<sha> --field result=clear` only with [verified claims evidence](supervise-and-merge.md#claims-audit).
+Record `orch task log <task> --event ready --field head=<sha>` only after that head's bot round with every check passed or skipped; add `--field fallback=local` for local fallback. Record the claims audit with `orch task log <task> --event claims --field head=<sha> --field result=clear` only with [verified claims evidence](supervise-and-merge.md#claims-audit).
 
 ## Bead status and closure
 
@@ -27,7 +27,7 @@ gh pr view "$pr_url" --json url,state,baseRefName,headRefOid,mergeCommit &&
 
 ### Project delivery and settlement
 
-For every active PR, follow the project's delivery instructions and invoke its release skill when required. Observe Actions with `orch gh wait --pr <url> --json` or reuse the watcher's post-merge result. Require `phase=post_merge` and the verified merge SHA. Use `--workflow <file-or-id>` for a required workflow. Investigate failures. Missing runs, pending approval, timeouts and unreadable results cannot prove delivery. Without deployment requirements, `no_runs` permits settlement as merged after verified ancestry. It never proves deployment.
+For every active PR, follow the project's delivery instructions and invoke its release skill when required. Read the merge SHA from `orch gh status --pr <url> --json` or the PR watch result with `phase=post_merge`. Verify it, then observe Actions separately with `orch gh watch --commit <merge-sha> --repo <owner/name> --json`. Require `phase=commit` at that exact SHA. Use `--workflow <file-or-id>` for a required workflow. Investigate failures. Missing runs, pending approval, timeouts and unreadable results cannot prove delivery. Without deployment requirements, `no_runs` permits settlement as merged after verified ancestry. It never proves deployment.
 
 Hold successful settlement until required checks and project delivery evidence are complete. Record each PR's repo, target, merge SHA and applicable evidence in `<evidence.md>`. Run `orch task settle <task> --result succeeded --file <evidence.md>`. It verifies merge ancestry, closes as claimant, reconciles the batch parent and [cleans up](#settlement-and-cleanup). Claim live only with project-specific proof.
 

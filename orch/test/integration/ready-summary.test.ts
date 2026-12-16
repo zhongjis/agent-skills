@@ -11,7 +11,10 @@ test('status resolves explicit, environment and terminal epics and shows authori
     bead('alpha', { parent: epic.id, status: 'in_progress', metadata: { key: 'alpha', head_sha: 'abc1234', review_round: 3, blocked_reason: 'needs approval' } }),
     bead('beta', { parent: epic.id, status: 'closed' }), bead('gamma', { parent: epic.id }), bead('delta', { parent: epic.id, created_at: '2026-01-02T00:01:00Z' }),
   ];
-  const f = sessionFixture(ctx, { beads: [epic, alt, ...tasks], terminalStates: { 't-finished': 'finished' }, comments: {
+  const f = sessionFixture(ctx, { beads: [epic, alt, ...tasks], terminals: [
+    { name: 'w-alpha', address: 't-active', labels: { orch: terminal }, state: 'live', status: 'working' },
+    { name: 'w-beta', address: 't-finished', labels: { orch: terminal }, state: 'finished' },
+  ], comments: {
     [epic.id]: [comment('1', 'event=note detail=one'), comment('2', 'event=note detail=two')],
     alpha: [comment('1', 'event=dispatched agent=w-alpha terminal=t-old'), comment('2', 'event=dispatched agent=w-alpha terminal=t-active'),
       comment('3', 'event=dispatched agent=r-alpha terminal=t-gone'), comment('4', 'event=ready detail=PR #7 | green head=abc1234', '2026-01-01T00:09:01Z'), comment('5', 'Human observation')],
@@ -20,7 +23,7 @@ test('status resolves explicit, environment and terminal epics and shows authori
   } });
   const out = await f.run(['session', 'status']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /\| alpha \| w-alpha \(t-active\) \| ready \| in_progress \|.*PR #7 &#124; green.*review_round=3.*blocked_reason=needs approval.*2026-01-01T00:09:01Z/);
+  assert.match(out.stdout, /\| alpha \| w-alpha \| ready \| in_progress \|.*PR #7 &#124; green.*review_round=3.*blocked_reason=needs approval.*2026-01-01T00:09:01Z/);
   assert.match(out.stdout, /\| delta \|.*2026-01-02T00:01:00Z/);
   assert.match(out.stdout, /2 notes \(all\)\./);
   assert.deepEqual(await f.run(['session', 'status'], { ORCH_EPIC: epic.id, HC_TERMINAL_ID: 'other' }), out);
@@ -36,21 +39,21 @@ test('status resolves explicit, environment and terminal epics and shows authori
 for (const mode of ['default', 'live', 'all-sessions']) test(`status JSON renders the ${mode} view`, async () => {
   const epic = bead('json-session', { issue_type: 'epic', metadata: { session: terminal } });
   const pr = 'https://github.com/fixture/repo/pull/42';
-  const reported = bead('reported', { parent: epic.id, status: 'in_progress', metadata: { key: 'submitted', pr_url: pr } });
+  const reported = bead('reported', { parent: epic.id, assignee: 'w-task', status: 'in_progress', metadata: { key: 'submitted', pr_url: pr } });
   const silent = bead('silent', { parent: epic.id });
   const waiting = comment('9', 'event=report kind=ready-local\n\nlong body', '2026-01-01T00:01:00Z');
   const dispatch = comment('7', 'event=dispatched agent=w-task terminal=t-gone result=working');
   const f = sessionFixture(testContext(), { beads: [epic, reported, silent], comments: {
     [epic.id]: [comment('1', 'event=mode flags=--watch max=none'), comment('2', 'event=note detail=example')],
-    [reported.id]: [dispatch, waiting], [silent.id]: [dispatch],
+    [reported.id]: [dispatch, { ...waiting, author: 'w-task' }], [silent.id]: [dispatch],
   } });
   const out = await f.run(['session', 'status', ...(mode === 'default' ? [] : [`--${mode}`]), '--json']);
   assert.equal(out.status, 0, out.stderr);
   const live = mode === 'live' ? { live: 'gone' } : {};
   const expected = { epic: epic.id, notes: 1, tasks: [
-    { id: reported.id, key: 'submitted', status: 'in_progress', agent: 'w-task', terminal: 't-gone', pr,
+    { id: reported.id, key: 'submitted', status: 'in_progress', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr,
       latest: 'report kind=ready-local', since: waiting.created_at, ...live },
-    { id: silent.id, key: null, status: 'open', agent: 'w-task', terminal: 't-gone', pr: null,
+    { id: silent.id, key: null, status: 'open', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr: null,
       latest: 'dispatched agent=w-task terminal=t-gone result=working', since: dispatch.created_at, ...live },
   ], attention: [
     { task: reported.id, reason: 'report_waiting', comment: waiting.id },

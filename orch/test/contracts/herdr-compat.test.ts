@@ -14,7 +14,9 @@ test("offline orchestrator context renders the golden compatibility table", () =
   const ctx = testContext();
   const epic = bead("golden-1", { issue_type: "epic", metadata: { session: terminal } });
   const task = bead("golden-2", { parent: epic.id, status: "in_progress", metadata: { key: "golden-key" } });
-  const f = fixture(ctx, { beads: [epic, task], comments: {
+  const f = fixture(ctx, { beads: [epic, task], terminals: [
+    { address: "t-worker", name: "w-golden", labels: { orch: terminal }, state: "live", status: "working" },
+  ], comments: {
     [epic.id]: [comment("mode", "event=mode flags=--watch --max 2 max=2")],
     [task.id]: [legacyDispatch, reinstruction],
   } });

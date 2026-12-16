@@ -84,10 +84,10 @@ for (const stream of ['event', 'eof']) test.serial(`watch standalone hc ${stream
   const sleep = timers.setTimeout;
   timers.setTimeout = (ms = 0, ...args) => sleep(ms === 250 ? 1 : ms, ...args);
   ctx.after(() => { timers.setTimeout = sleep; });
-  const worker = { address, name: 'worker', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: {}, screen: 'working' };
+  const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: { orch: terminal }, screen: 'working' };
   const f = sessionFixture(ctx, { terminals: [worker] });
-  const out = await f.run(['session', 'watch', '--terminal', address, '--timeout', '10s'], { ORCH_FIXTURE_STREAM: stream });
-  assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake finished t-worker/);
+  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--timeout', '10s'], { ORCH_FIXTURE_STREAM: stream });
+  assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake finished w-task/);
   assert.equal(existsSync(join(f.dir, 'state', 't-orch', 'cursor.json')), false);
 });
 
@@ -105,7 +105,7 @@ test.serial('watch ignores a review note and wakes on the next report comment', 
   assert.equal(f.read().comments['review']?.at(-1)?.id, 'report');
 });
 
-test.serial('watch ignores a task note and wakes on the next report comment', async () => {
+test.serial('watch ignores a task log and wakes on the next report comment', async () => {
   const ctx = testContext();
   fastClock(ctx);
   const task = bead('task', { parent: 'epic', assignee: 'w-task', status: 'in_progress' });
@@ -184,17 +184,17 @@ test('watch --after defers exact reports only for that invocation', async () => 
   assert.deepEqual(fresh, { status: 0, stdout: `wake report task comment=1 kind=done head=${head}\n`, stderr: '' });
 });
 
-for (const resolution of ['current assignee', 'launch ORCH_BEAD']) test(`watch --terminal resolves a report by ${resolution}`, async () => {
+for (const resolution of ['current assignee', 'launch ORCH_BEAD']) test(`watch --agent resolves a report by ${resolution}`, async () => {
   const ctx = testContext();
   const name = resolution === 'current assignee' ? 'r-review' : 'w-task';
   const previous = bead('prior', { assignee: name, status: 'blocked' });
   const current = bead('current', { assignee: name, status: 'in_progress' });
-  const worker = { address, name, state: 'live', argv: ['env', 'ORCH_BEAD=prior', 'pi'] };
+  const worker = { address, name, labels: { orch: terminal }, state: 'live', argv: ['env', 'ORCH_BEAD=prior', 'pi'] };
   const f = sessionFixture(ctx, { terminals: [worker],
     beads: resolution === 'current assignee' ? [previous, current] : [previous],
     comments: { prior: [report('1', name)], current: [report('2', name)] },
   });
-  const out = await f.run(['session', 'watch', '--terminal', name, '--once'], { HC_TERMINAL_ID: undefined });
+  const out = await f.run(['session', 'watch', '--agent', name, '--once'], { HC_TERMINAL_ID: undefined });
   const expected = resolution === 'current assignee' ? 'current comment=2' : 'prior comment=1';
   assert.deepEqual(out, { status: 0, stdout: `wake report ${expected} kind=done head=${head}\n`, stderr: '' });
 });
@@ -203,7 +203,7 @@ test('watch --once exits quiet when only closed or acknowledged beads have repor
   const ctx = testContext();
   const closed = bead('closed', { assignee: 'w-closed', status: 'closed' });
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
-  const worker = { address, name: 'w-task', state: 'live', status: 'working', screen: 'working' };
+  const worker = { address, name: 'w-task', labels: { orch: terminal }, state: 'live', status: 'working', screen: 'working' };
   const f = sessionFixture(ctx, { terminals: [worker], beads: [closed, task], comments: {
     closed: [report('1', 'w-closed')], task: [report('2', 'w-task'), comment('3', 'event=acked report=2')],
   } });
@@ -242,18 +242,18 @@ test('watch JSON emits a null wake on quiet --once', async () => {
 });
 
 test('watch JSON separates terminal detail and screen lines', async () => {
-  const f = sessionFixture(testContext(), { terminals: [{ address, state: 'live', status: { state: 'blocked' }, turn: 3, screen: 'first\nsecond' }] });
-  const out = await f.run(['session', 'watch', '--terminal', address, '--once', '--json']);
+  const f = sessionFixture(testContext(), { terminals: [{ address, name: 'w-task', labels: { orch: terminal }, state: 'live', status: { state: 'blocked' }, turn: 3, screen: 'first\nsecond' }] });
+  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--once', '--json']);
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout), { wake: 'settled', target: address, comment: null, kind: null, head: null,
+  assert.deepEqual(JSON.parse(out.stdout), { wake: 'settled', target: 'w-task', address, comment: null, kind: null, head: null,
     pr: null, detail: 'status=blocked turn=3', screen: ['first', 'second'] });
 });
 
 test('watch --once immediately wakes on a finished standalone terminal', async () => {
   const ctx = testContext();
-  const f = sessionFixture(ctx, { terminals: [{ address, state: 'finished', name: 'plain' }] });
-  const out = await f.run(['session', 'watch', '--terminal', address, '--once']);
-  assert.deepEqual(out, { status: 0, stdout: `wake finished ${address}\n`, stderr: '' });
+  const f = sessionFixture(ctx, { terminals: [{ address, state: 'finished', name: 'w-task', labels: { orch: terminal } }] });
+  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--once']);
+  assert.deepEqual(out, { status: 0, stdout: `wake finished w-task\n`, stderr: '' });
 });
 
 test('watch --once immediately wakes on a blocked or error terminal and stays quiet on working', async () => {
@@ -266,7 +266,7 @@ test('watch --once immediately wakes on a blocked or error terminal and stays qu
     });
     const out = await f.run(['session', 'watch', '--once']);
     assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, new RegExp(`^wake settled ${address} status=${status} turn=2`));
+    assert.match(out.stdout, new RegExp(`^wake settled w-task status=${status} turn=2`));
   }
   f.save({ ...f.read(),
     terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 2, labels: { orch: terminal }, screen: 'Working' }],
@@ -279,10 +279,10 @@ test.serial('watch --bead also watches the assigned worker terminal and wakes wh
   const ctx = testContext();
   fastClock(ctx, true);
   const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
-  const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: {}, screen: 'boom' };
+  const worker = { address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: { orch: terminal }, screen: 'boom' };
   const f = sessionFixture(ctx, { terminals: [worker], beads: [task], comments: {} });
   const out = await f.run(['session', 'watch', '--bead', 'task', '--timeout', '15s']);
-  assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake settled t-worker status=error/);
+  assert.equal(out.status, 0, out.stderr); assert.match(out.stdout, /^wake settled w-task status=error/);
 });
 
 test('watch session baseline ignores already-settled idle terminals but wakes when a Pi bg task finishes at the same turn', () => {
@@ -297,13 +297,13 @@ test('watch session baseline ignores already-settled idle terminals but wakes wh
   if (typeof wake !== 'number') assert.equal(wake.reason, 'settled');
 });
 
-test.serial('watch with explicit --terminal excludes other --bead assignee terminals while still waking on bead changes', async () => {
+test.serial('watch with explicit --agent excludes other --bead assignee terminals while still waking on bead changes', async () => {
   const ctx = testContext();
   fastClock(ctx);
   const taskA = bead('task-a', { assignee: 'w-a', status: 'in_progress' });
   const taskB = bead('task-b', { assignee: 'w-b', status: 'in_progress' });
-  const termA = { address: 't-a', name: 'w-a', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: {}, screen: 'boom' };
-  const termB = { address: 't-b', name: 'w-b', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: {}, screen: 'working' };
+  const termA = { address: 't-a', name: 'w-a', created_ms: 1, state: 'live', status: { state: 'error' }, turn: 1, labels: { orch: terminal }, screen: 'boom' };
+  const termB = { address: 't-b', name: 'w-b', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 1, labels: { orch: terminal }, screen: 'working' };
   const f = sessionFixture(ctx, {
     terminals: [termA, termB],
     beads: [taskA, taskB],
@@ -311,7 +311,7 @@ test.serial('watch with explicit --terminal excludes other --bead assignee termi
     beadUpdatesOnId: true,
     beadUpdates: [null, { id: taskA.id, updated_at: '2026-01-01T00:01:00Z', comment: report('r', 'w-a', 'kind=pushed') }],
   });
-  const out = await f.run(['session', 'watch', '--terminal', 't-b', '--bead', 'task-a', '--bead', 'task-b', '--timeout', '15s']);
+  const out = await f.run(['session', 'watch', '--agent', 'w-b', '--bead', 'task-a', '--bead', 'task-b', '--timeout', '15s']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task-a comment=r kind=pushed head=${head}\n`, stderr: '' });
 });
 
@@ -347,7 +347,7 @@ test('watch refuses a malformed epic comment count', async () => {
 
 test.serial('watch resubscription backs off exponentially after short failed streams', async () => {
   const ctx = testContext();
-  const f = sessionFixture(ctx, { terminals: [{ address, state: 'live', status: 'working', turn: 1, screen: 'working' }] });
+  const f = sessionFixture(ctx, { terminals: [{ address, name: 'w-task', labels: { orch: terminal }, state: 'live', status: 'working', turn: 1, screen: 'working' }] });
   const times: number[] = [];
   let elapsed = 0;
   let fireTimeout: (() => void) | undefined;
@@ -381,9 +381,9 @@ test.serial('watch resubscription backs off exponentially after short failed str
     if (args[0] === 'events') times.push(elapsed);
     return baseHc(args, call);
   });
-  const out = await f.run(['session', 'watch', '--terminal', address, '--timeout', '4s'], { ORCH_FIXTURE_STREAM: 'fail' });
-  assert.equal(out.status, 3, out.stderr);
-  assert.match(out.stderr, /^error=watch_timeout /);
+  const out = await f.run(['session', 'watch', '--agent', 'w-task', '--timeout', '4s'], { ORCH_FIXTURE_STREAM: 'fail' });
+  assert.equal(out.status, 6, out.stderr);
+  assert.match(out.stderr, /^error=timeout /);
   assert.ok(times.length >= 4, JSON.stringify(times));
   for (const [index, minimum] of [250, 500, 1000].entries()) {
     assert.ok((times[index + 1] ?? 0) - (times[index] ?? 0) >= minimum, JSON.stringify(times));

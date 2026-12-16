@@ -58,9 +58,10 @@ async function liveAgentGuard(bead: Bead): Promise<void> {
 }
 
 /** Claims through the intake helpers: tracker tasks are re-pulled once, before their first dispatch. */
-async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly task: BeadId; readonly name?: string; readonly repo: string; readonly flags: string }): Promise<string> {
+async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly task: BeadId; readonly base: string | undefined; readonly name?: string; readonly repo: string; readonly flags: string }): Promise<string> {
   const { owner, epic, task, name: requested, repo, flags } = input;
   const { bead, batch } = await sessionTask(task, epic);
+  if (!(input.base ?? field(bead.metadata, 'base'))) usage(`--base <ref> is required for ${task}`);
   await liveAgentGuard(bead);
   if (/^w-/.test(bead.assignee)) {
     if (requested && requested !== bead.assignee) refused(`claimed: ${bead.id} is already claimed for ${bead.assignee}`);
@@ -122,14 +123,14 @@ async function start(flags: StartFlags): Promise<void> {
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
-  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`, { error: 'session_not_active', next: 'orch session init --name <slug> --mode <flags>' });
+  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch session init`, { error: 'session_not_active', next: 'orch session init --name <slug>' });
   const epic = await openEpic(mode.epic, owner);
   if (!executable(kind)) refused(`agent program ${kind} not found on PATH`, { error: 'agent_program_missing' });
   const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
   await withLocks({ session: owner, group: { kind: 'epic', id: epic.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     await requireAgyExclusive(kind);
     await slot(owner, undefined, { max: mode.max });
-    const worker = await claimUnlocked({ owner, epic, task, repo, flags: mode.flags, ...(requested ? { name: requested } : {}) });
+    const worker = await claimUnlocked({ owner, epic, task, repo, base: baseOverride, flags: mode.flags, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`, { error: 'claim_lost' });
     await liveAgentGuard(claimed);
@@ -185,9 +186,9 @@ type ReportFlags = {
 
 async function report(v: ReportFlags): Promise<void> {
   const terminal = process.env['HC_TERMINAL_ID'];
-  if (!isTerminalId(terminal) || !executable('hc')) refused('role_denied: only a worker or reviewer terminal reports');
+  if (!isTerminalId(terminal) || !executable('hc')) refused('role_denied: only a worker or reviewer can report');
   const caller = await callerTerminal(terminal);
-  if (!caller.isWorker || caller.labels['orch-consult']) refused('role_denied: only a worker or reviewer terminal reports');
+  if (!caller.isWorker || caller.labels['orch-consult']) refused('role_denied: only a worker or reviewer can report');
   const actor = agentName(process.env['BEADS_ACTOR']);
   if (caller.snapshot['name'] !== actor) refused('not_assigned: caller does not match the assigned agent');
   if (!/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
@@ -224,7 +225,7 @@ export const startWorker = buildCommand({
       harness: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'harness', brief: 'Choose the worker harness.' },
       model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
       resume: stringFlag('Resume the given agent session.', 'session'),
-      base: stringFlag('Base ref for the worktree.', 'ref'),
+      base: stringFlag('Base ref, required unless the task already records one.', 'ref'),
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },

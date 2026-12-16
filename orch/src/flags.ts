@@ -24,6 +24,23 @@ export async function readTextFlag(name: string, value: string | undefined, file
   return undefined;
 }
 
+export type ModeFlags = { readonly watch: boolean; readonly auto: boolean; readonly track: boolean; readonly max?: string };
+export const modeFlags = {
+  watch: { kind: 'boolean', default: false, brief: 'Supervise work until settlement.' },
+  auto: { kind: 'boolean', default: false, brief: 'Supervise and authorize gated merging.' },
+  track: { kind: 'boolean', default: false, brief: 'Track missing tickets.' },
+  max: stringFlag('Maximum working agents with --watch or --auto.', 'n'),
+} as const;
+
+export function modeOf({ watch, auto, track, max }: ModeFlags): string {
+  if (watch && auto) usage('--watch and --auto are mutually exclusive');
+  if (max !== undefined) {
+    if (!watch && !auto) usage('--max requires --watch or --auto');
+    if (!/^[1-9]\d*$/.test(max) || !Number.isSafeInteger(Number(max))) usage('--max requires a positive integer');
+  }
+  return [watch && '--watch', auto && '--auto', max && `--max ${max}`, track && '--track'].filter(Boolean).join(' ');
+}
+
 export const jsonFlag = { kind: 'boolean', default: false, withNegated: false, brief: 'Print one JSON value on stdout instead of text.' } as const;
 
 /** The one `--json` rule: exactly one JSON value on stdout; otherwise the verb's text, if it has any. */

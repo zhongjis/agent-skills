@@ -8,10 +8,11 @@ import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
 import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
-import { encode, effectiveStatus, maybeTerminal } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent } from './events.ts';
+import { encode, effectiveStatus, fleet, uniqueAgent, type Terminal } from './activity.ts';
+import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, unreadReport } from './events.ts';
+import { currentBead } from './launch.ts';
 import { watch } from './watch.ts';
-import { emit, jsonFlag, requiredFlag, readTextFlag, stringFlag, textFlags, usageLine } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, modeFlags, modeOf, type ModeFlags, stringFlag, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -65,7 +66,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 }
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'] as const;
-const initUsage = '--name <slug> (--mode <flags> | --mode-file <path|-> | --scoped) [--from <handoff>] [--json]';
+const initUsage = '--name <slug> [--scoped | --watch | --auto] [--max <n>] [--track] [--from <handoff>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -116,35 +117,15 @@ async function doctor({ json }: JsonFlags): Promise<void> {
   if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
 }
 
-type InitFlags = JsonFlags & {
-  readonly scoped: boolean;
-  readonly mode?: string;
-  readonly modeFile?: string;
-  readonly from?: string;
-};
+type InitFlags = JsonFlags & ModeFlags & { readonly scoped: boolean; readonly from?: string };
 
-async function initOptions(flags: InitFlags, slug: string) {
-  const { scoped, mode: rawMode, modeFile, from } = flags;
-  if (rawMode !== undefined && modeFile !== undefined) usage('give --mode or --mode-file, not both');
-  if (modeFile === '') usage('--mode-file requires a path');
-  if (!scoped && rawMode === undefined && modeFile === undefined) usage('orch session init --name <slug> (--mode <flags> | --scoped)');
-  if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from)) || (scoped && (rawMode !== undefined || modeFile !== undefined))) {
+function initOptions(flags: InitFlags, slug: string) {
+  const { scoped, from } = flags;
+  const mode = modeOf(flags);
+  if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from)) || (scoped && mode)) {
     usage(`usage: orch session init ${initUsage}`);
   }
-  const mode = (await readTextFlag('mode', rawMode, modeFile))?.trim() || 'none';
-  const words = mode.split(/\s+/);
-  if (words.includes('--off')) throw new CommandError('Use orch session off to end orchestration', 1, '', { error: 'mode_requires_session_off', next: 'orch session off' });
-  let max = 'none';
-  for (const [i, word] of words.entries()) {
-    if (word !== '--max') continue;
-    const value = words[i + 1] ?? '';
-    if (!/^[1-9][0-9]*$/.test(value)) throw new CommandError(`--max needs a positive integer, got ${value || 'nothing'}`, 1, '', { error: 'invalid_session_max' });
-    if (!words.includes('--watch') && !words.includes('--auto')) {
-      throw new CommandError('--max needs --watch or --auto: without supervision nothing frees a slot', 1, '', { error: 'max_requires_supervision' });
-    }
-    max = value;
-  }
-  return { slug, mode, scoped, max, from };
+  return { slug, mode: mode || 'none', scoped, max: flags.max ?? 'none', from };
 }
 
 async function pingBeads(): Promise<void> {
@@ -234,8 +215,8 @@ function handoffActor(bead: Bead): string | undefined {
 }
 
 async function init(flags: InitFlags, slug: string): Promise<void> {
+  const options = initOptions(flags, slug);
   const terminal = await requireOrchestrator();
-  const options = await initOptions(flags, slug);
   const actor = `o-${terminal}`;
   await pingBeads();
   const [pinned] = await activeEpics(terminal);
@@ -253,9 +234,8 @@ async function init(flags: InitFlags, slug: string): Promise<void> {
         `epic=${shellWord(existing.id)}\nexport ORCH_EPIC=${shellWord(existing.id)}`);
       return;
     }
-    const modeFlags = options.mode.split(/\s+/);
     const repo = await repoRoot();
-    if (modeFlags.includes('--watch') || modeFlags.includes('--auto')) {
+    if (flags.watch || flags.auto) {
       const source = (existing && field(existing.metadata, 'repo')) || repo;
       const origins = await sourceOrigins(source);
       if (!githubRepoOf(origins)) {
@@ -387,11 +367,11 @@ async function sessionEpic(explicit?: BeadId): Promise<BeadId | undefined> {
   if (isTerminalId(terminal)) return (await activeEpics(terminal))[0]?.id;
 }
 
-async function terminalState(address: TerminalId): Promise<string> {
-  const term = await maybeTerminal(address);
+async function terminalState(term: Terminal | undefined): Promise<string> {
   if (!term) return 'gone';
+  if (term.state === 'finished') return 'finished';
   const { status, bg } = await effectiveStatus(term);
-  return bg > 0 ? `working (bg=${bg})` : status || term.state;
+  return bg > 0 ? `working (bg=${bg})` : status || 'unknown';
 }
 
 const attentionText = {
@@ -407,6 +387,8 @@ const attentionText = {
 type Attention = { readonly task: BeadId; readonly reason: keyof typeof attentionText; readonly comment: string | null };
 
 async function statusView(epic: BeadId, live: boolean, options: { readonly history?: readonly BeadComment[]; readonly attention?: boolean }) {
+  const owner = (await show(epic)).session;
+  const agents = live && owner ? await fleet(`orch=${owner}`) : [];
   const tasks = (await children(epic)).toSorted(byCreation);
   const notes = (options.history ?? await comments(epic)).filter(({ text }) => /^event=note( |$)/.test(text)).length;
   const attention: Attention[] = [];
@@ -429,11 +411,13 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       if (isTerminalId(address)) terminal = address;
       break;
     }
+    const term = live && worker ? uniqueAgent(agents, worker, owner) : undefined;
+    if (live) terminal = term?.address;
     const line = firstLine(latest?.text ?? '');
     const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,
       terminal: terminal ?? null, pr: field(task.metadata, 'pr_url') || null,
       latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
-    const activity = live && terminal ? await terminalState(terminal) : '';
+    const activity = live && worker ? await terminalState(term) : '';
     if (options.attention && task.status !== 'closed') {
       const parsed = events.flatMap((comment) => {
         const event = parseEvent(comment);
@@ -447,7 +431,8 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
         if (activity === 'gone') flag('agent_gone_no_report');
       }
       if (parsed.findLastIndex(({ name }) => name === 'merged') > parsed.findLastIndex(({ name }) => name === 'settled')) flag('merged_unsettled');
-      if (last?.name === 'report') flag('report_waiting', last.comment);
+      const report = unreadReport(events, task.assignee, owner);
+      if (report) flag('report_waiting', report.id);
       if (task.blockedReason === 'needs-user') flag('open_question');
       else if (task.status === 'blocked' || task.blockedReason) flag('blocked');
       if (last?.fields.get('result') === 'uncertain' || dispatch && dispatch.fields.get('result') !== 'working') flag('uncertain_effect');
@@ -463,8 +448,8 @@ function renderStatus({ rows, notes, attention, live }: StatusView): string {
   let text = `| Task | Worker | Event | Result | Evidence | Since |${live ? ' Live |' : ''}\n`
     + `| --- | --- | --- | --- | --- | --- |${live ? ' --- |' : ''}\n`;
   for (const { task, evidence } of rows) {
-    const latest = task.latest ?? '';
-    const cells = [task.key ?? task.id, (task.agent ?? '') + (task.terminal ? ` (${task.terminal})` : ''),
+    const latest = (task.latest ?? '').replace(/ terminal=\S+/, '');
+    const cells = [task.key ?? task.id, task.agent ?? '',
       latest.split(' ', 1)[0] ?? '', task.status, [latest.replace(/^[^ ]+ ?/, ''), ...evidence].filter(Boolean).join(' '), task.since];
     if (task.live !== undefined) cells.push(task.live);
     text += `| ${cells.map((cell) => cell.replace(/[\r\n\t]/g, ' ').replaceAll('|', '&#124;')).join(' | ')} |\n`;
@@ -672,9 +657,10 @@ async function workerContext(): Promise<string> {
   let assigned: BeadId | undefined;
   if (actor) {
     try {
-      assigned = (await beads(['list', '--assignee', actor, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '1', '--json']))[0]?.id;
+      assigned = await currentBead(actor);
     } catch (error) {
       if (!(error instanceof CommandError || error instanceof SyntaxError)) throw error;
+      if (error instanceof CommandError && error.info.error === 'ambiguous_assignment') throw error;
       throw new CommandError(`worker assignment unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
     }
   }
@@ -730,8 +716,6 @@ async function context({ json }: JsonFlags, role: string): Promise<void> {
   }
 }
 
-const modeText = textFlags('mode', 'Orchestration mode flags.');
-
 export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration sessions.' },
   routes: {
@@ -741,8 +725,7 @@ export const routes = buildRouteMap({
         flags: {
           name: requiredFlag('Name for the session epic.', 'slug'),
           scoped: { kind: 'boolean', default: false, brief: 'Start a temporary scoped session instead of setting a mode.' },
-          mode: { ...modeText.inline, placeholder: 'flags' },
-          modeFile: modeText.file,
+          ...modeFlags,
           from: stringFlag('Link an active handoff task.', 'handoff'),
           json: jsonFlag,
         },
@@ -763,7 +746,7 @@ export const routes = buildRouteMap({
       parameters: {
         positional: { kind: 'tuple', parameters: [{ placeholder: 'epic', brief: 'Epic to inspect instead of the active one.', parse: String, optional: true }] },
         flags: {
-          live: { kind: 'boolean', default: false, brief: 'Include live terminal state.' },
+          live: { kind: 'boolean', default: false, brief: 'Include live agent state.' },
           summary: { kind: 'boolean', default: false, brief: 'Summarize progress and outcomes.' },
           json: jsonFlag,
           allSessions: { kind: 'boolean', default: false, brief: 'Show all active sessions; do not specify an epic.' },
@@ -776,15 +759,14 @@ export const routes = buildRouteMap({
       parameters: {
         flags: {
           agent: { kind: 'parsed', variadic: true, default: [], placeholder: 'name', parse: String, brief: 'Watch this agent.' },
-          terminal: { kind: 'parsed', variadic: true, default: [], placeholder: 'name', parse: String, brief: 'Watch this terminal.' },
-          bead: { kind: 'parsed', variadic: true, default: [], placeholder: 'id', parse: String, brief: 'Watch this bead and its assigned terminal.' },
+          bead: { kind: 'parsed', variadic: true, default: [], placeholder: 'id', parse: String, brief: 'Watch this bead and its assigned agent.' },
           timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'dur'),
           after: { kind: 'parsed', variadic: true, default: [], placeholder: 'comment-id', parse: String, brief: 'Defer this report comment for this invocation.' },
           once: { kind: 'boolean', default: false, brief: 'Check once without waiting.' },
           json: jsonFlag,
         },
       },
-      docs: { brief: 'Wait for session, terminal or bead activity.', ...usageLine('[--agent <name>]… [--terminal <name>]… [--bead <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
+      docs: { brief: 'Wait for session, agent or bead activity.', ...usageLine('[--agent <name>]… [--bead <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
     }),
     context: buildCommand({
       func: context,

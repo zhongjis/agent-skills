@@ -14,8 +14,8 @@ import { eventField, byCommentCreation, parseEvent } from './events.ts';
 import { requireAgyExclusive } from './launch.ts';
 import { settle, reapCommand } from './settle.ts';
 import { encode } from './activity.ts';
-import { ack, answer, ask, followUp, note } from './records.ts';
-import { emit, jsonFlag, readTextFlag, requiredFlag, stringFlag, textFlags, usageLine } from './flags.ts';
+import { ack, answer, ask, followUp, log } from './records.ts';
+import { emit, jsonFlag, modeFlags, modeOf, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
@@ -410,23 +410,6 @@ function kindOf(value: string): Kind {
   throw new CommandError(`unsupported handoff agent kind: ${value || 'unknown'}`, 1, '', { error: 'unsupported_handoff_agent' });
 }
 
-function peerFlags(value: string): string {
-  const flags = value.trim().split(/\s+/).filter(Boolean);
-  const seen = new Set<string>();
-  for (let i = 0; i < flags.length; i++) {
-    const flag = flags[i];
-    if (flag !== '--watch' && flag !== '--auto' && flag !== '--track' && flag !== '--max') {
-      throw new CommandError(`unsupported peer flag: ${flag}`, 1, '', { error: 'unsupported_peer_flag' });
-    }
-    if (seen.has(flag)) throw new CommandError(`duplicate peer flag: ${flag}`, 1, '', { error: 'duplicate_peer_flag' });
-    seen.add(flag);
-    if (flag === '--max' && !/^[1-9]\d*$/.test(flags[++i] ?? '')) throw new CommandError('--max requires a positive integer', 1, '', { error: 'invalid_peer_max' });
-  }
-  if (seen.has('--watch') && seen.has('--auto')) throw new CommandError('--watch and --auto are mutually exclusive', 1, '', { error: 'conflicting_peer_modes' });
-  if (seen.has('--max') && !seen.has('--watch') && !seen.has('--auto')) throw new CommandError('--max requires --watch or --auto', 1, '', { error: 'missing_peer_mode' });
-  return flags.join(' ');
-}
-
 function prompt(bead: BeadId, claimant: string, options: { readonly kind: Kind; readonly flags: string }): string {
   const { kind, flags } = options;
   const pointer = `Run bd prime, then bd show ${bead}.`;
@@ -535,7 +518,7 @@ async function handoff(input: JsonObject): Promise<void> {
   const description = textField(input, 'description');
   const request = textField(input, 'request', name);
   if (!intakeImportSlug(name) || !intakeImportSlug(request) || !title.trim() || !description.trim()) throw new CommandError('handoff needs a valid slug, request, title and description', 1, '', { error: 'invalid_handoff_definition' });
-  const flags = peerFlags(textField(input, 'flags', ''));
+  const flags = textField(input, 'flags', '');
   const tasks = idList(input['tasks'] ?? [], 'tasks');
   if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: unsupported host', 1, '', { error: 'unsupported_host' });
   const { terminal, actor, snapshot } = await caller();
@@ -603,13 +586,11 @@ function slug(text: string): string {
   return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
-type HandoffFlags = {
+type HandoffFlags = ModeFlags & {
   readonly json: boolean;
   readonly file: string;
   readonly task?: readonly string[];
   readonly harness?: string;
-  readonly flags?: string;
-  readonly flagsFile?: string;
 };
 
 const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections';
@@ -642,15 +623,15 @@ async function followUpFromFile(values: { readonly file: string; readonly json: 
 }
 
 async function handoffFromFile(values: HandoffFlags): Promise<void> {
+  const flags = modeOf(values);
   await requireOrchestrator();
   const body = await readInput(values.file);
   const { title } = sections(body);
   const key = slug(title);
   if (!key) taskUsage(taskTitleUsage);
-  const flags = await readTextFlag('flags', values.flags, values.flagsFile);
   const kind = values.harness;
   try {
-    await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags: flags ?? '' });
+    await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags });
   } catch (error) {
     if (error instanceof CommandError && /unknown-state|peer.*(verified|top-level|start)|ambiguous handoff|launch connection lost|cannot open tab/.test(error.message)) uncertain(error.message, carriedInfo(error, 'uncertain'));
     throw error;
@@ -658,7 +639,6 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
 }
 
 const documentFile = requiredFlag('Read the task document from a file or stdin (-).', 'path|-');
-const flagText = textFlags('flags', 'Short orchestration flags for the peer.');
 
 const importCommand = buildCommand({
   func: importTicket,
@@ -715,7 +695,7 @@ const readyCommand = buildCommand({
 const followUpCommand = buildCommand({
   func: followUpFromFile,
   parameters: { flags: { file: documentFile, json: jsonFlag } },
-  docs: { brief: 'File a deferred follow-up from a worker terminal.', ...usageLine('--file <path|-> [--json]') },
+  docs: { brief: 'File a deferred follow-up from a dispatched agent.', ...usageLine('--file <path|-> [--json]') },
 });
 
 const handoffCommand = buildCommand({
@@ -724,16 +704,15 @@ const handoffCommand = buildCommand({
     file: documentFile,
     task: { ...stringFlag('Source task bead ID; repeat for each task.', 'task'), variadic: true },
     json: jsonFlag, harness: stringFlag('Agent harness for the handoff peer.', 'harness'),
-    flags: flagText.inline,
-    flagsFile: flagText.file,
+    ...modeFlags,
   } },
-  docs: { brief: 'Hand work off to a verified peer terminal.', ...usageLine('--file <path|-> [--task <task>]… [--harness <harness>] [--flags <flags> | --flags-file <path|->] [--json]') },
+  docs: { brief: 'Hand work off to a verified peer agent.', ...usageLine('--file <path|-> [--task <task>]… [--harness <harness>] [--watch | --auto] [--max <n>] [--track] [--json]') },
 });
 
 export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
     import: importCommand, add: addCommand, show: showCommand, ready: readyCommand,
-    note, ack, ask, answer, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
+    log, ack, ask, answer, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

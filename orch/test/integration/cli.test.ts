@@ -5,9 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import type { Command, CommandContext } from '@stricli/core';
 import { runOrch } from '../../src/app.ts';
-import { normalizeArgv } from '../../src/cli.ts';
 import { CommandError } from '../../src/exec.ts';
-import { readTextFlag, stringFlag, textFlags } from '../../src/flags.ts';
+import { readTextFlag, textFlags } from '../../src/flags.ts';
 import { runInProcess } from '../fixtures/orch-driver.ts';
 import { commandTimeout } from '../fixtures/timeout.ts';
 
@@ -52,7 +51,7 @@ test('CLI root help lists agent and agent help lists its lifecycle verbs', async
   assert.match((await run(['--help'])).stdout, /\bagent\b/);
   const out = await run(['agent', '--help']);
   assert.equal(out.status, 0);
-  for (const verb of ['start', 'wait', 'send', 'list', 'close']) assert.match(out.stdout, new RegExp(`\\b${verb}\\b`));
+  for (const verb of ['start', 'watch', 'send', 'list', 'close']) assert.match(out.stdout, new RegExp(`\\b${verb}\\b`));
 });
 
 test('CLI unknown noun points to the root help', async () => {
@@ -68,21 +67,21 @@ test('CLI unknown gh verb points to the gh route help', async () => {
 });
 
 test('CLI rejects unregistered PR wait flags and points to the command help', async () => {
-  const out = await run(['gh', 'wait', '--pr', '17', '--bogus']);
+  const out = await run(['gh', 'watch', '--pr', '17', '--bogus']);
   assert.equal(out.status, 2);
-  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch gh wait --help\n');
+  assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch gh watch --help\n');
 });
 
-test('CLI gh wait requires one target', async () => {
-  const out = await run(['gh', 'wait']);
+test('CLI gh watch requires one target', async () => {
+  const out = await run(['gh', 'watch']);
   assert.equal(out.status, 2);
   assert.equal(out.stderr, 'specify exactly one of --pr, --task or --commit\n');
 });
 
 test('CLI PR wait help includes a generated usage line and flag briefs', async () => {
-  const out = await run(['gh', 'wait', '--help']);
+  const out = await run(['gh', 'watch', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch gh wait \(--pr <pr> [^\n]*\n/);
+  assert.match(out.stdout, /^USAGE\n  orch gh watch \(--pr <pr> [^\n]*\n/);
   assert.match(out.stdout, /\nFLAGS\n[\s\S]*--repo\]\s+\S[^\n]*\n/);
 });
 
@@ -90,12 +89,6 @@ test('CLI agent stop help keeps the public verb-first syntax', async () => {
   const out = await run(['agent', 'stop', 'w-x', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^USAGE\n  orch agent stop <name> \[--json\]\n/);
-});
-
-test('CLI agent routing preserves verb-first arguments', () => {
-  assert.deepEqual(normalizeArgv(['agent', 'stop', 'w-x', '--help']), ['agent', 'stop', 'w-x', '--help']);
-  assert.deepEqual(normalizeArgv(['agent', 'models', '--harness', 'pi']), ['agent', 'models', '--harness', 'pi']);
-  assert.deepEqual(normalizeArgv(['agent', 'w-x', '--help']), ['agent', 'w-x', '--help']);
 });
 
 test('CLI --skill prints the embedded guide', () => {
@@ -119,12 +112,12 @@ test('CLI error envelope names a stable code, message, next command and retry sa
     [new CommandError('2 of max 2 working: w-a r-b', 4, '', { error: 'no_slot', next: 'orch session watch' }), 4,
       'error=no_slot message="2 of max 2 working: w-a r-b" next="orch session watch"\n',
       { code: 'no_slot', exit: 4, message: '2 of max 2 working: w-a r-b', next: 'orch session watch', retry: true }],
-    [new CommandError('uncertain: stop_unknown: w-a is still live', 3, '', { error: 'uncertain', next: 'orch agent info w-a' }), 3,
-      'error=uncertain message="stop_unknown: w-a is still live" next="orch agent info w-a" retry=false\n',
-      { code: 'uncertain', exit: 3, message: 'stop_unknown: w-a is still live', next: 'orch agent info w-a', retry: false }],
-    [new CommandError('role_denied: a worker or reviewer terminal cannot run this command'), 1,
-      'error=role_denied message="a worker or reviewer terminal cannot run this command"\n',
-      { code: 'role_denied', exit: 1, message: 'a worker or reviewer terminal cannot run this command', next: null, retry: false }],
+    [new CommandError('uncertain: stop_unknown: w-a is still live', 3, '', { error: 'uncertain', next: 'orch agent status w-a' }), 3,
+      'error=uncertain message="stop_unknown: w-a is still live" next="orch agent status w-a" retry=false\n',
+      { code: 'uncertain', exit: 3, message: 'stop_unknown: w-a is still live', next: 'orch agent status w-a', retry: false }],
+    [new CommandError('role_denied: a worker or reviewer cannot run this command'), 1,
+      'error=role_denied message="a worker or reviewer cannot run this command"\n',
+      { code: 'role_denied', exit: 1, message: 'a worker or reviewer cannot run this command', next: null, retry: false }],
     [new CommandError('bad "value"', 2), 2,
       'error=usage message="bad \\"value\\"" next="orch claim check --help"\n',
       { code: 'usage', exit: 2, message: 'bad "value"', next: 'orch claim check --help', retry: false }],
@@ -144,26 +137,6 @@ test('CLI error envelope names a stable code, message, next command and retry sa
   }
 });
 
-for (const [noun, verb, flag] of [['session', 'init', 'mode'], ['task', 'handoff', 'flags']] as const) {
-  test(`CLI passes dash-prefixed --${flag} values through the Stricli scanner intact`, async () => {
-    const value = '--max 3 --watch';
-    const io = streams();
-    const command = buildCommand<{ readonly mode?: string; readonly flags?: string }, readonly [string]>({
-      parameters: {
-        positional: { kind: 'tuple', parameters: [{ placeholder: 'slug', brief: 'Subject.', parse: String }] },
-        flags: { mode: stringFlag('Session mode.'), flags: stringFlag('Handoff flags.') },
-      },
-      docs: { brief: 'Echo a mode value.' },
-      func(flags, slug) {
-        this.process.stdout.write(JSON.stringify([slug, flags[flag]]));
-      },
-    });
-    const argv = normalizeArgv([noun, verb, 'example', `--${flag}`, value]);
-    assert.equal(await runOrch(argv, io, withRoute(noun, verb, command)), 0);
-    assert.equal(io.read().stdout, JSON.stringify(['example', value]));
-  });
-}
-
 test('Stricli accepts kebab-case and repeated flags in one command', async () => {
   const io = streams();
   const command = buildCommand({
@@ -182,9 +155,9 @@ test('Stricli accepts kebab-case and repeated flags in one command', async () =>
 });
 
 test('CLI short help still works after an otherwise invalid command flag', async () => {
-  const out = await run(['gh', 'wait', '--bogus', '-h']);
+  const out = await run(['gh', 'watch', '--bogus', '-h']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch gh wait /);
+  assert.match(out.stdout, /^USAGE\n  orch gh watch /);
 });
 
 test('Stricli inline and file flag twins are mutually exclusive', async () => {
@@ -236,7 +209,7 @@ test('CLI task help lists every verb with a brief', async () => {
   const out = await run(['task', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['import', 'add', 'show', 'ready', 'note', 'ack', 'ask', 'answer', 'settle', 'follow-up', 'handoff']) {
+  for (const verb of ['import', 'add', 'show', 'ready', 'log', 'ack', 'ask', 'answer', 'settle', 'follow-up', 'handoff']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });
@@ -305,7 +278,7 @@ test('CLI agent help lists each verb with a brief', async () => {
   const out = await run(['agent', '--help']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /\nCOMMANDS\n/);
-  for (const verb of ['info', 'read', 'send', 'compact', 'new', 'interrupt', 'stop', 'revive', 'models']) {
+  for (const verb of ['status', 'read', 'send', 'compact', 'watch', 'interrupt', 'stop', 'revive', 'models']) {
     assert.match(out.stdout, new RegExp(`^  ${verb}\\s+\\S[^\\n]*$`, 'm'));
   }
 });

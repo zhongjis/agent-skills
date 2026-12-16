@@ -1,7 +1,7 @@
 import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { buildCommand } from '@stricli/core';
-import { effectiveStatus, encode, fleet, maybeTerminal, screenActivity, snapshot } from './activity.ts';
+import { effectiveStatus, encode, fleet, maybeTerminal, namedAgent, screenActivity, snapshot } from './activity.ts';
 import type { Terminal } from './activity.ts';
 import { object } from './bd.ts';
 import { CommandError, exit, hostTerminal, requireOrchestrator, sha256, stateDir, uncertain, usage, withLocks } from './exec.ts';
@@ -66,7 +66,7 @@ async function removeCheckout(dir: string, record: Consult): Promise<void> {
 }
 
 async function councilTerminal(name: string, owner: TerminalId, signal?: AbortSignal): Promise<Terminal | undefined> {
-  const term = await maybeTerminal(name, { signal });
+  const term = await namedAgent(name, owner, { signal });
   if (term && (term.labels['orch'] !== owner || !term.labels['orch-consult'])) refused(`council ${name} does not belong to ${owner}`, { error: 'consult_owner_mismatch' });
   return term;
 }
@@ -168,54 +168,49 @@ function stateRefusal(name: string, status: string): never {
   return refused(`${name}: ${status}; inspect with ${next}`, { error, next });
 }
 
-export async function wait({ timeout, json }: { readonly timeout?: string; readonly json: boolean }, name: string): Promise<void> {
+export async function watch({ timeout, json }: { readonly timeout?: string; readonly json: boolean }, name: string): Promise<void> {
   const owner = hostTerminal();
   const dir = dirOf(owner, checkedName(name));
   const ms = timeout === undefined ? undefined : duration(timeout);
-  const question = (await readConsult(dir))?.question;
+  const question = (await readConsult(dir))?.question ?? stateRefusal(name, 'gone');
   const observe = async (signal?: AbortSignal) => {
     const term = await councilTerminal(name, owner, signal);
     const status = await statusOf(term, signal);
     if (status === 'working') return;
-    if (status !== 'idle') stateRefusal(name, status);
     const record = await readConsult(dir) ?? stateRefusal(name, 'gone');
     if (record.question !== question) refused('question changed while waiting', { error: 'stale_question' });
     const answer = answerPath(dir, record.question);
-    if (!await answerExists(answer)) stateRefusal(name, 'idle without an answer');
+    if (!await answerExists(answer)) {
+      if (status === 'unknown') return;
+      stateRefusal(name, status === 'idle' ? 'idle without an answer' : status);
+    }
     return answer;
   };
   const print = (answer: string) => emit(json, { name, status: 'answered', question, answer }, answer);
-  const initial = await observe();
-  if (initial !== undefined) { print(initial); return; }
   const pending = new CommandError(`${name}: answer pending after ${timeout}`, exit.pending, '',
-    { error: 'pending', next: `orch agent wait ${name}` });
-  try {
-    const answer = await bounded(ms, pending, async deadline => {
-      const controller = new AbortController();
-      const signal = AbortSignal.any([deadline, controller.signal]);
-      let event = Promise.withResolvers<void>();
-      const notify = () => event.resolve();
-      const stream = follow(['--label', `orch=${owner}`], notify, signal).finally(notify);
-      const read = async () => {
-        for (;;) {
-          signal.throwIfAborted();
-          const answer = await observe(signal);
-          if (answer !== undefined) return answer;
-          await event.promise;
-          event = Promise.withResolvers<void>();
-        }
-      };
-      const reading = read();
-      try { return await Promise.race([stream, reading]); }
-      finally { controller.abort(); await Promise.allSettled([stream, reading]); }
-    });
-    print(answer);
-  } catch (error) {
-    if (error !== pending) throw error;
-    const answer = await observe();
-    if (answer === undefined) throw error;
-    print(answer);
-  }
+    { error: 'timeout', next: `orch agent watch ${name}` });
+  const answer = await bounded(ms, pending, async deadline => {
+    const initial = await observe(deadline);
+    if (initial !== undefined) return initial;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([deadline, controller.signal]);
+    let event = Promise.withResolvers<void>();
+    const notify = () => event.resolve();
+    const stream = follow(['--label', `orch=${owner}`], notify, signal).finally(notify);
+    const read = async () => {
+      for (;;) {
+        signal.throwIfAborted();
+        const answer = await observe(signal);
+        if (answer !== undefined) return answer;
+        await event.promise;
+        event = Promise.withResolvers<void>();
+      }
+    };
+    const reading = read();
+    try { return await Promise.race([stream, reading]); }
+    finally { controller.abort(); await Promise.allSettled([stream, reading]); }
+  });
+  print(answer);
 }
 
 function checkedName(name: string): string {
@@ -265,9 +260,15 @@ export async function councilList(owner: TerminalId, terminals: readonly Termina
   return rows;
 }
 
-export async function identity(name: string) {
+export async function identity(name: string, term?: Terminal) {
   const record = await readConsult(dirOf(hostTerminal(), checkedName(name)));
-  return record ? { head: record.head, question: record.question } : {};
+  if (!record) {
+    if (!term) refused(`agent ${name} not found`, { error: 'agent_not_found' });
+    return { result: 'pending' };
+  }
+  const answer = answerPath(dirOf(hostTerminal(), name), record.question);
+  const available = await statusOf(term) !== 'working' && await answerExists(answer);
+  return { head: record.head, question: record.question, result: available ? 'available' : 'pending' };
 }
 
 export async function councilResult(name: string, json: boolean) {

@@ -3,7 +3,7 @@ import type { CommandContext, RouteMap, StricliProcess } from '@stricli/core';
 import { routes as agentRoutes } from './agent.ts';
 import { CommandError, envelope, formatEnvelope } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
-import { wait } from './gh-wait.ts';
+import { status, watch } from './gh-wait.ts';
 import { routes as sessionRoutes } from './session.ts';
 
 const documentation = {
@@ -16,7 +16,7 @@ const root = buildRouteMap({
     session: sessionRoutes,
     task: taskRoutes,
     agent: agentRoutes,
-    gh: buildRouteMap({ docs: { brief: 'Observe pull requests and Actions runs.' }, routes: { wait } }),
+    gh: buildRouteMap({ docs: { brief: 'Observe pull requests and Actions runs.' }, routes: { status, watch } }),
   },
 });
 
@@ -37,8 +37,8 @@ function helpHint(root: RouteMap<CommandContext>, args: readonly string[]): stri
 
 export async function runOrch(args: readonly string[], streams: CommandContext['process'], routes = root): Promise<number> {
   const hint = helpHint(routes, args);
-  // `gh wait` keeps the Python pr-wait error output; every other verb reports the error envelope.
-  const plain = args[0] === 'gh' && args[1] === 'wait';
+  // `gh status` and `gh watch` keep the Python pr-wait error output; every other verb reports the error envelope.
+  const plain = args[0] === 'gh' && (args[1] === 'status' || args[1] === 'watch');
   const json = args.some((arg) => arg === '--json' || /^--json=(?:true|t|yes|y|on|1)$/i.test(arg));
   const parseFailure = (message: string) => json
     ? formatEnvelope(envelope(new CommandError(message, 2), hint.slice(5)), true)
@@ -56,7 +56,7 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
         return parseFailure(text_en.exceptionWhileParsingArguments(error, ansiColor));
       },
       exceptionWhileRunningCommand(error) {
-        if (plain && !json) return error instanceof Error ? error.message : String(error);
+        if (plain && !json && !(error instanceof CommandError && error.code === 6)) return error instanceof Error ? error.message : String(error);
         return formatEnvelope(envelope(error, hint.replace(/^run: /, '')), json);
       },
     } },

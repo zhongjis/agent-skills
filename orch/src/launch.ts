@@ -8,7 +8,7 @@ import { CommandError, executable, home, run, exit, uncertain, usage } from './e
 import type { ErrorInfo } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, snapshot, str } from './activity.ts';
+import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
 import type { Terminal } from './activity.ts';
 import { eventField } from './events.ts';
 import { familyOfModel, isFamily, isKind, modelFlag } from './models.ts';
@@ -36,10 +36,16 @@ export function beadId(value: unknown): BeadId { return isBeadId(value) ? value 
 export const envOf = (term: Terminal, key: string) => argvParts(term.argv).env.find((entry) => entry.startsWith(`${key}=`))?.slice(key.length + 1);
 
 /** The agent's current bead: its unique in-progress assignment, else the bead it was launched for. */
-export async function currentBead(name: string, launchedFor?: string): Promise<BeadId | undefined> {
-  const [latest, other] = await beads(['list', '--assignee', name, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '2', '--json']);
+export async function currentBead(name: string, launchedFor?: string, signal?: AbortSignal): Promise<BeadId | undefined> {
+  const [latest, other] = await beads(['list', '--assignee', name, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '2', '--json'], { signal });
   if (other) refused(`multiple assignments for ${name}`, { error: 'ambiguous_assignment' });
   return latest?.id ?? (isBeadId(launchedFor) ? launchedFor : undefined);
+}
+
+export function publicName(value: string): string {
+  if (value === 'self') refused('self is only accepted by agent status', { error: 'self_requires_status' });
+  if (!/^[wrc]-[a-z0-9][a-z0-9_-]{0,29}$/.test(value)) usage('expected an agent name (w-, r- or c-)');
+  return value;
 }
 
 export type Role = 'worker' | 'reviewer' | 'council';
@@ -52,11 +58,9 @@ export function roleOf(term: Terminal): Role {
   return term.name.startsWith('r-') ? 'reviewer' : 'worker';
 }
 
-/** A terminal of the allowed prefixes launched by `owner` (by name or address). */
-export async function owned(target: string, owner: TerminalId, prefixes: RegExp): Promise<Terminal> {
-  if (target === 'self') refused('self is only accepted by agent info', { error: 'self_requires_info' });
-  const term = await maybeTerminal(target) ?? refused(`agent ${target}: no such terminal`, { error: 'agent_not_found' });
-  if (term.labels['orch'] !== owner) refused(`agent ${target} is not an orchestrated agent of ${owner}`, { error: 'agent_not_owned' });
+/** Resolve an agent of the allowed roles within its owner's fleet. */
+export async function owned(target: string, owner: TerminalId, prefixes: RegExp, signal?: AbortSignal): Promise<Terminal> {
+  const term = await namedAgent(publicName(target), owner, { signal }) ?? refused(`agent ${target} not found`, { error: 'agent_not_found' });
   const role = roleOf(term);
   const prefix = { worker: 'w-', reviewer: 'r-', council: 'c-' }[role];
   if (!term.name.startsWith(prefix) || !prefixes.test(term.name)) {
@@ -381,10 +385,10 @@ export async function confirm(address: TerminalId, l: Launch, previous?: Pick<Te
     return hc(['keys', address, '1']).then(() => 'poll' as const, (error: unknown) => failed('sending the trust key to', error));
   };
   for (let n = 0; n < 30; n++) {
-    const t = await maybeTerminal(address) ?? uncertain(`agent ${l.name}: terminal ${address} vanished`);
+    const t = await maybeTerminal(address) ?? uncertain(`agent ${l.name}: process ${address} vanished`);
     if (t.state !== 'live') {
       if (previous === undefined) await refuseMissingProgram(t, l.kind);
-      uncertain(`agent ${l.name}: terminal ${t.state}${t.exitCode === undefined ? '' : ` with exit code ${t.exitCode}`}`,
+      uncertain(`agent ${l.name}: process ${t.state}${t.exitCode === undefined ? '' : ` with exit code ${t.exitCode}`}`,
         { error: 'uncertain', next: `orch agent read ${l.name}` });
     }
     if (copilot && !answered && trustable(t)) {

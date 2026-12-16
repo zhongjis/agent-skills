@@ -71,7 +71,7 @@ test('task ready emits dispatchable task data in creation order', async () => {
 test('orchestrator context restores persisted mode and skill paths when bd is down', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--mode', '--auto --max 7']);
+  const init = await f.run(['session', 'init', '--name', 'resume', '--auto', '--max', '7']);
   assert.equal(init.status, 0, init.stderr);
   f.save({ ...f.read(), outage: true });
   const out = await f.run(['session', 'context', 'orchestrator']);
@@ -87,7 +87,7 @@ test('orchestrator context restores persisted mode and skill paths when bd is do
 test('orchestrator context refuses an off record as active outage recovery', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--mode', '--watch']);
+  const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
   assert.equal(init.status, 0, init.stderr);
   const dir = join(f.dir, 'state', 'sessions');
   const [file] = readdirSync(dir);
@@ -101,7 +101,7 @@ for (const status of ['open', 'closed']) {
   test(`orchestrator context never restores cached mode after legacy off leaves its epic ${status}`, async () => {
     const ctx = testContext();
     const f = sessionFixture(ctx, { beads: [epic] });
-    const init = await f.run(['session', 'init', '--name', 'resume', '--mode', '--watch']);
+    const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
     assert.equal(init.status, 0, init.stderr);
     const state = f.read();
     const history = state.comments[epic.id] ?? [];
@@ -115,7 +115,7 @@ for (const status of ['open', 'closed']) {
 test('orchestrator context preserves a restart that commits after its initial off read', async () => {
   const ctx = testContext();
   const f = fixture(ctx, { beads: [epic] });
-  assert.equal(f.run(['session', 'init', '--name', 'start', '--mode', '--watch']).status, 0);
+  assert.equal(f.run(['session', 'init', '--name', 'start', '--watch']).status, 0);
   const state = f.read();
   const history = state.comments[epic.id] ?? [];
   f.save({ ...state, comments: { [epic.id]: [...history, comment('1', off, '2026-01-01T00:04:00Z')] } });
@@ -131,7 +131,7 @@ test('orchestrator context preserves a restart that commits after its initial of
     if (observer.exitCode === null && observer.signalCode === null && observer.pid) process.kill(-observer.pid, 'SIGKILL');
   });
   await ctx.waitFor(() => assert.ok(existsSync(`${pause}.read`)), { timeout: 5_000 });
-  const restart = f.run(['session', 'init', '--name', 'restart', '--mode', '--auto']);
+  const restart = f.run(['session', 'init', '--name', 'restart', '--auto']);
   writeFileSync(pause, '');
   assert.equal(restart.status, 0, restart.stderr);
   assert.deepEqual(await closed, [0, null]);
@@ -142,7 +142,7 @@ test('orchestrator context preserves a restart that commits after its initial of
 test('orchestrator context does not restore a missing epic when bd is healthy', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--mode', '--watch']);
+  const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
   assert.equal(init.status, 0, init.stderr);
   f.save({ ...f.read(), beads: [] });
   assert.deepEqual(await f.run(['session', 'context', 'orchestrator'], { ORCH_EPIC: epic.id }), { status: 0, stdout: '', stderr: '' });
@@ -151,7 +151,7 @@ test('orchestrator context does not restore a missing epic when bd is healthy', 
 test('orchestrator context does not restore a different requested epic during an outage', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['session', 'init', '--name', 'resume', '--mode', '--watch']);
+  const init = await f.run(['session', 'init', '--name', 'resume', '--watch']);
   assert.equal(init.status, 0, init.stderr);
   f.save({ ...f.read(), outage: true });
   assert.deepEqual(await f.run(['session', 'context', 'orchestrator'], { ORCH_EPIC: 'different-session' }), { status: 0, stdout: '', stderr: '' });
@@ -159,14 +159,14 @@ test('orchestrator context does not restore a different requested epic during an
 
 test('worker context lists tied re-instruction timestamps in numeric comment ID order', async () => {
   const ctx = testContext();
-  const task = bead('task', { assignee: 'w-task', status: 'in_progress', notes: 'full task notes' });
+  const task = bead('task', { assignee: 'w-task', status: 'in_progress', notes: 'full task logs' });
   const f = sessionFixture(ctx, { beads: [task], comments: { [task.id]: [
     comment('10', 'event=re-instructed agent=w-task\n\nnew instruction'),
     comment('2', 'event=re-instructed agent=w-task\n\nold instruction'),
   ] } });
   const out = await f.run(['session', 'context', 'agent'], { BEADS_ACTOR: 'w-task' });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /full task notes/);
+  assert.match(out.stdout, /full task logs/);
   assert.ok(out.stdout.indexOf('old instruction') < out.stdout.indexOf('new instruction'));
 });
 
@@ -180,7 +180,7 @@ test('status --live breaks tied worker dispatch and latest event timestamps by n
   ] } });
   const out = await f.run(['session', 'status', '--live']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /\| w-new \(t-gone\) \| note \| open \| detail=newest \|.*\| gone \|/);
+  assert.match(out.stdout, /\| w-new \| note \| open \| detail=newest \|.*\| gone \|/);
   assert.doesNotMatch(out.stdout, /w-old/);
 });
 

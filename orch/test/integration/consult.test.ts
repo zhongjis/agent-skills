@@ -151,7 +151,7 @@ test('consult wait wakes from a host event and prints the non-empty answer path'
     await changed.promise;
     return { code: 0, stdout: JSON.stringify({ type: 'terminal.status', address: term.address }) + '\n', stderr: '' };
   });
-  const waiting = f.run(['wait', name, '--timeout', '2s']);
+  const waiting = f.run(['watch', name, '--timeout', '2s']);
   await Promise.race([subscribed.promise, waiting]);
   writeFileSync(answer, 'Answer');
   f.save(f.author, { ...term, status: { state: 'done', app: 'codex' } });
@@ -171,8 +171,8 @@ test('consult wait and ask refuse idle without an answer, blocked, and gone', as
     if (status === 'gone') f.save(f.author);
     else f.save(f.author, { ...term, status: { state: status, app: 'codex' } });
     const message = `${name}: ${why}; inspect with ${next}`;
-    assert.equal((await f.run(['wait', name], {}, 1)).stderr.trim(), `error=${code} message="${message}" next="${next}"`);
-    assert.deepEqual(JSON.parse((await f.run(['wait', name, '--json'], {}, 1)).stderr), {
+    assert.equal((await f.run(['watch', name], {}, 1)).stderr.trim(), `error=${code} message="${message}" next="${next}"`);
+    assert.deepEqual(JSON.parse((await f.run(['watch', name, '--json'], {}, 1)).stderr), {
       error: { code, exit: 1, message, next, retry: false },
     });
     assert.match((await f.run(['send', name, '--file', f.file], {}, 1)).stderr, new RegExp(`^error=${code} message=".*${why}`));
@@ -187,13 +187,13 @@ test('consult wait times out pending and ask refuses working, background and com
   for (const state of [term, { ...term, status: { state: 'idle' }, labels: { ...term.labels, bg: '1' } },
     { ...term, status: { state: 'idle' }, screen: 'Compacting context...' }]) {
     f.save(f.author, state);
-    const args = ['wait', name, '--timeout', '10ms'];
+    const args = ['watch', name, '--timeout', '10ms'];
     const env = { AGENT_CONTEXT: 'screen' };
     const message = `${name}: answer pending after 10ms`;
-    const next = `orch agent wait ${name}`;
-    assert.equal((await f.run(args, env, 6)).stderr.trim(), `error=pending message="${message}" next="${next}"`);
+    const next = `orch agent watch ${name}`;
+    assert.equal((await f.run(args, env, 6)).stderr.trim(), `error=timeout message="${message}" next="${next}"`);
     assert.deepEqual(JSON.parse((await f.run([...args, '--json'], env, 6)).stderr), {
-      error: { code: 'pending', exit: 6, message, next, retry: true },
+      error: { code: 'timeout', exit: 6, message, next, retry: true },
     });
     assert.match((await f.run(['send', name, '--file', f.file], { AGENT_CONTEXT: 'screen' }, 1)).stderr, /working/);
   }
@@ -231,7 +231,7 @@ test('consult close refuses a foreign owner, removes its resources, and keeps an
   const before = f.worktrees();
   const { name, term, answer } = await f.start();
   writeFileSync(answer, 'Keep me');
-  assert.match((await f.run(['close', name], { HC_TERMINAL_ID: caller }, 1)).stderr, /^error=consult_owner_mismatch message=".*does not belong/);
+  assert.match((await f.run(['close', name], { HC_TERMINAL_ID: caller }, 1)).stderr, /^error=agent_owner_mismatch message=".*belongs to another owner/);
   assert.ok(existsSync(term.cwd));
   await f.run(['close', name]);
   await f.run(['close', name]);
@@ -239,6 +239,9 @@ test('consult close refuses a foreign owner, removes its resources, and keeps an
   assert.equal(f.worktrees(), before);
   assert.equal(existsSync(term.cwd), false);
   assert.equal(readFileSync(answer, 'utf8'), 'Keep me');
+  assert.equal(JSON.parse((await f.run(['status', name, '--json'])).stdout).result, 'available');
+  assert.equal((await f.run(['watch', name, '--timeout', '1s'])).stdout.trim(), answer);
+  assert.equal((await f.run(['result', name])).stdout.trim(), 'Keep me');
   assert.ok(f.calls('close', 'agent-browser').some(call => call.includes('--all')));
   assert.ok(readFileSync(join(f.dir, 'agent.log'), 'utf8').includes(JSON.stringify(['namespace', name])));
   assert.equal(f.bdCalls(), 0);
@@ -256,7 +259,7 @@ test('consult JSON describes the answer path through a start, wait, ask and clos
   assert.deepEqual(started, { role: 'council', address: term.address, question: 1, name, answer, head: f.git(f.repo, 'rev-parse', 'HEAD') });
   writeFileSync(answer, 'First answer');
   f.save(f.author, { ...term, status: { state: 'idle' } });
-  assert.deepEqual(JSON.parse((await f.run(['wait', name, '--json'])).stdout), { name, status: 'answered', question: 1, answer });
+  assert.deepEqual(JSON.parse((await f.run(['watch', name, '--json'])).stdout), { name, status: 'answered', question: 1, answer });
   const result = JSON.parse((await f.run(['result', name, '--json'])).stdout);
   assert.deepEqual([result.question, result.text, result.answer], [1, 'First answer', answer]);
   const second = join(dirname(answer), 'answer-2.md');

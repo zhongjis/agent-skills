@@ -73,6 +73,22 @@ export async function currentReports(bead: BeadId, owner: TerminalId, name: stri
   });
 }
 
+export function unreadReport(history: readonly BeadComment[], assignee: string, owner?: TerminalId, after?: ReadonlySet<string>) {
+  const suppressed = new Set(after);
+  // Walk newest to oldest so an acknowledgement can suppress only an earlier report.
+  let report;
+  for (const comment of history.toReversed()) {
+    const event = parseEvent(comment);
+    if (owner && comment.author === `o-${owner}` && event?.name === 'acked') {
+      const acknowledged = event.fields.get('report');
+      if (acknowledged !== undefined) suppressed.add(acknowledged);
+    } else if (event?.name === 'report' && comment.author === assignee && !suppressed.has(comment.id)) {
+      report = { id: comment.id, kind: event.fields.get('kind') ?? '', head: event.fields.get('head') ?? '', pr: event.fields.get('pr') };
+    }
+  }
+  return report;
+}
+
 export type History = Awaited<ReturnType<typeof history>>;
 
 export function orchestrator(event: { readonly comment: BeadComment }): boolean {

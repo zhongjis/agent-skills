@@ -1,34 +1,33 @@
 import { randomUUID } from 'node:crypto';
 import { buildCommand } from '@stricli/core';
-import { addComment, comments, create, databaseLock, field, isBeadId, readBeads, show, update } from './bd.ts';
+import { addComment, comments, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
 import type { BeadId } from './bd.ts';
 import { CommandError, hostTerminal, readInput, requireOrchestrator, usage } from './exec.ts';
 import { encode } from './activity.ts';
 import { hasReport, parseEvent } from './events.ts';
 import { withLocks } from './exec.ts';
+import { currentBead } from './launch.ts';
 import { callerTerminal } from './hc.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 export async function followUp(title: string, body: string): Promise<BeadId> {
   const terminal = hostTerminal();
-  if (!(await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: follow-up requires a worker terminal');
+  if (!(await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: follow-up requires a dispatched agent');
   const actor = process.env['BEADS_ACTOR'];
   if (!actor) throw new CommandError('follow-up requires BEADS_ACTOR', 1, '', { error: 'missing_beads_actor' });
-  const assigned = (await readBeads(['list', '--status', 'in_progress', '--assignee', actor, '--limit', '0']))
-    .toSorted((a, b) => a.updated.localeCompare(b.updated)).at(-1);
-  const id = assigned?.id ?? process.env['ORCH_BEAD'];
+  const id = await currentBead(actor, process.env['ORCH_BEAD']);
   if (!isBeadId(id) || (await show(id)).assignee !== actor) throw new CommandError('follow-up requires an assigned bead', 1, '', { error: 'assigned_bead_required' });
   return create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
     deps: `discovered-from:${id}`, actor, body });
 }
 
 type JsonFlags = { readonly json: boolean };
-type NoteFlags = JsonFlags & { readonly file?: string };
+type LogFlags = JsonFlags & { readonly file?: string };
 type AskFlags = JsonFlags & { readonly file: string };
 const answerAuthors = ['user', 'orchestrator'] as const;
 type AnswerFlags = AskFlags & { readonly question: string; readonly by: typeof answerAuthors[number] };
 type RecordRequest =
-  | ({ readonly verb: 'note'; readonly name: string | undefined; readonly inputs: readonly string[] } & NoteFlags)
+  | ({ readonly verb: 'log'; readonly name: string | undefined; readonly inputs: readonly string[] } & LogFlags)
   | ({ readonly verb: 'ack'; readonly report: string } & JsonFlags)
   | ({ readonly verb: 'ask' } & AskFlags)
   | ({ readonly verb: 'answer' } & AnswerFlags);
@@ -40,16 +39,16 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   const fields = new Map<string, string>();
-  if (verb === 'note') {
+  if (verb === 'log') {
     const { name, inputs } = request;
     if (name === 'acked') {
       throw new CommandError('acknowledge a report with orch task ack', 1, '', { error: 'use_task_ack', next: `orch task ack ${id} --report <report-id>` });
     }
-    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name', next: `orch task note ${id} --event <note|queued|blocked|ready|claims|decided> [--field key=value]…; free text goes in --file <path|->` });
+    if (!name || !['note', 'queued', 'blocked', 'ready', 'claims', 'decided'].includes(name)) throw new CommandError('invalid event name', 1, '', { error: 'invalid_event_name', next: `orch task log ${id} --event <note|queued|blocked|ready|claims|decided> [--field key=value]…; free text goes in --file <path|->` });
     for (const input of inputs) {
       const match = /^([a-z][a-z0-9_-]*)=(.*)$/s.exec(input);
       const key = match?.[1], value = match?.[2];
-      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field', 1, '', { error: 'invalid_event_field', next: `orch task note ${id} --event ${name} --field <key>=<value> … (one k=v per argument; free text goes in --file <path|->)` });
+      if (!key || value === undefined || key === 'event' || fields.has(key)) throw new CommandError('invalid event field', 1, '', { error: 'invalid_event_field', next: `orch task log ${id} --event ${name} --field <key>=<value> … (one k=v per argument; free text goes in --file <path|->)` });
       if (/[\r\n]/.test(value) || value.length > 200) usage(`refused: ${key}= must be one line of at most 200 characters; put long text in the body with --file`);
       fields.set(key, value);
     }
@@ -60,7 +59,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
       if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
     }
     if (name === 'decided' && (fields.get('by') !== 'orchestrator' || !fields.get('q')?.trim() || !fields.get('a')?.trim() || fields.has('question'))) {
-      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event', next: `orch task note ${id} --event decided --field by=orchestrator --field q=<question> --field a=<answer>; for a user question use orch task answer ${id} --question <id> --by user --file <path|->` });
+      throw new CommandError('decided requires by=orchestrator q= a=; questions use task answer', 1, '', { error: 'invalid_decided_event', next: `orch task log ${id} --event decided --field by=orchestrator --field q=<question> --field a=<answer>; for a user question use orch task answer ${id} --question <id> --by user --file <path|->` });
     }
   } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   let owner = await show(id);
@@ -70,7 +69,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     const current = await show(id);
     if (field(owner.metadata, 'session') && field(owner.metadata, 'session') !== terminal) throw new CommandError('task must belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
     switch (request.verb) {
-      case 'note': {
+      case 'log': {
         const { name } = request;
         const comment = await addComment(id, actor, [`event=${name}`, ...[...fields].map(([key, value]) => `${key}=${encode(value)}`)].join(' ') + (body ? `\n\n${body}` : ''));
         if (name === 'ready') await update(id, { actor, set: { head_sha: String(fields.get('head')) } });
@@ -121,12 +120,12 @@ const bodyFile = requiredFlag('Read the body from a file or stdin (-).', 'path|-
 
 const taskArgument = { placeholder: 'task', brief: 'Task bead ID.', parse: String } as const;
 
-export const note = buildCommand({
-  func: ({ event, field, ...flags }: NoteFlags & { event: string; field: readonly string[] }, task: string) =>
-    taskRecord(task, { verb: 'note', name: event, inputs: field, ...flags }),
+export const log = buildCommand({
+  func: ({ event, field, ...flags }: LogFlags & { event: string; field: readonly string[] }, task: string) =>
+    taskRecord(task, { verb: 'log', name: event, inputs: field, ...flags }),
   parameters: {
     flags: {
-      event: requiredFlag('Event name.', 'event'),
+      event: requiredFlag('Event kind: note, queued, blocked, ready, claims or decided.', 'event'),
       field: { kind: 'parsed', variadic: true, default: [], placeholder: 'key=value', parse: String, brief: 'Event field. Repeat for each field.' },
       file: stringFlag(bodyFile.brief, bodyFile.placeholder), json: jsonFlag,
     },

@@ -47,12 +47,12 @@ Use resource, action, optional variant, then an existing subject. Use named flag
 | `agent start reviewer` | Require `--task` with optional brief, or `--target` with required brief and optional base. Use `--file` for the brief. Keep scope, family restrictions and explicit same-family confirmation. |
 | `agent start council` | Require `--file`. Use `--target` for the pinned commit, defaulting to caller HEAD. Require a different model family. Keep the `c-` prefix. |
 | `agent list`, `agent models` | Filter by `--role` with worker, reviewer or council and `--harness` respectively. List owner-visible agents, including recoverable records without live terminals. |
-| `agent info`, `read`, `send`, `wait`, `result` | Put the agent name after the verb. Preserve supported terminal addresses for terminal operations. Reserve `self` for info. Use `send --file` for steering and council follow-ups. Support bounded waits via `--timeout`. |
+| `agent status`, `read`, `send`, `watch`, `result` | Put the agent name after the verb. Reserve `self` for status. Host addresses are machine data, including Herdr revival. Use `send --file` for steering and council follow-ups. Only idle Pi and Claude workers and reviewers support `--fresh` or `--handoff`. Support bounded waits via `--timeout`. |
 | `agent report`, `agent round` | Reports use the caller’s assignment, `--kind`, `--head`, `--file` and existing PR evidence flags. Round takes the reviewer name and `--target`, preserving repin, base and relaunch options. |
-| `agent compact`, `new`, `interrupt`, `stop`, `revive`, `close` | Take the name after the verb. Use `--file` for optional context or handoff text. Enforce existing role and harness capabilities. |
-| `session` | Use `init --name` and `context orchestrator` or `context agent`. Keep off, status, doctor and watch. Accept `watch --agent` for named agents. Preserve independent terminal targeting where needed, bead filters and report cursors. |
-| `task` | Keep import, add, show, ready, ask, answer, gate, settle and follow-up. Use `note <task> --event <event>` with repeatable `--field key=value`, `ack <task> --report <id>`, and `handoff --harness` with repeatable `--task`. Move worker reap to `task reap <task>`. |
-| `gh wait` | Require exactly one of `--pr`, `--task` or `--commit`. Keep snapshot, final-result and event-stream modes distinct in help. Preserve merge-SHA tracking and exit semantics. |
+| `agent compact`, `interrupt`, `stop`, `revive`, `close` | Take the name after the verb. Use `compact --file` for optional keep instructions. Enforce existing role and harness capabilities. |
+| `session` | Use `init --name` and `context orchestrator` or `context agent`. Keep off, status, doctor and watch. Accept `watch --agent` for named agents. Retain bead filters and report cursors. Init and task handoff share `--watch` or `--auto`, `--max` and `--track`. |
+| `task` | Keep import, add, show, ready, ask, answer, gate, settle and follow-up. Use `log <task> --event <event>` with repeatable `--field key=value`, `ack <task> --report <id>`, and `handoff --harness` with repeatable `--task`. Move worker reap to `task reap <task>`. |
+| `gh status`, `gh watch` | Require exactly one of `--pr`, `--task` or `--commit`. Status reads once. Watch PRs until `checks`, `ready` (all checks, bots and threads), `merged` or `next-event`. Return the exact merge SHA. Watch Actions separately with `--commit` and optional `--workflow`. All watcher deadlines exit 6 with `timeout`. |
 
 ### Migration map
 
@@ -68,7 +68,7 @@ Use resource, action, optional variant, then an existing subject. Use named flag
 | `worker reap <task>` | `task reap <task>` |
 | `reviewer round <review>` | `agent round <name>` |
 | `reviewer findings <review>` | `agent result <name>`, then `task ack <review> --report <id>` for each handled report |
-| `consult wait <name>` | `agent wait <name>`, then `agent result <name>` |
+| `consult wait <name>` | `agent watch <name>`, then `agent result <name>` |
 | `consult list` | `agent list --role council` |
 | `reviewer close <review>`, `consult close <name>` | `agent close <name>` |
 
@@ -84,7 +84,7 @@ Use resource, action, optional variant, then an existing subject. Use named flag
 - Share launch, ownership, capacity checks and terminal observation. Represent role explicitly. Never infer authority from a name prefix or the presence of a bead. Keep workflow judgment in the skills, consistent with ADR 0001.
 - Resolve names within the caller’s ownership. Return role, name, terminal address and applicable assignment, pinned head or question identity. Refuse ambiguous, stale or foreign targets before writing. Preserve existing records across the rename.
 - For workers and reviewers, identify the exact recorded instruction on send. Preserve acknowledgement only after confirmed delivery. Council follow-ups require an idle agent and an existing answer. Preserve prior answers and return the new question identity.
-- Wait for the relevant report or answer. Terminal activity alone cannot prove completion. Distinguish pending (exit 6), refusal, blocked state and uncertain delivery. Keep multi-agent observation in session watch.
+- Check for the current report or answer first, then watch for it. Terminal activity alone cannot prove completion. Distinguish pending (exit 6), refusal, blocked state and uncertain delivery. Keep multi-agent observation in session watch.
 - Return worker report evidence, pinned review findings or council answer text and artifact location through result. Include the bead and report IDs needed for acknowledgement. Reads leave reports pending. Use explicit task acknowledgement on the relevant bead. Update callers that currently rely on findings automatically acknowledging reports.
 - A review round returns the new review bead ID, keeps the same reviewer and model for incremental review, and preserves scoped session teardown rules. A council remains standalone and recoverable without a Beads service for this migration.
 - Interrupt ends a turn. Stop removes a terminal. Close releases role-owned resources. Review close releases only the review checkout and its resources. Council close retains answers. Worker close must preserve the task claim, delivery checkout and branches. Keep guarded cleanup under task settle and task reap.
@@ -101,7 +101,7 @@ Use resource, action, optional variant, then an existing subject. Use named flag
 Use the public CLI as the primary test boundary. Assert observable outputs, exit status and durable effects. Avoid assertions about router internals or subprocess call order.
 
 - Extend existing help and refusal tests across all four resources. Cover required flags, invalid combinations, retired syntax, JSON errors, ambiguous names and help without side effects.
-- Reuse isolated CLI fixtures for three complete role flows through launch, discovery, send, wait, result and close. Cover missing terminals, stale results, compaction recovery, blocked dialogs, uncertain delivery, foreign ownership and capacity limits.
+- Reuse isolated CLI fixtures for three complete role flows through launch, discovery, send, watch, result and close. Cover missing terminals, stale results, compaction recovery, blocked dialogs, uncertain delivery, foreign ownership and capacity limits.
 - Exercise real Beads and Git lifecycle tests for assignment, acknowledgement, review round continuity, scoped teardown and cleanup proof. Verify standalone council operation with Beads unavailable. Verify retained answers after close.
 - Verify preview replay leaves claims, worktrees and refs unchanged. Check GitHub selector exclusivity and merge-SHA continuity using existing watcher fixtures.
 - Run compiled CLI smoke tests, Herdr compatibility checks, skill evaluations, the repository flake checks and the orch build. Verify current guides and generated prompts use only supported syntax. Retired forms belong only in rejection tests.

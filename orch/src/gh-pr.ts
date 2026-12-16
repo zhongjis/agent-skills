@@ -20,7 +20,7 @@ const ONCE_EXIT = { ready: 0, merged: 0, blocked: 1, closed: 1, bot_timeout: 3, 
 type Bot = typeof BOTS[number];
 type BotStatus = 'pending' | 'done' | 'skipped';
 type Bucket = keyof typeof RANK;
-export const conditions = ['green', 'ready', 'any-change'] as const;
+export const conditions = ['checks', 'ready', 'merged', 'next-event'] as const;
 export type Until = typeof conditions[number];
 export type Target = { readonly repo: string; readonly number: number; readonly signal?: AbortSignal | undefined; readonly cwd?: string };
 type Json = Readonly<Record<string, unknown>>;
@@ -47,6 +47,7 @@ query($owner: String!, $name: String!, $number: Int!) {
         nodes { id url state body commit { oid } author { login __typename } }
       }
       reviewThreads(last: 100) {
+        pageInfo { hasPreviousPage }
         nodes {
           isResolved path line
           comments(first: 100) { nodes { id url body author { login __typename } } }
@@ -56,8 +57,7 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 const ONCE_QUERY = PR_QUERY.replace('      author { login }',
-  '      mergeQueueEntry { state }\n      author { login }')
-  .replace('reviewThreads(last: 100) {', 'reviewThreads(last: 100) {\n        pageInfo { hasPreviousPage }');
+  '      mergeQueueEntry { state }\n      author { login }');
 const CHECK_QUERY = `
 query($owner: String!, $name: String!, $head: GitObjectID!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
@@ -82,7 +82,7 @@ query($owner: String!, $name: String!, $head: GitObjectID!, $endCursor: String) 
   }
 }`;
 
-function log(message: string): void { console.error(`gh wait: ${message}`); }
+function log(message: string): void { console.error(`gh watch: ${message}`); }
 function repoArgs(repo: string): readonly string[] {
   const [owner, name] = repo.split('/');
   return ['-f', `owner=${owner}`, '-f', `name=${name}`];
@@ -114,7 +114,7 @@ const PR_URL = /^https?:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/(\d+)(?:[/?#]
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 export async function resolveTarget(raw: string, givenRepo: string | undefined, signal: AbortSignal, task: boolean): Promise<Target> {
   const input = raw.trim();
-  if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: orch gh wait --pr <pr> [--repo owner/name]');
+  if (!input) throw new WaitError('missing PR number. Did a variable expand to nothing? Usage: orch gh status --pr <pr> [--repo owner/name]');
   let url = PR_URL.exec(input);
   let spelling = /^#?(\d+)$/.exec(input)?.[1] ?? url?.[2];
   if (task) {
@@ -235,14 +235,16 @@ async function readPr(target: Target, once: boolean) {
     if (url.toLowerCase() !== `https://github.com/${target.repo}/pull/${target.number}`.toLowerCase() || !/^[0-9a-f]{40}$/.test(head)) {
       throw new WaitError('unexpected pull request URL or head SHA');
     }
+    const mergeCommit = oid(pr['mergeCommit'], 'mergeCommit');
+    if (state === 'MERGED' && (!mergeCommit || !/^[0-9a-f]{40}$/.test(mergeCommit))) throw new WaitError('missing or invalid merge SHA');
     return {
       state, url, head,
       base: text(pr['baseRefName'], 'baseRefName'), mergeState: text(pr['mergeStateStatus'], 'mergeStateStatus'),
       baseOid: oid(nullable(pr['baseRef'], 'baseRef')['target'], 'base target'),
       author: text(nullable(pr['author'], 'author')['login'] ?? 'ghost', 'author login'), viewer: text(viewer['login'], 'viewer login'),
-      mergeCommit: oid(pr['mergeCommit'], 'mergeCommit'),
+      mergeCommit,
       mergeQueue: pr['mergeQueueEntry'] == null ? null : text(record(pr['mergeQueueEntry'], 'mergeQueueEntry')['state'], 'merge queue state'),
-      truncated: once && flag(record(threads['pageInfo'], 'reviewThreads.pageInfo')['hasPreviousPage'], 'reviewThreads.pageInfo.hasPreviousPage'),
+      truncated: flag(record(threads['pageInfo'], 'reviewThreads.pageInfo')['hasPreviousPage'], 'reviewThreads.pageInfo.hasPreviousPage'),
       comments: nodes(pr['comments']).map(activity),
       reviews: nodes(pr['reviews']).map((row): Review => ({ ...activity(row), state: text(row['state'], 'review state'), commit: oid(row['commit'], 'review commit') })),
       threads: nodes(threads).map((row): Thread => ({ resolved: flag(row['isResolved'], 'review thread resolution'),
@@ -437,12 +439,11 @@ function codexReviewed(summaries: readonly Activity[], head: string): boolean {
     }
   });
 }
-function botReviews(pr: Pr, checks: HeadChecks, once: boolean) {
-  const identify = once ? verifiedBot : (row: Activity) => watchBot(row.login);
+function botReviews(pr: Pr, checks: HeadChecks) {
   return BOTS.map(bot => {
-    const own = once ? checks.byBot[bot] : new Map([...checks.all].filter(([name]) => watchBot(name) === bot));
-    const summaries = pr.comments.filter(comment => identify(comment) === bot);
-    const reviews = pr.reviews.filter(review => identify(review) === bot);
+    const own = checks.byBot[bot];
+    const summaries = pr.comments.filter(comment => verifiedBot(comment) === bot);
+    const reviews = pr.reviews.filter(review => verifiedBot(review) === bot);
     let status: BotStatus | undefined;
     if (own.size) {
       const rows = [...own.values()];
@@ -528,7 +529,7 @@ export async function evaluateOnce(target: Target) {
   for (const name of required) if (!buckets.has(name)) buckets.set(name, 'pending');
   const values = [...buckets.values()];
   const checkStatus = values.some(failed) ? 'failed' : values.length && values.every(passed) ? 'green' : 'pending';
-  const bots = botSnapshot(pr, botReviews(pr, checks, true));
+  const bots = botSnapshot(pr, botReviews(pr, checks));
   const gating = Object.values(bots.bots);
   const unresolved = pr.threads.filter(thread => !thread.resolved).length;
   const gate = required.size ? required : checks.ci;
@@ -609,7 +610,9 @@ export async function loadCache(target: Target) {
 }
 
 export class Watcher {
-  merged: string | null = null;
+  private latest?: Pr;
+  private readonly json: boolean;
+  private failed = false;
   private readonly target: Target;
   private readonly until: Until;
   private baseline: boolean;
@@ -623,7 +626,8 @@ export class Watcher {
   private required: { readonly base: string; readonly names: ReadonlySet<string> } | undefined;
   private previous: string | undefined;
 
-  constructor(target: Target, until: Until, cache: Awaited<ReturnType<typeof loadCache>>) {
+  constructor(target: Target, until: Until, cache: Awaited<ReturnType<typeof loadCache>>, json: boolean) {
+    this.json = json;
     this.target = target;
     this.until = until;
     this.baseline = cache === null;
@@ -645,7 +649,7 @@ export class Watcher {
   private say(line: string): void {
     if (this.printed.has(line)) return;
     this.printed.add(line);
-    console.log(`#${this.target.number} ${line}`);
+    if (!this.json) console.log(`#${this.target.number} ${line}`);
   }
 
   private emit(key: string, line: string | (() => string)): void {
@@ -713,7 +717,7 @@ export class Watcher {
     const statusLines: string[] = [];
     let reviewed = false;
     let waiting = false;
-    for (const { bot, status, own, summaries } of botReviews(pr, checks, false)) {
+    for (const { bot, status, own, summaries } of botReviews(pr, checks)) {
       if (status) statusLines.push(`${bot} ${status}`);
       if (status === 'skipped') this.emit(`skip:${bot}:${pr.head}`, () => `${bot} skipped ${short} without reviewing it`);
       if (status === 'pending') waiting = true;
@@ -752,30 +756,30 @@ export class Watcher {
 
   private async poll(): Promise<number | undefined> {
     const pr = await readPr(this.target, false);
+    this.latest = pr;
     if (pr.state === 'MERGED') {
-      if (!pr.mergeCommit) throw new WaitError('missing merge SHA');
-      this.merged = pr.mergeCommit;
-      this.say(`merged: ${pr.url}`);
+      this.say(`merged: ${pr.url} sha=${pr.mergeCommit}`);
       return 0;
     }
     if (pr.state === 'CLOSED') { this.say(`closed without merging: ${pr.url}`); return 1; }
+    if (pr.truncated && this.until === 'ready') throw new WaitError('review threads exceed the observation limit');
     const head = pr.head, short = head.slice(0, 7);
     if (this.required?.base !== pr.base) {
-      const { names } = await branchFacts(this.target, pr.base, false);
+      const { names } = await branchFacts(this.target, pr.base, this.until === 'checks' || this.until === 'ready');
       this.required = { base: pr.base, names };
-      log(`watching ${targetLabel(this.target)} until ${this.until}; required checks: ${[...names].sort().join(', ') || 'none set, so every CI check gates'}`);
+      if (!this.json) log(`watching ${targetLabel(this.target)} until ${this.until}; required checks: ${[...names].sort().join(', ') || 'none set, so every CI check gates'}`);
     }
     const checks = await readHeadChecks(this.target, head);
     const required = this.required.names;
-    const gate = required.size ? required : new Set([...checks.all.keys()].filter(name => !watchBot(name)));
+    const gate = required.size ? required : checks.ci;
     const at = (name: string) => checks.all.get(name)?.bucket ?? 'pending';
-    const label = required.size ? 'required check' : 'check';
     this.events = 0;
     const failures: string[] = [];
-    for (const name of [...gate].sort()) {
+    const watched = this.until === 'checks' ? gate : new Set([...gate, ...checks.all.keys()]);
+    for (const name of [...watched].sort()) {
       const check = checks.all.get(name);
       if (!check || !failed(check.bucket)) continue;
-      const line = `${label} failed: ${name} ${check.link}`;
+      const line = `${required.has(name) ? 'required check' : 'check'} failed: ${name} ${check.link}`;
       failures.push(line);
       this.emit(`fail:${head}:${name}:${check.link}`, line);
     }
@@ -806,18 +810,18 @@ export class Watcher {
       bots.statusLines.join(', ') || 'no review bot yet', `${unresolved.length} unresolved threads`, `merge state ${pr.mergeState}`,
     ].filter(Boolean).join('; ');
     const key = `checks:${head}`;
-    if (this.until !== 'any-change') {
-      if (pr.mergeState === 'DIRTY') { this.say(dirty); return 1; }
+    if (this.until === 'checks' || this.until === 'ready') {
+      if (this.until === 'ready' && pr.mergeState === 'DIRTY') { this.say(dirty); return 1; }
       if (failures.length) { failures.forEach(line => this.say(line)); return 1; }
       if (stable && gateGreen) {
-        const ready = this.until === 'ready' && bots.reviewed && !bots.waiting;
+        const ready = this.until === 'ready' && allDone && bots.reviewed && !bots.waiting;
         if (ready && unresolved.length) {
           this.say(`blocked by ${unresolved.length} unresolved threads on ${short}: ${unresolved.join(' ')}`);
           return 1;
         }
         if (ready && pr.mergeState === 'BEHIND') { this.say(behind); return 1; }
-        if (this.until === 'green' || ready) {
-          this.reported.add(key);
+        if (this.until === 'checks' || ready) {
+          if (allDone) this.reported.add(key);
           this.say(`${this.until} on ${short}: ${summary}${await this.behind(pr)}`);
           return 0;
         }
@@ -829,7 +833,17 @@ export class Watcher {
       }
     }
     if (allDone && (stable || this.baseline)) this.emit(key, `checks finished on ${short}: ${summary}`);
-    return this.until === 'any-change' && this.events > 0 ? 0 : undefined;
+    return this.until === 'next-event' && this.events > 0 ? 0 : undefined;
+  }
+
+  result(code: number) {
+    const pr = this.latest;
+    const merged = pr?.state === 'MERGED';
+    const status = this.failed ? 'error' : merged ? 'merged' : pr?.state === 'CLOSED' ? 'closed'
+      : code === 1 ? 'blocked' : code === 3 ? 'bot_timeout' : this.until;
+    return { phase: merged ? 'post_merge' : pr?.state === 'CLOSED' ? 'closed' : 'pre_merge',
+      pr: pr?.url, state: pr?.state, head_sha: pr?.head, sha: merged ? pr.mergeCommit : pr?.head,
+      merge_commit_sha: pr?.mergeCommit, status, exit_code: code, events: [...this.printed] };
   }
 
   async run(interval: number): Promise<number> {
@@ -840,19 +854,21 @@ export class Watcher {
         await this.save();
         if (result !== undefined) return result;
         failures = 0;
-        if (this.baseline) log(`baseline recorded for ${targetLabel(this.target)}; reporting only new events`);
+        if (!this.json && this.baseline) log(`baseline recorded for ${targetLabel(this.target)}; reporting only new events`);
         this.baseline = false;
       } catch (error) {
         if (!(error instanceof WaitError)) throw error;
         if (!error.transient) {
+          this.failed = true;
           this.say(`pr-wait stopped: ${error.message}`);
           await this.save();
           return 1;
         }
         this.previous = undefined;
         failures++;
-        log(`poll failed (${failures}/${MAX_FAILED_POLLS}): ${error.message}`);
+        if (!this.json) log(`poll failed (${failures}/${MAX_FAILED_POLLS}): ${error.message}`);
         if (failures >= MAX_FAILED_POLLS) {
+          this.failed = true;
           this.say(`pr-wait stopped: GitHub unreachable for ${failures} polls: ${error.message}`);
           await this.save();
           return 1;

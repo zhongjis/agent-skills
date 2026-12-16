@@ -11,7 +11,7 @@ The flags the user typed on this invocation, minus `--handoff`, belong to the pe
 
 Hand off only work this session will no longer touch. Draft one handoff file with the side issue, why it matters, agreed decisions in the user's words, unresolved user questions, exclusions (including work retained here), and ticket/PR/file/log/findings pointers. Name every kept worktree and branch. Use the relevant [task-definition fields](intake-and-dispatch.md#define-and-audit-tasks).
 
-Read your own kind from `orch agent info self` unless the user names another. Run `orch task handoff --file <h.md> [--task <task>…] --harness <harness> [--flags "<this invocation minus --handoff>"]`. With no flags the peer is a plain agent; with flags the launch prompt invokes `orchestrate-mode` on the user's behalf and the peer initializes with `orch session init --name <slug> --mode "<flags>" --from <handoff>`.
+Read your own kind from `orch agent status self` unless the user names another. Run `orch task handoff --file <h.md> [--task <task>…] --harness <harness> [--watch | --auto] [--max <N>] [--track]`. With no flags the peer is a plain agent; with flags the launch prompt invokes `orchestrate-mode` on the user's behalf and the peer initializes with `orch session init --name <slug> [--watch | --auto] [--max <N>] [--track] --from <handoff>`.
 
 The command creates one parentless handoff bead claimed for h-<slug>, links sources, launches a visible top-level tab and confirms working with no parent before superseding named tasks. It refuses live w- or r- agents on named tasks. Ask the user to let them settle, stop or reap them; a finished worker does not prove its reviewer finished. On exit 3 supersede nothing and launch no second peer. A beads outage keeps the work here.
 

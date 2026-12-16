@@ -86,29 +86,31 @@ test('agent models lists each kind through its own command or names /model', asy
   assert.deepEqual(all.map((row: { readonly kind: string }) => row.kind), ['pi', 'claude', 'codex', 'agy', 'copilot']);
 });
 
-test('agent info reports kind, model family, status, turn, bead and worktree', async () => {
+test('agent status reports kind, model family, status, turn, bead and worktree', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  const facts = JSON.parse((await f.run(['agent', 'info', f.name, '--json'])).stdout);
-  assert.deepEqual(facts, { role: 'worker', name: f.name, address: f.term.address, kind: 'pi', family: 'unknown', state: 'live', status: 'idle', turn: 1, bead: f.bead, worktree: f.wt });
+  const facts = JSON.parse((await f.run(['agent', 'status', f.name, '--json'])).stdout);
+  assert.deepEqual(facts, { role: 'worker', name: f.name, address: f.term.address, result: 'pending', kind: 'pi', family: 'unknown', state: 'live', status: 'idle', turn: 1, bead: f.bead, worktree: f.wt });
   for (const [app, model, family] of [['claude-code', '', 'claude'], ['codex', '', 'gpt'], ['agy', '', 'gemini'], ['pi', 'openai/gpt-6', 'gpt'], ['copilot', 'google-vertex/flash', 'gemini'], ['copilot', 'vendor/other', 'claude']] as const) {
     f.save({ ...f.term, status: { state: 'idle', app }, labels: { ...f.term.labels, model } });
-    assert.match((await f.run(['agent', 'info', f.name])).stdout, new RegExp(`family=${family} `));
+    assert.match((await f.run(['agent', 'status', f.name])).stdout, new RegExp(`family=${family} `));
   }
   const sessions = join(f.dir, 'home', '.pi', 'agent', 'sessions', 'wt');
   mkdirSync(sessions, { recursive: true });
   writeFileSync(join(sessions, 'date_s-2.jsonl'), '{"type":"model_change","provider":"anthropic","modelId":"claude"}\n{"type":"model_change","provider":"google","modelId":"gemini"}\n');
   f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session s-2' } });
-  assert.equal(JSON.parse((await f.run(['agent', 'info', f.name, '--json'], noTerminal)).stdout).family, 'gemini');
+  assert.equal(JSON.parse((await f.run(['agent', 'status', f.name, '--json'], noTerminal)).stdout).family, 'gemini');
 });
 
-test('agent info and slots treat an idle Pi agent with background tasks as working', async () => {
+test('agent status and slots treat an idle Pi agent with background tasks as working', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   const env = { AGENT_CONTEXT: 'screen' };
   f.save({ ...f.term, screen: 'done\n◉ 2 bg tasks' });
-  const facts = JSON.parse((await f.run(['agent', 'info', f.name, '--json'], env)).stdout);
+  const facts = JSON.parse((await f.run(['agent', 'status', f.name, '--json'], env)).stdout);
   assert.equal(facts.status, 'working'); assert.equal(facts.bg, 2);
+  const listed = JSON.parse((await f.run(['agent', 'list', '--role', 'worker', '--json'], env)).stdout);
+  assert.equal(listed[0].status, facts.status);
   const busy = f.terminal('c-pi', '', { status: { state: 'idle', app: 'pi' }, screen: '◉ 1 bg task' });
   const other = f.terminal('w-other', f.create('w-other'), { status: { state: 'idle', app: 'pi' }, screen: 'prompt' });
   f.save(other, busy);
@@ -126,10 +128,10 @@ test('agent self info reads any caller without beads and reserves self for info'
   f.interceptBd((args, next) => { calls++; return next(args); });
   for (const [term, kind, model, family] of [[owner, 'pi', '', 'unknown'], [plain, 'codex', 'gpt-6', 'gpt'], [worker, 'pi', 'google/gemini-3', 'gemini']] as const) {
     const env = { HC_TERMINAL_ID: term.address };
-    assert.deepEqual(JSON.parse((await f.run(['agent', 'info', 'self', '--json'], env)).stdout), {
+    assert.deepEqual(JSON.parse((await f.run(['agent', 'status', 'self', '--json'], env)).stdout), {
       role: 'self', name: term.name, address: term.address, kind, model, family, state: term.state, status: term.status.state,
     });
-    assert.match((await f.run(['agent', 'read', 'self'], env, 1)).stderr, /^error=self_requires_info /);
+    assert.match((await f.run(['agent', 'read', 'self'], env, 1)).stderr, /^error=self_requires_status /);
   }
   assert.equal(calls, 0);
 });
@@ -139,11 +141,14 @@ test('consultant terminals accept inspection and stopping but refuse bead-backed
   f.save({ ...f.term, screen: 'consultant screen' });
   let calls = 0;
   f.interceptBd((args, next) => { calls++; return next(args); });
-  assert.equal(JSON.parse((await f.run(['agent', 'info', f.name, '--json'])).stdout).bead, '');
+  assert.equal(JSON.parse((await f.run(['agent', 'status', f.name, '--json'])).stdout).bead, '');
   assert.match((await f.run(['agent', 'read', f.name], { AGENT_CONTEXT: 'screen' })).stdout, /consultant screen/);
   const file = f.input('answer this');
-  for (const verb of [['send', '--file', file], ['compact'], ['new'], ['new', '--file', file], ['revive']]) {
-    assert.match((await f.run(['agent', verb[0]!, f.term.address, ...verb.slice(1)], {}, 1)).stderr, /council/);
+  for (const verb of [['compact'], ['revive']]) {
+    assert.match((await f.run(['agent', verb[0]!, f.name, ...verb.slice(1)], {}, 1)).stderr, /council/);
+  }
+  for (const mode of ['--fresh', '--handoff']) {
+    await f.run(['agent', 'send', f.name, mode, '--file', file], {}, 2);
   }
   await f.run(['agent', 'interrupt', f.name]);
   await f.run(['agent', 'stop', f.name]);
@@ -157,7 +162,7 @@ test('agent read caps the screen and refuses an agent of another orchestrator', 
   await f.run(['agent', 'read', f.name, '--lines', '9000']);
   assert.deepEqual(f.calls('read').at(-1)?.slice(2), [f.term.address, '--lines', '500']);
   f.save({ ...f.term, labels: { ...f.term.labels, orch: 't-someone-else' } });
-  assert.match((await f.run(['agent', 'read', f.name], {}, 1)).stderr, /^error=agent_owner_mismatch message=".*belongs to t-someone-else/);
+  assert.match((await f.run(['agent', 'read', f.name], {}, 1)).stderr, /^error=agent_owner_mismatch message=".*belongs to another owner/);
 });
 
 test('steer records the full instruction once and delivers only a pointer', async () => {
@@ -173,8 +178,8 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   const sent = f.calls('send')[0]?.at(-1) ?? '';
   assert.ok(sent.includes(f.bead));
   assert.ok(!sent.includes('private second line') && !sent.includes('$skill:'));
-  f.save({ ...f.term, status: { state: 'idle', app: 'pi' } });
-  await f.run(['agent', 'send', f.name, '--file', f.input('fresh round'), '--new-context']);
+  f.save({ ...f.term, screen: 'Previous response' });
+  await f.run(['agent', 'send', f.name, '--file', f.input('fresh round'), '--fresh'], { AGENT_CONTEXT: 'pi' });
   const fresh = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.ok(fresh.includes(f.bead));
   assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:review-a', '$skill:verify']);
@@ -225,8 +230,8 @@ test('steer refuses an agent blocked on a dialog before recording it', async () 
   const message = `blocked: ${f.name} is blocked on a dialog`;
   assert.match((await f.run([...prefix], {}, 2)).stderr, /file/);
   assert.equal((await f.run([...prefix, '--file', f.input('continue')], {}, 1)).stderr.trim(),
-    `error=agent_blocked message="${message}; read it with ${next}" next="${next}"`);
-  for (const flags of [['compact'], ['new'], ['new', '--file', f.input('handoff')]]) {
+    `error=agent_blocked message="${message}" next="${next}"`);
+  for (const flags of [['compact'], ['send', '--fresh', '--file', f.input('handoff')], ['send', '--handoff', '--file', f.input('handoff')]]) {
     assert.equal((await f.run(['agent', flags[0]!, f.name, ...flags.slice(1)], {}, 1)).stderr.trim(),
       `error=agent_blocked message="${message}" next="${next}"`);
     assert.deepEqual(JSON.parse((await f.run(['agent', flags[0]!, f.name, ...flags.slice(1), '--json'], {}, 1)).stderr), {
@@ -268,15 +273,15 @@ test('agent self info stays terminal-only for an unlabeled Copilot worker during
   const f = setup(testContext(), 'w-agent', 'copilot');
   let calls = 0;
   f.interceptBd(() => { calls++; return { code: 1, stdout: '', stderr: 'database unavailable\n' }; });
-  const facts = JSON.parse((await f.run(['agent', 'info', 'self', '--json'], { HC_TERMINAL_ID: f.term.address })).stdout);
+  const facts = JSON.parse((await f.run(['agent', 'status', 'self', '--json'], { HC_TERMINAL_ID: f.term.address })).stdout);
   assert.deepEqual([facts.kind, facts.model, facts.family], ['copilot', '', 'unknown']);
   assert.equal(calls, 0);
 });
 
-test('agent info falls back to the model recorded on the current bead for its own kind', async () => {
+test('agent status falls back to the model recorded on the current bead for its own kind', async () => {
   const ctx = testContext();
   const f = setup(ctx, 'r-agent', 'copilot');
-  const family = async () => JSON.parse((await f.run(['agent', 'info', f.name, '--json'])).stdout).family;
+  const family = async () => JSON.parse((await f.run(['agent', 'status', f.name, '--json'])).stdout).family;
   f.bd(['update', f.bead, '--set-metadata', 'reviewer=copilot', '--set-metadata', 'model_id=gpt-6.2-sol', '--set-metadata', 'model=gpt']);
   assert.equal(await family(), 'gpt');
   f.save({ ...f.term, labels: { ...f.term.labels, model: 'google-vertex/flash' } });
@@ -313,7 +318,7 @@ test('steer preserves a failed replacement terminal when the launch exit was not
   const f = setup(ctx);
   f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } });
   const out = await f.run(['agent', 'send', f.name, '--file', f.input('resume the fix')], { AGENT_FAULT: 'finished-launch' }, 3);
-  assert.match(out.stderr, /^error=uncertain message=".*terminal finished/);
+  assert.match(out.stderr, /^error=uncertain message=".*process finished/);
   assert.deepEqual(f.state().filter(({ name }) => name === f.name).map(({ state }) => state), ['finished', 'finished']);
 });
 
@@ -321,7 +326,7 @@ test('context changes refuse a working agent until it is interrupted', async () 
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, status: { state: 'working', app: 'pi' }, screen: 'Previous response\nctx: 63%' });
-  for (const verb of [['compact'], ['new'], ['new', '--file', f.input('next phase')]]) {
+  for (const verb of [['compact'], ['send', '--fresh', '--file', f.input('next phase')], ['send', '--handoff', '--file', f.input('next phase')]]) {
     assert.match((await f.run(['agent', verb[0]!, f.name, ...verb.slice(1)], { AGENT_CONTEXT: 'pi' }, 1)).stderr, /interrupt w-agent first/);
   }
   assert.deepEqual(JSON.parse((await f.run(['agent', 'interrupt', f.name, '--json'])).stdout), { agent: f.name, status: 'idle' });
@@ -335,7 +340,7 @@ test('Pi background work blocks compact, new, and handoff changes', async () => 
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, labels: { ...f.term.labels, bg: '1', model: 'openai/gpt-5' } });
-  for (const verb of [['compact'], ['new'], ['new', '--file', f.input('next')]]) {
+  for (const verb of [['compact'], ['send', '--fresh', '--file', f.input('next')], ['send', '--handoff', '--file', f.input('next')]]) {
     assert.match((await f.run(['agent', verb[0]!, f.name, ...verb.slice(1)], {}, 1)).stderr, /interrupt w-agent first/);
   }
   assert.equal(f.calls('keys').length, 0);
@@ -352,25 +357,24 @@ test('Pi new restarts with the bead bootstrap when /new exits Pi', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
-  const out = JSON.parse((await f.run(['agent', 'new', f.name, '--json'], { AGENT_CONTEXT: 'pi-exit' })).stdout);
+  const out = JSON.parse((await f.run(['agent', 'send', f.name, '--fresh', '--file', f.input('Do this once'), '--json'], { AGENT_CONTEXT: 'pi-exit' })).stdout);
   assert.notEqual(out.address, f.term.address);
   assert.ok(!f.state().some(({ address }) => address === f.term.address));
   const replacement = f.state().find(({ name }) => name === f.name);
   assert.ok(replacement);
-  assert.deepEqual(out, { agent: f.name, address: replacement.address, context: 'new', handoff: false });
-  assert.match(replacement.argv.at(-1) ?? '', new RegExp(`orch session context agent.*expected ${f.bead}.*ulw$`));
-  f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
-  assert.equal((await f.run(['agent', 'new', f.name], { AGENT_CONTEXT: 'pi' })).stdout,
-    `${JSON.stringify({ address: f.term.address, context: 'new' })}\n`);
+  assert.equal(out.result, 'working');
+  assert.ok(replacement.argv.at(-1)?.includes(`event=re-instructed comment ${out.instruction}`));
+  assert.equal(f.calls('send').length, 0);
+  assert.equal(f.history(f.bead).length, 1);
 });
 
 test('handoff records the instruction and submits Pi\'s preloaded prompt; Claude takes three steps', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
-  const args = ['agent', 'new', f.name];
+  const args = ['agent', 'send', f.name, '--handoff'];
   const pi = await f.run([...args, '--file', f.input('Phase two: wire the API'), '--json'], { AGENT_CONTEXT: 'pi' });
-  assert.deepEqual(JSON.parse(pi.stdout), { agent: f.name, address: f.term.address, context: 'new', handoff: true });
+  assert.deepEqual(JSON.parse(pi.stdout), { address: f.term.address, result: 'working', instruction: f.history(f.bead)[0]?.id });
   assert.match(f.history(f.bead)[0]?.text ?? '', /^event=re-instructed agent=w-agent .*handoff=true\n\nPhase two: wire the API$/);
   assert.deepEqual(f.calls('keys').at(-1)?.slice(2), [f.term.address, 'enter']);
   const claude = { ...f.term, status: { state: 'idle', app: 'claude-code' }, screen: 'Previous response' };
@@ -388,7 +392,7 @@ test('stop exits 3 when the kill is not proven and removes a proven stop', async
   const f = setup(ctx);
   const args = ['agent', 'stop', f.name];
   const env = { AGENT_FAULT: 'kill-ignored' };
-  const next = `orch agent info ${f.name}`;
+  const next = `orch agent status ${f.name}`;
   const message = `stop_unknown: ${f.name} (${f.term.address}) is still live after hc kill`;
   assert.equal((await f.run(args, env, 3)).stderr.trim(), `error=uncertain message="${message}" next="${next}" retry=false`);
   assert.deepEqual(JSON.parse((await f.run([...args, '--json'], env, 3)).stderr), {
@@ -441,7 +445,7 @@ test('a worker terminal may read but not mutate agents', async () => {
   const f = setup(ctx);
   const worker = f.terminal('w-caller', f.bead, { address: 't-worker-caller' });
   f.save(f.term, worker);
-  await f.run(['agent', 'info', f.name], { HC_TERMINAL_ID: worker.address });
+  await f.run(['agent', 'status', f.name], { HC_TERMINAL_ID: worker.address });
   assert.match((await f.run(['agent', 'interrupt', f.name], { HC_TERMINAL_ID: worker.address }, 1)).stderr, /role_denied/);
 });
 
@@ -454,8 +458,8 @@ test('worker wait and result follow the current instruction and close retains th
     { BEADS_ACTOR: name, HC_TERMINAL_ID: term.address });
   await report();
   await f.run(['agent', 'send', name, '--file', f.input('Check again')]);
-  const wait = ['agent', 'wait', name, '--timeout', '50ms', '--json'];
-  assert.equal(JSON.parse((await f.run(wait, {}, 6)).stderr).error.code, 'pending');
+  const wait = ['agent', 'watch', name, '--timeout', '50ms', '--json'];
+  assert.equal(JSON.parse((await f.run(wait, {}, 6)).stderr).error.code, 'timeout');
   await f.run(['agent', 'result', name], {}, 6);
   const { comment } = JSON.parse((await report()).stdout);
   assert.equal(JSON.parse((await f.run(wait)).stdout).report, comment);
@@ -464,13 +468,52 @@ test('worker wait and result follow the current instruction and close retains th
   await f.run(['agent', 'close', name]);
   assert.deepEqual(await list(), [{ name, role: 'worker', status: 'gone', address: null, bead }]);
   assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].assignee, name);
+  const gone = JSON.parse((await f.run(['agent', 'status', name, '--json'])).stdout);
+  assert.deepEqual([gone.status, gone.result, gone.report], ['gone', 'available', comment]);
+  assert.equal(JSON.parse((await f.run(wait)).stdout).report, comment);
   assert.equal(f.git(f.wt, 'branch', '--show-current'), 'feature');
 });
 
 test('ambiguous assignments refuse send before recording an instruction', async () => {
   const f = setup(testContext());
   const other = f.create(f.name);
+  const env = { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address, ORCH_BEAD: f.bead };
+  for (const args of [['session', 'context', 'agent'], ['task', 'follow-up', '--file', f.input('# Follow up')]]) {
+    assert.match((await f.run(args, env, 1)).stderr, /ambiguous_assignment/);
+  }
   const out = await f.run(['agent', 'send', f.name, '--file', f.input('do not send'), '--json'], {}, 1);
   assert.equal(JSON.parse(out.stderr).error.code, 'ambiguous_assignment');
   assert.deepEqual([f.history(f.bead), f.history(other), f.calls('send')], [[], [], []]);
+});
+
+test('a name selects only the owned agent and refuses ambiguous replacements before mutation', async () => {
+  const f = setup(testContext());
+  const other = { ...f.term, address: 't-other', labels: { orch: 'other-owner' } };
+  f.save(other, f.term);
+  await f.run(['agent', 'interrupt', f.name]);
+  assert.equal(f.calls('interrupt')[0]?.[2], f.term.address);
+  f.save(f.term, { ...f.term, address: 't-second' });
+  const out = await f.run(['agent', 'stop', f.name], {}, 1);
+  assert.match(out.stderr, /ambiguous_agent/);
+  assert.equal(f.calls('kill').length, 0);
+});
+
+test('context changes cannot deliver twice or start from unknown activity', async () => {
+  const f = setup(testContext());
+  const args = ['agent', 'send', f.name, '--file', f.input('test'), '--fresh'];
+  await f.run([...args, '--handoff'], {}, 2);
+  f.save({ ...f.term, status: { app: 'pi', state: 'unknown' } });
+  await f.run(args, {}, 1);
+  assert.deepEqual([f.calls('keys'), f.calls('send'), f.history(f.bead)], [[], [], []]);
+});
+
+test('session status follows the replacement agent and the oldest unacknowledged report', async () => {
+  const f = setup(testContext());
+  f.bd(['comments', 'add', f.bead, `event=dispatched agent=${f.name} terminal=old result=working`, '--actor', actor]);
+  for (const kind of ['blocked', 'done']) f.bd(['comments', 'add', f.bead, `event=report kind=${kind} head=abcdef1`, '--actor', f.name]);
+  const [, first, second] = f.history(f.bead);
+  await f.run(['task', 'ack', f.bead, '--report', String(second?.id)]);
+  const view = JSON.parse((await f.run(['session', 'status', f.epic, '--live', '--json'])).stdout);
+  assert.deepEqual([view.tasks[0].terminal, view.tasks[0].live], [f.term.address, 'idle']);
+  assert.deepEqual(view.attention, [{ task: f.bead, reason: 'report_waiting', comment: first?.id }]);
 });

@@ -61,9 +61,9 @@ test('error envelope keeps exit classes, labels crashes and subprocess failures,
 });
 
 test('a rethrown uncertain effect reports uncertain and keeps only the inner next', () => {
-  const inner = new CommandError('git worktree remove failed', 128, '', { error: 'failed', next: 'orch agent info w-a' });
+  const inner = new CommandError('git worktree remove failed', 128, '', { error: 'failed', next: 'orch agent status w-a' });
   const value = envelope(new CommandError('uncertain: git worktree remove failed', 3, '', carriedInfo(inner, 'uncertain')));
-  assert.deepEqual(value, { code: 'uncertain', exit: 3, message: 'git worktree remove failed', next: 'orch agent info w-a', retry: false });
+  assert.deepEqual(value, { code: 'uncertain', exit: 3, message: 'git worktree remove failed', next: 'orch agent status w-a', retry: false });
   assert.deepEqual(carriedInfo(new CommandError('duplicate', 5, '', { error: 'duplicate_ref' }), 'claim_rejected'), { error: 'claim_rejected' });
   assert.deepEqual(carriedInfo(new CommandError('bd failed', 1, '', { error: 'failed' })), { error: 'failed' });
   assert.deepEqual(carriedInfo(new CommandError('bad', 2, '', { error: 'usage' })), {});

@@ -15,14 +15,13 @@ for (const role of ['w', 'r']) {
   });
 }
 
-test('task handoff refuses combined inline and file flags before launching', async () => {
+test('task handoff refuses conflicting modes before launching', async () => {
   const f = intakeFixture(testContext());
   f.write('handoff.md', '# Follow up\n## Description\nSeparate work');
-  f.write('flags.txt', '--watch');
   const dir = f.env['INTAKE_FIXTURE'];
-  const out = await f.run(['task', 'handoff', '--file', `${dir}/handoff.md`, '--flags', '--auto', '--flags-file', `${dir}/flags.txt`]);
+  const out = await f.run(['task', 'handoff', '--file', `${dir}/handoff.md`, '--auto', '--watch']);
   assert.equal(out.status, 2);
-  assert.match(out.stderr, /error=usage.*give --flags or --flags-file, not both/);
+  assert.match(out.stderr, /error=usage.*--watch and --auto are mutually exclusive/);
   assert.equal(f.read('launches'), '');
 });
 
@@ -31,7 +30,7 @@ test('task handoff confirms a top-level working peer before superseding only nam
   const f = intakeFixture(ctx), source = f.create('Source', '--parent', f.epic, '--metadata', '{"key":"source"}');
   const kept = f.create('Keep', '--parent', f.epic);
   f.write('handoff.md', '# Follow up\n## Description\nSeparate work');
-  const args = ['task', 'handoff', '--file', `${f.env['INTAKE_FIXTURE']}/handoff.md`, '--task', source, '--flags', '--auto --max 3'];
+  const args = ['task', 'handoff', '--file', `${f.env['INTAKE_FIXTURE']}/handoff.md`, '--task', source, '--auto', '--max', '3'];
   const out = await f.run(args); assert.equal(out.status, 0, out.stderr);
   assert.equal(f.show(source)['status'], 'closed'); assert.equal(f.show(kept)['status'], 'open');
   assert.equal(f.ok(await f.run(args)), out.stdout.trim()); assert.equal(f.read('launches'), 'tab.new');

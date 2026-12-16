@@ -58,10 +58,10 @@ type FixtureState = {
 type WatchTerminal = {
   readonly address: string;
   readonly name?: string;
-  readonly labels?: { readonly orch?: string };
+  readonly labels?: { readonly orch?: string; readonly bg?: string };
   readonly screen?: string;
   readonly state?: string;
-  readonly status?: string | { readonly state: string };
+  readonly status?: string | { readonly state: string; readonly app?: string };
   readonly created_ms?: number;
   readonly turn?: number;
 };
@@ -264,12 +264,13 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
       }
       case 'ls': {
         const owner = args.includes('--label') ? args[args.indexOf('--label') + 1]?.slice('orch='.length) : undefined;
-        return json({ terminals: state.terminals?.filter((entry) => entry.labels?.orch === owner) ?? [] });
+        return json({ terminals: state.terminals?.filter((entry) => !owner || entry.labels?.orch === owner) ?? [] });
       }
       case 'get':
       case 'read': {
         assert.ok(target);
         assert.notEqual(callEnv['ORCH_FIXTURE_STALL'], '1', 'terminal baseline must not be read before the report');
+        if (target === 't-error') return fail('hc offline', 4);
         if (target === 't-gone') return fail('unknown terminal', 3);
         if (state.terminals) {
           const entry = state.terminals.find(({ address, name }) => address === target || name === target);
@@ -279,7 +280,6 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
           return command === 'get' ? json(entry) : ok(`${entry.screen ?? ''}\n`);
         }
         if (command === 'read') return ok(`${state.terminalScreens?.[target] ?? ''}\n`);
-        if (target === 't-error') return fail('hc offline', 4);
         const snapshot = state.terminalSnapshots?.[target];
         const terminalState = state.terminalStates?.[target] ?? 'live';
         return json(object(snapshot) ? { address: target, ...snapshot } : {

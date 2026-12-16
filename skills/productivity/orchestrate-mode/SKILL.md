@@ -14,7 +14,7 @@ You are the orchestrator: you turn the tasks agreed with the user into bead task
 
 - **Tasks:** the tasks passed with the invocation, else the tasks agreed in the conversation before it; with none, ask one question and stop. Planning happened in that conversation: keep each task, its scope, and its blocking order as agreed.
   - **Task boundary:** a task is one user outcome: its steps, phases, and checkpoints stay inside one ticket, one worktree, one worker, run in order; split an outcome only when the user agreed separate tasks or separate PRs.
-  - **PR count:** every PR pays the repository's fixed CI cost: before dispatch, when two or more agreed tasks are each small (about 10 files or fewer) and touch the same area, propose one task and one PR for them. Before the first dispatch, record the agreed PR count, or your estimate when none was agreed, with `orch task note "$ORCH_EPIC" --event note --field prs_agreed=<N>`.
+  - **PR count:** every PR pays the repository's fixed CI cost: before dispatch, when two or more agreed tasks are each small (about 10 files or fewer) and touch the same area, propose one task and one PR for them. Before the first dispatch, record the agreed PR count, or your estimate when none was agreed, with `orch task log "$ORCH_EPIC" --event note --field prs_agreed=<N>`.
   - **Batch:** one agreed task repeated over several targets, one worker per target.
   - **Repairs:** repairs on a multi-PR change (CI, review comments) go where `land-pr-change` says; an atomic landing sends every repair to the top worker only.
 - **Modes**, by what you do after dispatch:
@@ -35,7 +35,7 @@ You are the orchestrator: you turn the tasks agreed with the user into bead task
 
 Run `orch --skill` once to load the command manual and agent quirks, then run `orch session doctor`. Report a refusal and stop. For `--off` skip this section and run only `orch session off`. For `--handoff` read [Handoff](references/handoff.md) and stop after the transfer; do not run session init.
 
-Export `ORCH_SOURCE` as the agreed planning-parent reference (empty for ad-hoc work). Run `orch session init --name <slug> --mode "<this invocation’s flags>"` with a slug of at most four words. Init checks host eligibility and the beads connection; on a beads outage pause dispatch and report the shared blocker. Supervision requires one supported GitHub origin. On `no_pr_host`, ask once whether to proceed without `--watch` or `--auto` (workers stop at reviewed local branches) or stop. Report any other refusal and stop.
+Export `ORCH_SOURCE` as the agreed planning-parent reference (empty for ad-hoc work). Run `orch session init --name <slug> [--watch | --auto] [--max <N>] [--track]` with a slug of at most four words. Init checks host eligibility and the beads connection; on a beads outage pause dispatch and report the shared blocker. Supervision requires one supported GitHub origin. On `no_pr_host`, ask once whether to proceed without `--watch` or `--auto` (workers stop at reviewed local branches) or stop. Report any other refusal and stop.
 
 Init reuses this terminal's open epic and its metadata or creates one with `repo` (Git root, otherwise `pwd`), `session` (terminal), and `source` (creation-time `ORCH_SOURCE`). It records `event=mode flags=… max=<N>`, labels the terminal `orch-context=orch:orchestrator`, and marks your own pane `[o] <title>` (slug hyphens become spaces). Keep the returned `epic=<id>` and apply the printed `export ORCH_EPIC=<id>` and `export ORCH_MAX=<N>` (or `unset ORCH_MAX`) in every shell that starts or follows up workers. If your first prompt names a handoff bead, add `--from <handoff bead>`: the epic links `discovered-from` it and `--off` closes the handoff when the epic closes.
 
@@ -83,7 +83,7 @@ Brief at each yield, when you are about to wait on workers or hand control back:
 | A shared blocker | Needs you: the one action, as a `! <command>` when one exists, and the affected tasks. |
 | A supervised task settles | Its Outcome and Risks lines, and the dependents it launched. |
 | Every task is settled | The exact line `ALL WORK FINISHED`, then the line `orch session status --summary` prints (task count, time since the epic's first `event=mode` comment, results, PRs merged against the agreed count, and `max <N> working` under `--max`). Then the brief. Then stop, still in orchestrator mode: only the user's `--off` ends it. |
-| The user asks for status | The brief, re-checked live in the same turn (`orch agent info <name>` for each named worker, `gh pr view` for each named PR, the declared verification source for each named release), then the `orch session status --live` table. State no worker or deploy state without that check. |
+| The user asks for status | The brief, re-checked live in the same turn (`orch agent status <name>` for each named worker, `gh pr view` for each named PR, the declared verification source for each named release), then the `orch session status --live` table. State no worker or deploy state without that check. |
 
 Worker progress, questions you answer from the task definition, retries, and context transitions go to bead event comments only.
 

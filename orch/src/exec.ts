@@ -268,7 +268,7 @@ export function hostTerminal(): TerminalId {
 /** Orchestrator-only commands refuse worker and reviewer terminals (labelled `orch=<owner>`). */
 export async function requireOrchestrator(): Promise<TerminalId> {
   const terminal = hostTerminal();
-  if ((await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: a worker or reviewer terminal cannot run this command');
+  if ((await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: a worker or reviewer cannot run this command');
   return terminal;
 }
 

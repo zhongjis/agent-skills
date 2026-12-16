@@ -13,7 +13,7 @@ import { CommandError, executable, run, withLocks, exit, readInput, requireOrche
 import { assertValidRef, git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { encode, fleet, maybeTerminal, snapshot, str } from './activity.ts';
+import { encode, fleet, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { byCommentCreation, currentReports, parseEvent } from './events.ts';
 import { currentBead, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
@@ -336,7 +336,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     if (prev.name !== subject || prev.bead.assignee !== subject || await currentBead(subject) !== id) refused('review assignment changed', { error: 'review_assignment_changed' });
     if (prev.bead.status === 'closed') refused('review round is already closed', { error: 'review_round_closed' });
     if (previousKind === 'agy' || flags.harness === 'agy') {
-      const previous = await maybeTerminal(prev.name);
+      const previous = await namedAgent(prev.name, owner);
       if (previous?.state !== 'live') await requireAgyExclusive('agy');
     }
     const scoped = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
@@ -369,7 +369,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         throw error;
       }
     }
-    const term = await maybeTerminal(prev.name);
+    const term = await namedAgent(prev.name, owner);
     if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
     // A live reviewer keeps its session; only a relaunch needs the kind and model.
     const relaunch = term?.state === 'live' ? undefined
@@ -425,7 +425,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         }
       }
       if (address === undefined && relaunch) ({ address } = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: relaunch.model, max }));
-      if (address === undefined) uncertain(`no reviewer terminal for ${prev.name}`);
+      if (address === undefined) uncertain(`no reviewer process for ${prev.name}`);
       await stamp(address, 're-instructed');
       console.log(JSON.stringify({ role: 'reviewer', review: bead, name: prev.name, address, head, from: base }));
     } catch (error) {
@@ -442,10 +442,10 @@ export async function findings(json: boolean, id: BeadId, owner: TerminalId): Pr
   const reports = await currentReports(id, owner, r.name, r.head);
   const done = reports.at(-1);
   if (done?.fields.get('kind') !== 'done') {
-    const term = await maybeTerminal(r.name);
+    const term = await namedAgent(r.name, owner);
     const session = r.bead.metadata['session'];
     if (!done && r.bead.status === 'in_progress' && r.bead.assignee === r.name && term?.state === 'live'
-      && ['', 'working'].includes((await effectiveStatus(term)).status) && isTerminalId(session) && term.labels['orch'] === session && inside(r.worktree, term.cwd)) {
+      && ['', 'unknown', 'working'].includes((await effectiveStatus(term)).status) && isTerminalId(session) && term.labels['orch'] === session && inside(r.worktree, term.cwd)) {
       throw new CommandError(`pending: ${r.name} has not reported at ${r.head} on ${r.bead.id}`, exit.pending, '',
         { error: 'pending', next: `orch session watch --bead ${r.bead.id}` });
     }
@@ -501,6 +501,7 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   if (serving) refused(`reviewer_serving: ${r.name} is on newer round ${serving.id}`);
   const present = await detachedCheckout(r.repo, r.worktree);
   const terms = (await fleet()).filter((t: Terminal) => t.name === r.name);
+  if (terms.length > 1) refused(`multiple instances of ${r.name}`, { error: 'ambiguous_agent' });
   for (const t of terms) if (t.labels['orch'] !== owner || !inside(r.worktree, t.cwd)) refused(`${t.address} named ${r.name} is not this reviewer`, { error: 'reviewer_identity_mismatch' });
   const actions: string[] = [];
   const stopped = dryRun ? (executable('agent-browser') ? ['browser'] : []) : await closeBrowser(r.name);

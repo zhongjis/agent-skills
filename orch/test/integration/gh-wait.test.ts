@@ -16,8 +16,8 @@ const python = process.env['ORCH_TEST_PYTHON_PR_WAIT'] || fileURLToPath(new URL(
 const head = 'a'.repeat(40);
 const prUrl = 'https://github.com/o/r/pull/1';
 const until = { timeout: 20_000 };
-const once = ['--once', '--json'] as const;
-const watch = ['--until', 'any-change', '--interval', '5'] as const;
+const once = ['--json'] as const;
+const watch = ['--until', 'next-event', '--interval', '5'] as const;
 
 const tools = new URL('../fixtures/pr-wait-tools.mjs', import.meta.url).href;
 const fake = `#!${process.execPath}
@@ -55,15 +55,17 @@ function fixture(ctx: Context) {
     rmSync(calls, { force: true });
     writeFileSync(join(dir, 'github.json'), JSON.stringify(data));
   };
-  const argv = (engine: Engine, args: readonly string[]) => engine === 'orch' ? [process.execPath, cli, 'gh', 'wait', '--pr', ...args] : ['python3', python, ...args];
-  function runProcess(engine: Engine, args: readonly string[]) {
-    const [program = '', ...rest] = argv(engine, args);
+  const argv = (engine: Engine, args: readonly string[], verb: 'status' | 'watch' = 'watch') => engine === 'orch'
+    ? [process.execPath, cli, 'gh', verb, ...(args[0] === '--commit' ? [] : ['--pr']), ...args]
+    : ['python3', python, ...args.map(a => a === 'next-event' ? 'any-change' : a), ...(verb === 'status' ? ['--once'] : [])];
+  function runProcess(engine: Engine, args: readonly string[], verb: 'status' | 'watch' = 'watch') {
+    const [program = '', ...rest] = argv(engine, args, verb);
     const result = spawnSync(program, rest, { cwd: dir, env, encoding: 'utf8', timeout: 20_000 });
     if (result.error) throw result.error;
     return result;
   }
   function runProcessAsync(engine: Engine, args: readonly string[]) {
-    const [program = '', ...rest] = argv(engine, args);
+    const [program = '', ...rest] = argv(engine, args, 'status');
     return new Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }>((resolve, reject) => {
       const child = spawn(program, rest, { cwd: dir, env });
       let stdout = '', stderr = '';
@@ -77,7 +79,7 @@ function fixture(ctx: Context) {
     ['bd', (args) => prWaitTool('bd', args, dir)],
     ['gh', (args) => prWaitTool('gh', args, dir)],
   ]);
-  const observe = (args: readonly string[]) => runInProcess(['gh', 'wait', ...args], { cwd: dir, env, fakes });
+  const observe = (args: readonly string[], verb: 'status' | 'watch' = 'status') => runInProcess(['gh', verb, ...args], { cwd: dir, env, fakes });
   const orch = (args: readonly string[]) => observe(['--pr', ...args]);
   const run = (engine: Engine, args: readonly string[]) => engine === 'orch' ? orch(args) : runProcessAsync(engine, args);
   const clock = join(bin, 'fast-clock.mjs');
@@ -156,8 +158,8 @@ test('one-shot golden snapshots match the Python fallback including the exact no
     f.put(data);
     const node = await f.run('orch', args);
     if (status === 'merged') {
-      assert.equal(node.status, 4, node.stderr);
-      assert.equal(JSON.parse(node.stdout).status, 'no_runs');
+      assert.equal(node.status, 0, node.stderr);
+      assert.equal(JSON.parse(node.stdout).status, 'merged');
       assert.equal(JSON.parse(node.stdout).sha, old);
       return;
     }
@@ -251,11 +253,11 @@ test('watch retries transient gh failures and debounces identical check sets acr
   const f = fixture(ctx);
   const next = { ...ready, head: old, comments: [codex('completed', old)] };
   f.put({ steps: [ready, next, next], retryPr: true });
-  const child = f.start('orch', [prUrl, '--until', 'green', '--interval', '1']);
+  const child = f.start('orch', [prUrl, '--until', 'checks', '--interval', '1']);
   const done = await child.done;
   assert.equal(done.code, 0, done.stderr);
   assert.match(done.stderr, /HTTP 503\); retry in 2s/);
-  assert.match(done.stdout, /^#1 green on bbbbbbb:/m);
+  assert.match(done.stdout, /^#1 checks on bbbbbbb:/m);
   const invocations = readFileSync(f.calls, 'utf8');
   assert.equal(invocations.split('head=' + head).length - 1, 1);
   assert.equal(invocations.split('head=' + old).length - 1, 2);
@@ -294,7 +296,7 @@ test('the Python and Node watchers contend on the same lock inode and pass the e
   assert.match(JSON.parse(jsonWatch.stdout).error, /already watches/);
   assert.match(duplicate.stdout, new RegExp(`pid ${current.child.pid} already watches o/r#1`));
   f.put({ ...ready, comments: [codex(), existing], baseOid: head });
-  assert.equal(f.runProcess('orch', [prUrl, ...once]).status, 0, 'one-shot bypasses the held lock');
+  assert.equal(f.runProcess('orch', [prUrl, ...once], 'status').status, 0, 'one-shot bypasses the held lock');
   assert.equal(current.stdout(), '');
   await current.stop();
 
@@ -380,13 +382,16 @@ test('invalid flag combinations are rejected before tools run; task waits resolv
   f.put(ready);
   for (const [args, message] of [
     [['--commit', head], 'specify exactly one of --pr, --task or --commit'],
-    [[...once, '--until', 'ready'], '--until and --interval apply only to watch mode'],
-    [[...once, '--interval', '5'], '--until and --interval apply only to watch mode'],
+    [['--workflow', 'ship.yml'], '--workflow requires --commit'],
+    [[...once, '--until', 'ready'], 'No flag registered for --until'],
+    [[...once, '--interval', '5'], 'No flag registered for --interval'],
   ] as const) {
     const out = await f.run('orch', [prUrl, ...args]);
     assert.equal(out.status, 2);
-    assert.equal(args.includes('--json') ? JSON.parse(out.stderr).error.message : out.stderr.trim(), message);
+    assert.equal(args.some(arg => arg === '--json') ? JSON.parse(out.stderr).error.message : out.stderr.trim(), message);
   }
+  const invalid = await f.observe(['--commit', head, '--until', 'merged'], 'watch');
+  assert.equal(invalid.status, 2);
   assert.equal(existsSync(f.calls), false);
   const forged = report('1', 'w-outsider', `event=report pr=${url2}`);
   const attributed = [report('2', 'o-t1', 'event=dispatched agent=w-ours'),
@@ -429,28 +434,40 @@ const run = { id: 12, name: 'Production', status: 'completed', conclusion: 'succ
 const merged = { ...ready, state: 'MERGED', merge: old };
 const page = (rows: object[], count = rows.length) => ({ total_count: count, workflow_runs: rows });
 
-test('gh wait follows a PR through merge and delayed workflow creation at the merge SHA', async () => {
+test('PR watch stops at merge even through a failing check and Actions watch follows delayed runs separately', async () => {
   const f = fixture(testContext());
-  const data = { ...merged, workflow: 'release.yml', runPages: [[page([])],
-    [page([{ ...run, status: 'queued', conclusion: null }])], [page([run])]] };
   for (const format of [[], ['--json']]) {
-    f.put({ steps: [{ ...ready, pages: [[check('test', null)]] }, data] });
-    const result = await f.start('orch', [prUrl, '--workflow', 'release.yml', ...format]).done;
+    f.put({ steps: [{ ...ready, pages: [[check('test', 'FAILURE')]] }, ready, merged] });
+    const result = await f.start('orch', [prUrl, '--until', 'merged', ...format]).done;
     assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(readFileSync(f.calls, 'utf8'), /actions\/runs/);
     if (format.length) {
       const value = JSON.parse(result.stdout);
-      assert.equal(value.phase, 'post_merge');
-      assert.equal(value.merge_commit_sha, old);
-      assert.equal(value.sha, old);
-      assert.deepEqual(value.runs, [run]);
-    } else {
-      assert.match(result.stdout, /merged: .*pull\/1/);
-      assert.match(result.stdout, /Production #12 attempt 2 success/);
+      assert.deepEqual([value.phase, value.status, value.merge_commit_sha, value.sha], ['post_merge', 'merged', old, old]);
+    } else assert.match(result.stdout, /merged: .*pull\/1 sha=bbbb/);
+    f.put({ ...merged, workflow: 'release.yml', runPages: [[page([])],
+      [page([{ ...run, status: 'queued', conclusion: null }])], [page([run])]] });
+    const actions = await f.start('orch', ['--commit', old, '--repo', 'o/r', '--workflow', 'release.yml', ...format]).done;
+    assert.equal(actions.code, 0, actions.stderr);
+    if (format.length) assert.deepEqual(JSON.parse(actions.stdout).runs, [run]);
+    else assert.match(actions.stdout, /Production #12 attempt 2 success/);
+  }
+}, 20000);
+
+test('ready waits for optional checks while checks only needs required CI', async () => {
+  const f = fixture(testContext());
+  const data = { ...ready, required: ['unit'], pages: [[check(), check('optional', 'FAILURE')]] };
+  for (const format of [[], ['--json']]) {
+    for (const condition of ['checks', 'ready']) {
+      f.put(data);
+      const out = await f.start('orch', [prUrl, '--until', condition, ...format]).done;
+      assert.equal(out.code, condition === 'checks' ? 0 : 1, out.stderr);
+      if (format.length) assert.equal(JSON.parse(out.stdout).status, condition === 'checks' ? 'checks' : 'blocked');
     }
   }
 }, 20000);
 
-test('gh wait reads all Actions pages and distinguishes failure, approval, absence and incomplete evidence', async () => {
+test('gh status reads all Actions pages and distinguishes failure, approval, absence and incomplete evidence', async () => {
   const f = fixture(testContext());
   for (const [pages, status, code] of [
     [[page([run], 2), page([{ ...run, id: 13, conclusion: 'cancelled' }], 2)], 'failure', 1],
@@ -473,12 +490,12 @@ test('gh wait reads all Actions pages and distinguishes failure, approval, absen
   }
 });
 
-test('gh wait times out while waiting for runs and refuses missing merge identity', async () => {
+test('gh watch times out while waiting for runs and refuses missing merge identity', async () => {
   const f = fixture(testContext());
   f.put(merged);
-  const result = await f.observe(['--pr', prUrl, '--timeout', '100ms', '--json']);
-  assert.equal(result.status, 4, result.stderr);
-  assert.equal(JSON.parse(result.stdout).status, 'timeout');
+  const result = await f.observe(['--commit', old, '--repo', 'o/r', '--timeout', '100ms', '--json'], 'watch');
+  assert.equal(result.status, 6, result.stderr);
+  assert.equal(JSON.parse(result.stderr).error.code, 'timeout');
   f.put({ ...merged, merge: null });
   assert.equal((await f.observe(['--pr', prUrl, ...once])).status, 2);
 });
@@ -493,3 +510,14 @@ test('open PR observations include approval and method facts without a task', as
     ['pre_merge', head, 'squash', false, 'MERGEABLE', '', 0, 0, false]);
   assert.equal(readFileSync(f.calls, 'utf8').split('rules/branches/').length - 1, 1);
 });
+
+test('next-event returns optional check completion after a checks-only watch', async () => {
+  const f = fixture(testContext());
+  const pr = { ...ready, required: ['unit'] };
+  f.put({ ...pr, pages: [[check(), check('docs', null)]] });
+  assert.equal((await f.start('orch', [prUrl, '--until', 'checks']).done).code, 0);
+  f.put(pr);
+  const done = await f.start('orch', [prUrl, ...watch, '--json', '--timeout', '5s']).done;
+  assert.equal(done.code, 0, done.stderr);
+  assert.match(JSON.parse(done.stdout).events.join(' '), /checks finished/);
+}, 15000);

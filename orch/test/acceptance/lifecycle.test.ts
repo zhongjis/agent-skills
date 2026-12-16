@@ -12,7 +12,7 @@ test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR 
   const f = agentFixture(ctx), host = github(f);
   f.git(f.repo, 'push', '-q', 'origin', 'main');
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
-  await f.run(['session', 'init', '--name', 'delivery', '--mode', '--auto']);
+  await f.run(['session', 'init', '--name', 'delivery', '--auto']);
   const bead = f.bd(['create', 'Fix fixture', '--silent', '--type', 'bug', '--parent', f.epic,
     '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--metadata', '{"key":"demo-9"}']);
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull' && args[2] === 'DEMO-9') console.log('{"stats":{"skipped":0}}');
@@ -36,7 +36,7 @@ console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0
   f.git(worktree, 'push', '-q', 'origin', branch);
   await f.run(['agent', 'report', '--kind', 'pr-opened', '--head', head, '--pr', url, '--file', f.input('Fixture PR.')], { HC_TERMINAL_ID: address, ORCH_BEAD: bead, BEADS_ACTOR: name });
   host.db.prs[url] = { url, state: 'OPEN', baseRefName: 'main', headRefOid: head, mergeCommit: null }; host.save();
-  const snapshot = JSON.parse((await f.runIn(f.repo, ['gh', 'wait', '--task', bead, '--once', '--json'])).stdout);
+  const snapshot = JSON.parse((await f.runIn(f.repo, ['gh', 'status', '--task', bead, '--json'])).stdout);
   assert.deepEqual([snapshot.status, snapshot.head_sha], ['ready', head]);
   f.git(f.repo, 'merge', '-q', '--squash', branch); f.git(f.repo, 'commit', '-qm', 'fix (#7)');
   f.git(f.repo, 'push', '-q', 'origin', 'main');
@@ -61,7 +61,7 @@ test('offline v3 lifecycle covers local-only task delivery and standalone scoped
       const ctx = testContext();
       const f = agentFixture(ctx);
       f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
-      await f.run(['session', 'init', '--name', 'local', '--mode', '']);
+      await f.run(['session', 'init', '--name', 'local']);
       const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
       const { bead } = JSON.parse((await f.run(['task', 'add', '--file', taskFile], { ORCH_EPIC: f.epic })).stdout);
       assert.ok(bead);

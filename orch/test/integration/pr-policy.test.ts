@@ -69,35 +69,37 @@ console.log(JSON.stringify(['python', ...process.argv.slice(2)]));
 `, { mode: 0o700 });
     const fixture = `grep() { "$grep_path" "$@"; }
 orch() {
-  if [[ "$*" == 'gh wait --help' ]]; then
+  if [[ "$*" == 'gh watch --help' ]]; then
     printf '%s\\n' "$help"
   else
     "$node" -p 'JSON.stringify(["orch", ...process.argv.slice(1)])' -- "$@"
   fi
 }`;
     for (const { help, route } of [
-      { help: 'usage: orch gh wait --pr <pr-or-task> [--until ready|green|any-change]', route: ['orch', 'gh', 'wait', '--pr'] },
+      { help: 'usage: orch gh watch --pr <pr-or-task> [--until checks|ready|merged|next-event]', route: ['orch', 'gh', 'watch', '--pr'] },
       { help: 'usage: orch pr <task> ready|released', route: ['python'] },
     ]) {
-      const actual = run(`${fixture}\n${script(babysit, 'pr-watch')}`, {
-        node: process.execPath, grep_path: grepPath, babysit_pr_dir: dir, pr_url: prUrl, help,
-      });
-      assert.deepEqual(actual, [[...route, prUrl, '--until', 'ready']], help);
+      for (const [until, legacy] of [['ready', 'ready'], ['checks', 'green'], ['next-event', 'any-change']] as const) {
+        const actual = run(`${fixture}\n${script(babysit, 'pr-watch')}`, {
+          node: process.execPath, grep_path: grepPath, babysit_pr_dir: dir, pr_url: prUrl, help, until,
+        });
+        assert.deepEqual(actual, [[...route, prUrl, '--until', route[0] === 'python' ? legacy : until]], help);
+      }
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('orchestrator PR watch examples call orch gh wait directly', () => {
+test('orchestrator PR watch examples call orch gh watch directly', () => {
   const orch = 'orch() { "$node" -p \'JSON.stringify(["orch", ...process.argv.slice(1)])\' -- "$@"; }';
   for (const { id, args, until } of [
     { id: 'pr-watch', args: ['--until', 'ready'] },
-    { id: 'pr-watch', args: ['--until', 'any-change'], until: 'any-change' },
-    { id: 'pr-snapshot', args: ['--once', '--json'] },
+    { id: 'pr-watch', args: ['--until', 'next-event'], until: 'next-event' },
+    { id: 'pr-snapshot', args: ['--json'] },
   ]) {
     const actual = run(`${orch}\n${script(supervise, id)}`, { node: process.execPath, pr_url: prUrl, until });
-    assert.deepEqual(actual, [['orch', 'gh', 'wait', '--pr', prUrl, ...args]], id);
+    assert.deepEqual(actual, [['orch', 'gh', id === 'pr-watch' ? 'watch' : 'status', '--pr', prUrl, ...args]], id);
   }
 });
 
