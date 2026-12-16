@@ -1,6 +1,6 @@
 ---
 name: to-arch-design
-description: "Turn the current conversation, an existing spec, or codebase understanding into a system architecture design document: purpose, current-vs-proposed architecture, key decisions and trade-offs, mermaid diagrams, and open questions, then publish it to the configured documentation site. No interview — synthesizes what's already known. Triggers: architecture design doc, design doc, system design, arch/ARB review doc, to-arch-design."
+description: Draft an architecture design document from existing context and publish it when authorized.
 disable-model-invocation: true
 ---
 
@@ -40,7 +40,7 @@ Add further mermaid diagrams (`sequenceDiagram` for interactions, deployment/com
 ### 5. Publish
 
 - Always write the finished doc to `to-arch-design-<slug>.md` in the current directory (slug from the doc title). This local Markdown file is the canonical artifact.
-- The documentation site should have been provided to you. If it was, publish the doc there directly. If it was not, report the local file path and ask the user where they want it published — or leave it as the local file.
+- Publish only when the user has authorized publication to the intended destination. Otherwise return the local file path.
 
 ## Template
 

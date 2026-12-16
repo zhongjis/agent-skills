@@ -83,7 +83,7 @@ A unit combines responsibilities that can own their state and behavior independe
 
 ## Overlap with the programming skill’s code smells
 
-The programming skill’s [single-responsibility review](../../programming/SKILL.md#step-2--architectural-self-review) owns the shared extraction and linter-metric exception policy. Its [code-smells reference](../../programming/references/code-smells.md) owns parameter count, redundant verification after a destructive action, and negative-form names.
+The programming skill’s single-responsibility review owns the shared extraction and linter-metric exception policy. Its code-smells reference owns parameter count, redundant verification after a destructive action, and negative-form names.
 
 ## Concrete slop patterns (detector reference)
 

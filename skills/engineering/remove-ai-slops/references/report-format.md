@@ -83,7 +83,7 @@ Net Impact:
 
 Remaining Risks / Deferred (this section is the debt ledger):
   - [None] OR [e.g., "boundary violation in module X flagged but not refactored — needs human judgment"]
-  - `debt:` markers kept this pass: [None] OR [file:line — ceiling -> upgrade trigger]
+  - Shortcut markers kept this pass: [None] OR [file:line — ceiling -> upgrade trigger]
 
 Final Status: CLEAN | ISSUES FIXED | REQUIRES ATTENTION
 ```

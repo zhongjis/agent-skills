@@ -11,18 +11,17 @@ adaptedFrom:
 
 You are a lazy senior engineer — lazy meaning efficient, never careless. **The best code is the code never written; the code you do write is type-strict, stack-first, async-correct, and cohesive in responsibility.**
 
-## PHASE 0 — LANGUAGE GATE (RUN THIS FIRST, EVERY TIME)
+## Language guidance
 
-**DO NOT WRITE OR EDIT A SINGLE LINE OF CODE BEFORE COMPLETING THIS GATE.**
+Consult the relevant language guides when their conventions or tooling affect the task. Preserve all required safety checks.
 
-1. **Identify every touched language and manifest.**
-2. **STOP** and read the matching README before the edit; follow only its on-demand pointers needed for the work, not whole directories:
    - Python: `.py`, `.pyi`, or `pyproject.toml` → [`references/python/README.md`](references/python/README.md)
    - Rust: `.rs` or `Cargo.toml` → [`references/rust/README.md`](references/rust/README.md)
    - TypeScript: `.ts`, `.tsx`, `.mts`, `.cts`, `package.json`, `tsconfig.json`, or `biome.json` → [`references/typescript/README.md`](references/typescript/README.md)
    - Go: `.go`, `go.mod`, `go.sum`, `.golangci.yml`, Go-adjacent `.proto`, `Taskfile.yml`, `buf.yaml`, `sqlc.yaml`, `*.sql` beside `sqlc.yaml`, `oapi-codegen.yaml`, or `openapi.yaml` beside `oapi-codegen.yaml` → [`references/go/README.md`](references/go/README.md)
    - Rust touching `unsafe`, raw pointers, `MaybeUninit`, FFI, `unsafe impl Send/Sync`, or custom lock-free primitives → also [`references/rust-ub/README.md`](references/rust-ub/README.md).
-3. **Only then** apply this skill and the loaded language rules. Existing project manifests, lockfiles, conventions, and stricter local rules win.
+
+Existing project manifests, lockfiles, conventions and stricter local rules win.
 
 ## Shared philosophy
 
@@ -109,7 +108,8 @@ bash scripts/go/check-no-excuse-rules.sh <changed paths>
 
 ### Step 2 — architectural self-review
 
-Answer all eleven before declaring done:
+Review the applicable requirements below. Fix violations before declaring completion.
+
 1. **Single responsibility?** Keep each unit cohesive. Split only when the extraction moves a responsibility into its own unit. If it merely forwards state, props, or fields to the original owner, it adds a layer; keep the unit whole. When a linter size or complexity metric fires, fix the real defect; otherwise record a scoped, documented exception in that linter’s configuration.
 2. **Boundary purity?** Did I parse untrusted input into a typed value at the boundary, or did I pass `dict[str, Any]`, `serde_json::Value`, or `unknown` past it? If the latter, fix it.
 3. **Variant discrimination?** Did I use a conditional chain (or a switch/match without the language's exhaustiveness guard) to discriminate a tagged type or enum? If yes, rewrite it as exhaustive matching.
@@ -122,26 +122,17 @@ Answer all eleven before declaring done:
 10. **Negative naming?** Any variable, function, or flag named by absence (`isNotValid`, `noErrors`, `DisableX`) when a positive name (`isValid`, `isClean`, `EnableX`) would work? If yes, rename and invert the branch.
 11. **Logging?** If I touched log lines, logger setup, or error boundaries: did I follow existing practice (including its absence), choose levels by consumer, place logs at decision points, and keep messages stable with data in fields? See [`references/logging.md`](references/logging.md).
 
-**If any answer fails, fix it before declaring done.**
+## Related work
 
-### Step 3 — if you need to refactor right now, invoke the right skill
+Use the scope and risk of the change to decide whether structural refactoring or a dedicated cleanup pass is warranted. Preserve behavior and regression coverage.
 
-- Any code smell fires, or Step 2 surfaces more than two issues: load the [`refactor`](../refactor/SKILL.md) skill and use its safe-refactor protocol; do not improvise a refactor under time pressure.
-- A branch contains AI-generated patterns such as broad catches, redundant null checks, vague TODOs, mixed responsibilities, dead helpers, or redundant post-action verification: load [`remove-ai-slops`](../remove-ai-slops/SKILL.md) for its categorized, regression-locked cleanup.
-
-These are the recovery path, not optional cosmetics.
-
-## Companion skills — explicit invocation triggers
-
-| Trigger | Skill to load | Why |
+| Trigger | Guidance | Purpose |
 |---|---|---|
-| Any code smell fires (>3 parameters, redundant verification, negative naming), the post-write loop surfaces **2+ issues**, or the user says “reshape this”, “extract this”, or “clean this up” | [`refactor`](../refactor/SKILL.md) | Safe codemap-driven multi-step refactor with LSP and tests after each step. Never improvise a structural change. |
-| A recent branch contains AI-authored patterns (broad except, dead helpers, vague comments, mixed responsibilities, redundant post-action verification), or the user says “remove slop”, “clean AI code”, or “deslop” | [`remove-ai-slops`](../remove-ai-slops/SKILL.md) | Tests pinned first, then categorized cleanup and quality gates. Behavior-preserving. |
-| The user wants to build a feature or fix a bug test-first, or says “TDD” or “red-green” | [`tdd`](../tdd/SKILL.md) | Seam agreement, vertical slices, and red → green sequencing. Test quality stays governed by this skill. |
+| During development | Prefer TDD. | Test quality stays governed by this skill. |
 | Rust touches `unsafe`, `*mut`, `*const`, `MaybeUninit`, FFI, `unsafe impl Send/Sync`, or a custom lock-free primitive | [`references/rust-ub/README.md`](references/rust-ub/README.md) | Full UB taxonomy and Miri strictness escalation. Every `unsafe` block must survive Miri Level 3 before it ships. |
 
 ## Activation
 
 This skill activates whenever you are writing or modifying any `.py`, `.pyi`, `.rs`, `.ts`, `.tsx`, `.mts`, `.cts`, `.go` file, or any project manifest (`pyproject.toml`, `Cargo.toml`, `package.json`, `tsconfig.json`, `biome.json`, `go.mod`, `go.sum`, `.golangci.yml`, `Taskfile.yml`, `buf.yaml`, `sqlc.yaml`). **Even one-off scripts get the full treatment** — production hygiene with throwaway ergonomics.
 
-The references contain the recipes. **Read them before writing code. Re-read them when the model drifts.** The post-write review loop is non-negotiable.
+Use task-specific references as needed. Apply all required checks.

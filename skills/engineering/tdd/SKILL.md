@@ -18,9 +18,7 @@ When exploring the codebase, read `GLOSSARY.md` (if it exists) so test names and
 
 A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests live at seams, never against internals.
 
-**Test only at agreed seams.** Before the first test of a task, write down the seams under test and confirm them with the user once. No test is written at an unconfirmed seam. Revisit the agreement only when scope or the interfaces change. You can't test everything, so agreeing the seams up front is how testing effort lands on the critical paths and complex logic instead of every edge case.
-
-Ask: "What's the public interface, and which seams should we test?"
+Test through public interfaces. Infer the boundary from the task and existing contracts. Ask only when the choice requires an unresolved design decision.
 
 When the shape of that interface is itself in question (how deep the module is, where the seam belongs, what the interface should expose), call the Skill tool with "codebase-design" for the vocabulary. It is the shared source of the module, interface, depth, seam, adapter, leverage and locality terms, and it is a reference to consult, not a session to run.
 

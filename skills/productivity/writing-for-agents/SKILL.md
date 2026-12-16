@@ -30,6 +30,7 @@ A pointer does two jobs: state what the material is, and list the **branches** t
 - **One trigger per branch.** Synonyms that rename a single branch are one branch written twice; collapse them and keep only genuinely distinct branches.
 - **Scope each trigger to its branch, not its domain.** "Use when adding or changing a migration" reaches the material on migrations; "use when working with databases" reaches it on every query, loading material the run never uses.
 - **Condition every pointer.** "`database.md` for schema changes" is a pointer; "before every edit, read `database.md`" is a step disguised as one, loading the material on every run and spending the context load disclosure was meant to save.
+- Never link to another skill through a relative filesystem path. Keep relative links inside the current skill. When a specific integration is required, refer to the other skill by name.
 - **Cut identity the body already carries.**
 
 ## The two loads

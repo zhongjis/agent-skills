@@ -105,4 +105,4 @@ Rules:
 
 When editing an existing `.go` file that doesn't follow these rules: **write new code in strict style, don't refactor existing code in the same change.**
 
-The references contain the recipes. **Read them before writing code. Re-read them when the model drifts.** The post-write architectural review loop is non-negotiable.
+Consult Go references when their conventions or tooling affect the task. The post-write architectural review loop is non-negotiable.

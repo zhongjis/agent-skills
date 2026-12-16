@@ -74,7 +74,7 @@ Only units that land on **Simplify in place** proceed to the smell categories. F
 
 Produce an explicit per-file plan before removal: the ladder outcome, the categories present, the safe→risky order, and the risk level.
 
-**Intentional shortcuts:** if the plan deliberately keeps a bounded simplification (a naive scan fine under N rows, an O(n²) path), mark it in-code with a `debt:` comment naming the ceiling and the upgrade trigger — and where the project's linter recognises an inline-suppression marker (e.g. aislop's `// aislop-ignore-next-line <rule> -- reason`), pair it so the shortcut is not re-flagged as slop on the next scan. List it under "Remaining Risks / Deferred" in the report. A simplification with a known ceiling and no marker is indistinguishable from a bug.
+**Intentional shortcuts:** if the plan deliberately keeps a bounded simplification (a naive scan fine under N rows, an O(n²) path), mark it in-code with a comment naming the ceiling and the upgrade trigger. Follow the global marker convention when defined, otherwise use `debt:`. Where the project's linter recognises an inline-suppression marker (e.g. aislop's `// aislop-ignore-next-line <rule> -- reason`), pair it so the shortcut is not re-flagged as slop on the next scan. List it under "Remaining Risks / Deferred" in the report. A simplification with a known ceiling and no marker is indistinguishable from a bug.
 
 Order rule (safest → riskiest): comments → dead code → defensive → duplication → complexity → abstraction/boundary → performance → tests → responsibility ownership.
 
@@ -83,6 +83,8 @@ Order rule (safest → riskiest): comments → dead code → defensive → dupli
 Process each in-scope file through the categories in [`references/categories.md`](references/categories.md), applying its KEEP and REFACTOR rules verbatim, in the safe→risky order above.
 
 **Parallelize in bounded batches when the harness supports subagents.** Give each file its own focused pass with this skill's categories loaded, dispatched with enough reasoning depth to honor the KEEP rules rather than slipping into surface fixes. Process files in batches of about five, one file per worker: a wider batch creates result-merging noise and context contention, a narrower one wastes parallelism. Slice the scope into chunks of five, launch a batch, collect each worker's result, then launch the next; with no subagent mechanism, process sequentially instead.
+
+If only one file remains after a completed batch, the parent may perform its focused pass directly under the same review and verification rules.
 
 **Keep the batch alive and isolated.** A wait that returns nothing means no update has arrived yet, not that a worker failed — treat a still-running worker as alive. One file's failure must not block the other four: collect the successful results, retry the failed file once on its own, and escalate it under "Remaining Risks" only if the retry also fails.
 
