@@ -30,7 +30,7 @@ Follow `babysit-pr`'s failed-check rerun and untouched-flaky-test rules. Send re
 
 ## Hook that also fails on base
 
-A worker reports `blocked` when a hook prevents its commit and the same hook fails on the base branch. Confirm the base failure from its evidence, then either authorize a commit with that hook skipped for that commit only, recorded as `decided by=orchestrator` and listed under Risks in the PR body, or route a repair when the failure is in scope. Never allow skipping tests.
+A worker reports `blocked` when a hook prevents its commit and the same hook fails on the base branch. Confirm the base failure from its evidence. Route an in-scope repair or ask the user how to proceed. Keep hooks enabled.
 
 ## Local review before push
 
