@@ -30,7 +30,7 @@ export type MetaKey =
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo'
   | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
   | 'review_head' | 'review_previous' | 'review_round' | 'review_task' | 'reviewer' | 'round'
-  | 'scoped' | 'scoped_epic' | 'session' | 'source' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+  | 'scoped_epic' | 'session' | 'source' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {
   readonly actor: string;
@@ -372,20 +372,15 @@ export async function caller(): Promise<{ readonly terminal: TerminalId; readonl
 }
 
 export async function sessionId(): Promise<BeadId> {
-  const epic = process.env['ORCH_EPIC'];
-  if (epic) {
-    if (!isBeadId(epic)) throw new CommandError('invalid session epic ID', 1, '', { error: 'invalid_session_epic' });
-    return epic;
-  }
   const terminal = process.env['HC_TERMINAL_ID'];
   const active = isTerminalId(terminal) ? (await activeEpics(terminal))[0]?.id : undefined;
-  if (!active) throw new CommandError('needs ORCH_EPIC', 1, '', { error: 'session_epic_required' });
+  if (!active) throw new CommandError('no open epic for this terminal; run orch epic start', 1, '', { error: 'session_epic_required' });
   return active;
 }
 
 export async function openEpic(id: BeadId, terminal: TerminalId): Promise<Bead> {
   const epic = await show(id);
-  if (epic.issueType !== 'epic' || epic.status !== 'open') throw new CommandError('ORCH_EPIC must be an open epic', 1, '', { error: 'session_epic_not_open' });
+  if (epic.issueType !== 'epic' || epic.status !== 'open') throw new CommandError(`session epic ${id} must be an open epic`, 1, '', { error: 'session_epic_not_open' });
   if (epic.metadata['session'] !== terminal) throw new CommandError(`epic ${id} is not owned by calling terminal ${terminal}`, 1, '', { error: 'session_epic_not_owned' });
   return epic;
 }
@@ -398,7 +393,7 @@ export async function databaseLock(): Promise<string> {
 }
 
 export async function sourceFolder(): Promise<string> {
-  // ORCH_SOURCE is a planning reference, not necessarily a filesystem path.
+  // The epic's planning source (epic start --source) is a reference, not necessarily a filesystem path.
   try {
     return (await git(['rev-parse', '--show-toplevel'])).trimEnd();
   } catch (error) {

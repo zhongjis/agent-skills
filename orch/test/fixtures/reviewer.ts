@@ -1,6 +1,6 @@
 import { realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentHarness } from './agent.ts';
+import { actor, agentHarness } from './agent.ts';
 import type { Context } from './context.ts';
 
 export function setup(ctx: Context, options?: { readonly real?: boolean }) {
@@ -38,10 +38,11 @@ console.log(JSON.stringify({ from, head: arg('--head'), mode: 'full', range: fro
   return { ...f, env, codex, task, worker, root, show, start };
 }
 
-export function scopedSetup(ctx: Context, options?: { readonly real?: boolean }) {
+/** An open epic with orchestrator mode off and no open task: standalone reviews join it, and it closes with its last review. */
+export function modeOffSetup(ctx: Context, options?: { readonly real?: boolean }) {
   const f = setup(ctx, options);
   f.bd(['close', f.task, '--actor', 'w-topic']);
-  f.bd(['update', f.epic, '--set-metadata', 'scoped=true']);
+  f.bd(['comments', 'add', f.epic, 'event=mode flags=--off max=none', '--actor', actor]);
   const startReview = (fault?: string, exit = 0) => f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', f.git(f.repo, 'rev-parse', 'main'),
     '--file', f.input('Review the plan.'), '--not', 'claude', ...f.codex], { ...f.env, ...(fault ? { AGENT_FAULT: fault } : {}) }, exit);
   return { ...f, startReview };

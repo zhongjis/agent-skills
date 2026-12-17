@@ -214,7 +214,7 @@ test('settle dry-run plans closing a review without changing the bead, checkout,
   assert.match(stdout, /^would stop and remove terminal r-preview /m);
   assert.match(stdout, /^would remove worktree .*review-preview$/m);
   assert.match(stdout, new RegExp(`^would close review ${earlier}$`, 'm'));
-  assert.equal(stdout.match(new RegExp(`^would end scoped session ${f.epic} if no other review remains`, 'gm'))?.length, 1);
+  assert.equal(stdout.match(new RegExp(`^would close epic ${f.epic} once no other review or open task remains$`, 'gm'))?.length, 1);
   assert.deepEqual(snapshot(), before);
   assert.ok(existsSync(worktree));
   assert.equal(f.calls('close', 'agent-browser').length, 0);

@@ -6213,14 +6213,14 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       </div>
     </div>
 
-    <script id="archify-explanations-data" type="application/json">{"session":"Invoke /orchestrate-mode [--watch|--auto] [--max N] [--track]. The orchestrator loads orch --skill, runs orch doctor, then orch epic start --name \u003cslug\u003e [--mode watch|auto] [--max N] [--track]. Start creates or reuses a beads epic, records the mode, labels the terminal orch:orchestrator and marks the pane [o]. With supervision, --max limits concurrently working workers and reviewers. --track creates missing tracker tickets before importing them.","intake":"Import the agreed tracker ticket with orch task import \u003curl\u003e --key \u003cslug\u003e, or define an ad-hoc task with orch task add --file \u003ctask.md\u003e. A ## Targets section creates one batch target child per line. The task belongs to the epic; use native dependencies for blockers.","dispatch":"The orchestrator runs orch task ls --ready, then orch agent start worker --task \u003ctask\u003e. The launch claims the task bead, provisions a branch and worktree, and starts a hidden worker terminal.","dispatch_brief":"The orchestrator reports started and queued work and its worktree paths without waiting for completion. Dispatched workers still run; this ends the orchestrator's turn, not the sticky session.","ready":"The worker follows orchestrate-worker: implement, verify, commit locally, post a head-pinned orch agent report --kind ready-local comment and yield. A hook that also fails on the base branch and prevents the commit is a blocked report. The orchestrator watches local workers and bead reports with orch epic watch and acks handled reports with orch task ack \u003ctask\u003e --report \u003cid\u003e.","review":"Use swarm-mind: orch agent start reviewer --task \u003ctask\u003e with a different model family, collect with orch agent result \u003cname\u003e (exit 6 while pending), explicitly acknowledge handled reports with orch task ack, and judge each finding. A branch over about 1,000 lines or 40 files splits into one reviewer per module group plus a cross-module reviewer. For a new repair head, use orch agent round within the cap. Keep reviewers for bot fallback; orch agent close \u003cname\u003e when the review phase ends.","local_repair":"Send judged findings with evidence, dispositions and the blocking label via orch agent send \u003cworker\u003e --file \u003cinstr.md\u003e. The worker commits repairs locally and reports its new head without pushing; only blocking findings call for an incremental orch agent round, up to the cap.","audit":"Verify each claim against attributed reports, notes and command evidence. Unsupported claims or missing checks are blockers; record orch task log \u003ctask\u003e --event claims --field head=\u003csha\u003e --field result=clear only after they clear.","hold":"A blocking question needs a scope change, new authority, an ungranted merge or an irreversible step; it holds the affected task, not independent work. Ask with orch task ask, then release the hold only when orch task answer --by user records the matching answer. Trade-offs within the agreed outcome are decided by the orchestrator and listed under Risks.","bot":"Watch each open PR with orch gh watch pr --task \u003ctask\u003e, independently of the local watcher. Check all CI buckets and bot results for the exact head, then record orch task log \u003ctask\u003e --event ready --field head=\u003csha\u003e. A timeout is not approval; where required, use the retained reviewer as fallback within the bot round. Only blockers call for another published head and round.","merge":"Before requesting a merge, verify authority, prerequisites, project delivery requirements, claims, exact PR head, all checks, threads and approvals. Honor branch protection and any merge queue. orch observes and never merges; the orchestrator submits the merge.","release":"Prove the authorized PR merged and its merge commit is in the target. Observe Actions at the merge SHA with orch gh watch commit \u003cmerge-sha\u003e. Follow project instructions for required deployment proof before settlement.","settle":"Record the evidenced outcome. Successful merged work closes the task bead, closes open review beads and reaps resources with --full. Non-success retains the task claim, terminal and worktree as evidence; guarded cleanup can remain pending.","scoped":"Start a pinned code or plan review with orch agent start reviewer --target \u003ccommit\u003e --file \u003cbrief.md\u003e. Collect with orch agent result \u003cname\u003e, iterate with orch agent round if needed, and orch agent close \u003cname\u003e; closing the last scoped review also ends its otherwise empty epic."}</script>
+    <script id="archify-explanations-data" type="application/json">{"session":"Invoke /orchestrate-mode [--watch|--auto] [--max N] [--track]. The orchestrator loads orch --skill, runs orch doctor, then orch epic start --name \u003cslug\u003e [--mode watch|auto] [--max N] [--track]. Start creates or reuses the terminal's epic, records the default task mode, labels the terminal orch:orchestrator and marks the pane [o]. With supervision, --max limits concurrently working workers, reviewers and councils. --track creates missing tracker tickets before importing them.","intake":"Import the agreed tracker ticket with orch task import \u003curl\u003e --key \u003cslug\u003e, or define an ad-hoc task with orch task add --file \u003ctask.md\u003e. A ## Targets section creates one batch target child per line. The task belongs to the epic; use native dependencies for blockers. Set --mode on add or import only for a task override.","dispatch":"The orchestrator runs orch task ls --ready, then orch agent start worker --task \u003ctask\u003e. The launch records the task's override or the epic's current default, claims the task bead, provisions a branch and worktree, and starts a hidden worker terminal.","dispatch_brief":"The orchestrator reports started and queued work and its worktree paths without waiting for completion. Dispatched workers still run; this ends the orchestrator's turn, not orchestrator mode.","ready":"The worker follows orchestrate-worker: implement, verify, commit locally, post a head-pinned orch agent report --kind ready-local comment and yield. A hook that also fails on the base branch and prevents the commit is a blocked report. The orchestrator watches local workers and bead reports with orch epic watch and acks handled reports with orch task ack \u003ctask\u003e --report \u003cid\u003e.","review":"Use swarm-mind: orch agent start reviewer --task \u003ctask\u003e with a different model family, collect with orch agent result \u003cname\u003e (exit 6 while pending), explicitly acknowledge handled reports with orch task ack, and judge each finding. A branch over about 1,000 lines or 40 files splits into one reviewer per module group plus a cross-module reviewer. For a new repair head, use orch agent round within the cap. Keep reviewers for bot fallback; orch agent close \u003cname\u003e when the review phase ends.","local_repair":"Send judged findings with evidence, dispositions and the blocking label via orch agent send \u003cworker\u003e --file \u003cinstr.md\u003e. The worker commits repairs locally and reports its new head without pushing; only blocking findings call for an incremental orch agent round, up to the cap.","audit":"Verify each claim against attributed reports, notes and command evidence. Unsupported claims or missing checks are blockers; record orch task log \u003ctask\u003e --event claims --field head=\u003csha\u003e --field result=clear only after they clear.","hold":"A blocking question needs a scope change, new authority, an ungranted merge or an irreversible step; it holds the affected task, not independent work. Ask with orch task ask, then release the hold only when orch task answer --by user records the matching answer. Trade-offs within the agreed outcome are decided by the orchestrator and listed under Risks.","bot":"Watch each open PR with orch gh watch pr --task \u003ctask\u003e, independently of the local watcher. Check all CI buckets and bot results for the exact head, then record orch task log \u003ctask\u003e --event ready --field head=\u003csha\u003e. A timeout is not approval; where required, use the retained reviewer as fallback within the bot round. Only blockers call for another published head and round.","merge_mode":"Read mode with orch task show \u003ctask\u003e --json. Only auto grants orchestrator merge authority; watch leaves the merge to the user.","merge":"Before requesting a merge, verify authority, prerequisites, project delivery requirements, claims, exact PR head, all checks, threads and approvals. Honor branch protection and any merge queue. orch observes and never merges; the orchestrator submits the merge.","release":"Prove the authorized PR merged and its merge commit is in the target. Observe Actions at the merge SHA with orch gh watch commit \u003cmerge-sha\u003e. Follow project instructions for required deployment proof before settlement.","settle":"Record the evidenced outcome. Successful merged work closes the task bead, closes open review beads and reaps resources with --full. Non-success retains the task claim, terminal and worktree as evidence; guarded cleanup can remain pending.","off":"Use /orchestrate-mode --off, Claude /clear, or Pi /new. Workers keep running without supervision and keep their task modes.","review_only":"Start a pinned code or plan review with orch agent start reviewer --target \u003ccommit\u003e --file \u003cbrief.md\u003e. It joins the terminal's open epic or starts a review-only epic with orchestrator mode off. Collect with orch agent result \u003cname\u003e, iterate with orch agent round if needed, and orch agent close \u003cname\u003e; closing the last review in a review-only epic also closes that epic."}</script>
 
-    <script id="archify-source-evidence-data" type="application/json">{"schemaVersion":1,"verified":true,"repository":{"url":"git@github.com:zhongjis/agent-skills","revision":"eedda20083844aa693495a500c55b66b1a894d64","shortRevision":"eedda20","label":"zhongjis/agent-skills","linkMode":"local-only"},"referenceCount":46,"nodes":{"plan":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":19}],"session":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":40},{"path":"orch/src/skill.md","line":5,"endLine":17}],"intake":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":13,"endLine":18},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":24,"endLine":39},{"path":"orch/src/skill.md","line":21,"endLine":23}],"dispatch":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46},{"path":"orch/src/skill.md","line":29,"endLine":33}],"mode":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":20,"endLine":26},{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":42,"endLine":46}],"dispatch_brief":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":86},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46}],"ready":[{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":44,"endLine":71},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":5,"endLine":11}],"review":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":39,"endLine":47},{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":5,"endLine":15},{"path":"orch/src/skill.md","line":35,"endLine":40}],"local_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":45,"endLine":46},{"path":"orch/src/skill.md","line":39,"endLine":39}],"audit":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":49,"endLine":53}],"hold":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":90,"endLine":96},{"path":"orch/src/skill.md","line":25,"endLine":25}],"publish":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":47,"endLine":53},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":54,"endLine":78}],"bot":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":13,"endLine":37},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70},{"path":"orch/src/skill.md","line":58,"endLine":61}],"bot_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":72,"endLine":78}],"merge_mode":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":1,"endLine":3},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":59,"endLine":70}],"merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":89,"endLine":98},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":99,"endLine":109}],"user_merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70}],"release":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":17,"endLine":35},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":28,"endLine":33}],"settle":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":11,"endLine":15},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":34,"endLine":42}],"finished":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":86}],"off":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":31,"endLine":31},{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":36,"endLine":36}],"second_opinion":[{"path":"skills/productivity/swarm-mind/SKILL.md","line":6,"endLine":15}],"scoped":[{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":3,"endLine":9},{"path":"orch/src/skill.md","line":14,"endLine":14}],"consult":[{"path":"skills/productivity/swarm-mind/references/run-consults.md","line":3,"endLine":8},{"path":"orch/src/skill.md","line":42,"endLine":50}]}}</script>
+    <script id="archify-source-evidence-data" type="application/json">{"schemaVersion":1,"verified":true,"repository":{"url":"git@github.com:zhongjis/agent-skills","revision":"eedda20083844aa693495a500c55b66b1a894d64","shortRevision":"eedda20","label":"zhongjis/agent-skills","linkMode":"local-only"},"referenceCount":46,"nodes":{"plan":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":19}],"session":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":11,"endLine":40},{"path":"orch/src/skill.md","line":5,"endLine":17}],"intake":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":13,"endLine":18},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":24,"endLine":39},{"path":"orch/src/skill.md","line":21,"endLine":23}],"dispatch":[{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46},{"path":"orch/src/skill.md","line":29,"endLine":33}],"mode":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":20,"endLine":26},{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":42,"endLine":46}],"dispatch_brief":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":86},{"path":"skills/productivity/orchestrate-mode/references/intake-and-dispatch.md","line":41,"endLine":46}],"ready":[{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":44,"endLine":71},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":5,"endLine":11}],"review":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":39,"endLine":47},{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":5,"endLine":15},{"path":"orch/src/skill.md","line":35,"endLine":40}],"local_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":45,"endLine":46},{"path":"orch/src/skill.md","line":39,"endLine":39}],"audit":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":49,"endLine":53}],"hold":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":90,"endLine":96},{"path":"orch/src/skill.md","line":25,"endLine":25}],"publish":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":47,"endLine":53},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":54,"endLine":78}],"bot":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":13,"endLine":37},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70},{"path":"orch/src/skill.md","line":58,"endLine":61}],"bot_repair":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70},{"path":"skills/productivity/orchestrate-worker/SKILL.md","line":72,"endLine":78}],"merge_mode":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":1,"endLine":3},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":59,"endLine":70}],"merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":89,"endLine":98},{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":99,"endLine":109}],"user_merge":[{"path":"skills/productivity/orchestrate-mode/references/supervise-and-merge.md","line":55,"endLine":70}],"release":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":17,"endLine":35},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":28,"endLine":33}],"settle":[{"path":"skills/productivity/orchestrate-mode/references/events.md","line":11,"endLine":15},{"path":"skills/productivity/orchestrate-mode/references/events.md","line":34,"endLine":42}],"finished":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":76,"endLine":86}],"off":[{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":31,"endLine":31},{"path":"skills/productivity/orchestrate-mode/SKILL.md","line":36,"endLine":36}],"second_opinion":[{"path":"skills/productivity/swarm-mind/SKILL.md","line":6,"endLine":15}],"review_only":[{"path":"skills/productivity/swarm-mind/references/run-reviews.md","line":3,"endLine":9},{"path":"orch/src/skill.md","line":14,"endLine":14}],"consult":[{"path":"skills/productivity/swarm-mind/references/run-consults.md","line":3,"endLine":8},{"path":"orch/src/skill.md","line":42,"endLine":50}]}}</script>
     <script id="archify-i18n-data" type="application/json">{"locale":"en","messages":{"viewer.kind.frontend":"Frontend","viewer.kind.backend":"Backend","viewer.kind.database":"Database","viewer.kind.cloud":"Cloud","viewer.kind.security":"Security","viewer.kind.messagebus":"Message bus","viewer.kind.external":"External","viewer.kind.neutral":"Neutral","viewer.kind.node":"Node","viewer.kind.start":"Start","viewer.kind.active":"Active","viewer.kind.waiting":"Waiting","viewer.kind.decision":"Decision","viewer.kind.success":"Success","viewer.kind.failure":"Failure","viewer.toolbar.actions":"Diagram actions","viewer.diagnosis.button":"Code Analysis","viewer.diagnosis.title":"Architecture Diagnosis","viewer.diagnosis.local":"Built into Archify, runs locally","viewer.diagnosis.starMapTitle":"Radial star map","viewer.diagnosis.starMap":"Explore dependencies across files and functions in a radial star map.","viewer.diagnosis.modelTitle":"Rotatable 3D model","viewer.diagnosis.model":"Rotate a 3D model to see how modules connect.","viewer.diagnosis.countsTitle":"Issues per component","viewer.diagnosis.counts":"See issue counts on each component in this diagram, including the most crowded areas, dependency cycles, and dependencies the diagram doesn’t show.","viewer.diagnosis.findingsTitle":"Source and AI fixes","viewer.diagnosis.findings":"Open the source behind each finding and hand it to an AI as a fix task.","viewer.diagnosis.ask":"Ask your AI assistant:","viewer.diagnosis.prompt":"Use Archify to create an architecture diagram for this project and start Architecture Diagnosis.","viewer.diagnosis.copy":"Copy prompt","viewer.theme.toggle.title":"Toggle theme (T)","viewer.theme.toggle":"Toggle color theme","viewer.theme.dark":"Dark","viewer.theme.light":"Light","viewer.preset.choose.title":"Choose visual style (S cycles)","viewer.preset.choose":"Choose visual style","viewer.preset.style":"Style","viewer.preset.menu":"Visual style","viewer.preset.identity":"Visual identity","viewer.preset.cycles":"to cycle","viewer.preset.classic":"Classic","viewer.preset.classic.short":"Classic","viewer.preset.classic.hint":"Stable technical default","viewer.preset.flow":"Signal Flow","viewer.preset.flow.short":"Flow","viewer.preset.flow.hint":"Motion-forward presentation","viewer.preset.blueprint":"Blueprint","viewer.preset.blueprint.hint":"Engineering review","viewer.preset.editorial":"Editorial","viewer.preset.editorial.hint":"Publication and launch notes","viewer.preset.badge.signalFlow":"SIGNAL FLOW","viewer.preset.badge.blueprint":"BLUEPRINT / REV 01","viewer.preset.badge.editorial":"EDITORIAL / FIELD NOTE","viewer.preset.badge.editorialPlate":"ARCHIFY / PLATE 04","viewer.preset.current":"Visual style: {style}. Choose visual style","viewer.motion.live":"Live","viewer.motion.still":"Still","viewer.motion.pause":"Pause motion","viewer.motion.resume":"Resume motion","viewer.motion.reduced":"Motion paused by reduced-motion preference","viewer.motion.hidden":"Motion paused while this page is hidden","viewer.motion.yielding":"Pause motion; currently yielding to {owner}","viewer.motion.yielding.title":"Live preview enabled · yielding to {owner}","viewer.owner.route":"Route Probe","viewer.owner.lens":"Semantic Lens","viewer.owner.relationship":"Relationship Preview","viewer.owner.intent":"Intent Trace","viewer.owner.focus":"semantic focus","viewer.owner.legend":"legend preview","viewer.owner.reader":"reader interaction","viewer.present.enter":"Enter presentation stage","viewer.present.enter.title":"Presentation stage (F)","viewer.present.exit":"Exit presentation stage","viewer.present.exit.title":"Exit presentation stage (F or Escape)","viewer.present.present":"Present","viewer.present.exit.label":"Exit","viewer.export.button":"Export","viewer.export.button.title":"Export diagram (E)","viewer.export.diagram":"Export diagram","viewer.export.menu":"Export","viewer.export.subtitle":"Portable, clean outputs","viewer.export.share":"Share","viewer.export.shareCard":"Share Card","viewer.export.routeShareCard":"Route Share Card","viewer.export.reachShareCard":"Reach Share Card","viewer.export.copyDiagram":"Copy diagram","viewer.export.clipboardPng":"PNG to clipboard","viewer.export.raster":"Raster images","viewer.export.image":"Image","viewer.export.lossless":"Lossless image","viewer.export.compact":"Compact image","viewer.export.modern":"Modern image","viewer.export.vectorMotion":"Vector and motion","viewer.export.vectorMotion.heading":"Vector \u0026 motion","viewer.export.editable":"Editable vector","viewer.export.svg.auto":"SVG · Auto","viewer.export.svg.auto.hint":"Matches host theme","viewer.export.svg.light":"SVG · Light","viewer.export.svg.light.hint":"Always light","viewer.export.svg.dark":"SVG · Dark","viewer.export.svg.dark.hint":"Always dark","viewer.export.motion6s":"6s motion","viewer.export.unsupported":"Not supported by this browser","viewer.export.clipboardUnsupported":"Clipboard image write not supported by this browser","viewer.export.clipboardUnsupported.short":"Clipboard image write not supported in this browser.","viewer.export.motionUnavailable":"Motion capture unavailable in this browser","viewer.export.webmUnavailable":"WebM unavailable in this browser","viewer.export.failed":"Export failed: {message}","viewer.export.unknownVariant":"Unknown Share Card variant: {variant}","viewer.export.routeRequired":"Trace a route before exporting a Route Share Card","viewer.export.reachRequired":"Trace authored reach before exporting a Reach Share Card","viewer.export.unknown":"unknown","viewer.export.routeFailed":"Route Share Card export failed: {message}","viewer.export.reachFailed":"Reach Share Card export failed: {message}","viewer.export.copyFailed":"Copy failed: {message}","viewer.export.copiedPng":"Copied PNG to clipboard","viewer.export.downloadedRoute":"Downloaded Route Share Card","viewer.export.downloadedReach":"Downloaded Reach Share Card","viewer.export.downloadedWebm":"Downloaded WebM","viewer.export.recording":"Recording 6 seconds of motion…","viewer.export.card.routeSummary.one":"Path: {source} → {target} · {count} step","viewer.export.card.routeSummary.other":"Path: {source} → {target} · {count} steps","viewer.export.card.reachSummary":"Authored {direction} from {origin} · {nodes} · {links} · max {hops}","viewer.export.card.node.one":"{count} node","viewer.export.card.node.other":"{count} nodes","viewer.export.card.link.one":"{count} link","viewer.export.card.link.other":"{count} links","viewer.export.card.hop.one":"{count} hop","viewer.export.card.hop.other":"{count} hops","viewer.export.card.routeBadge":"ARCHIFY · ROUTE · {hops}","viewer.export.card.reachBadge":"ARCHIFY · {direction} REACH","viewer.export.direction.upstream":"Upstream","viewer.export.direction.downstream":"Downstream","viewer.export.error.canvasUnavailable":"Canvas unavailable for {label}","viewer.export.error.contextUnavailable":"2D canvas context unavailable for {label}","viewer.export.error.toBlobUnavailable":"canvas.toBlob unavailable for {label}","viewer.export.error.toBlobNull":"canvas.toBlob returned no data for {label}","viewer.export.error.variantsCombined":"Share Card variants cannot be combined","viewer.export.error.viewerState":"Share Card export could not remove temporary viewer state","viewer.export.error.routeState":"Route Card export could not preserve the resolved route safely","viewer.export.error.reachState":"Reach Card export could not preserve authored reach safely","viewer.export.error.webmRequirements":"WebM motion export requires a trace animation and browser MediaRecorder support","viewer.export.error.mediaRecorder":"MediaRecorder failed","viewer.export.error.emptyWebm":"MediaRecorder produced an empty WebM","viewer.export.error.webmBackground":"SVG background could not be loaded for WebM export","viewer.guide.title":"Explore this system","viewer.focus.selectedNodes":"{count} selected nodes","viewer.guide.eyebrow":"Diagram guide","viewer.guide.close":"Close diagram guide","viewer.guide.inspecting":"Inspecting compiled semantics","viewer.guide.actions":"Diagram exploration actions","viewer.guide.find":"Find any node","viewer.guide.find.hint":"Search labels, responsibilities, kinds, and stable IDs.","viewer.guide.route":"Trace a route","viewer.guide.route.aria":"Trace a directed route","viewer.guide.route.hint":"Ask how two semantic nodes connect in authored direction.","viewer.guide.map":"See the whole system","viewer.guide.map.hint":"Open Semantic Radar with a live viewport and stable nodes.","viewer.guide.lens":"Compare semantic kinds","viewer.guide.lens.hint":"Count roles, reveal their traffic, and compare direct authored links.","viewer.guide.present":"Enter Presentation Stage","viewer.guide.present.hint":"Give the live diagram the viewport without changing export.","viewer.guide.shortcuts":"Additional keyboard shortcuts","viewer.guide.shortcut.export":"Export","viewer.guide.shortcut.theme":"Theme","viewer.guide.shortcut.style":"Style","viewer.guide.shortcut.reset":"Reset","viewer.guide.shortcut.zoomIn":"Zoom in","viewer.guide.shortcut.zoomOut":"Zoom out","viewer.guide.shortcut.close":"Close","viewer.guide.credit":"Find Archify useful? A star on GitHub helps","viewer.guide.star":"Star","viewer.feedback.label":"Feedback and support","viewer.feedback.tagline":"Turn anything you want to understand, plan, or share into an interactive visual.","viewer.feedback.trigger":"Feedback","viewer.feedback.issue":"Open an issue","viewer.feedback.issueHint":"Bug report or suggestion","viewer.feedback.email":"Send email","viewer.feedback.copyEmail":"Copy email address","viewer.feedback.starPrompt":"If Archify helped you","viewer.feedback.star":"Star","viewer.feedback.starLabel":"Star Archify on GitHub","viewer.feedback.starTitle":"Support Archify on GitHub","viewer.feedback.starBody":"Every star helps us keep building and sharing it openly.","viewer.guide.facts":"{nodes} · {relationships}","viewer.guide.fact.node.one":"{count} semantic node","viewer.guide.fact.node.other":"{count} semantic nodes","viewer.guide.fact.relationship.one":"{count} relationship","viewer.guide.fact.relationship.other":"{count} relationships","viewer.guide.open":"Open diagram guide","viewer.finder.title":"Find a node","viewer.finder.close":"Close node finder","viewer.finder.placeholder":"Search labels or IDs","viewer.finder.search":"Search diagram nodes","viewer.finder.results":"Diagram nodes","viewer.finder.empty":"No matching nodes","viewer.finder.result.focus":"Focus {label}","viewer.finder.result.routeStart":"Choose {label} as route start","viewer.finder.result.routeTarget":"Choose {label} as route destination, {links}","viewer.finder.status.empty":"No matching nodes","viewer.finder.status.count.one":"{count} matching node","viewer.finder.status.count.other":"{count} matching nodes","viewer.finder.noun.nodes":"nodes","viewer.finder.link.one":"{count} link","viewer.finder.link.other":"{count} links","viewer.finder.result.focus.one":"Focus {label}, {count} related connection","viewer.finder.result.focus.other":"Focus {label}, {count} related connections","viewer.finder.status.filtered":"{visible} of {available} {noun}","viewer.finder.status.all":"{available} {noun}","viewer.passport.eyebrow":"Semantic passport","viewer.passport.metadata":"Node metadata","viewer.passport.evidence":"Verified source evidence","viewer.passport.verified":"Verified source","viewer.passport.verificationScope":"Verified against local Git at the pinned revision. Remote access has not been checked.","viewer.passport.payload":"Payload","viewer.passport.payload.role.request":"Request","viewer.passport.payload.role.response":"Response","viewer.passport.payload.role.flow":"Flow","viewer.passport.payload.diff":"{added} added · {removed} removed · {modified} changed · {unchanged} unchanged","viewer.passport.payload.unchanged":"{count} unchanged fields","viewer.passport.payload.sample":"Sample payload (read-only)","viewer.passport.payload.after":"Payload after this change (read-only)","viewer.passport.payload.before":"Payload before this change (read-only)","viewer.passport.payload.field.added":"Added {path}: {after}","viewer.passport.payload.field.removed":"Removed {path}: {before}","viewer.passport.payload.field.modified":"Changed {path}: {before} → {after}","viewer.passport.payload.field.unchanged":"{path}: {after}","viewer.passport.reach":"Authored reach","viewer.passport.reach.trace":"Trace authored reachability","viewer.passport.upstream":"Upstream","viewer.passport.downstream":"Downstream","viewer.passport.upstream.trace":"Trace upstream authored reachability","viewer.passport.downstream.trace":"Trace downstream authored reachability","viewer.passport.close":"Close semantic passport","viewer.passport.move":"Move semantic passport. Drag, use arrow keys, or press Home to reset.","viewer.passport.copy":"Copy link","viewer.passport.copy.focus":"Copy link to focused node","viewer.passport.relations":"Relations","viewer.passport.relations.show":"Show connected relationships","viewer.passport.relations.hide":"Hide connected relationships","viewer.passport.relations.list":"Connected relationships","viewer.passport.copyRelation":"Copy relation","viewer.passport.copyNode":"Copy node","viewer.passport.copyPinned":"Copy link to pinned relationship","viewer.passport.copySource":"Copy link to source node","viewer.passport.copy.focused.success":"Focused node link copied","viewer.passport.copy.pinned.success":"Pinned relationship link copied","viewer.passport.copy.focused.failed":"Could not copy focused node link","viewer.passport.copy.pinned.failed":"Could not copy pinned relationship link","viewer.passport.relationship.none":"No connected relationships","viewer.passport.relationship.count.one":"{count} relation","viewer.passport.relationship.count.other":"{count} relations","viewer.passport.relationship.show.one":"Show {count} connected relationship","viewer.passport.relationship.show.other":"Show {count} connected relationships","viewer.passport.relationship.summary":"{out} outgoing · {in} incoming{loops}","viewer.passport.relationship.loops":" · {count} loop","viewer.passport.relationship.explorer":"Direct relationship explorer","viewer.passport.relationship.help":"Use arrow keys to explore relationships. Press Enter or Space to pin details; Escape clears.","viewer.passport.relationship.loopsBack":"loops back","viewer.passport.relationship.connectsTo":"connects to","viewer.passport.relationship.connectsFrom":"connects from","viewer.passport.relationship.pinned":"Pinned relationship · {from} → {to} · {label}","viewer.passport.relationship.inspect":"Inspect relationship {index} of {total}: {from} to {to}, {label}. Press Enter for details.","viewer.passport.relationship.group.out":"Outgoing","viewer.passport.relationship.group.in":"Incoming","viewer.passport.relationship.group.loop":"Self loops","viewer.passport.relationship.row":"{group}: {relationship}, {neighbor}","viewer.passport.relationship.direction.out":"OUT →","viewer.passport.relationship.direction.in":"← IN","viewer.passport.relationship.direction.loop":"LOOP","viewer.passport.sourceCount.one":"{count} verified source reference","viewer.passport.sourceCount.other":"{count} verified source references","viewer.passport.repository.open":"Open verified repository revision {revision}","viewer.passport.source.open":"Open verified source {path} at revision {revision}","viewer.passport.source.openLink":"Open ↗","viewer.passport.reach.upstream.one":"Trace {count} upstream authored node","viewer.passport.reach.upstream.other":"Trace {count} upstream authored nodes","viewer.passport.reach.downstream.one":"Trace {count} downstream authored node","viewer.passport.reach.downstream.other":"Trace {count} downstream authored nodes","viewer.passport.reach.noUpstream":"No upstream authored nodes","viewer.passport.reach.noDownstream":"No downstream authored nodes","viewer.passport.reach.status":"{direction} · {nodes} nodes · {links} links · max {hops} hops","viewer.route.eyebrow":"Path","viewer.route.start":"Click where the path starts","viewer.route.start.find":"Find start","viewer.route.start.find.aria":"Find a route start","viewer.route.copy":"Copy link","viewer.route.copy.aria":"Copy link to traced route","viewer.route.clear":"Clear","viewer.route.clear.aria":"Clear route probe","viewer.route.traced":"Path","viewer.route.pickTwo":"Click two nodes on the diagram","viewer.route.pickOne":"Click a node on the diagram","viewer.route.controls":"Route journey controls","viewer.route.previous":"Previous route position","viewer.route.play":"Play route journey","viewer.route.pause":"Pause route journey","viewer.route.replay":"Replay route journey","viewer.route.next":"Next route position","viewer.route.journey":"Journey","viewer.route.pause.label":"Pause","viewer.route.replay.label":"Replay","viewer.route.overview":"Overview","viewer.route.overview.aria":"Show complete route overview","viewer.route.instructions":"Click a start, then an end. Paths follow the arrows.","viewer.route.destination":"Where does the path from {label} end?","viewer.route.destination.find":"Find target","viewer.route.destination.find.aria":"Find a reachable route destination","viewer.route.differentDestination":"Choose a different destination","viewer.route.distinct":"Pick two different nodes.","viewer.route.unreachable":"Cannot reach {label} from here","viewer.route.unreachable.detail":"{target} cannot be reached from {source} along the arrows. Pick a highlighted node.","viewer.route.start.instructions":"Next, pick the end. Only nodes you can reach will light up.","viewer.route.copy.success":"Traced route link copied","viewer.route.copy.failed":"Could not copy traced route link","viewer.route.position":"Route position {index} of {total}: {label}","viewer.route.step":"Step {index} of {total} · {phase} · {label}","viewer.route.motionRequired":"Automatic journey requires Live motion","viewer.route.trigger.clear":"Clear traced route","viewer.route.overview.status":"{nodes} · {hops} · shortest path","viewer.route.overview.node.one":"{count} node","viewer.route.overview.node.other":"{count} nodes","viewer.route.overview.hop.one":"{count} step","viewer.route.overview.hop.other":"{count} steps","viewer.route.phase.playing":"Playing","viewer.route.phase.complete":"Complete","viewer.route.phase.inspecting":"Inspecting","viewer.route.destination.count.one":"{count} reachable node is highlighted. Click it.","viewer.route.destination.count.other":"{count} reachable nodes are highlighted. Click one.","viewer.route.noOutgoing":"No arrows lead out of this node. Clear it and pick another start.","viewer.route.result.title":"{source} to {target}","viewer.route.finder.source.title":"Choose route start","viewer.route.finder.source.placeholder":"Search route sources","viewer.route.finder.source.empty":"No matching route sources","viewer.route.finder.source.results":"Nodes that can start a route","viewer.route.finder.source.noun":"route sources","viewer.route.finder.source.badge":"start","viewer.route.finder.target.title":"Destination from {label}","viewer.route.finder.target.placeholder":"Search reachable destinations","viewer.route.finder.target.empty":"No matching reachable destinations","viewer.route.finder.target.results":"Reachable route destinations","viewer.route.finder.target.noun":"reachable destinations","viewer.route.hop.one":"{count} hop","viewer.route.hop.other":"{count} hops","viewer.lens.eyebrow":"Semantic lens","viewer.lens.title":"Compare system roles","viewer.lens.close":"Close semantic lens","viewer.lens.instruction":"Choose up to two semantic kinds. One reveals its real traffic; two compare only direct authored relationships.","viewer.lens.kinds":"Semantic kinds","viewer.lens.choose":"Choose a kind to inspect its nodes and touching relationships.","viewer.lens.copy":"Copy link to semantic lens","viewer.lens.clear":"Clear semantic lens","viewer.lens.open":"Open semantic lens","viewer.lens.openActive":"Open active semantic lens","viewer.lens.legend":"Semantic legend","viewer.lens.legend.inspect.one":"Inspect {label}, {count} node","viewer.lens.legend.inspect.other":"Inspect {label}, {count} nodes","viewer.lens.kind.count.one":"{label}, {count} node","viewer.lens.kind.count.other":"{label}, {count} nodes","viewer.lens.compare.one":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationship","viewer.lens.compare.other":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationships","viewer.lens.single":"{nodes} · {relationships} · connected peers remain visible","viewer.lens.node.one":"{count} {label} node","viewer.lens.node.other":"{count} {label} nodes","viewer.lens.relationship.one":"{count} touching relationship","viewer.lens.relationship.other":"{count} touching relationships","viewer.radar.title":"Semantic radar","viewer.radar.building":"Building overview","viewer.radar.openFull":"Open full semantic radar","viewer.radar.open":"Open radar","viewer.radar.close":"Close semantic radar","viewer.radar.surface":"Diagram overview. Click a node to focus it, or use arrow keys to pan.","viewer.radar.click":"Click node","viewer.radar.drag":"Drag to pan","viewer.radar.space":"Semantic radar needs more MAP space.","viewer.radar.nodes":"Semantic diagram radar nodes","viewer.radar.focus":"Focus {label} from Semantic Radar","viewer.radar.status":"{count} nodes · {viewport}","viewer.radar.fullMap":"{count} nodes · full map","viewer.radar.compacted":"Radar compacted to avoid covering the Semantic Passport or MAP controls.","viewer.radar.cancelWaiting":"Cancel semantic radar waiting for more MAP space","viewer.radar.needsSpace":"Semantic radar needs more visible MAP space","viewer.radar.viewport.full":"full map","viewer.radar.viewport.width":"{percent}% width","viewer.radar.viewport.scale":"{percent}% viewport","viewer.nav.controls":"Diagram view controls","viewer.nav.route":"Trace a directed route","viewer.nav.route.title":"Trace route (R)","viewer.nav.route.short":"ROUTE","viewer.nav.radar":"Open semantic radar","viewer.nav.radar.title":"Semantic radar (M)","viewer.nav.radar.short":"MAP","viewer.nav.lens":"Open semantic lens","viewer.nav.lens.title":"Semantic lens (L)","viewer.nav.lens.short":"LENS","viewer.nav.find":"Find a node","viewer.nav.find.title":"Find a node (/)","viewer.outline.title":"Node index","viewer.rail.show":"Notes \u0026 index","viewer.rail.controls":"Side panel","viewer.rail.collapse":"Collapse side panel","viewer.rail.bottom":"Move panel below the diagram","viewer.rail.right":"Move panel beside the diagram","viewer.nav.guide":"Open diagram guide","viewer.nav.guide.title":"Diagram guide (?)","viewer.nav.zoomOut":"Zoom out","viewer.nav.zoomOut.title":"Zoom out (-)","viewer.nav.reset":"Reset diagram view","viewer.nav.reset.title":"Reset view (0)","viewer.nav.read":"READ","viewer.nav.zoomIn":"Zoom in","viewer.nav.zoomIn.title":"Zoom in (+)","viewer.nav.camera":"{hint}. Reset diagram view","viewer.nav.camera.title":"{semantic}{hint} · reset view (0)","viewer.nav.camera.semantic":"Semantic camera active · ","viewer.nav.level.map":"MAP","viewer.nav.level.read":"READ","viewer.nav.level.full":"FULL","viewer.nav.level.auto":"AUTO","viewer.nav.detail.map":"Zoom in to reveal relationship labels and node context","viewer.nav.detail.read":"Zoom in again to reveal tags and annotations","viewer.nav.detail.full":"Full diagram detail","viewer.intent.summary":"{label}. {out} outgoing, {in} incoming{loops}. {total} connections. Press Enter for details.","viewer.intent.loops":", {count} self loop","viewer.common.copied":"Copied","viewer.common.copyFailed":"Copy failed","viewer.common.copyLink":"Copy link","viewer.common.clear":"Clear","viewer.common.close":"Close","viewer.passport.explain":"Explain","viewer.passport.explain.show":"Show the explanation for this node","viewer.passport.explanation":"Explanation","viewer.passport.explanation.back":"{label} explanation. Activate to return to the passport","viewer.passport.explanation.backLink":"Back to passport","viewer.passport.drilldowns":"Child diagrams","viewer.passport.drilldowns.list":"Open a child diagram","viewer.passport.drilldowns.hint":"Ctrl+click or double-click opens the first entry","viewer.passport.drilldowns.open":"Open {label}","viewer.passport.back":"Back to parent","viewer.passport.back.aria":"Return to the parent diagram","viewer.nav.back":"Back","viewer.nav.back.title":"Return to the parent diagram"}}</script>
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
-      <svg viewBox="0 0 1107 2122" data-reader-fit="width-first" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="">
+      <svg viewBox="0 0 1077 2122" data-reader-fit="width-first" data-layout-contract="readable-v2" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="">
         <title id="archify-diagram-title">Orchestration: From Agreed Plan to Verified Delivery</title>
         <desc id="archify-diagram-description">A workflow diagram generated by Archify.</desc>
         <!-- Definitions -->
@@ -6267,19 +6267,19 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Swimlanes -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="1051" height="522" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-0" x="40" y="52" width="1021" height="522" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="74" class="t-muted" font-size="10" font-weight="600">01 / Orchestrate mode · one task’s PR path</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="594" width="1051" height="466" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-1" x="40" y="594" width="1021" height="466" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="616" class="t-muted" font-size="10" font-weight="600">02 / Local verification and publication</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="1080" width="1051" height="346" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-2" x="40" y="1080" width="1021" height="346" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="1102" class="t-muted" font-size="10" font-weight="600">03 / PR verification and merge</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-3" x="40" y="1446" width="1051" height="426" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-3" x="40" y="1446" width="1021" height="426" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="1468" class="t-muted" font-size="10" font-weight="600">04 / Release and settlement</text>
 
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-4" x="40" y="1892" width="1051" height="106" rx="10" class="c-lane" stroke-width="1"/>
+        <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-4" x="40" y="1892" width="1021" height="106" rx="10" class="c-lane" stroke-width="1"/>
         <text x="54" y="1914" class="t-muted" font-size="10" font-weight="600">05 / Swarm mind · standalone second opinions</text>
 
         <!-- Phase headers -->
@@ -6289,408 +6289,408 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
         <!-- Edge paths -->
-        <path data-edge-from="hold" data-edge-to="audit" data-edge-label="answer recorded" data-edge-key="0" data-edge-id="answer" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="228,902;342,902" d="M 228 902 L 342 902" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="audit" data-edge-to="hold" data-edge-label="user decision needed" data-edge-key="1" data-edge-id="ask" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="400,876;400,860;148,860;148,876" d="M 400 876 L 400 868 Q 400 860 392 860 L 156 860 Q 148 860 148 868 L 148 876" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="merge_mode" data-edge-to="merge" data-edge-label="--auto" data-edge-key="2" data-edge-id="auto" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,1294;424,1362" d="M 424 1294 L 424 1362" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="merge" data-edge-to="release" data-edge-key="3" data-edge-id="auto_merged" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,1414;424,1480" d="M 424 1414 L 424 1480" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="bot_repair" data-edge-to="bot" data-edge-label="blocking · new head" data-edge-key="4" data-edge-id="check_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="148,1182;148,1148;348,1148" d="M 148 1182 L 148 1156 Q 148 1148 156 1148 L 348 1148" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="dispatch" data-edge-to="mode" data-edge-key="5" data-edge-id="choose" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,466;424,510" d="M 424 466 L 424 510" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="second_opinion" data-edge-to="consult" data-edge-label="open question" data-edge-key="6" data-edge-id="consult_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="518,1960;598.4,1960" d="M 518 1960 L 598.4 1960" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="review" data-edge-to="audit" data-edge-label="review clear" data-edge-key="7" data-edge-id="converge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,816;424,876" d="M 424 816 L 424 876" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="session" data-edge-to="intake" data-edge-key="8" data-edge-id="define" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,258;424,294" d="M 424 258 L 424 294" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="audit" data-edge-to="publish" data-edge-label="claims clear" data-edge-key="9" data-edge-id="go" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,928;424,988" d="M 424 928 L 424 988" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="ready" data-edge-to="review" data-edge-key="10" data-edge-id="handoff" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,696;424,748" d="M 424 696 L 424 748" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,154;424,190" d="M 424 154 L 424 190" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,1652;424,1696" d="M 424 1652 L 424 1696" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,1764;424,1816" d="M 424 1764 L 424 1816" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="no flag" data-edge-key="14" data-edge-id="plain" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="506,536;596.4,536" d="M 506 536 L 596.4 536" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="release" data-edge-to="settle" data-edge-key="15" data-edge-id="release_checked" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,1532;424,1584" d="M 424 1532 L 424 1584" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="local_repair" data-edge-to="review" data-edge-label="blocking · re-review" data-edge-key="16" data-edge-id="review_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="672.4,808;672.4,782;510,782" d="M 672.4 808 L 672.4 790 Q 672.4 782 664.4 782 L 510 782" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="second_opinion" data-edge-to="scoped" data-edge-label="code or plan" data-edge-key="17" data-edge-id="review_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="330,1960;248,1960" d="M 330 1960 L 248 1960" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="intake" data-edge-to="dispatch" data-edge-key="18" data-edge-id="start" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,362;424,398" d="M 424 362 L 424 398" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="review" data-edge-to="local_repair" data-edge-label="valid findings" data-edge-key="19" data-edge-id="steer_local" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="510,789;526,789;526,1076;556.4,1076;556.4,849;572.4,849" d="M 510 789 L 518 789 Q 526 789 526 797 L 526 1068 Q 526 1076 534 1076 L 548.4 1076 Q 556.4 1076 556.4 1068 L 556.4 857 Q 556.4 849 564.4 849 L 572.4 849" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="bot" data-edge-to="bot_repair" data-edge-label="relay findings" data-edge-key="20" data-edge-id="steer_pr" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="400,1114;400,1088;50,1088;50,1208;66,1208" d="M 400 1114 L 400 1096 Q 400 1088 392 1088 L 58 1088 Q 50 1088 50 1096 L 50 1200 Q 50 1208 58 1208 L 66 1208" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="mode" data-edge-to="ready" data-edge-label="--watch / --auto" data-edge-key="21" data-edge-id="supervise" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,562;424,628" d="M 424 562 L 424 628" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="user_merge" data-edge-to="release" data-edge-label="user merged" data-edge-key="22" data-edge-id="user_merged" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="672.4,1414;672.4,1506;506,1506" d="M 672.4 1414 L 672.4 1498 Q 672.4 1506 664.4 1506 L 506 1506" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="bot" data-edge-to="merge_mode" data-edge-label="green; clear of blockers" data-edge-key="23" data-edge-id="verified_pr" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,1182;424,1242" d="M 424 1182 L 424 1242" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="merge_mode" data-edge-to="user_merge" data-edge-label="--watch" data-edge-key="24" data-edge-id="watch" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="470,1268;672.4,1268;672.4,1362" d="M 470 1268 L 664.4 1268 Q 672.4 1268 672.4 1276 L 672.4 1362" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="publish" data-edge-to="bot" data-edge-key="25" data-edge-id="watch_pr" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="424,1056;424,1114" d="M 424 1056 L 424 1114" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="hold" data-edge-to="audit" data-edge-label="answer recorded" data-edge-key="0" data-edge-id="answer" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="210,902;324,902" d="M 210 902 L 324 902" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="audit" data-edge-to="hold" data-edge-label="user decision needed" data-edge-key="1" data-edge-id="ask" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="382,876;382,860;130,860;130,876" d="M 382 876 L 382 868 Q 382 860 374 860 L 138 860 Q 130 860 130 868 L 130 876" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="merge_mode" data-edge-to="merge" data-edge-label="auto" data-edge-key="2" data-edge-id="auto" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1294;406,1362" d="M 406 1294 L 406 1362" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="merge" data-edge-to="release" data-edge-key="3" data-edge-id="auto_merged" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1414;406,1480" d="M 406 1414 L 406 1480" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="bot_repair" data-edge-to="bot" data-edge-label="blocking · new head" data-edge-key="4" data-edge-id="check_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="130,1182;130,1148;330,1148" d="M 130 1182 L 130 1156 Q 130 1148 138 1148 L 330 1148" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="dispatch" data-edge-to="mode" data-edge-key="5" data-edge-id="choose" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,466;406,510" d="M 406 466 L 406 510" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="second_opinion" data-edge-to="consult" data-edge-label="open question" data-edge-key="6" data-edge-id="consult_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="500,1960;580.4,1960" d="M 500 1960 L 580.4 1960" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="review" data-edge-to="audit" data-edge-label="review clear" data-edge-key="7" data-edge-id="converge" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,816;406,876" d="M 406 816 L 406 876" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="session" data-edge-to="intake" data-edge-key="8" data-edge-id="define" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,258;406,294" d="M 406 258 L 406 294" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="audit" data-edge-to="publish" data-edge-label="claims clear" data-edge-key="9" data-edge-id="go" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,928;406,988" d="M 406 928 L 406 988" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="ready" data-edge-to="review" data-edge-key="10" data-edge-id="handoff" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,696;406,748" d="M 406 696 L 406 748" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,154;406,190" d="M 406 154 L 406 190" class="a-default" data-animate="edge" style="--step:0" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1652;406,1696" d="M 406 1652 L 406 1696" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1764;406,1816" d="M 406 1764 L 406 1816" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="dispatch" data-edge-key="14" data-edge-id="plain" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="488,536;566.4,536" d="M 488 536 L 566.4 536" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="release" data-edge-to="settle" data-edge-key="15" data-edge-id="release_checked" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1532;406,1584" d="M 406 1532 L 406 1584" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="local_repair" data-edge-to="review" data-edge-label="blocking · re-review" data-edge-key="16" data-edge-id="review_again" data-composition-routing="workflow-v2-auto" data-edge-role="return" data-composition-points="642.4,808;642.4,782;492,782" d="M 642.4 808 L 642.4 790 Q 642.4 782 634.4 782 L 492 782" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="second_opinion" data-edge-to="review_only" data-edge-label="code or plan" data-edge-key="17" data-edge-id="review_choice" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="312,1960;206,1960" d="M 312 1960 L 206 1960" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="intake" data-edge-to="dispatch" data-edge-key="18" data-edge-id="start" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,362;406,398" d="M 406 362 L 406 398" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="review" data-edge-to="local_repair" data-edge-label="valid findings" data-edge-key="19" data-edge-id="steer_local" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="492,789;508,789;508,1076;526.4,1076;526.4,849;542.4,849" d="M 492 789 L 502.8 789 Q 508 789 508 794.2 L 508 1070.8 Q 508 1076 513.2 1076 L 521.2 1076 Q 526.4 1076 526.4 1070.8 L 526.4 854.2 Q 526.4 849 531.5999999999999 849 L 542.4 849" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="bot" data-edge-to="bot_repair" data-edge-label="relay findings" data-edge-key="20" data-edge-id="steer_pr" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="382,1114;382,1088;32,1088;32,1208;48,1208" d="M 382 1114 L 382 1096 Q 382 1088 374 1088 L 40 1088 Q 32 1088 32 1096 L 32 1200 Q 32 1208 40 1208 L 48 1208" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="mode" data-edge-to="ready" data-edge-label="watch / auto" data-edge-key="21" data-edge-id="supervise" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,562;406,628" d="M 406 562 L 406 628" class="a-default" data-animate="edge" style="--step:4" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="user_merge" data-edge-to="release" data-edge-label="user merged" data-edge-key="22" data-edge-id="user_merged" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="642.4,1414;642.4,1506;488,1506" d="M 642.4 1414 L 642.4 1498 Q 642.4 1506 634.4 1506 L 488 1506" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="bot" data-edge-to="merge_mode" data-edge-label="green; clear of blockers" data-edge-key="23" data-edge-id="verified_pr" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1182;406,1242" d="M 406 1182 L 406 1242" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="merge_mode" data-edge-to="user_merge" data-edge-label="watch" data-edge-key="24" data-edge-id="watch" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="452,1268;642.4,1268;642.4,1362" d="M 452 1268 L 634.4 1268 Q 642.4 1268 642.4 1276 L 642.4 1362" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.4" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="publish" data-edge-to="bot" data-edge-key="25" data-edge-id="watch_pr" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="406,1056;406,1114" d="M 406 1056 L 406 1114" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.4" marker-end="url(#arrowhead)"/>
 
         <!-- Nodes -->
         <g id="node-dispatch" data-node-id="dispatch" data-node-label="Dispatch ready work" tabindex="0" role="button" aria-label="Focus Dispatch ready work, orch task ls --ready → agent start worker, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch task ls --ready → agent start worker" data-node-tag="Claim · branch · hidden terminal" data-node-context="Orchestrate mode · one task’s PR path">
           <title>Dispatch ready work · orch task ls --ready → agent start worker · Orchestrate mode · one task’s PR path · Claim · branch · hidden terminal</title>
-          <rect x="324" y="398" width="200" height="68" rx="8" class="c-mask"/>
-          <rect x="324" y="398" width="200" height="68" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(330 404) scale(0.6875)">
+          <rect x="306" y="398" width="200" height="68" rx="8" class="c-mask"/>
+          <rect x="306" y="398" width="200" height="68" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(312 404) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="419.3" y="419" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Dispatch ready work</text>
-          <text data-detail="context" x="424" y="436" class="t-muted" font-size="7.8" text-anchor="middle">orch task ls --ready → agent start worker</text>
-        <text data-detail="fine" x="424" y="454" class="t-backend" font-size="7" text-anchor="middle">Claim · branch · hidden terminal</text>
+          <text data-node-label="" data-detail-anchor="" x="401.3" y="419" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Dispatch ready work</text>
+          <text data-detail="context" x="406" y="436" class="t-muted" font-size="7.8" text-anchor="middle">orch task ls --ready → agent start worker</text>
+        <text data-detail="fine" x="406" y="454" class="t-backend" font-size="7" text-anchor="middle">Claim · branch · hidden terminal</text>
         </g>
 
         <g id="node-intake" data-node-id="intake" data-node-label="Define the task bead" tabindex="0" role="button" aria-label="Focus Define the task bead, orch task import / task add --file, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task import / task add --file" data-node-tag="Description · Acceptance · Design" data-node-context="Orchestrate mode · one task’s PR path">
           <title>Define the task bead · orch task import / task add --file · Orchestrate mode · one task’s PR path · Description · Acceptance · Design</title>
-          <rect x="346" y="294" width="156" height="68" rx="8" class="c-mask"/>
-          <rect x="346" y="294" width="156" height="68" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(352 300) scale(0.6875)">
+          <rect x="330" y="294" width="152" height="68" rx="8" class="c-mask"/>
+          <rect x="330" y="294" width="152" height="68" rx="8" class="c-database" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(336 300) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="328.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Define the task bead</text>
-          <text data-detail="context" x="424" y="342.2" class="t-muted" font-size="7.2" text-anchor="middle">orch task import / task add --file</text>
-        <text data-detail="fine" x="424" y="354.8" class="t-database" font-size="7" text-anchor="middle">Description · Acceptance · Design</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="328.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Define the task bead</text>
+          <text data-detail="context" x="406" y="341.9" class="t-muted" font-size="7" text-anchor="middle">orch task import / task add --file</text>
+        <text data-detail="fine" x="406" y="354.4" class="t-database" font-size="7" text-anchor="middle">Description · Acceptance · Design</text>
         </g>
 
         <g id="node-mode" data-node-id="mode" data-node-label="Supervise after dispatch?" tabindex="0" role="button" aria-label="Focus Supervise after dispatch?, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="security" data-node-context="Orchestrate mode · one task’s PR path">
           <title>Supervise after dispatch? · Orchestrate mode · one task’s PR path</title>
-          <rect x="342" y="510" width="164" height="52" rx="8" class="c-mask"/>
-          <rect x="342" y="510" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="decision" class="semantic-sigil s-security" transform="translate(348 516) scale(0.6875)">
+          <rect x="324" y="510" width="164" height="52" rx="8" class="c-mask"/>
+          <rect x="324" y="510" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="decision" class="semantic-sigil s-security" transform="translate(330 516) scale(0.6875)">
             <path d="M8 2.2 13.8 8 8 13.8 2.2 8Z"/>
           </g>
-          <text data-node-label="" x="424" y="543.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Supervise after dispatch?</text>
+          <text data-node-label="" x="406" y="543.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Supervise after dispatch?</text>
         </g>
 
         <g id="node-plan" data-node-id="plan" data-node-label="Agree on a plan" tabindex="0" role="button" aria-label="Focus Agree on a plan, to-spec / to-tickets, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="to-spec / to-tickets" data-node-tag="Tasks, scope, blocking order" data-node-context="Orchestrate mode · one task’s PR path">
           <title>Agree on a plan · to-spec / to-tickets · Orchestrate mode · one task’s PR path · Tasks, scope, blocking order</title>
-          <rect x="360" y="86" width="128" height="68" rx="8" class="c-mask"/>
-          <rect x="360" y="86" width="128" height="68" rx="8" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(366 92) scale(0.6875)">
+          <rect x="342" y="86" width="128" height="68" rx="8" class="c-mask"/>
+          <rect x="342" y="86" width="128" height="68" rx="8" class="c-frontend" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(348 92) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="120.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Agree on a plan</text>
-          <text data-detail="context" x="424" y="135.1" class="t-muted" font-size="8" text-anchor="middle">to-spec / to-tickets</text>
-        <text data-detail="fine" x="424" y="147.9" class="t-frontend" font-size="7" text-anchor="middle">Tasks, scope, blocking order</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="120.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Agree on a plan</text>
+          <text data-detail="context" x="406" y="135.1" class="t-muted" font-size="8" text-anchor="middle">to-spec / to-tickets</text>
+        <text data-detail="fine" x="406" y="147.9" class="t-frontend" font-size="7" text-anchor="middle">Tasks, scope, blocking order</text>
         </g>
 
-        <g id="node-session" data-node-id="session" data-node-label="Open sticky session epic" tabindex="0" role="button" aria-label="Focus Open sticky session epic, orch doctor → orch epic start, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch doctor → orch epic start" data-node-tag="Pane [o] · export ORCH_EPIC" data-node-context="Orchestrate mode · one task’s PR path">
-          <title>Open sticky session epic · orch doctor → orch epic start · Orchestrate mode · one task’s PR path · Pane [o] · export ORCH_EPIC</title>
-          <rect x="344" y="190" width="160" height="68" rx="8" class="c-mask"/>
-          <rect x="344" y="190" width="160" height="68" rx="8" class="c-database" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(350 196) scale(0.6875)">
+        <g id="node-session" data-node-id="session" data-node-label="Start orchestrator mode" tabindex="0" role="button" aria-label="Focus Start orchestrator mode, orch doctor → orch epic start, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch doctor → orch epic start" data-node-tag="One open epic per terminal" data-node-context="Orchestrate mode · one task’s PR path">
+          <title>Start orchestrator mode · orch doctor → orch epic start · Orchestrate mode · one task’s PR path · One open epic per terminal</title>
+          <rect x="330" y="190" width="152" height="68" rx="8" class="c-mask"/>
+          <rect x="330" y="190" width="152" height="68" rx="8" class="c-database" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(336 196) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="223.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Open sticky session epic</text>
-          <text data-detail="context" x="424" y="238.4" class="t-muted" font-size="8" text-anchor="middle">orch doctor → orch epic start</text>
-        <text data-detail="fine" x="424" y="251.2" class="t-database" font-size="7" text-anchor="middle">Pane [o] · export ORCH_EPIC</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="223.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Start orchestrator mode</text>
+          <text data-detail="context" x="406" y="238.3" class="t-muted" font-size="8" text-anchor="middle">orch doctor → orch epic start</text>
+        <text data-detail="fine" x="406" y="251.1" class="t-database" font-size="7" text-anchor="middle">One open epic per terminal</text>
         </g>
 
-        <g id="node-dispatch_brief" data-node-id="dispatch_brief" data-node-label="Brief dispatch and stop" tabindex="0" role="button" aria-label="Focus Brief dispatch and stop, No supervising flag, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="No supervising flag" data-node-context="Orchestrate mode · one task’s PR path">
-          <title>Brief dispatch and stop · No supervising flag · Orchestrate mode · one task’s PR path</title>
-          <rect x="596.4" y="510" width="152" height="52" rx="8" class="c-mask"/>
-          <rect x="596.4" y="510" width="152" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-frontend" transform="translate(602.4 516) scale(0.6875)">
+        <g id="node-dispatch_brief" data-node-id="dispatch_brief" data-node-label="Brief dispatch and stop" tabindex="0" role="button" aria-label="Focus Brief dispatch and stop, Task mode: dispatch, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Task mode: dispatch" data-node-context="Orchestrate mode · one task’s PR path">
+          <title>Brief dispatch and stop · Task mode: dispatch · Orchestrate mode · one task’s PR path</title>
+          <rect x="566.4" y="510" width="152" height="52" rx="8" class="c-mask"/>
+          <rect x="566.4" y="510" width="152" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-frontend" transform="translate(572.4 516) scale(0.6875)">
             <circle cx="8" cy="8" r="5.3"/>
             <rect x="6.1" y="6.1" width="3.8" height="3.8" rx=".5" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="672.4" y="541.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Brief dispatch and stop</text>
-          <text data-detail="context" x="672.4" y="553.6" class="t-muted" font-size="8" text-anchor="middle">No supervising flag</text>
+          <text data-node-label="" data-detail-anchor="" x="642.4" y="541.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Brief dispatch and stop</text>
+          <text data-detail="context" x="642.4" y="553.6" class="t-muted" font-size="8" text-anchor="middle">Task mode: dispatch</text>
         </g>
 
         <g id="node-hold" data-node-id="hold" data-node-label="Hold for a user decision" tabindex="0" role="button" aria-label="Focus Hold for a user decision, orch task ask / task answer --by, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="orch task ask / task answer --by" data-node-context="Local verification and publication">
           <title>Hold for a user decision · orch task ask / task answer --by · Local verification and publication</title>
-          <rect x="68" y="876" width="160" height="52" rx="8" class="c-mask"/>
-          <rect x="68" y="876" width="160" height="52" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-security" transform="translate(74 882) scale(0.6875)">
+          <rect x="50" y="876" width="160" height="52" rx="8" class="c-mask"/>
+          <rect x="50" y="876" width="160" height="52" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-security" transform="translate(56 882) scale(0.6875)">
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="148" y="907.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Hold for a user decision</text>
-          <text data-detail="context" x="148" y="919.6" class="t-muted" font-size="7.9" text-anchor="middle">orch task ask / task answer --by</text>
+          <text data-node-label="" data-detail-anchor="" x="130" y="907.5" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Hold for a user decision</text>
+          <text data-detail="context" x="130" y="919.6" class="t-muted" font-size="7.9" text-anchor="middle">orch task ask / task answer --by</text>
         </g>
 
         <g id="node-audit" data-node-id="audit" data-node-label="Audit claims at this head" tabindex="0" role="button" aria-label="Focus Audit claims at this head, task log --event claims, Local verification and publication" aria-pressed="false" data-node-kind="security" data-node-sublabel="task log --event claims" data-node-context="Local verification and publication">
           <title>Audit claims at this head · task log --event claims · Local verification and publication</title>
-          <rect x="342" y="876" width="164" height="52" rx="8" class="c-mask"/>
-          <rect x="342" y="876" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(348 882) scale(0.6875)">
+          <rect x="324" y="876" width="164" height="52" rx="8" class="c-mask"/>
+          <rect x="324" y="876" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(330 882) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="907.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Audit claims at this head</text>
-          <text data-detail="context" x="424" y="919.6" class="t-muted" font-size="8" text-anchor="middle">task log --event claims</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="907.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Audit claims at this head</text>
+          <text data-detail="context" x="406" y="919.6" class="t-muted" font-size="8" text-anchor="middle">task log --event claims</text>
         </g>
 
         <g id="node-publish" data-node-id="publish" data-node-label="Authorize publication" tabindex="0" role="button" aria-label="Focus Authorize publication, orch agent send: push, open PR, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent send: push, open PR" data-node-tag="Worker: report --kind pr-opened" data-node-context="Local verification and publication">
           <title>Authorize publication · orch agent send: push, open PR · Local verification and publication · Worker: report --kind pr-opened</title>
-          <rect x="354" y="988" width="140" height="68" rx="8" class="c-mask"/>
-          <rect x="354" y="988" width="140" height="68" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(360 994) scale(0.6875)">
+          <rect x="336" y="988" width="140" height="68" rx="8" class="c-mask"/>
+          <rect x="336" y="988" width="140" height="68" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(342 994) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1021.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Authorize publication</text>
-          <text data-detail="context" x="424" y="1035.4" class="t-muted" font-size="7.3" text-anchor="middle">orch agent send: push, open PR</text>
-        <text data-detail="fine" x="424" y="1048" class="t-backend" font-size="7" text-anchor="middle">Worker: report --kind pr-opened</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1021.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Authorize publication</text>
+          <text data-detail="context" x="406" y="1035.4" class="t-muted" font-size="7.3" text-anchor="middle">orch agent send: push, open PR</text>
+        <text data-detail="fine" x="406" y="1048" class="t-backend" font-size="7" text-anchor="middle">Worker: report --kind pr-opened</text>
         </g>
 
         <g id="node-ready" data-node-id="ready" data-node-label="Worker implements &amp; verifies" tabindex="0" role="button" aria-label="Focus Worker implements &amp; verifies, orch agent report --kind ready-local, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent report --kind ready-local" data-node-tag="Orchestrator: orch epic watch" data-node-context="Local verification and publication">
           <title>Worker implements &amp; verifies · orch agent report --kind ready-local · Local verification and publication · Orchestrator: orch epic watch</title>
-          <rect x="330" y="628" width="188" height="68" rx="8" class="c-mask"/>
-          <rect x="330" y="628" width="188" height="68" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(336 634) scale(0.6875)">
+          <rect x="312" y="628" width="188" height="68" rx="8" class="c-mask"/>
+          <rect x="312" y="628" width="188" height="68" rx="8" class="c-database" data-animate="node" style="--step:5" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(318 634) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="661.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Worker implements &amp; verifies</text>
-          <text data-detail="context" x="424" y="676.8" class="t-muted" font-size="8" text-anchor="middle">orch agent report --kind ready-local</text>
-        <text data-detail="fine" x="424" y="689.6" class="t-database" font-size="7" text-anchor="middle">Orchestrator: orch epic watch</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="661.9" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">Worker implements &amp; verifies</text>
+          <text data-detail="context" x="406" y="676.8" class="t-muted" font-size="8" text-anchor="middle">orch agent report --kind ready-local</text>
+        <text data-detail="fine" x="406" y="689.6" class="t-database" font-size="7" text-anchor="middle">Orchestrator: orch epic watch</text>
         </g>
 
         <g id="node-review" data-node-id="review" data-node-label="Review locally before push" tabindex="0" role="button" aria-label="Focus Review locally before push, orch agent start reviewer / result, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer / result" data-node-tag="Whole branch + 1 incremental" data-node-context="Local verification and publication">
           <title>Review locally before push · orch agent start reviewer / result · Local verification and publication · Whole branch + 1 incremental</title>
-          <rect x="338" y="748" width="172" height="68" rx="8" class="c-mask"/>
-          <rect x="338" y="748" width="172" height="68" rx="8" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(344 754) scale(0.6875)">
+          <rect x="320" y="748" width="172" height="68" rx="8" class="c-mask"/>
+          <rect x="320" y="748" width="172" height="68" rx="8" class="c-database" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(326 754) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="781.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Review locally before push</text>
-          <text data-detail="context" x="424" y="796.4" class="t-muted" font-size="8" text-anchor="middle">orch agent start reviewer / result</text>
-        <text data-detail="fine" x="424" y="809.2" class="t-database" font-size="7" text-anchor="middle">Whole branch + 1 incremental</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="781.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Review locally before push</text>
+          <text data-detail="context" x="406" y="796.4" class="t-muted" font-size="8" text-anchor="middle">orch agent start reviewer / result</text>
+        <text data-detail="fine" x="406" y="809.2" class="t-database" font-size="7" text-anchor="middle">Whole branch + 1 incremental</text>
         </g>
 
         <g id="node-local_repair" data-node-id="local_repair" data-node-label="Relay findings; worker repairs" tabindex="0" role="button" aria-label="Focus Relay findings; worker repairs, orch agent send &lt;worker&gt;, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent send &lt;worker&gt;" data-node-tag="Then orch agent round" data-node-context="Local verification and publication">
           <title>Relay findings; worker repairs · orch agent send &lt;worker&gt; · Local verification and publication · Then orch agent round</title>
-          <rect x="572.4" y="808" width="200" height="68" rx="8" class="c-mask"/>
-          <rect x="572.4" y="808" width="200" height="68" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(578.4 814) scale(0.6875)">
+          <rect x="542.4" y="808" width="200" height="68" rx="8" class="c-mask"/>
+          <rect x="542.4" y="808" width="200" height="68" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(548.4 814) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="672.4" y="841.8" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Relay findings; worker repairs</text>
-          <text data-detail="context" x="672.4" y="856.6" class="t-muted" font-size="8" text-anchor="middle">orch agent send &lt;worker&gt;</text>
-        <text data-detail="fine" x="672.4" y="869.4" class="t-backend" font-size="7" text-anchor="middle">Then orch agent round</text>
+          <text data-node-label="" data-detail-anchor="" x="642.4" y="841.8" class="t-primary" font-size="10.6" font-weight="600" text-anchor="middle">Relay findings; worker repairs</text>
+          <text data-detail="context" x="642.4" y="856.6" class="t-muted" font-size="8" text-anchor="middle">orch agent send &lt;worker&gt;</text>
+        <text data-detail="fine" x="642.4" y="869.4" class="t-backend" font-size="7" text-anchor="middle">Then orch agent round</text>
         </g>
 
         <g id="node-bot_repair" data-node-id="bot_repair" data-node-label="Relay PR findings; repair" tabindex="0" role="button" aria-label="Focus Relay PR findings; repair, Worker fixes and pushes, PR verification and merge" aria-pressed="false" data-node-kind="backend" data-node-sublabel="Worker fixes and pushes" data-node-context="PR verification and merge">
           <title>Relay PR findings; repair · Worker fixes and pushes · PR verification and merge</title>
-          <rect x="66" y="1182" width="164" height="52" rx="8" class="c-mask"/>
-          <rect x="66" y="1182" width="164" height="52" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(72 1188) scale(0.6875)">
+          <rect x="48" y="1182" width="164" height="52" rx="8" class="c-mask"/>
+          <rect x="48" y="1182" width="164" height="52" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(54 1188) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="148" y="1213.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Relay PR findings; repair</text>
-          <text data-detail="context" x="148" y="1225.6" class="t-muted" font-size="8" text-anchor="middle">Worker fixes and pushes</text>
+          <text data-node-label="" data-detail-anchor="" x="130" y="1213.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Relay PR findings; repair</text>
+          <text data-detail="context" x="130" y="1225.6" class="t-muted" font-size="8" text-anchor="middle">Worker fixes and pushes</text>
         </g>
 
         <g id="node-bot" data-node-id="bot" data-node-label="Check bot review and CI" tabindex="0" role="button" aria-label="Focus Check bot review and CI, orch gh watch pr · exact head, PR verification and merge" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="orch gh watch pr · exact head" data-node-tag="Up to 2 bot rounds" data-node-context="PR verification and merge">
           <title>Check bot review and CI · orch gh watch pr · exact head · PR verification and merge · Up to 2 bot rounds</title>
-          <rect x="348" y="1114" width="152" height="68" rx="8" class="c-mask"/>
-          <rect x="348" y="1114" width="152" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(354 1120) scale(0.6875)">
+          <rect x="330" y="1114" width="152" height="68" rx="8" class="c-mask"/>
+          <rect x="330" y="1114" width="152" height="68" rx="8" class="c-cloud" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(336 1120) scale(0.6875)">
             <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1147.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Check bot review and CI</text>
-          <text data-detail="context" x="424" y="1162.3" class="t-muted" font-size="8" text-anchor="middle">orch gh watch pr · exact head</text>
-        <text data-detail="fine" x="424" y="1175.1" class="t-cloud" font-size="7" text-anchor="middle">Up to 2 bot rounds</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1147.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Check bot review and CI</text>
+          <text data-detail="context" x="406" y="1162.3" class="t-muted" font-size="8" text-anchor="middle">orch gh watch pr · exact head</text>
+        <text data-detail="fine" x="406" y="1175.1" class="t-cloud" font-size="7" text-anchor="middle">Up to 2 bot rounds</text>
         </g>
 
         <g id="node-merge" data-node-id="merge" data-node-label="Pass gates, then merge" tabindex="0" role="button" aria-label="Focus Pass gates, then merge, Orchestrator merges pinned head, PR verification and merge" aria-pressed="false" data-node-kind="security" data-node-sublabel="Orchestrator merges pinned head" data-node-context="PR verification and merge">
           <title>Pass gates, then merge · Orchestrator merges pinned head · PR verification and merge</title>
-          <rect x="352" y="1362" width="144" height="52" rx="8" class="c-mask"/>
-          <rect x="352" y="1362" width="144" height="52" rx="8" class="c-security" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(358 1368) scale(0.6875)">
+          <rect x="334" y="1362" width="144" height="52" rx="8" class="c-mask"/>
+          <rect x="334" y="1362" width="144" height="52" rx="8" class="c-security" data-animate="node" style="--step:11" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(340 1368) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1395.4" class="t-primary" font-size="10.3" font-weight="600" text-anchor="middle">Pass gates, then merge</text>
-          <text data-detail="context" x="424" y="1409.3" class="t-muted" font-size="7.3" text-anchor="middle">Orchestrator merges pinned head</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1395.4" class="t-primary" font-size="10.3" font-weight="600" text-anchor="middle">Pass gates, then merge</text>
+          <text data-detail="context" x="406" y="1409.3" class="t-muted" font-size="7.3" text-anchor="middle">Orchestrator merges pinned head</text>
         </g>
 
         <g id="node-merge_mode" data-node-id="merge_mode" data-node-label="Who may merge?" tabindex="0" role="button" aria-label="Focus Who may merge?, PR verification and merge" aria-pressed="false" data-node-kind="security" data-node-context="PR verification and merge">
           <title>Who may merge? · PR verification and merge</title>
-          <rect x="378" y="1242" width="92" height="52" rx="8" class="c-mask"/>
-          <rect x="378" y="1242" width="92" height="52" rx="8" class="c-security" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="decision" class="semantic-sigil s-security" transform="translate(384 1248) scale(0.6875)">
+          <rect x="360" y="1242" width="92" height="52" rx="8" class="c-mask"/>
+          <rect x="360" y="1242" width="92" height="52" rx="8" class="c-security" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="decision" class="semantic-sigil s-security" transform="translate(366 1248) scale(0.6875)">
             <path d="M8 2.2 13.8 8 8 13.8 2.2 8Z"/>
           </g>
-          <text data-node-label="" x="424" y="1275" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Who may merge?</text>
+          <text data-node-label="" x="406" y="1275" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">Who may merge?</text>
         </g>
 
         <g id="node-user_merge" data-node-id="user_merge" data-node-label="Brief verified PR" tabindex="0" role="button" aria-label="Focus Brief verified PR, User merges, PR verification and merge" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="User merges" data-node-context="PR verification and merge">
           <title>Brief verified PR · User merges · PR verification and merge</title>
-          <rect x="616.4" y="1362" width="112" height="52" rx="8" class="c-mask"/>
-          <rect x="616.4" y="1362" width="112" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(622.4 1368) scale(0.6875)">
+          <rect x="586.4" y="1362" width="112" height="52" rx="8" class="c-mask"/>
+          <rect x="586.4" y="1362" width="112" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="frontend" class="semantic-sigil s-frontend" transform="translate(592.4 1368) scale(0.6875)">
             <rect x="2" y="3" width="12" height="10" rx="2"/>
             <path d="M2 6.5h12"/>
             <circle cx="4.1" cy="4.8" r=".7" class="sigil-fill"/>
             <circle cx="6.3" cy="4.8" r=".7" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="672.4" y="1393.1" class="t-primary" font-size="10.1" font-weight="600" text-anchor="middle">Brief verified PR</text>
-          <text data-detail="context" x="672.4" y="1405.2" class="t-muted" font-size="8" text-anchor="middle">User merges</text>
+          <text data-node-label="" data-detail-anchor="" x="642.4" y="1393.1" class="t-primary" font-size="10.1" font-weight="600" text-anchor="middle">Brief verified PR</text>
+          <text data-detail="context" x="642.4" y="1405.2" class="t-muted" font-size="8" text-anchor="middle">User merges</text>
         </g>
 
         <g id="node-finished" data-node-id="finished" data-node-label="ALL WORK FINISHED" tabindex="0" role="button" aria-label="Focus ALL WORK FINISHED, orch epic status --summary, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="orch epic status --summary" data-node-tag="Brief; session stays on" data-node-context="Release and settlement">
           <title>ALL WORK FINISHED · orch epic status --summary · Release and settlement · Brief; session stays on</title>
-          <rect x="362" y="1696" width="124" height="68" rx="8" class="c-mask"/>
-          <rect x="362" y="1696" width="124" height="68" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="flag" class="semantic-sigil s-frontend" transform="translate(368 1702) scale(0.6875)">
+          <rect x="346" y="1696" width="120" height="68" rx="8" class="c-mask"/>
+          <rect x="346" y="1696" width="120" height="68" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="flag" class="semantic-sigil s-frontend" transform="translate(352 1702) scale(0.6875)">
             <path d="M3 14V2h10l-2 3 2 3H3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1730.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">ALL WORK FINISHED</text>
-          <text data-detail="context" x="424" y="1744.4" class="t-muted" font-size="7.4" text-anchor="middle">orch epic status --summary</text>
-        <text data-detail="fine" x="424" y="1757.1" class="t-frontend" font-size="7" text-anchor="middle">Brief; session stays on</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1730.1" class="t-primary" font-size="10.9" font-weight="600" text-anchor="middle">ALL WORK FINISHED</text>
+          <text data-detail="context" x="406" y="1743.9" class="t-muted" font-size="7.1" text-anchor="middle">orch epic status --summary</text>
+        <text data-detail="fine" x="406" y="1756.5" class="t-frontend" font-size="7" text-anchor="middle">Brief; session stays on</text>
         </g>
 
-        <g id="node-off" data-node-id="off" data-node-label="End sticky mode" tabindex="0" role="button" aria-label="Focus End sticky mode, orch epic stop, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="orch epic stop" data-node-context="Release and settlement">
-          <title>End sticky mode · orch epic stop · Release and settlement</title>
-          <rect x="376" y="1816" width="96" height="52" rx="8" class="c-mask"/>
-          <rect x="376" y="1816" width="96" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-frontend" transform="translate(382 1822) scale(0.6875)">
+        <g id="node-off" data-node-id="off" data-node-label="End orchestrator mode" tabindex="0" role="button" aria-label="Focus End orchestrator mode, orch epic stop, Release and settlement" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="orch epic stop" data-node-context="Release and settlement">
+          <title>End orchestrator mode · orch epic stop · Release and settlement</title>
+          <rect x="336" y="1816" width="140" height="52" rx="8" class="c-mask"/>
+          <rect x="336" y="1816" width="140" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-frontend" transform="translate(342 1822) scale(0.6875)">
             <circle cx="8" cy="8" r="5.3"/>
             <rect x="6.1" y="6.1" width="3.8" height="3.8" rx=".5" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1848.7" class="t-primary" font-size="9.7" font-weight="600" text-anchor="middle">End sticky mode</text>
-          <text data-detail="context" x="424" y="1863.3" class="t-muted" font-size="8" text-anchor="middle">orch epic stop</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1847.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">End orchestrator mode</text>
+          <text data-detail="context" x="406" y="1859.6" class="t-muted" font-size="8" text-anchor="middle">orch epic stop</text>
         </g>
 
         <g id="node-release" data-node-id="release" data-node-label="Verify merge and delivery" tabindex="0" role="button" aria-label="Focus Verify merge and delivery, Project delivery checks, Release and settlement" aria-pressed="false" data-node-kind="security" data-node-sublabel="Project delivery checks" data-node-context="Release and settlement">
           <title>Verify merge and delivery · Project delivery checks · Release and settlement</title>
-          <rect x="342" y="1480" width="164" height="52" rx="8" class="c-mask"/>
-          <rect x="342" y="1480" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(348 1486) scale(0.6875)">
+          <rect x="324" y="1480" width="164" height="52" rx="8" class="c-mask"/>
+          <rect x="324" y="1480" width="164" height="52" rx="8" class="c-security" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(330 1486) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1511.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Verify merge and delivery</text>
-          <text data-detail="context" x="424" y="1523.6" class="t-muted" font-size="8" text-anchor="middle">Project delivery checks</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1511.4" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Verify merge and delivery</text>
+          <text data-detail="context" x="406" y="1523.6" class="t-muted" font-size="8" text-anchor="middle">Project delivery checks</text>
         </g>
 
         <g id="node-settle" data-node-id="settle" data-node-label="Settle task and clean up" tabindex="0" role="button" aria-label="Focus Settle task and clean up, orch task settle --result …, Release and settlement" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task settle --result …" data-node-tag="Cleanup: orch task reap" data-node-context="Release and settlement">
           <title>Settle task and clean up · orch task settle --result … · Release and settlement · Cleanup: orch task reap</title>
-          <rect x="344" y="1584" width="160" height="68" rx="8" class="c-mask"/>
-          <rect x="344" y="1584" width="160" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(350 1590) scale(0.6875)">
+          <rect x="326" y="1584" width="160" height="68" rx="8" class="c-mask"/>
+          <rect x="326" y="1584" width="160" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(332 1590) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1617.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Settle task and clean up</text>
-          <text data-detail="context" x="424" y="1632.4" class="t-muted" font-size="8" text-anchor="middle">orch task settle --result …</text>
-        <text data-detail="fine" x="424" y="1645.2" class="t-database" font-size="7" text-anchor="middle">Cleanup: orch task reap</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1617.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Settle task and clean up</text>
+          <text data-detail="context" x="406" y="1632.4" class="t-muted" font-size="8" text-anchor="middle">orch task settle --result …</text>
+        <text data-detail="fine" x="406" y="1645.2" class="t-database" font-size="7" text-anchor="middle">Cleanup: orch task reap</text>
         </g>
 
-        <g id="node-scoped" data-node-id="scoped" data-node-label="Open scoped review" tabindex="0" role="button" aria-label="Focus Open scoped review, orch epic start --name &lt;slug&gt; --mode scoped, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch epic start --name &lt;slug&gt; --mode scoped" data-node-tag="orch agent start reviewer --target" data-node-context="Swarm mind · standalone second opinions">
-          <title>Open scoped review · orch epic start --name &lt;slug&gt; --mode scoped · Swarm mind · standalone second opinions · orch agent start reviewer --target</title>
-          <rect x="48" y="1926" width="200" height="68" rx="8" class="c-mask"/>
-          <rect x="48" y="1926" width="200" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(54 1932) scale(0.6875)">
+        <g id="node-review_only" data-node-id="review_only" data-node-label="Start standalone review" tabindex="0" role="button" aria-label="Focus Start standalone review, orch agent start reviewer, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer" data-node-tag="Join or create session epic" data-node-context="Swarm mind · standalone second opinions">
+          <title>Start standalone review · orch agent start reviewer · Swarm mind · standalone second opinions · Join or create session epic</title>
+          <rect x="54" y="1926" width="152" height="68" rx="8" class="c-mask"/>
+          <rect x="54" y="1926" width="152" height="68" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(60 1932) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="146.6" y="1947" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Open scoped review</text>
-          <text data-detail="context" x="148" y="1964" class="t-muted" font-size="7.4" text-anchor="middle">orch epic start --name &lt;slug&gt; --mode scoped</text>
-        <text data-detail="fine" x="148" y="1982" class="t-database" font-size="7" text-anchor="middle">orch agent start reviewer --target</text>
+          <text data-node-label="" data-detail-anchor="" x="130" y="1959.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Start standalone review</text>
+          <text data-detail="context" x="130" y="1974.3" class="t-muted" font-size="8" text-anchor="middle">orch agent start reviewer</text>
+        <text data-detail="fine" x="130" y="1987.1" class="t-database" font-size="7" text-anchor="middle">Join or create session epic</text>
         </g>
 
         <g id="node-second_opinion" data-node-id="second_opinion" data-node-label="What needs a second opinion?" tabindex="0" role="button" aria-label="Focus What needs a second opinion?, Outside orchestrate-mode, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Outside orchestrate-mode" data-node-context="Swarm mind · standalone second opinions">
           <title>What needs a second opinion? · Outside orchestrate-mode · Swarm mind · standalone second opinions</title>
-          <rect x="330" y="1934" width="188" height="52" rx="8" class="c-mask"/>
-          <rect x="330" y="1934" width="188" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="decision" class="semantic-sigil s-frontend" transform="translate(336 1940) scale(0.6875)">
+          <rect x="312" y="1934" width="188" height="52" rx="8" class="c-mask"/>
+          <rect x="312" y="1934" width="188" height="52" rx="8" class="c-frontend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="decision" class="semantic-sigil s-frontend" transform="translate(318 1940) scale(0.6875)">
             <path d="M8 2.2 13.8 8 8 13.8 2.2 8Z"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="424" y="1965.7" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">What needs a second opinion?</text>
-          <text data-detail="context" x="424" y="1978" class="t-muted" font-size="8" text-anchor="middle">Outside orchestrate-mode</text>
+          <text data-node-label="" data-detail-anchor="" x="406" y="1965.7" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">What needs a second opinion?</text>
+          <text data-detail="context" x="406" y="1978" class="t-muted" font-size="8" text-anchor="middle">Outside orchestrate-mode</text>
         </g>
 
-        <g id="node-consult" data-node-id="consult" data-node-label="Ask a council" tabindex="0" role="button" aria-label="Focus Ask a council, orch agent start council, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent start council" data-node-tag="Pinned checkout · no epic or bead" data-node-context="Swarm mind · standalone second opinions">
-          <title>Ask a council · orch agent start council · Swarm mind · standalone second opinions · Pinned checkout · no epic or bead</title>
-          <rect x="598.4" y="1926" width="148" height="68" rx="8" class="c-mask"/>
-          <rect x="598.4" y="1926" width="148" height="68" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(604.4 1932) scale(0.6875)">
+        <g id="node-consult" data-node-id="consult" data-node-label="Ask a council" tabindex="0" role="button" aria-label="Focus Ask a council, orch agent start council, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent start council" data-node-tag="Pinned checkout · bead-free" data-node-context="Swarm mind · standalone second opinions">
+          <title>Ask a council · orch agent start council · Swarm mind · standalone second opinions · Pinned checkout · bead-free</title>
+          <rect x="580.4" y="1926" width="124" height="68" rx="8" class="c-mask"/>
+          <rect x="580.4" y="1926" width="124" height="68" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(586.4 1932) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="661.5" y="1947" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Ask a council</text>
-          <text data-detail="context" x="672.4" y="1964" class="t-muted" font-size="8" text-anchor="middle">orch agent start council</text>
-        <text data-detail="fine" x="672.4" y="1982" class="t-backend" font-size="7" text-anchor="middle">Pinned checkout · no epic or bead</text>
+          <text data-node-label="" data-detail-anchor="" x="642.4" y="1960.2" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Ask a council</text>
+          <text data-detail="context" x="642.4" y="1975.1" class="t-muted" font-size="8" text-anchor="middle">orch agent start council</text>
+        <text data-detail="fine" x="642.4" y="1987.9" class="t-backend" font-size="7" text-anchor="middle">Pinned checkout · bead-free</text>
         </g>
 
         <!-- Edge labels -->
         <g data-detail="context" data-edge-from="hold" data-edge-to="audit" data-edge-label="answer recorded" data-edge-key="0" data-edge-id="answer">
-          <rect x="244" y="882" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="285" y="892" class="t-muted" font-size="8" text-anchor="middle">answer recorded</text>
+          <rect x="226" y="882" width="82" height="14" rx="3" class="c-mask"/>
+          <text x="267" y="892" class="t-muted" font-size="8" text-anchor="middle">answer recorded</text>
         </g>
         <g data-detail="context" data-edge-from="audit" data-edge-to="hold" data-edge-label="user decision needed" data-edge-key="1" data-edge-id="ask">
-          <rect x="221" y="840" width="106" height="14" rx="3" class="c-mask"/>
-          <text x="274" y="850" class="t-muted" font-size="8" text-anchor="middle">user decision needed</text>
+          <rect x="203" y="840" width="106" height="14" rx="3" class="c-mask"/>
+          <text x="256" y="850" class="t-muted" font-size="8" text-anchor="middle">user decision needed</text>
         </g>
-        <g data-detail="context" data-edge-from="merge_mode" data-edge-to="merge" data-edge-label="--auto" data-edge-key="2" data-edge-id="auto">
-          <rect x="404.6" y="1318" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="1328" class="t-muted" font-size="8" text-anchor="middle">--auto</text>
+        <g data-detail="context" data-edge-from="merge_mode" data-edge-to="merge" data-edge-label="auto" data-edge-key="2" data-edge-id="auto">
+          <rect x="391" y="1318" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1328" class="t-muted" font-size="8" text-anchor="middle">auto</text>
         </g>
 
         <g data-detail="context" data-edge-from="bot_repair" data-edge-to="bot" data-edge-label="blocking · new head" data-edge-key="4" data-edge-id="check_again">
-          <rect x="197.4" y="1128" width="101.2" height="14" rx="3" class="c-mask"/>
-          <text x="248" y="1138" class="t-muted" font-size="8" text-anchor="middle">blocking · new head</text>
+          <rect x="179.4" y="1128" width="101.2" height="14" rx="3" class="c-mask"/>
+          <text x="230" y="1138" class="t-muted" font-size="8" text-anchor="middle">blocking · new head</text>
         </g>
 
         <g data-detail="context" data-edge-from="second_opinion" data-edge-to="consult" data-edge-label="open question" data-edge-key="6" data-edge-id="consult_choice">
-          <rect x="522" y="1940" width="72.4" height="14" rx="3" class="c-mask"/>
-          <text x="558.2" y="1950" class="t-muted" font-size="8" text-anchor="middle">open question</text>
+          <rect x="504.00000000000006" y="1940" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="540.2" y="1950" class="t-muted" font-size="8" text-anchor="middle">open question</text>
         </g>
         <g data-detail="context" data-edge-from="review" data-edge-to="audit" data-edge-label="review clear" data-edge-key="7" data-edge-id="converge">
-          <rect x="390.2" y="836" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="846" class="t-muted" font-size="8" text-anchor="middle">review clear</text>
+          <rect x="372.2" y="836" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="846" class="t-muted" font-size="8" text-anchor="middle">review clear</text>
         </g>
 
         <g data-detail="context" data-edge-from="audit" data-edge-to="publish" data-edge-label="claims clear" data-edge-key="9" data-edge-id="go">
-          <rect x="390.2" y="948" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="958" class="t-muted" font-size="8" text-anchor="middle">claims clear</text>
+          <rect x="372.2" y="948" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="958" class="t-muted" font-size="8" text-anchor="middle">claims clear</text>
         </g>
 
         <g data-detail="context" data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke">
-          <rect x="378.2" y="162" width="91.6" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="172" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode</text>
+          <rect x="360.2" y="162" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="172" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode</text>
         </g>
         <g data-detail="context" data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task">
-          <rect x="375.8" y="1664" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="1674" class="t-muted" font-size="8" text-anchor="middle">every task settled</text>
+          <rect x="357.8" y="1664" width="96.39999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1674" class="t-muted" font-size="8" text-anchor="middle">every task settled</text>
         </g>
         <g data-detail="context" data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request">
-          <rect x="363.8" y="1780" width="120.39999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="1790" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode --off</text>
+          <rect x="345.8" y="1780" width="120.39999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1790" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode --off</text>
         </g>
-        <g data-detail="context" data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="no flag" data-edge-key="14" data-edge-id="plain">
-          <rect x="529.4000000000001" y="516" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="551.2" y="526" class="t-muted" font-size="8" text-anchor="middle">no flag</text>
+        <g data-detail="context" data-edge-from="mode" data-edge-to="dispatch_brief" data-edge-label="dispatch" data-edge-key="14" data-edge-id="plain">
+          <rect x="503.00000000000006" y="516" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="527.2" y="526" class="t-muted" font-size="8" text-anchor="middle">dispatch</text>
         </g>
 
         <g data-detail="context" data-edge-from="local_repair" data-edge-to="review" data-edge-label="blocking · re-review" data-edge-key="16" data-edge-id="review_again">
-          <rect x="538.2" y="762" width="106" height="14" rx="3" class="c-mask"/>
-          <text x="591.2" y="772" class="t-muted" font-size="8" text-anchor="middle">blocking · re-review</text>
+          <rect x="514.2" y="762" width="106" height="14" rx="3" class="c-mask"/>
+          <text x="567.2" y="772" class="t-muted" font-size="8" text-anchor="middle">blocking · re-review</text>
         </g>
-        <g data-detail="context" data-edge-from="second_opinion" data-edge-to="scoped" data-edge-label="code or plan" data-edge-key="17" data-edge-id="review_choice">
-          <rect x="255.2" y="1940" width="67.6" height="14" rx="3" class="c-mask"/>
-          <text x="289" y="1950" class="t-muted" font-size="8" text-anchor="middle">code or plan</text>
+        <g data-detail="context" data-edge-from="second_opinion" data-edge-to="review_only" data-edge-label="code or plan" data-edge-key="17" data-edge-id="review_choice">
+          <rect x="225.2" y="1940" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="259" y="1950" class="t-muted" font-size="8" text-anchor="middle">code or plan</text>
         </g>
 
         <g data-detail="context" data-edge-from="review" data-edge-to="local_repair" data-edge-label="valid findings" data-edge-key="19" data-edge-id="steer_local">
-          <rect x="502.6" y="1056" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="541.2" y="1066" class="t-muted" font-size="8" text-anchor="middle">valid findings</text>
+          <rect x="478.6" y="1056" width="77.2" height="14" rx="3" class="c-mask"/>
+          <text x="517.2" y="1066" class="t-muted" font-size="8" text-anchor="middle">valid findings</text>
         </g>
         <g data-detail="context" data-edge-from="bot" data-edge-to="bot_repair" data-edge-label="relay findings" data-edge-key="20" data-edge-id="steer_pr">
-          <rect x="186.4" y="1068" width="77.2" height="14" rx="3" class="c-mask"/>
-          <text x="225" y="1078" class="t-muted" font-size="8" text-anchor="middle">relay findings</text>
+          <rect x="168.4" y="1068" width="77.2" height="14" rx="3" class="c-mask"/>
+          <text x="207" y="1078" class="t-muted" font-size="8" text-anchor="middle">relay findings</text>
         </g>
-        <g data-detail="context" data-edge-from="mode" data-edge-to="ready" data-edge-label="--watch / --auto" data-edge-key="21" data-edge-id="supervise">
-          <rect x="380.6" y="585" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="595" class="t-muted" font-size="8" text-anchor="middle">--watch / --auto</text>
+        <g data-detail="context" data-edge-from="mode" data-edge-to="ready" data-edge-label="watch / auto" data-edge-key="21" data-edge-id="supervise">
+          <rect x="372.2" y="585" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="595" class="t-muted" font-size="8" text-anchor="middle">watch / auto</text>
         </g>
         <g data-detail="context" data-edge-from="user_merge" data-edge-to="release" data-edge-label="user merged" data-edge-key="22" data-edge-id="user_merged">
-          <rect x="557.8000000000001" y="1486" width="62.8" height="14" rx="3" class="c-mask"/>
-          <text x="589.2" y="1496" class="t-muted" font-size="8" text-anchor="middle">user merged</text>
+          <rect x="533.8000000000001" y="1486" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="565.2" y="1496" class="t-muted" font-size="8" text-anchor="middle">user merged</text>
         </g>
         <g data-detail="context" data-edge-from="bot" data-edge-to="merge_mode" data-edge-label="green; clear of blockers" data-edge-key="23" data-edge-id="verified_pr">
-          <rect x="361.4" y="1202" width="125.19999999999999" height="14" rx="3" class="c-mask"/>
-          <text x="424" y="1212" class="t-muted" font-size="8" text-anchor="middle">green; clear of blockers</text>
+          <rect x="343.4" y="1202" width="125.19999999999999" height="14" rx="3" class="c-mask"/>
+          <text x="406" y="1212" class="t-muted" font-size="8" text-anchor="middle">green; clear of blockers</text>
         </g>
-        <g data-detail="context" data-edge-from="merge_mode" data-edge-to="user_merge" data-edge-label="--watch" data-edge-key="24" data-edge-id="watch">
-          <rect x="549.4000000000001" y="1248" width="43.6" height="14" rx="3" class="c-mask"/>
-          <text x="571.2" y="1258" class="t-muted" font-size="8" text-anchor="middle">--watch</text>
+        <g data-detail="context" data-edge-from="merge_mode" data-edge-to="user_merge" data-edge-label="watch" data-edge-key="24" data-edge-id="watch">
+          <rect x="530.2" y="1248" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="547.2" y="1258" class="t-muted" font-size="8" text-anchor="middle">watch</text>
         </g>
 
 
@@ -6902,7 +6902,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </div>
         <ul>
           <li>orch doctor: check tools</li>
-          <li>start --name &lt;slug&gt; [--mode scoped|dispatch|watch|auto] [--max N] [--track]</li>
+          <li>start --name &lt;slug&gt; [--mode dispatch|watch|auto] [--max N] [--track] [--source &lt;ref&gt;] [--from &lt;handoff]</li>
           <li>status [--live|--summary|--all]</li>
           <li>watch [--agent|--task] [--after] [--once]</li>
           <li>context · stop</li>
@@ -6915,8 +6915,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>orch task</h3>
         </div>
         <ul>
-          <li>import &lt;tracker-url&gt; --key &lt;slug&gt;</li>
-          <li>add --file &lt;task.md&gt; [--key]</li>
+          <li>import &lt;tracker-url&gt; --key &lt;slug&gt; [--mode]</li>
+          <li>add --file &lt;task.md&gt; [--key] [--mode]</li>
           <li>show &lt;task&gt; · ls [--ready] [--epic] · gate &lt;task&gt;</li>
           <li>log &lt;task&gt; --event · ack &lt;task&gt; --report</li>
           <li>ask --file · answer &lt;task&gt; --by user|orchestrator [--question &lt;id&gt;] --file</li>

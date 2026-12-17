@@ -14,6 +14,8 @@ import { isFamily, isKind } from './models.ts';
 import type { Family, Kind } from './models.ts';
 import { launchReviewer, pick } from './reviewer.ts';
 import { closeBrowser, removeTerm } from './resources.ts';
+import { readActiveSession } from './session.ts';
+import { eventField } from './events.ts';
 import { bounded, duration, follow } from './watch.ts';
 
 const consultName = /^c-(claude|codex|pi|agy|copilot)(?:-[1-9]\d*)?$/;
@@ -74,6 +76,12 @@ async function councilTerminal(name: string, owner: TerminalId, signal?: AbortSi
 const frame = (record: Consult, answer: string, brief: string) =>
   `Consult on pinned commit ${record.head} in ${record.checkout}. Uncommitted caller work is not visible. Change no tracked files and post nothing. Use only read-only orch commands. Write the whole answer to ${answer}, then end your turn.\n\n${brief}`;
 
+/** The active epic's max from the local session file: councils need no Beads service. */
+async function sessionMax(owner: TerminalId): Promise<string | undefined> {
+  const session = await readActiveSession(owner);
+  return session && eventField(session.mode, 'max');
+}
+
 type StartFlags = { readonly json: boolean; readonly file: string; readonly harness: string; readonly model: string; readonly not?: string; readonly target?: string };
 
 async function start(flags: StartFlags): Promise<void> {
@@ -95,7 +103,8 @@ async function start(flags: StartFlags): Promise<void> {
   await withLocks({ session: owner, ...(flags.harness === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     const chosen = pick({ kind: flags.harness, model: flags.model, excluded });
     await requireAgyExclusive(chosen.kind);
-    await slot(owner, undefined, { max: process.env['ORCH_MAX'] });
+    const max = await sessionMax(owner);
+    await slot(owner, undefined, { max });
     const names = new Set((await fleet()).map(term => term.name));
     const root = consultRoot();
     await mkdir(root, { recursive: true, mode: 0o700 });
@@ -121,7 +130,7 @@ async function start(flags: StartFlags): Promise<void> {
     try {
       await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', checkout, head], { cwd: repo });
       const launched = await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
-        role: 'council', prompt: frame(record, answer, brief), model: chosen.model, max: process.env['ORCH_MAX'],
+        role: 'council', prompt: frame(record, answer, brief), model: chosen.model, max,
       });
       address = launched.address;
     } catch (error) {
@@ -230,7 +239,7 @@ export async function ask({ file, json }: { readonly file: string; readonly json
     if (status !== 'idle') stateRefusal(name, status);
     const record = await readConsult(dir) ?? stateRefusal(name, 'gone');
     if (!await answerExists(answerPath(dir, record.question))) stateRefusal(name, 'idle without an answer');
-    await slot(owner, undefined, { max: process.env['ORCH_MAX'] });
+    await slot(owner, undefined, { max: await sessionMax(owner) });
     const next = { ...record, question: record.question + 1 };
     const answer = answerPath(dir, next.question);
     await saveConsult(dir, next);

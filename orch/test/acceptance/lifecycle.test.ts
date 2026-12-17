@@ -3,7 +3,7 @@ import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
-import { actor, agentFixture } from '../fixtures/agent.ts';
+import { actor, agentFixture, caller } from '../fixtures/agent.ts';
 import { github, setupSettlement, url } from '../fixtures/settle-github.ts';
 
 // Launch the real CLI with embedded bd and Git to cover the offline workflow and process boundaries.
@@ -55,7 +55,7 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   assert.ok(!existsSync(worktree));
 });
 
-test('offline v3 lifecycle covers local-only task delivery and standalone scoped review auto-close', async () => {
+test('offline v3 lifecycle covers local-only task delivery and a standalone review epic that closes with its review', async () => {
   await Promise.all([
     (async () => {
       const ctx = testContext();
@@ -63,7 +63,7 @@ test('offline v3 lifecycle covers local-only task delivery and standalone scoped
       f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
       await f.run(['epic', 'start', '--name', 'local']);
       const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
-      const { bead } = JSON.parse((await f.run(['task', 'add', '--file', taskFile], { ORCH_EPIC: f.epic })).stdout);
+      const { bead } = JSON.parse((await f.run(['task', 'add', '--file', taskFile])).stdout);
       assert.ok(bead);
       const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--base', 'main'])).stdout);
       const worker = f.state().find(term => term.address === address);
@@ -88,18 +88,16 @@ console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0
     (async () => {
       const ctx = testContext();
       const f = agentFixture(ctx);
-      // Standalone scoped review opens a scoped epic and auto-closes it when the review closes.
-      await f.run(['epic', 'stop']);
-      const initOut = (await f.run(['epic', 'start', '--name', 'review-only', '--mode', 'scoped'])).stdout;
-      const scopedEpic = /export ORCH_EPIC=(\S+)/.exec(initOut)?.[1] ?? '';
-      assert.ok(scopedEpic);
-      const scopedEnv = { ORCH_EPIC: scopedEpic };
+      // A standalone review without an open epic opens one with orchestrator mode off; it closes with the review.
+      f.bd(['close', f.epic]);
       const mainHead = f.git(f.repo, 'rev-parse', 'main');
-      const standalone = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', mainHead, '--file', f.input('Audit main.'), '--harness', 'codex', '--model', 'gpt-6', '--not', 'claude'], scopedEnv)).stdout);
+      const standalone = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', mainHead, '--file', f.input('Audit main.'), '--harness', 'codex', '--model', 'gpt-6', '--not', 'claude'])).stdout);
+      const [epic, ...others] = JSON.parse(f.bd(['list', '--type', 'epic', '--metadata-field', `session=${caller}`, '--status', 'open', '--json']));
+      assert.deepEqual([others, f.metadata(standalone.review)['scoped_epic']], [[], epic.id]);
       await f.run(['agent', 'report', '--kind', 'done', '--head', mainHead, '--file', f.input('No findings.')], { HC_TERMINAL_ID: standalone.address, ORCH_BEAD: standalone.review, BEADS_ACTOR: standalone.name });
-      assert.match((await f.run(['agent', 'result', standalone.name], scopedEnv)).stdout, /No findings/);
-      await f.run(['agent', 'close', standalone.name], scopedEnv);
-      assert.equal(JSON.parse(f.bd(['show', scopedEpic, '--json']))[0].status, 'closed');
+      assert.match((await f.run(['agent', 'result', standalone.name])).stdout, /No findings/);
+      await f.run(['agent', 'close', standalone.name]);
+      assert.equal(JSON.parse(f.bd(['show', epic.id, '--json']))[0].status, 'closed');
     })(),
   ]);
 });

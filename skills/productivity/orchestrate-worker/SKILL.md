@@ -11,6 +11,8 @@ Run `orch agent context`. It prints this skill, then your current bead: the late
 
 Read the task definition it prints: `description` names what to build; `acceptance` holds acceptance criteria, named checks and the `Broad run:` decision; `design` holds decisions, unchanged behavior, context, exclusions and deliverables; dependencies and linked inputs list prerequisites with their status; metadata names the assigned worktree, branch and base. Open relevant linked records with `bd show <id>`. Then read any open question, decisions and the re-instructions since your latest dispatch, which are binding. Load skills named in `design` using your harness's skill-loading convention; Pi uses literal `$skill:<name>` tokens.
 
+A worker's task mode is fixed at startup (the task override, otherwise the epic default). Later changes to the epic default or ending orchestrator mode do not change that task mode; keep following the task definition and the publication and merge boundaries below.
+
 Use the printed bead ID for every notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the command refuses (`error=<code>`) or required inputs are missing, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database. After a re-instruction or recovery, run it again.
 
 Draft long text with your file tool in `${TMPDIR:-/tmp}/orch/`, then pass the path (`--file`, `--body-file`, `--file`); never use heredocs. If reading a drafted file fails, stop before writing anything from it.

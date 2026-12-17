@@ -162,16 +162,7 @@ test('orchestrator context does not restore a missing epic when bd is healthy', 
   const init = await f.run(['epic', 'start', '--name', 'resume', '--mode', 'watch']);
   assert.equal(init.status, 0, init.stderr);
   f.save({ ...f.read(), beads: [] });
-  assert.deepEqual(await f.run(['epic', 'context'], { ORCH_EPIC: epic.id }), { status: 0, stdout: '', stderr: '' });
-});
-
-test('orchestrator context does not restore a different requested epic during an outage', async () => {
-  const ctx = testContext();
-  const f = sessionFixture(ctx, { beads: [epic] });
-  const init = await f.run(['epic', 'start', '--name', 'resume', '--mode', 'watch']);
-  assert.equal(init.status, 0, init.stderr);
-  f.save({ ...f.read(), outage: true });
-  assert.deepEqual(await f.run(['epic', 'context'], { ORCH_EPIC: 'different-session' }), { status: 0, stdout: '', stderr: '' });
+  assert.deepEqual(await f.run(['epic', 'context']), { status: 0, stdout: '', stderr: '' });
 });
 
 test('worker context lists tied re-instruction timestamps in numeric comment ID order', async () => {

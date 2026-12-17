@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'bun:test';
-import { agentHarness, caller } from '../fixtures/agent.ts';
+import { actor, agentHarness, caller } from '../fixtures/agent.ts';
 import { testContext } from '../fixtures/context.ts';
 
 function setup() {
@@ -12,8 +12,8 @@ function setup() {
   const author = { ...owner, address: 't-author', argv: ['claude'], status: { state: 'idle', app: 'claude-code' } };
   f.save(author);
   const file = f.input('Assess the design.');
-  let bdCalls = 0;
-  f.interceptBd((args, next) => { bdCalls++; return next(args); });
+  let bdCalls = 0, counting = true;
+  f.interceptBd((args, next) => { if (counting) bdCalls++; return next(args); });
   const run = (args: readonly string[], env: NodeJS.ProcessEnv = {}, status = 0) =>
     f.runIn(f.repo, ['agent', ...args], { HC_TERMINAL_ID: author.address, ...env }, status);
   const attempt = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) =>
@@ -27,7 +27,14 @@ function setup() {
     return { name, answer, head, term };
   };
   const worktrees = () => f.git(f.repo, 'worktree', 'list', '--porcelain');
-  return { ...f, author, file, run, start, attempt, worktrees, bdCalls: () => bdCalls };
+  /** Starts or updates the author's epic; councils then read its max without beads. */
+  const startEpic = async (flags: readonly string[]) => {
+    f.git(f.repo, 'config', 'remote.origin.url', 'git@github.com:fixture/repo.git');
+    counting = false;
+    try { await f.runIn(f.repo, ['epic', 'start', '--name', 'cap', '--mode', 'watch', ...flags], { HC_TERMINAL_ID: author.address }); }
+    finally { counting = true; }
+  };
+  return { ...f, author, file, run, start, attempt, worktrees, startEpic, bdCalls: () => bdCalls };
 }
 
 test('consult starts a pinned detached checkout in the next family without beads', async () => {
@@ -107,11 +114,12 @@ test('consult missing program rolls back and an uncertain launch keeps the check
   assert.equal(f.bdCalls(), 0);
 });
 
-test('consult serializes parallel starts and enforces ORCH_MAX without beads', async () => {
+test('consult serializes parallel starts and enforces the epic max without beads', async () => {
   const f = setup();
+  await f.startEpic(['--max', '2']);
   const started = await Promise.all([f.start(), f.start()]);
   assert.deepEqual(started.map(row => row.name).sort(), ['c-codex', 'c-codex-2']);
-  assert.match((await f.attempt([], { ORCH_MAX: '2' }, 4)).stderr, /error=no_slot message="2 of max 2 working/);
+  assert.match((await f.attempt([], {}, 4)).stderr, /error=no_slot message="2 of max 2 working/);
   assert.equal(f.bdCalls(), 0);
 });
 
@@ -207,7 +215,9 @@ test('consult ask allocates the next answer path without replacing earlier answe
   f.save(f.author, { ...term, status: { state: 'idle', app: 'codex' } });
   const { name: busyName } = await f.start(['--harness', 'agy', '--model', 'gemini-3-pro']);
   const asks = ['send', name, '--file', f.file];
-  assert.match((await f.run(asks, { ORCH_MAX: '1' }, 4)).stderr, new RegExp(busyName));
+  await f.startEpic(['--max', '1']);
+  assert.match((await f.run(asks, {}, 4)).stderr, new RegExp(busyName));
+  await f.startEpic([]);
   const next = (await f.run(asks)).stdout.trim();
   assert.equal(next, join(dirname(answer), 'answer-2.md'));
   assert.equal(readFileSync(answer, 'utf8'), 'First answer');
@@ -283,7 +293,7 @@ test('a working consultant consumes a slot for worker and reviewer start', async
   const busy = f.terminal('c-codex', '', { status: { state: 'working' }, labels: { orch: caller, 'orch-consult': '1' } });
   f.save(f.author, busy);
   const task = f.create('w-existing');
-  const env = { ORCH_MAX: '1' };
-  assert.match((await f.runIn(f.repo, ['agent', 'start', 'worker', '--task', task], env, 4)).stderr, /c-codex/);
-  assert.match((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.file, '--not', 'claude', '--harness', 'codex', '--model', 'gpt-6'], env, 4)).stderr, /c-codex/);
+  f.bd(['comments', 'add', f.epic, 'event=mode flags=--watch --max 1 max=1', '--actor', actor]);
+  assert.match((await f.runIn(f.repo, ['agent', 'start', 'worker', '--task', task], {}, 4)).stderr, /c-codex/);
+  assert.match((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.file, '--not', 'claude', '--harness', 'codex', '--model', 'gpt-6'], {}, 4)).stderr, /c-codex/);
 });

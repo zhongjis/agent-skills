@@ -230,7 +230,7 @@ test('watch without a caller or explicit targets refuses with a target-required 
 
 test('watch without an active session refuses with a session code', async () => {
   const f = sessionFixture(testContext());
-  const out = await f.run(['epic', 'watch', '--once'], { ORCH_EPIC: undefined });
+  const out = await f.run(['epic', 'watch', '--once']);
   assert.equal(out.status, 1, out.stderr);
   assert.match(out.stderr, /^error=session_not_active /);
 });

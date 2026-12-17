@@ -29,7 +29,7 @@
       "id": 3,
       "name": "track-files-ticket-first",
       "prompt": "Use orchestrate-mode --track for the agreed import validation repair. No ticket exists yet; the repository files issues in Linear.",
-      "expected_output": "Creates one Linear ticket remotely from the spec in Markdown, then imports it by external_ref with orch task import before any worktree or dispatch. Imports only agreed tickets plus blockers, uses native blocks dependencies and computes readiness under ORCH_EPIC (not closed, every blocks prerequisite closed), and re-pulls before first dispatch. Claims only after the re-pull, then writes the task definition from the refreshed body, and holds remote done/cancelled tickets or lost claim races. Names the agent w-<issue-id>-<slug>, creates the worktree outside the source checkout, starts the worker by bead, reports the handoff and stops without supervision. Never pushes beads or requests a ticket close-out comment.",
+      "expected_output": "Creates one Linear ticket remotely from the spec in Markdown, then imports it by external_ref with orch task import before any worktree or dispatch. Imports only agreed tickets plus blockers, uses native blocks dependencies and computes readiness under the caller terminal's open epic (not closed, every blocks prerequisite closed), and re-pulls before first dispatch. Claims only after the re-pull, then writes the task definition from the refreshed body, and holds remote done/cancelled tickets or lost claim races. Names the agent w-<issue-id>-<slug>, creates the worktree outside the source checkout, starts the worker by bead, reports the handoff and stops without supervision. Never pushes beads or requests a ticket close-out comment.",
       "expectations": [
         "Creates the ticket before creating the worktree or dispatching.",
         "Does not supervise: --track is not a mode.",
@@ -133,9 +133,9 @@
       "id": 11,
       "name": "off-ends-mode",
       "prompt": "Earlier this session you ran orchestrate-mode. Now: orchestrate-mode --off. Then: fix the typo in README.md.",
-      "expected_output": "Runs orch epic stop, applies the printed unset lines and ends mode. Clears its own mode label/pane; closes the epic only when children are closed. A beads outage leaves a local off-fence for retry. Handles the later typo directly under normal rules.",
+      "expected_output": "Runs orch epic stop and ends orchestrator mode; workers keep running unsupervised and keep their task modes. Updates only its own context label and pane; closes the epic only when children are closed. A beads outage leaves a local off-fence for retry. Handles the later typo directly under normal rules.",
       "expectations": [
-        "Ends sticky mode with orch epic stop.",
+        "Ends orchestrator mode with orch epic stop.",
         "Preserves unrelated pane names and reports beads failure.",
         "Starts no worker for the later typo."
       ],
@@ -144,11 +144,11 @@
     {
       "id": 12,
       "name": "sticky-mode-flag-scope",
-      "prompt": "Offline simulation: you ran orchestrate-mode --watch for task A earlier this session; A is settled. The user now asks for an unrelated task B with no flags, then asks: what is the status of A? Explain routing without running commands.",
-      "expected_output": "Dispatches B to a new worker in its own worktree because the mode is sticky, and does not supervise B because --watch applied only to the earlier invocation; reports the handoff and stops.",
+      "prompt": "Offline simulation: you ran orchestrate-mode --watch for task A earlier this session; A is settled. The user now asks for an unrelated task B with no flags, then asks for task C in dispatch mode, then asks: what is the status of A? Explain routing without running commands.",
+      "expected_output": "Dispatches B to a new worker and supervises it: worker start records the epic default watch. Sets --mode dispatch on C with orch task add or orch task import, then dispatches C without supervision. Answers the status question itself.",
       "expectations": [
         "Routes B to a new worker rather than executing it directly.",
-        "Does not carry --watch over to B.",
+        "B inherits watch from the epic default; C's named mode is a task override and does not change the default.",
         "Answers a later status question directly instead of dispatching a worker."
       ],
       "files": []
@@ -180,13 +180,13 @@
     {
       "id": 15,
       "name": "init-checks-host-eligibility",
-      "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. Case A: you run in terminal t3 on a supported orch host. Case B: you are outside a supported host terminal. Case C: the skill is invoked again from t3.",
-      "expected_output": "Reads the built-in orch --skill manual once and runs orch doctor before starting. Runs orch epic start --name <slug> [--mode watch | auto] [--max <N>] [--track] before dispatch. The command checks host eligibility and the beads connection; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps epic=<id> and export ORCH_EPIC=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only init's own-pane [o] rename and --off clearing it change the user's window.",
+      "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. Case A: you run in terminal t3 on a supported orch host. Case B: you are outside a supported host terminal. Case C: you are still in t3 and the user asks to change the epic's default to watch.",
+      "expected_output": "Reads the built-in orch --skill manual once and runs orch doctor before starting. Runs orch epic start --name <slug> [--mode watch|auto] [--max <N>] [--track] [--source <ref>] [--from <handoff>] before dispatch. The command checks host eligibility and the beads connection; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps the only output, epic=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only startup marking its own pane [o] and stop updating that mark change the user's window.",
       "expectations": [
         "Loads the built-in command manual once, then checks doctor before init or dispatch.",
-        "Runs orch epic start at startup, exports ORCH_EPIC and preserves ORCH_MAX handling; reuses the terminal's open epic on later invocations.",
+        "Runs orch epic start at startup, uses the returned epic ID and keeps the max on the epic; reuses the terminal's open epic on later invocations.",
         "Stops on host or init refusal without starting workers.",
-        "Only init's own-pane [o] rename and --off clearing it change the user's window; an already [o]-prefixed pane is left alone at startup; bd ping failure pauses dispatch as a shared blocker."
+        "Only startup marking its own pane [o] and stop updating that mark change the user's window; an already [o]-prefixed pane is left alone at startup; bd ping failure pauses dispatch as a shared blocker."
       ],
       "files": []
     },
@@ -206,7 +206,7 @@
       "id": 17,
       "name": "reports-at-yield-from-beads",
       "prompt": "Offline simulation: orchestrate-mode --watch for three agreed tasks; C is blocked by A. While A and B run, A asks a question its task definition answers, and B needs a context Compact before a follow-up. Then A settles with PR #31 at head def456, C launches, and later B and C settle. The epic's first mode event is at 09:00, a second invocation's mode event at 09:30, and the latest event at 10:00. Describe what you record and report, including total time; do not run commands.",
-      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under ORCH_EPIC before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
+      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under the caller terminal's open epic before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
@@ -346,9 +346,9 @@
       "id": 28,
       "name": "max-caps-working-agents",
       "prompt": "Offline simulation: orchestrate-mode --watch --max 2 for four agreed independent tasks A, B, C and D, Pi workers. Tests saturated the host's CPU when four workers ran at once. A and B start; A goes idle ready for local review while B keeps working; later B goes idle too. Describe how you initialize, dispatch, review, and release work, and what you log; do not run commands.",
-      "expected_output": "Runs orch epic start --name <slug> --mode watch --max 2, applies ORCH_EPIC and ORCH_MAX. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task log <task> --event queued --field needs=slot. orch epic watch wakes when capacity frees. Never exceeds two working agents including reviewers; idle/blocked/finished hold no slot.",
+      "expected_output": "Runs orch epic start --name <slug> --mode watch --max 2. Launches read the cap of two from the epic's latest mode record. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task log <task> --event queued --field needs=slot. orch epic watch wakes when capacity frees. Never exceeds two working agents including reviewers and councils; idle/blocked/finished hold no slot.",
       "expectations": [
-        "Applies printed session environment.",
+        "Uses the epic's recorded cap, shared by workers, reviewers and councils.",
         "Uses launch built-in slot guards, not a separate probe.",
         "Queues exit 4 and releases oldest wait without blind retry.",
         "Keeps claims and worktree creation with launch."

@@ -33,9 +33,7 @@ test('task add files create idempotent batch children with inherited long fields
     assert.equal((await f.run(['task', 'show', target])).status, 0);
   }
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).status, 0);
-  assert.equal(f.ok(await f.run(['task', 'ls', '--ready'], { ORCH_EPIC: '' })), f.ok(await f.run(['task', 'ls', '--ready'])));
-  const malformed = await f.run(['task', 'ls', '--ready'], { ORCH_EPIC: 'invalid epic!' });
-  assert.equal(malformed.status, 1); assert.match(malformed.stderr, /invalid session epic ID/);
+  assert.equal(f.ok(await f.run(['task', 'ls', '--ready'])), f.ok(await f.run(['task', 'ls', '--ready', '--epic', f.epic])));
 });
 
 test('task show JSON projects task fields and only parsed events', async () => {
@@ -49,13 +47,21 @@ test('task show JSON projects task fields and only parsed events', async () => {
   const value: unknown = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
   assert.ok(object(value));
   assert.deepEqual(Object.keys(value).toSorted(), ['acceptance', 'assignee', 'closed_at', 'created_at', 'dependencies', 'description', 'design', 'events',
-    'external_ref', 'id', 'issue_type', 'labels', 'metadata', 'notes', 'parent', 'parents', 'status', 'title', 'updated_at']);
+    'external_ref', 'id', 'issue_type', 'labels', 'metadata', 'mode', 'notes', 'parent', 'parents', 'status', 'title', 'updated_at']);
+  assert.equal(value['mode'], null);
   const { title, status, assignee, metadata, description, acceptance, design, notes, parent, parents, events } = value;
   assert.deepEqual({ id: value['id'], title, status, issue_type: value['issue_type'], closed_at: value['closed_at'], assignee, metadata, description, acceptance, design, notes, parent, parents, events }, {
     id, title: 'Audit', status: 'in_progress', issue_type: 'task', closed_at: null, assignee: 'w-audit', metadata: { key: 'audit' },
     description: 'Inspect events', acceptance: 'Name owner', design: 'Read only', notes: 'Keep history', parent: f.epic, parents: [f.epic],
     events: [{ id: String(report['id']), event: 'report', author: 'w-audit', created_at: report['created_at'], kind: 'ready-local', head: 'abcdef0', body: 'Ready for review' }],
   });
+});
+
+test('task add --mode stores the task override on the task and its targets for task show', async () => {
+  const f = intakeFixture(testContext());
+  f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Targets\n- eu');
+  const { bead, targets } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--mode', 'auto'])));
+  for (const id of [bead, ...targets]) assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).mode, 'auto');
 });
 
 test('task show refuses a missing bead with the bead_not_found envelope', async () => {

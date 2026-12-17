@@ -21,24 +21,24 @@ A local child of a batch ticket's task bead, defining the work for one target in
 _Avoid_: Duplicate ticket, batch task.
 
 **Session epic**:
-The root bead grouping the task beads belonging to one orchestrator session.
+The root bead grouping tasks and reviews for one caller terminal.
 _Avoid_: Run, remote planning parent.
 
 **Orchestrator session**:
 One **Orchestrator**'s period of ownership grouped under a **Session epic**, spanning agent turns across compaction and restart.
 _Avoid_: Run, invocation, or bare session when referring to the whole period.
 
-**Sticky orchestrator session**:
-An **Orchestrator session** entered explicitly by the user that stays active across later requests until ended with `--off`.
-_Avoid_: Bare session, scoped session.
+**Orchestrator mode**:
+The on/off state of a **Session epic**. `/orchestrate-mode` turns it on across later requests; `--off`, Claude `/clear`, or Pi `/new` turns it off. This is separate from the epic's default task mode (`dispatch`, `watch`, or `auto`).
+_Avoid_: Task mode when referring to the on/off state.
 
-**Scoped orchestrator session**:
-An **Orchestrator session** opened automatically for one bounded review, grouping its **Review beads** under the caller and ending automatically when that work closes (reusing an active **Sticky orchestrator session** when one is already open).
-_Avoid_: Parentless review, sticky session.
+**Review-only epic**:
+A **Session epic** with **Orchestrator mode** off, opened for standalone review and closed when its last review closes.
+_Avoid_: Parentless review when referring to the epic.
 
 **Council**:
-A lightweight second opinion on an open question at a pinned commit, run through `orch agent start council` without an epic or bead.
-_Avoid_: Review, scoped session.
+A lightweight second opinion on an open question at a pinned commit, run through `orch agent start council` without creating an epic or bead.
+_Avoid_: Review bead, review-only epic.
 
 **Orchestrator**:
 The agent that turns agreed tasks into beads, dispatches workers, and settles their results.
@@ -49,8 +49,8 @@ One request to the orchestration skill, with its agreed work and flags, within o
 _Avoid_: Run, session when referring to a single request.
 
 **Review bead**:
-A **Bead** defining one local review round — associated either with a **Task bead** or with a **Scoped orchestrator session** — and holding its findings and report.
-_Avoid_: Finding bead, review file.
+A **Bead** defining one local review round — associated either with a **Task bead** or with a **Session epic** — and holding its findings and report.
+_Avoid_: Finding bead, review file, review-only epic.
 
 **Follow-up bead**:
 A deferred local record of discovered out-of-scope work, distinct from repairs needed for the current outcome.

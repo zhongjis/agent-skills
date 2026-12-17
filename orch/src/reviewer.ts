@@ -6,7 +6,7 @@ import { buildCommand } from '@stricli/core';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { modelFlag } from './models.ts';
 import type { Kind } from './models.ts';
-import { closeScopedSessionUnlocked } from './session.ts';
+import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from './session.ts';
 import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
 import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
@@ -157,14 +157,14 @@ function taskBrief(task: Bead): string {
   ].join('\n');
 }
 
-/** Creates a review bead with its design passed by file, never as a long argument. */
-async function createReview(input: { readonly title: string; readonly design: string; readonly owner: TerminalId; readonly scoped?: BeadId; readonly metadata: Readonly<Partial<Record<MetaKey, unknown>>> }): Promise<BeadId> {
+/** Creates a review bead pinned to its epic, with its design passed by file, never as a long argument. */
+async function createReview(input: { readonly title: string; readonly design: string; readonly owner: TerminalId; readonly epic?: BeadId; readonly metadata: Readonly<Partial<Record<MetaKey, unknown>>> }): Promise<BeadId> {
   const dir = await mkdtemp(join(tmpdir(), 'orch-review-'));
   try {
     const file = join(dir, 'design');
     await writeFile(file, input.design, { mode: 0o600 });
     return await create({ title: input.title, designFile: file, actor: `o-${input.owner}`, metadata: input.metadata,
-      ...(input.scoped ? { deps: `discovered-from:${input.scoped}` } : {}), body: input.title });
+      ...(input.epic ? { deps: `discovered-from:${input.epic}` } : {}), body: input.title });
   } finally { await rm(dir, { recursive: true, force: true }); }
 }
 
@@ -180,10 +180,10 @@ async function rollbackReview(input: {
   readonly name?: string;
   readonly bead?: BeadId;
   readonly checkout?: { readonly repo: string; readonly worktree: string };
-  readonly scoped?: BeadId;
+  readonly epic?: BeadId;
   readonly signal: AbortSignal;
 }): Promise<void> {
-  const { error, owner, name, bead, checkout, scoped, signal } = input;
+  const { error, owner, name, bead, checkout, epic, signal } = input;
   if (name && (await maybeTerminal(name))?.state === 'live') {
     uncertain(`reviewer ${name} is live after failure: ${error.message}`);
   }
@@ -200,7 +200,7 @@ async function rollbackReview(input: {
     }
   }
   if (checkout) await git(['worktree', 'remove', '--force', '--', checkout.worktree], { cwd: checkout.repo });
-  if (scoped) await closeScopedSessionUnlocked(owner, scoped, signal);
+  if (epic) await closeEpicIfDoneUnlocked(owner, epic, signal);
 }
 
 const footer = (head: string) => `Report done at ${head} with orch agent report --kind done --head ${head} --file <report.md> (blocked only if the review cannot proceed), then end your turn.`;
@@ -225,12 +225,11 @@ async function start(v: StartFlags): Promise<void> {
   await withLocks({ session: owner, ...(active ? { group: { kind: 'epic', id: active.id } } : {}),
     ...(v.harness === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const [current] = await activeEpics(owner);
-    const [scopedEpic, mode] = current ? await Promise.all([show(current.id), modeOfEpic(current.id, owner)]) : [undefined, undefined];
-    const scoped = scopedEpic?.metadata['scoped'] === true ? current?.id : undefined;
-    const max = mode?.max;
+    const max = current ? (await modeOfEpic(current.id, owner)).max : undefined;
     let name: string | undefined;
     let bead: BeadId | undefined;
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
+    let epic: BeadId | undefined;
     try {
       const brief = v.file ? (await readInput(v.file)).trim() : '';
       const task = v.task === undefined ? undefined : await show(beadId(v.task));
@@ -277,9 +276,11 @@ async function start(v: StartFlags): Promise<void> {
       }
       const range = task ? rangeLine(`${from}..${head}`, worktree, size) : from ? `Pinned range: ${from}..${head} in ${worktree}.` : '';
       const design = [body, range, footer(head)].filter(Boolean).join('\n\n');
-      bead = await createReview({ title: `Review ${task?.id ?? head.slice(0, 12)} round 1`, design, owner, ...(scoped ? { scoped } : {}), metadata: {
+      const title = `Review ${task?.id ?? head.slice(0, 12)}`;
+      epic = await reviewEpicUnlocked(owner, { open: current, title, repo }, signal);
+      bead = await createReview({ title: `${title} round 1`, design, owner, epic, metadata: {
         session: owner, review_head: head, review_from: from, round: 1, worktree, repo, reviewer: chosen.kind, model: chosen.family, model_id: chosen.model, review_agent: name, review_excluded: excluded,
-        ...(scoped === undefined ? {} : { scoped_epic: scoped }),
+        scoped_epic: epic,
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}) } });
       await update(bead, { claim: true, actor: name });
@@ -300,7 +301,7 @@ async function start(v: StartFlags): Promise<void> {
           ...(name === undefined ? {} : { name }),
           ...(bead === undefined ? {} : { bead }),
           ...(checkout === undefined ? {} : { checkout }),
-          ...(scoped === undefined ? {} : { scoped }),
+          ...(epic === undefined ? {} : { epic }),
         });
       }
       throw error;
@@ -339,7 +340,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       const previous = await namedAgent(prev.name, owner);
       if (previous?.state !== 'live') await requireAgyExclusive('agy');
     }
-    const scoped = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
+    const epic = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
     const recordedModel = field(prev.bead.metadata, 'model_id');
     const recordedKind = str(prev.bead.metadata['reviewer']);
     // A review from before orch recorded models continues only with the caller's explicit choice; orch never picks one.
@@ -385,7 +386,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       : `Incremental review round ${n}: review only ${base}..${head}; earlier rounds covered up to ${prev.head}.`;
     const design = [lead, prev.brief, `Pinned range: ${base}..${head} in ${prev.worktree}.`, footer(head)].filter(Boolean).join('\n\n');
     const bead = await createReview({
-      ...(scoped ? { scoped } : {}),
+      ...(epic ? { epic } : {}),
       title: `Review ${prev.task || head.slice(0, 12)} round ${n}`,
       design,
       owner,
@@ -430,7 +431,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       console.log(JSON.stringify({ role: 'reviewer', review: bead, name: prev.name, address, head, from: base }));
     } catch (error) {
       if (error instanceof CommandError && error.code !== exit.uncertain) {
-        await rollbackReview({ error, owner, name: prev.name, bead, signal, ...(scoped === undefined ? {} : { scoped }) });
+        await rollbackReview({ error, owner, name: prev.name, bead, signal, ...(epic === undefined ? {} : { epic }) });
       }
       throw error;
     }
@@ -464,8 +465,8 @@ export async function close({ json }: { readonly json: boolean }, subject: strin
   const owner = await requireOrchestrator();
   const initial = await currentReview(subject, owner);
   const id = initial.bead.id;
-  const scoped = initial.bead.metadata['scoped_epic'];
-  const group = isBeadId(scoped) ? scoped : (await activeEpics(owner))[0]?.id;
+  const pinned = initial.bead.metadata['scoped_epic'];
+  const group = isBeadId(pinned) ? pinned : (await activeEpics(owner))[0]?.id;
   await withLocks({ session: owner, ...(group ? { group: { kind: 'epic', id: group } } : {}) }, async (signal) => {
     if (await currentBead(subject) !== id) refused('review assignment changed', { error: 'review_assignment_changed' });
     await finishReview({ owner, id, json }, signal);
@@ -478,24 +479,24 @@ export function closeReviewUnlocked(input: ReviewClose, signal: AbortSignal) {
   return finishReview({ ...input, json: false }, signal);
 }
 
-/** The planned scoped-session close, for an open scoped epic only. */
-async function endScoped(epic: unknown): Promise<readonly string[]> {
-  if (!isBeadId(epic) || (await show(epic)).status === 'closed') return [];
-  return [`end scoped session ${epic} if no other review remains (comment event=mode flags=--off, close the epic when its children are closed)`];
+/** The planned close of the review's epic, for an open epic whose orchestrator mode is off. */
+async function plannedEpicClose(epic: unknown): Promise<readonly string[]> {
+  if (!isBeadId(epic) || (await show(epic)).status === 'closed' || await orchestratorModeOn(epic)) return [];
+  return [`close epic ${epic} once no other review or open task remains`];
 }
 
 async function finishReview({ owner, id, json, dryRun = false, quiet = false }: ReviewClose & { readonly json: boolean }, signal: AbortSignal) {
   const r = await review(id, owner);
-  const scoped = r.bead.metadata['scoped_epic'];
+  const pinned = r.bead.metadata['scoped_epic'];
   const finish = async (stopped: readonly string[], text?: string) => {
     if (!json && !quiet) emit(false, undefined, text);
-    const scopedEpicClosed = isBeadId(scoped) && await closeScopedSessionUnlocked(owner, scoped, signal);
-    if (json) emit(true, { review: id, stopped, scoped_epic_closed: scopedEpicClosed });
+    const epicClosed = isBeadId(pinned) && await closeEpicIfDoneUnlocked(owner, pinned, signal);
+    if (json) emit(true, { review: id, stopped, epic_closed: epicClosed });
   };
   if (r.bead.status === 'closed' && (await comments(id)).some((comment) =>
     comment.author === `o-${owner}` && parseEvent(comment)?.name === 'reaped')) {
     if (!dryRun) await finish([]);
-    return { stopped: [], actions: dryRun ? await endScoped(scoped) : [], closed: false };
+    return { stopped: [], actions: dryRun ? await plannedEpicClose(pinned) : [], closed: false };
   }
   const serving = (await readBeads(['list', '--assignee', r.name, '--status', 'in_progress', '--limit', '0', '--brief'])).find((b) => b.id !== r.bead.id);
   if (serving) refused(`reviewer_serving: ${r.name} is on newer round ${serving.id}`);
@@ -524,7 +525,7 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   const receipt = `event=reaped stopped=${stopped.join(',') || 'none'}`;
   if (dryRun) actions.push(`comment on ${r.bead.id}: ${receipt}`);
   else await record(r.bead.id, owner, receipt);
-  if (dryRun) actions.push(...await endScoped(scoped));
+  if (dryRun) actions.push(...await plannedEpicClose(pinned));
   else await finish(stopped, `review ${r.bead.id} closed: ${stopped.join(', ') || 'nothing to stop'}`);
   return { stopped, actions, closed };
 }

@@ -11,6 +11,7 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
 import type { Terminal } from './activity.ts';
 import { eventField } from './events.ts';
+import { dispatchModeOf, type DispatchMode } from './flags.ts';
 import { familyOfModel, isFamily, isKind, modelFlag } from './models.ts';
 import type { Family, Kind } from './models.ts';
 export { encode } from './activity.ts';
@@ -102,22 +103,24 @@ export async function familyOf(term: Terminal, recorded?: { readonly bead: BeadI
   return id ? familyOfModel(id) : undefined;
 }
 
-/** The latest `event=mode` of an open session epic. */
-export async function modeOfEpic(epicId: BeadId, owner: TerminalId): Promise<{ readonly epic: BeadId; readonly flags: string; readonly max: string | undefined }> {
-  const mode = (await comments(epicId)).findLast((c) => c.author === `o-${owner}` && /^event=mode /.test(c.text));
-  const header = mode?.text.split('\n')[0] ?? '';
-  return { epic: epicId, flags: eventField(header, 'flags') ?? '', max: eventField(header, 'max') };
+type EpicMode = { readonly epic: BeadId; readonly mode: DispatchMode; readonly max: string | undefined };
+
+/** The max of an open session epic's latest `event=mode`, and the default mode its latest start set. */
+export async function modeOfEpic(epicId: BeadId, owner: TerminalId): Promise<EpicMode> {
+  const records = (await comments(epicId)).flatMap((c) => c.author === `o-${owner}` && /^event=mode /.test(c.text) ? [c.text.split('\n')[0] ?? ''] : []);
+  const started = records.map((line) => eventField(line, 'flags') ?? '').findLast((flags) => flags !== '--off');
+  return { epic: epicId, mode: dispatchModeOf(started ?? ''), max: eventField(records.at(-1) ?? '', 'max') };
 }
 
 /** The latest `event=mode` of the caller's open session epic, if any. */
-export async function sessionMode(owner: TerminalId): Promise<{ readonly epic: BeadId; readonly flags: string; readonly max: string | undefined } | undefined> {
+export async function sessionMode(owner: TerminalId): Promise<EpicMode | undefined> {
   const [epic] = await activeEpics(owner);
   return epic ? modeOfEpic(epic.id, owner) : undefined;
 }
 
 /** Exit 4 when `--max` agents of this owner are already working (`name` itself does not need a new slot). */
 export async function slot(owner: TerminalId, name?: string, options?: { readonly max?: string | undefined; readonly terminals?: readonly Terminal[] }): Promise<void> {
-  const max = (options && 'max' in options ? options.max : (await sessionMode(owner))?.max) ?? process.env['ORCH_MAX'];
+  const max = options && 'max' in options ? options.max : (await sessionMode(owner))?.max;
   if (!max || max === 'none') return;
   if (!/^[1-9][0-9]*$/.test(max)) refused(`invalid max ${max}`, { error: 'invalid_session_max' });
   const listed = options?.terminals ? options.terminals.filter((t) => t.labels['orch'] === owner) : await fleet(`orch=${owner}`);

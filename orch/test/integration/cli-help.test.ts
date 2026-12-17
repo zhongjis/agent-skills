@@ -52,14 +52,14 @@ test('CLI help refuses an unknown noun or verb as a usage error', async () => {
 });
 
 const usageLines = [
-  'orch epic start --name <slug> [--mode <scoped|dispatch|watch|auto>] [--max <n>] [--track] [--from <handoff>] [--json]',
+  'orch epic start --name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--json]',
   'orch epic stop [--json]',
   'orch epic status [<epic>] [--live | --summary | --all] [--json]',
   'orch epic watch [--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]',
   'orch epic context [--json]',
   'orch doctor [--json]',
-  'orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--json]',
-  'orch task add --file <path|-> [--key <slug>] [--json]',
+  'orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--mode <dispatch|watch|auto>] [--json]',
+  'orch task add --file <path|-> [--key <slug>] [--mode <dispatch|watch|auto>] [--json]',
   'orch task show <task> [--json]',
   'orch task ls [--ready] [--epic <id>] [--json]',
   'orch task log <task> --event <event> [--field <key=value>]… [--file <path|->] [--json]',

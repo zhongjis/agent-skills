@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { caller } from '../fixtures/agent.ts';
-import { setup, scopedSetup } from '../fixtures/reviewer.ts';
+import { setup, modeOffSetup } from '../fixtures/reviewer.ts';
 import { commandTimeout } from '../fixtures/timeout.ts';
 
 test('a guarded cross-verb launch permits only one agy without claiming the loser', async () => {
@@ -10,7 +10,7 @@ test('a guarded cross-verb launch permits only one agy without claiming the lose
   const f = setup(ctx, { real: true });
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   const task = f.bd(['create', 'Unclaimed task', '--silent', '--parent', f.epic, '--metadata', '{"key":"another"}']);
-  const env = { ...f.env, AGENT_FIXTURE_DIR: f.dir, ORCH_EPIC: f.epic };
+  const env = { ...f.env, AGENT_FIXTURE_DIR: f.dir };
   const [worker, reviewer] = await Promise.all([
     f.concurrent(['agent', 'start', 'worker', '--task', task, '--base', 'main', '--harness', 'agy'], env),
     f.concurrent(['agent', 'start', 'reviewer', '--task', f.task, '--harness', 'agy', '--model', 'gemini-3-pro'], env),
@@ -24,9 +24,9 @@ test('a guarded cross-verb launch permits only one agy without claiming the lose
 
 test('concurrent reviewer close and epic stop serialize cleanly on the session lock', async () => {
   const ctx = testContext();
-  const f = scopedSetup(ctx, { real: true });
+  const f = modeOffSetup(ctx, { real: true });
   const started = JSON.parse((await f.startReview()).stdout);
-  const env = { ...f.env, ORCH_EPIC: f.epic };
+  const env = f.env;
   const [closeCode, offCode] = await Promise.all([
     f.concurrent(['agent', 'close', started.name], env),
     f.concurrent(['epic', 'stop'], env),

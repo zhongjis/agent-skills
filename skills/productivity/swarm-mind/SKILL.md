@@ -12,7 +12,7 @@ Use `orch` by default. If you are a dispatched worker or reviewer, hand the requ
 - For a code change or plan (spec, ticket breakdown), use `orch agent start reviewer`: read [Run reviews](references/run-reviews.md) and either [Code review](references/code-review.md) or [Plan review](references/plan-review.md).
 - For an open question (repo audit, design question), use `orch agent start council`: read [Consult](references/consult.md).
 
-Use your harness only if `orch` is not installed or the first operation refuses the host: `orch agent start council` for a consult or `orch epic start --name <slug> --mode scoped` for a standalone review. `orch doctor` checks tools, not host eligibility.
+Use your harness only if `orch` is not installed or the first operation refuses the host: `orch agent start council` for a consult or `orch agent start reviewer` for a standalone review. `orch doctor` checks tools, not host eligibility.
 
 ## Principles
 

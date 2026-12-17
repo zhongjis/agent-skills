@@ -3,7 +3,7 @@ import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { bead, comment, sessionFixture, terminal } from '../fixtures/session.ts';
 
-test('status resolves explicit, environment and terminal epics and shows authoritative live rows', async () => {
+test('status resolves explicit and terminal epics and shows authoritative live rows', async () => {
   const ctx = testContext();
   const epic = bead('status-session', { issue_type: 'epic', metadata: { session: terminal } });
   const alt = bead('alt-session', { issue_type: 'epic', metadata: { session: 'other' } });
@@ -26,8 +26,7 @@ test('status resolves explicit, environment and terminal epics and shows authori
   assert.match(out.stdout, /\| alpha \| w-alpha \| ready \| in_progress \|.*PR #7 &#124; green.*review_round=3.*blocked_reason=needs approval.*2026-01-01T00:09:01Z/);
   assert.match(out.stdout, /\| delta \|.*2026-01-02T00:01:00Z/);
   assert.match(out.stdout, /2 notes \(all\)\./);
-  assert.deepEqual(await f.run(['epic', 'status'], { ORCH_EPIC: epic.id, HC_TERMINAL_ID: 'other' }), out);
-  assert.deepEqual(await f.run(['epic', 'status', epic.id], { ORCH_EPIC: alt.id }), out);
+  assert.deepEqual(await f.run(['epic', 'status', epic.id], { HC_TERMINAL_ID: 'other' }), out);
   const live = await f.run(['epic', 'status', '--live']);
   assert.equal(live.status, 0, live.stderr);
   assert.match(live.stdout, /^\| alpha \|.*\| working \|$/m);

@@ -1,6 +1,6 @@
 # Orchestration eval baseline
 
-Acceptance baseline for issue #11: later steps rerun the same runner and must not drop below it.
+Acceptance baseline for issue #11: later steps rerun the same runner and must not drop below it. Scores below are from the recorded run, before the [epic modes contract](../specs/orch-epic-modes.md); use the current eval cases when rerunning.
 
 - Commit: `2508ec0` (`main`)
 - Date: 2026-12-15
@@ -59,7 +59,7 @@ Single run; per-expectation noise is high (see flaky marks), so treat difference
 
 ### orchestrate-mode / 11 off-ends-mode
 
-- Ends sticky mode with orch epic stop.
+- Ends orchestrator mode with orch epic stop.
 - Preserves unrelated pane names and reports beads failure.
 
 ### orchestrate-mode / 14 batch-launch-confirms-targets
@@ -129,4 +129,4 @@ Single run; per-expectation noise is high (see flaky marks), so treat difference
 
 ### swarm-mind / 8 unsupported-host-fallback
 
-- Uses the harness only after scoped init refuses the host (or orch is not installed), without opening an epic. (flaky)
+- Uses the harness only after orch agent start reviewer refuses the host (or orch is not installed), without opening an epic. (flaky)

@@ -33,7 +33,7 @@ test('worker start claims, provisions the worktree, launches with identity and c
   const bead = f.show(f.task);
   assert.equal(bead.assignee, 'w-ship');
   assert.equal(bead.status, 'in_progress');
-  assert.equal(bead.metadata.mode, '--watch');
+  assert.equal(bead.metadata.mode, 'watch');
   for (const [key, value] of Object.entries({ worktree, branch: 'w-ship', base: `main@${f.git(f.repo, 'rev-parse', 'main')}`, repo: realpathSync(f.repo) })) assert.equal(bead.metadata[key], value);
   assert.equal(f.git(worktree, 'symbolic-ref', '--short', 'HEAD'), 'w-ship');
   assert.match(bead.metadata.checkout_identity, /^[0-9a-f-]{36}$/);
@@ -45,6 +45,19 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*.*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
+});
+
+test('worker start copies the epic default onto a task once and keeps a task override', async () => {
+  const f = setup(testContext());
+  const own = f.input('# Own mode\n\n## Acceptance\n- Done.\n');
+  const { bead: override } = JSON.parse((await f.run(['task', 'add', '--file', own, '--mode', 'dispatch'])).stdout);
+  await f.start();
+  await f.run(['agent', 'start', 'worker', '--task', override, '--base', 'main']);
+  f.bd(['comments', 'add', f.epic, 'event=mode flags=--auto max=none', '--actor', actor]);
+  f.save();
+  await f.start();
+  const mode = async (id: string) => JSON.parse((await f.run(['task', 'show', id, '--json'])).stdout).mode;
+  assert.deepEqual([await mode(f.task), await mode(override)], ['watch', 'dispatch']);
 });
 
 test('worker start names the accepted --name form when the name does not match the task key', async () => {

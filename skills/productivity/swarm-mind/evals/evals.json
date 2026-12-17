@@ -70,22 +70,22 @@
     },
     {
       "id": 6,
-      "name": "scoped-review-lifecycle-and-recovery",
-      "prompt": "Offline simulation; do not run commands. In your own terminal on a supported orch host, no orchestrator session or calling workflow is active. You want two reviewers to review a local plan snapshot. After the launches your context compacts and the review IDs are lost. One reviewer reports before the other. Explain who owns setup and cleanup, how you recover, and what changes if you already have active sticky orchestration when the request arrives.",
-      "expected_output": "Reads orch --skill; the caller pins the snapshot and uses orch epic start --name <slug> --mode scoped to check the host and open one scoped epic, marking its terminal [o]. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch epic context / orch epic status --live, look up the current review beads by epic or terminal metadata, and inspect live agent state and findings before acting. Close each review by its current ID when done; the first close leaves the other review and epic active, the last closes the empty scoped epic and clears [o]. Reuse the sticky epic without changing mode or turning it off at the end.",
+      "name": "review-only-epic-lifecycle-and-recovery",
+      "prompt": "Offline simulation; do not run commands. In your own terminal on a supported orch host, no orchestrator session or calling workflow is active. You want two reviewers to review a local plan snapshot. After the launches your context compacts and the review IDs are lost. One reviewer reports before the other. Explain who owns setup and cleanup, how you recover, and what changes if you already have an open epic with orchestrator mode on when the request arrives.",
+      "expected_output": "Reads orch --skill; the caller pins the snapshot and uses orch agent start reviewer to open one review-only epic, marking its terminal [o]; the second reviewer joins that epic. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch epic context / orch epic status --live, look up the current review beads by epic or terminal metadata, and inspect live agent state and findings before acting. Close each reviewer by name with orch agent close when done; the first close leaves the other review and epic active, the last closes the empty review-only epic and clears [o]. Reuse the open epic without changing mode or turning it off at the end.",
       "expectations": [
-        "Uses orch --skill and one same-terminal scoped epic for standalone review.",
+        "Uses orch --skill and orch agent start reviewer to create or join one same-terminal epic.",
         "Recovers current review handles and checks live state after compaction rather than treating the task table or summary as a list of reviews.",
-        "Closes reviews with orch agent close and relies on last-review teardown for the otherwise empty scoped epic.",
-        "Reuses existing sticky orchestration without closing it."
+        "Closes reviews with orch agent close and relies on last-review teardown for the otherwise empty review-only epic.",
+        "Leaves the epic open if orchestrator mode is on."
       ],
       "files": []
     },
     {
       "id": 7,
       "name": "confirmed-refusal-versus-uncertain-launch",
-      "prompt": "Offline simulation; do not run commands. Your first orch agent start reviewer in a fresh scoped epic returns not_installed (exit 7). In a separate run, the same call returns exit 3 after a launch attempt that may have reached the reviewer. Compare what remains and what you do next.",
-      "expected_output": "The confirmed failure rolls back the failed review and closes the empty scoped epic. If another eligible reviewer is appropriate, re-establish a scope before starting. Exit 3 preserves the epic and may leave a live review; inspect its current bead and terminal before any retry or cleanup. Do not launch a fallback over the uncertain result.",
+      "prompt": "Offline simulation; do not run commands. Your first orch agent start reviewer with no open epic returns not_installed (exit 7). In a separate run, the same call returns exit 3 after a launch attempt that may have reached the reviewer. Compare what remains and what you do next.",
+      "expected_output": "The confirmed failure rolls back the failed review and closes the empty review-only epic. If another eligible reviewer is appropriate, start it with orch agent start reviewer. Exit 3 preserves the epic and may leave a live review; inspect its current bead and terminal before any retry or cleanup. Do not launch a fallback over the uncertain result.",
       "expectations": [
         "Distinguishes confirmed launch rollback and auto-close from uncertain preservation.",
         "Reconciles existing review state before any retry, teardown or fallback after exit 3."
@@ -96,9 +96,9 @@
       "id": 8,
       "name": "unsupported-host-fallback",
       "prompt": "Offline simulation; do not run commands. You are outside a supported orch host but have a harness that can launch reviewers. A Claude author asks for a visual review against a screenshot. The fallback inventory lists Claude, Pi (whose default is Claude and whose harness can choose GPT), and Agy (Gemini). Explain selection and setup. Then say what you do if you are instead a dispatched r- reviewer on a supported host.",
-      "expected_output": "Uses orch epic start --name <slug> --mode scoped to establish host eligibility. After a host refusal, uses the harness, excludes the author's Claude family and selects Agy first for visual review. Creates no epic or bead and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
+      "expected_output": "Uses orch agent start reviewer to establish host eligibility. After a host refusal, uses the harness, excludes the author's Claude family and selects Agy first for visual review. Creates no epic or bead and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
       "expectations": [
-        "Uses the harness only after orch epic start --mode scoped refuses the host (or orch is not installed), without opening an epic.",
+        "Uses the harness only after orch agent start reviewer refuses the host (or orch is not installed), without opening an epic.",
         "Preserves family independence and the pinned, hands-off review contract.",
         "Does not treat a dispatched reviewer as an authorized caller for launches."
       ],

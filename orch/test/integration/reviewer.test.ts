@@ -6,7 +6,7 @@ import { test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
 import { caller } from '../fixtures/agent.ts';
 
-import { setup, scopedSetup } from '../fixtures/reviewer.ts';
+import { setup, modeOffSetup } from '../fixtures/reviewer.ts';
 
 const reviewDiff = fileURLToPath(new URL('../../../skills/engineering/axis-review/scripts/review-diff.sh', import.meta.url));
 
@@ -93,8 +93,8 @@ test('reviewer start refuses the author model family', async () => {
   assert.ok(!existsSync(f.root) || !existsSync(join(f.root, 'r-topic')));
 });
 
-test('same-family retry keeps the scoped epic and the confirmed reviewer across rounds', async () => {
-  const f = scopedSetup(testContext());
+test('same-family retry keeps the open epic and the confirmed reviewer across rounds', async () => {
+  const f = modeOffSetup(testContext());
   const args = ['agent', 'start', 'reviewer', '--target', 'main', '--file', f.input('Review the plan.'), '--not', 'gpt', ...f.codex];
   const refusal = await f.runIn(f.repo, args, f.env, 1);
   assert.match(refusal.stderr, /^error=same_family .*next=".*--confirm-same-model-family/);
@@ -227,12 +227,12 @@ test('a review recorded without a model continues its round only with an explici
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id, bead.metadata.review_previous], ['codex', 'gpt', 'gpt-6', first.review]);
 });
 
-test('reviewer start --target works standalone with no session epic', async () => {
+test('reviewer start --target without an open epic opens a mode-off epic that closes with its last review', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.bd(['close', f.epic, '--force']);
   const head = f.git(f.repo, 'rev-parse', 'HEAD');
-  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the plan in docs/plan.md.'), '--not', 'claude', ...f.codex], { ...f.env, ORCH_EPIC: '' })).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the plan in docs/plan.md.'), '--not', 'claude', ...f.codex], f.env)).stdout);
   const bead = f.show(out.review);
   assert.equal(bead.parent, undefined);
   assert.equal(bead.metadata.session, caller);
@@ -240,6 +240,13 @@ test('reviewer start --target works standalone with no session epic', async () =
   assert.equal(bead.metadata.review_base_ref, undefined);
   assert.match(bead.design, /^Review the plan in docs\/plan\.md\./);
   assert.match(out.name, /^r-t-decisions$/);
+  const [epic, ...others] = JSON.parse(f.bd(['list', '--type', 'epic', '--metadata-field', `session=${caller}`, '--status', 'open', '--json']));
+  assert.deepEqual([others, bead.metadata.scoped_epic, f.history(epic.id).at(-1)?.text], [[], epic.id, 'event=mode flags=--off max=none']);
+  const label = () => f.state().find(({ address }) => address === caller)?.labels['orch-context'];
+  assert.equal(label(), 'orch:orchestrator');
+  assert.match((await f.run(['epic', 'context'])).stdout, new RegExp(`swarm-mind[\\s\\S]*Active reviews: ${out.review} \\(${out.name}, in_progress\\)`));
+  await f.run(['agent', 'close', out.name]);
+  assert.deepEqual([f.show(epic.id).status, label()], ['closed', '']);
 });
 
 test('reviewer start records the declared base and range for a standalone target', async () => {
@@ -467,33 +474,33 @@ function reportDone(f: ReturnType<typeof setup>, out: { readonly review: string;
   f.bd(['comments', 'add', out.review, '--file', f.input(report), '--actor', out.name]);
 }
 
-test('the last scoped review closes its epic and clears the orchestration context', async () => {
+test('the last review closes its mode-off epic and clears the orchestration context', async () => {
   const ctx = testContext();
-  const f = scopedSetup(ctx);
+  const f = modeOffSetup(ctx);
   const one = JSON.parse((await f.startReview()).stdout), two = JSON.parse((await f.startReview()).stdout);
   assert.equal(f.show(one.review).metadata.scoped_epic, f.epic);
   assert.equal(f.show(two.review).parent, undefined);
   assert.deepEqual(JSON.parse((await f.run(['agent', 'close', one.name, '--json'])).stdout), {
-    review: one.review, stopped: ['browser', 'reviewer', 'worktree'], scoped_epic_closed: false,
+    review: one.review, stopped: ['browser', 'reviewer', 'worktree'], epic_closed: false,
   });
   assert.equal(f.show(f.epic).status, 'open');
   assert.deepEqual(JSON.parse((await f.run(['agent', 'close', two.name, '--json'])).stdout), {
-    review: two.review, stopped: ['browser', 'reviewer', 'worktree'], scoped_epic_closed: true,
+    review: two.review, stopped: ['browser', 'reviewer', 'worktree'], epic_closed: true,
   });
   assert.equal(f.show(f.epic).status, 'closed');
   assert.equal(f.state().find(({ address }) => address === caller)?.labels['orch-context'], '');
 });
 
-test('confirmed missing reviewer program rolls back an otherwise empty scoped epic', async () => {
+test('confirmed missing reviewer program closes an otherwise empty mode-off epic', async () => {
   const ctx = testContext();
-  const f = scopedSetup(ctx);
+  const f = modeOffSetup(ctx);
   await f.startReview('missing-program', 7);
   assert.equal(f.show(f.epic).status, 'closed');
 });
 
-test('uncertain reviewer launch preserves its scoped epic', async () => {
+test('uncertain reviewer launch preserves its mode-off epic', async () => {
   const ctx = testContext();
-  const f = scopedSetup(ctx);
+  const f = modeOffSetup(ctx);
   await f.startReview('after-launch', 3);
   assert.equal(f.show(f.epic).status, 'open');
 });
@@ -601,9 +608,9 @@ test('reviewer findings refuse when both notes and the done report body are empt
   assert.equal(result.stdout, '');
 });
 
-test('failed reviewer round rolls back round bead and closes empty scoped epic', async () => {
+test('failed reviewer round rolls back round bead and closes an empty mode-off epic', async () => {
   const ctx = testContext();
-  const f = scopedSetup(ctx);
+  const f = modeOffSetup(ctx);
   const first = JSON.parse((await f.startReview()).stdout);
   const launched = f.state().find(({ address }) => address === first.address);
   assert.ok(launched);

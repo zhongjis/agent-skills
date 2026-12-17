@@ -9,7 +9,7 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
-import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, currentBead, encode, isKind, launch, launchGuards, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
@@ -58,8 +58,8 @@ async function liveAgentGuard(bead: Bead): Promise<void> {
 }
 
 /** Claims through the intake helpers: tracker tasks are re-pulled once, before their first dispatch. */
-async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly task: BeadId; readonly base: string | undefined; readonly name?: string; readonly repo: string; readonly flags: string }): Promise<string> {
-  const { owner, epic, task, name: requested, repo, flags } = input;
+async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly task: BeadId; readonly base: string | undefined; readonly name?: string; readonly repo: string; readonly mode: DispatchMode }): Promise<string> {
+  const { owner, epic, task, name: requested, repo, mode } = input;
   const { bead, batch } = await sessionTask(task, epic);
   if (!(input.base ?? field(bead.metadata, 'base'))) usage(`--base <ref> is required for ${task}`);
   await liveAgentGuard(bead);
@@ -92,8 +92,8 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
     if (batch && parentTracker) await refreshBatchParentLocked(batch, epic, { tracker: parentTracker, actor });
     const current = batch && parentTracker ? (await sessionTask(task, epic)).bead : bead;
     const tracker = trackerOf(current.ref);
-    if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id, mode: flags }, epic, actor);
-    else await claimLocalTaskLocked(current, epic.id, { worker, mode: flags });
+    if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id, mode }, epic, actor);
+    else await claimLocalTaskLocked(current, epic.id, { worker, mode });
   } catch (error) {
     if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`, carriedInfo(error, 'claim_rejected'));
     throw error;
@@ -130,7 +130,7 @@ async function start(flags: StartFlags): Promise<void> {
   await withLocks({ session: owner, group: { kind: 'epic', id: epic.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     await requireAgyExclusive(kind);
     await slot(owner, undefined, { max: mode.max });
-    const worker = await claimUnlocked({ owner, epic, task, repo, base: baseOverride, flags: mode.flags, ...(requested ? { name: requested } : {}) });
+    const worker = await claimUnlocked({ owner, epic, task, repo, base: baseOverride, mode: mode.mode, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`, { error: 'claim_lost' });
     await liveAgentGuard(claimed);

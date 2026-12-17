@@ -14,6 +14,7 @@ import { cleanResources, inside, planResources, removeTerm } from './resources.t
 import { parseEvent, taskFacts } from './events.ts';
 import type { History } from './events.ts';
 import { closeReviewUnlocked } from './reviewer.ts';
+import { closeEpicIfDoneUnlocked } from './session.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
 
 const gitAt=(cwd:string,...args:string[])=>git(args,{cwd}).then(s=>s.trimEnd());
@@ -278,6 +279,7 @@ export async function locked(key: string, { dryRun, json: quiet }: OutputFlags, 
       };
       try {
         await action({ owner, repo, epic: current, signal, dryRun, quiet, proofGit, scratchEnv, writing }, facts);
+        if (!dryRun) await closeEpicIfDoneUnlocked(owner, current.id, signal);
       } finally {
         if (scratch) await rm(scratch, { recursive: true, force: true });
       }

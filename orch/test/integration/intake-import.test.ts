@@ -18,6 +18,13 @@ test('task import selectively pulls one canonical ticket and refuses a claimed b
   const refused = await f.run(args); assert.equal(refused.status, 1); assert.equal(f.read('pulls'), '');
 });
 
+test('task import --mode stores the task override and refuses it for a blocker import', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.ok(await f.run([...args, '--mode', 'watch'])).slice('bead='.length);
+  assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).mode, 'watch');
+  assert.equal((await f.run([...args, '--blocker', '--mode', 'auto'])).status, 2);
+});
+
 test('task import JSON distinguishes a new bead from a repeated import', async () => {
   const f = intakeFixture(testContext());
   const jsonArgs = ['task', 'import', url, '--key', 'TEST-1', '--json'];

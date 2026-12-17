@@ -111,7 +111,7 @@ const file = (dir: string, name: string, text: string) => {
 
 const scenarios: Readonly<Record<string, (run: Run) => Promise<void>>> = {
   'create and show: epic metadata, stdin body child, file design, deferred follow-up and refusals': async ({ bd, dir }) => {
-    const epic = await bd(['create', '--type', 'epic', '--metadata', '{"session":"t-x","scoped":true}', '--actor', 'o-t', '--silent', '--', 'Epic']);
+    const epic = await bd(['create', '--type', 'epic', '--metadata', '{"repo":"/r","session":"t-x","source":""}', '--actor', 'o-t', '--silent', '--', 'Epic']);
     const child = await bd(['create', '--silent', '--allow-empty-description', '--body-file', '-', '--type', 'task', '--parent', epic, '--actor', 'o-t',
       '--title', 'Child', '--labels', 'a,b', '--acceptance', 'acc', '--design-file', file(dir, 'design', 'design\ntext\n'),
       '--metadata', '{"repo":"/r","key":"k1","batch":true}', '--external-ref', 'linear:X-1'], 'body text');

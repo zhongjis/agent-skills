@@ -17,21 +17,21 @@ Open [`diagrams/orchestration-flow.html`](diagrams/orchestration-flow.html) for 
 | [beads (`bd`)](https://github.com/steveyegge/beads) | Local issue database | The system of record: session epics, task beads, review beads, report and event comments |
 | Herdr (`hc`) | Terminal host | Hidden agent terminals; only `orch` talks to it ([ADR 0001](adr/0001-orch-thin-host-wrapper.md)) |
 
-Skills decide; `orch` executes. Every `orch` command rebuilds state from `bd`, `hc`, `git` and `gh`, so nothing lives only in an agent's memory. Each verb's `--help` shows only its own flags, `--json` returns one JSON result, and a refusal names a stable error code and the next command to run. Vocabulary (epic, task bead, sticky versus scoped session, council, report, brief) is defined in the [orchestration glossary](../skills/productivity/orchestrate-mode/GLOSSARY.md).
+Skills decide; `orch` executes. `orch` rebuilds state from its records and tools, so nothing lives only in an agent's memory. It finds the open session epic by the caller's terminal; no session exports are needed. Each verb's `--help` shows only its own flags, `--json` returns one JSON result, and a refusal names a stable error code and the next command to run. Vocabulary (epic, task bead, orchestrator mode, council, report, brief) is defined in the [orchestration glossary](../skills/productivity/orchestrate-mode/GLOSSARY.md).
 
 ## Life of a task
 
 1. **Plan.** You and the agent agree on tasks, their scope and blocking order, usually with `to-spec` and `to-tickets`.
-2. **Start a session.** `/orchestrate-mode [--watch | --auto] [--max N] [--track]` runs `orch epic start --name <slug>` with `--mode watch` or `--mode auto` when requested, which opens a sticky session epic in beads and marks your pane `[o]`.
-3. **Intake.** Each agreed task becomes a task bead with a description, acceptance criteria and design notes: `orch task import` pulls a tracker ticket, `orch task add` defines ad-hoc work.
-4. **Dispatch.** `orch agent start worker` claims the bead, creates a worktree and branch, and launches a hidden worker agent. Without `--watch` or `--auto`, the orchestrator reports the dispatch and stops here.
+2. **Start a session.** `/orchestrate-mode [--watch | --auto] [--max N] [--track]` runs `orch epic start --name <slug>` with `--mode watch` or `--mode auto` when requested, which opens or reuses a session epic, turns orchestrator mode on and marks your pane `[o]`. The epic records the default task mode (`dispatch` if omitted), the working-agent cap and tracking settings. `--source <ref>` records the planning source at epic creation.
+3. **Intake.** Each agreed task becomes a task bead with a description, acceptance criteria and design notes: `orch task import` pulls a tracker ticket, `orch task add` defines ad-hoc work. Both accept `--mode dispatch|watch|auto` when the request names a task mode.
+4. **Dispatch.** `orch agent start worker` claims the bead, creates a worktree and branch, and launches a hidden worker agent. Worker start records the task's override or the epic's current default; later epic changes do not affect started tasks. For `dispatch`, the orchestrator reports the dispatch without supervising.
 5. **Work.** The worker plans, implements and verifies inside its worktree, then writes a report comment on its bead (`orch agent report --kind ready-local`) and ends its turn. Workers never type into your terminal.
 6. **Review locally.** Under supervision, the orchestrator runs `swarm-mind`'s review loop on the branch and prefers a reviewer from a different model family. It reads findings with `orch agent result <name> --json`, acknowledges each handled report with `orch task ack <review> --report <id>`, sends valid ones back to the worker (`orch agent send <worker>`), and repeats at most once more.
 7. **Publish.** After a claims audit, the orchestrator lets the worker push and open the PR.
 8. **Bot review and CI.** `orch gh watch pr --task <task>` follows checks and review bots; findings go back to the worker, at most two bot rounds.
-9. **Merge.** `--auto` merges once `orch task gate` reports `ok` and the project and orchestrator gates (plans, bot timeouts, claims) close; `orch` itself never merges. `--watch` reports the verified PR and leaves the merge to you.
+9. **Merge.** The orchestrator reads the task mode from `orch task show <task> --json`. For `auto`, it merges once `orch task gate` reports `ok` and the project and orchestrator gates (plans, bot timeouts, claims) close; `orch` itself never merges. For `watch`, it reports the verified PR and leaves the merge to you.
 10. **Settle.** On merge, the PR watcher returns the merge SHA. Use `orch gh watch commit <merge-sha>` for Actions. The orchestrator verifies delivery through the project's instructions and skills, then supplies evidence to `orch task settle`. Settlement verifies the merge and cleans up task resources.
-11. **Finish.** When every task is settled it prints `ALL WORK FINISHED` and a summary. The session stays on until `/orchestrate-mode --off`.
+11. **Finish.** When every task is settled it prints `ALL WORK FINISHED` and a summary. Orchestrator mode stays on until `/orchestrate-mode --off`, `/clear` in Claude, or `/new` in Pi. Workers keep running unsupervised with their recorded modes. The epic closes when the last child closes with mode off.
 
 A question only you can answer (a trade-off, a scope change, an unauthorized merge) holds its task with `orch task ask` until you answer; other tasks keep moving. `--handoff` transfers the tasks to a peer orchestrator in a new tab instead of running them here.
 
@@ -41,14 +41,15 @@ A question only you can answer (a trade-off, a scope change, an unauthorized mer
 
 | Need | Command | Records |
 | --- | --- | --- |
-| Review a code change or a plan | `orch agent start reviewer` / `result` / `round` / `close` ([run-reviews](../skills/productivity/swarm-mind/references/run-reviews.md)) | A review bead per round, under a scoped epic (or the active sticky epic) |
+| Review a code change or a plan | `orch agent start reviewer` / `result` / `round` / `close` ([run-reviews](../skills/productivity/swarm-mind/references/run-reviews.md)) | A review bead per round. Reviewer start joins the open session epic or creates a review-only epic, which closes when its last review closes. |
 | Ask an open question, such as a repo audit | `orch agent start council` / `watch` / `result` / `send` / `close` ([run-consults](../skills/productivity/swarm-mind/references/run-consults.md)) | None in beads; answers are files under `orch`'s state directory |
 
-Both pin the target to a commit in a detached checkout, so the reviewer or council cannot see or change your uncommitted work. Outside a supported host, `swarm-mind` falls back to the harness's own agents.
+Councils create no epic or bead but share the active epic's working-agent cap with workers and reviewers. Both pin the target to a commit in a detached checkout, so the reviewer or council cannot see or change your uncommitted work. Outside a supported host, `swarm-mind` falls back to the harness's own agents.
 
 ## Where to look next
 
 - Agent workflow detail: the [`orchestrate-mode` references](../skills/productivity/orchestrate-mode/references/).
 - Commands, flags and exit codes: `orch --skill`, `orch <noun> --help`.
 - Why the split looks like this: [ADR 0001](adr/0001-orch-thin-host-wrapper.md).
+- Current mode contract: [Epic modes and task authority](specs/orch-epic-modes.md).
 - Design history: [`docs/specs/`](specs/); specs record decisions at a point in time and may name retired skills.

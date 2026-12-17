@@ -98,12 +98,7 @@ export function orchestrator(event: { readonly comment: BeadComment }): boolean 
 export async function owningSession(owner: TerminalId) {
   if (existsSync(offFence(owner))) return;
   const actor = `o-${owner}`;
-  const explicit = process.env['ORCH_EPIC'];
-  if (explicit !== undefined && !isBeadId(explicit)) throw new CommandError('invalid ORCH_EPIC', 1, '', { error: 'invalid_session_epic' });
-  const candidates = explicit ? [await show(explicit)] : await activeEpics(owner);
-  if (candidates.some((candidate) => candidate.issueType !== 'epic' || candidate.metadata['session'] !== owner)) {
-    throw new CommandError('orch requires an epic owned by the calling terminal', 1, '', { error: 'session_epic_not_owned' });
-  }
+  const candidates = await activeEpics(owner);
   const active = (await Promise.all(candidates.map(async (epic) => {
     if (epic.status !== 'open') return;
     const mode = (await history(epic.id)).findLast((event) => event.name === 'mode' && event.comment.author === actor);

@@ -15,7 +15,7 @@ import { requireAgyExclusive } from './launch.ts';
 import { settle, reapCommand } from './settle.ts';
 import { encode } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
-import { emit, jsonFlag, modeFlags, modeOf, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { dispatchModes, emit, isDispatchMode, jsonFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 const handoffModes = ['plain', 'dispatch', 'watch', 'auto'] as const;
 type HandoffMode = typeof handoffModes[number];
@@ -23,8 +23,8 @@ type HandoffMode = typeof handoffModes[number];
 type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
-type Claim = { readonly worker: string; readonly mode?: string };
-type ImportContext = ImportOptions & { readonly epic: BeadId; readonly actor: string; readonly dispatch?: { readonly bead: BeadId; readonly mode: string } };
+type Claim = { readonly worker: string; readonly mode?: DispatchMode };
+type ImportContext = ImportOptions & { readonly epic: BeadId; readonly actor: string; readonly dispatch?: { readonly bead: BeadId; readonly mode: DispatchMode } };
 
 async function ticket(tracker: string, ref: string): Promise<Ticket> {
   switch (tracker) {
@@ -188,14 +188,14 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   const [parent] = current.parents;
   const batch = parent && parent !== epic.id ? await show(parent) : undefined;
   if (!await isFirstDispatchReady(current, epic.id, batch)) throw new CommandError(`not ready: ${current.id}; no claim`, 1, '', { error: 'not_ready' });
-  const previousMode = before?.metadata['mode'];
-  // A native pull can remove local metadata. Restore the pre-pull mode as part of the claim.
-  const mode = context.dispatch && (typeof previousMode === 'string' ? previousMode : context.dispatch.mode);
+  const override = before?.metadata['mode'];
+  // A native pull can remove local metadata. Restore the task's own pre-pull mode as part of the claim.
+  const mode = context.dispatch && (isDispatchMode(override) ? override : context.dispatch.mode);
   const bead = await claim(current, context.key, { worker: context.worker, ...(mode === undefined ? {} : { mode }) });
   return { bead, created };
 }
 
-type ImportFlags = { readonly key: string; readonly adopt?: string; readonly blocker: boolean; readonly json: boolean };
+type ImportFlags = { readonly key: string; readonly adopt?: string; readonly blocker: boolean; readonly mode?: DispatchMode; readonly json: boolean };
 
 async function importTicket(flags: ImportFlags, url: string): Promise<void> {
   await requireOrchestrator();
@@ -203,18 +203,22 @@ async function importTicket(flags: ImportFlags, url: string): Promise<void> {
   if (!flags.key || flags.key.startsWith('--')) taskUsage('missing value for --key');
   if (flags.adopt !== undefined && (!flags.adopt || flags.adopt.startsWith('--'))) taskUsage('missing value for --adopt');
   if (flags.adopt && !isBeadId(flags.adopt)) taskUsage('invalid adoption epic ID');
+  if (flags.blocker && flags.mode !== undefined) taskUsage('--mode applies to session tasks, not --blocker imports');
   const tracker = url.startsWith('https://linear.app/') ? 'linear' : url.startsWith('https://github.com/') ? 'github' : 'jira';
   const input = await ticket(tracker, url);
   const key = normalizeKey(flags.key);
   const { actor, terminal } = await caller();
   const epic = await sessionId();
-  const { bead, created } = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () =>
-    importLocked(input, await openEpic(epic, terminal), { key, worker: '', adopt: flags.adopt ?? '', blocker: flags.blocker, epic, actor }));
+  const { bead, created } = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
+    const imported = await importLocked(input, await openEpic(epic, terminal), { key, worker: '', adopt: flags.adopt ?? '', blocker: flags.blocker, epic, actor });
+    if (flags.mode !== undefined) await update(imported.bead, { actor, set: { mode: flags.mode } });
+    return imported;
+  });
   emit(flags.json, { bead, key, created }, `bead=${bead}`);
 }
 
 // Caller holds the epic and database locks and has verified the epic owner.
-export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string; readonly bead: BeadId; readonly mode: string }, epic: Bead, actor: string): Promise<BeadId> {
+export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string; readonly bead: BeadId; readonly mode: DispatchMode }, epic: Bead, actor: string): Promise<BeadId> {
   checkWorker(input.worker, input.key);
   const { bead } = await importLocked(await ticket(input.tracker, input.url), epic,
     { key: input.key, worker: input.worker, epic: epic.id, actor, adopt: '', blocker: false, dispatch: input });
@@ -272,7 +276,7 @@ export async function claimLocalTaskLocked(bead: Bead, epic: BeadId, assignment:
   if (bead.ref && /^https:\/\/(linear\.app\/|github\.com\/)|\/browse\/[A-Z0-9]+-\d+$/.test(bead.ref)) {
     throw new CommandError('tracker work must be re-pulled before claim', 1, '', { error: 'tracker_refresh_required' });
   }
-  return claim(bead, key, typeof bead.metadata['mode'] === 'string' ? { worker: assignment.worker } : assignment);
+  return claim(bead, key, isDispatchMode(bead.metadata['mode']) ? { worker: assignment.worker } : assignment);
 }
 
 type Definition = {
@@ -319,6 +323,8 @@ type Placement = {
   readonly ref?: string;
   readonly batch?: boolean;
   readonly existing?: Bead;
+  /** The task's own mode, which wins over the epic default when its worker starts. */
+  readonly mode?: DispatchMode | undefined;
 };
 
 async function putTask(def: Definition, placement: Placement): Promise<BeadId> {
@@ -332,8 +338,9 @@ async function putTask(def: Definition, placement: Placement): Promise<BeadId> {
   }
 }
 
-async function saveTask(def: Definition, { parent, actor, ref, batch, existing }: Placement, file: string): Promise<BeadId> {
-  const metadata = { key: def.key, ...(batch ? { batch: true } : {}) };
+async function saveTask(def: Definition, { parent, actor, ref, batch, existing, mode }: Placement, file: string): Promise<BeadId> {
+  const own = mode === undefined ? {} : { mode };
+  const metadata = { key: def.key, ...own, ...(batch ? { batch: true } : {}) };
   const fields = { actor, title: def.title, acceptance: def.acceptance, designFile: file, body: def.description };
   let id: BeadId;
   if (existing) {
@@ -341,7 +348,7 @@ async function saveTask(def: Definition, { parent, actor, ref, batch, existing }
     if (existing.issueType !== 'task' || existing.status === 'closed') throw new CommandError(`cannot redefine ${existing.id}`, 1, '', { error: 'task_not_redefinable' });
     if ((existing.metadata['batch'] === true) !== Boolean(batch)) throw new CommandError(`cannot change batch role of ${existing.id}`, 1, '', { error: 'batch_role_conflict' });
     if (def.blockers.includes(existing.id)) throw new CommandError('a task cannot block itself', 1, '', { error: 'self_dependency' });
-    await update(existing.id, { ...fields, set: { key: def.key }, ...(ref && !existing.ref ? { externalRef: ref } : {}) });
+    await update(existing.id, { ...fields, set: { key: def.key, ...own }, ...(ref && !existing.ref ? { externalRef: ref } : {}) });
     for (const previous of existing.parents) {
       if (previous !== parent) await dep.remove(existing.id, previous, { actor });
     }
@@ -358,7 +365,7 @@ async function saveTask(def: Definition, { parent, actor, ref, batch, existing }
   return id;
 }
 
-async function addTask(row: JsonObject): Promise<void> {
+async function addTask(row: JsonObject, mode?: DispatchMode): Promise<void> {
   const base = definition(row);
   const ref = textField(row, 'external_ref', '').trim();
   const adopt = textField(row, 'adopt', '');
@@ -391,12 +398,12 @@ async function addTask(row: JsonObject): Promise<void> {
         if (keyedChild) children.set(target.key, await show(keyedChild.id));
       }
     }
-    const bead = await putTask(base, { parent: epic, actor, ref, batch: targets.length > 0, ...(existing ? { existing } : {}) });
+    const bead = await putTask(base, { parent: epic, actor, ref, batch: targets.length > 0, mode, ...(existing ? { existing } : {}) });
     if (previous.some((id) => id === adopt)) await addComment(bead, actor, `event=adopted from=${adopt}`);
     const ids: BeadId[] = [];
     for (const target of targets) {
       const child = children.get(target.key);
-      ids.push(await putTask(target, { parent: bead, actor, ...(child ? { existing: child } : {}) }));
+      ids.push(await putTask(target, { parent: bead, actor, mode, ...(child ? { existing: child } : {}) }));
     }
     return { bead, targets: ids };
   });
@@ -527,10 +534,8 @@ async function handoff(input: JsonObject, mode: HandoffMode): Promise<void> {
   const { terminal, actor, snapshot } = await caller();
   const status = snapshot['status'];
   const kind = kindOf(textField(input, 'kind', field(snapshot, 'agent') || (object(status) ? field(status, 'app') : '')));
-  const configured = process.env['ORCH_EPIC'];
-  if (configured && !isBeadId(configured)) throw new CommandError('invalid ORCH_EPIC', 1, '', { error: 'invalid_session_epic' });
   await bd(['ping']);
-  const epic = isBeadId(configured) ? configured : (await activeEpics(terminal))[0]?.id;
+  const epic = (await activeEpics(terminal))[0]?.id;
   if (tasks.length && !epic) throw new CommandError('handoff task beads require an active epic', 1, '', { error: 'active_epic_required' });
   const receipt = `${epic ?? terminal}:handoff:${request}`;
   const signature = sha256(JSON.stringify({ name, title, description, kind, mode, flags, tasks: [...tasks].sort() }));
@@ -598,7 +603,7 @@ type HandoffFlags = ModeFlags<HandoffMode> & {
 
 const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections';
 
-async function addFromFile(values: { readonly json: boolean; readonly file: string; readonly key?: string }): Promise<void> {
+async function addFromFile(values: { readonly json: boolean; readonly file: string; readonly key?: string; readonly mode?: DispatchMode }): Promise<void> {
   const doc = sections(await readInput(values.file));
   if (!doc.title) taskUsage(taskTitleUsage);
   await requireOrchestrator();
@@ -614,7 +619,7 @@ async function addFromFile(values: { readonly json: boolean; readonly file: stri
     return { key: slug(name), title: `${doc.title}: ${name}` };
   });
   await addTask({ title: doc.title, key: dispatchKey, description: doc.sections.get('description') ?? '',
-    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets });
+    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, values.mode);
 }
 
 async function followUpFromFile(values: { readonly file: string; readonly json: boolean }): Promise<void> {
@@ -642,6 +647,7 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
 }
 
 const documentFile = requiredFlag('Read the task document from a file or stdin (-).', 'path|-');
+const taskMode = { kind: 'enum', values: dispatchModes, optional: true, brief: "The task's own mode, overriding the epic default when its worker starts." } as const;
 
 const importCommand = buildCommand({
   func: importTicket,
@@ -652,15 +658,16 @@ const importCommand = buildCommand({
       json: jsonFlag,
       blocker: { kind: 'boolean', default: false, brief: 'Import the ticket as a blocker.' },
       adopt: stringFlag('Epic ID authorizing adoption from another session.', 'epic'),
+      mode: taskMode,
     },
   },
-  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.', ...usageLine('<tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--json]') },
+  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.', ...usageLine('<tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--mode <dispatch|watch|auto>] [--json]') },
 });
 
 const addCommand = buildCommand({
   func: addFromFile,
-  parameters: { flags: { json: jsonFlag, file: documentFile, key: stringFlag('Dispatch key for the task.', 'slug') } },
-  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine('--file <path|-> [--key <slug>] [--json]') },
+  parameters: { flags: { json: jsonFlag, file: documentFile, key: stringFlag('Dispatch key for the task.', 'slug'), mode: taskMode } },
+  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine('--file <path|-> [--key <slug>] [--mode <dispatch|watch|auto>] [--json]') },
 });
 
 const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>({
@@ -676,7 +683,8 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
       return event ? [{ ...Object.fromEntries(event.fields), id: comment.id, event: event.name,
         author: comment.author, created_at: comment.created_at, body: event.body }] : [];
     });
-    emit(true, { id: bead.id, title: bead.title, status: bead.status, issue_type: bead.issueType, assignee: bead.assignee || null,
+    const mode = bead.metadata['mode'];
+    emit(true, { id: bead.id, title: bead.title, status: bead.status, mode: isDispatchMode(mode) ? mode : null, issue_type: bead.issueType, assignee: bead.assignee || null,
       external_ref: bead.ref || null, parent: bead.parent ?? null, parents: bead.parents, labels: bead.labels,
       dependencies: bead.deps, created_at: bead.created_at, updated_at: bead.updated, closed_at: bead.closedAt || null,
       description: bead.description, acceptance: bead.acceptance, design: bead.design, notes: bead.notes,

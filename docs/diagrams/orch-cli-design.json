@@ -49,8 +49,8 @@
       "type": "frontend",
       "label": "swarm-mind",
       "sublabel": "Standalone second opinions",
-      "tag": "Scoped session or no session",
-      "explanation": "Runs scoped reviews (orch epic start --name <slug> --mode scoped, reviewer verbs) or bead-free consults. Reuses an active sticky session when called inside orchestrate-mode.",
+      "tag": "Reviews or bead-free consults",
+      "explanation": "Reviewer start joins the terminal's open epic or creates a review-only epic with orchestrator mode off. Consults create no epic or bead.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -139,7 +139,7 @@
       "label": "epic",
       "sublabel": "start · stop · status · watch · context",
       "tag": "context · doctor",
-      "explanation": "Owns the sticky or scoped session epic, the [o] pane mark and orch-context label, the status table and the single local watcher. watch wakes on agents and on unacknowledged bead reports; it no longer polls GitHub.",
+      "explanation": "Owns the terminal's session epic, orchestrator on/off state, default task mode and working-agent cap. Both delivery and review use the [o] pane mark and orch-context label. watch wakes on agents and on unacknowledged bead reports.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -162,7 +162,7 @@
       "label": "task",
       "sublabel": "import · add · show · ls · log · ack",
       "tag": "ask · answer · settle · follow-up · handoff",
-      "explanation": "Defines delivery work as task beads and records what happens to it: events, report acknowledgements (task ack), question holds and settlement. settle proves the merge against the authoritative GitHub tip; --dry-run prints the proof and cleanup plan without writing.",
+      "explanation": "Defines delivery work and optional mode overrides on task beads, and records what happens to that work: events, report acknowledgements (task ack), question holds and settlement. settle proves the merge against the authoritative GitHub tip; --dry-run prints the proof and cleanup plan without writing.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -185,7 +185,7 @@
       "label": "agent start worker",
       "sublabel": "--task · agent report",
       "tag": "task reap --dry-run",
-      "explanation": "A worker claims a task bead and works on its branch. Agent close preserves the claim and checkout. Only guarded task cleanup can remove delivery branches.",
+      "explanation": "A worker claims a task bead, records its override or the epic default as the task mode, and works on its branch. Agent close preserves the claim and checkout. Only guarded task cleanup can remove delivery branches.",
       "sources": [
         {
           "path": "orch/src/skill.md",
@@ -236,7 +236,7 @@
       "label": "agent start council",
       "sublabel": "send · watch · result · close",
       "tag": "--harness --model · no bead",
-      "explanation": "An open question about a committed snapshot. Pins a detached checkout at caller HEAD, shares working-agent slots via ORCH_MAX, and keeps numbered answer files after close.",
+      "explanation": "An open question about a committed snapshot. Pins a detached checkout at caller HEAD, shares the active epic's working-agent cap without querying beads, and keeps numbered answer files after close.",
       "sources": [
         {
           "path": "orch/src/skill.md",

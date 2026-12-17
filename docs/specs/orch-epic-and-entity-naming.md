@@ -2,6 +2,8 @@
 
 **Command contract** — Supersedes only the command names and syntax in [agent consolidation](orch-agent-consolidation.md). That spec still governs role lifecycles and safety.
 
+[Epics, task modes and merge authority](orch-epic-modes.md) supersedes this spec's epic lookup, mode, lifetime and output contract.
+
 ## Problem Statement
 
 Callers learn two names for the same thing: the CLI calls an epic a “session,” but the harness also has its own session. Commands such as context retrieval and GitHub observation group operations by mechanism rather than naming what they act on.

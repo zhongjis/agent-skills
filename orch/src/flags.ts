@@ -25,11 +25,23 @@ export async function readTextFlag(name: string, value: string | undefined, file
 }
 
 /** Epic start and task handoff share one `--mode`; each route names its own modes and default. */
-export type Mode = 'plain' | 'scoped' | 'dispatch' | 'watch' | 'auto';
+export type Mode = 'plain' | 'dispatch' | 'watch' | 'auto';
+/** The modes that dispatch work: an epic's default and a task's own merge authority. */
+export const dispatchModes = ['dispatch', 'watch', 'auto'] as const;
+export type DispatchMode = typeof dispatchModes[number];
+
+export function isDispatchMode(value: unknown): value is DispatchMode {
+  return dispatchModes.some((mode) => mode === value);
+}
+
+/** The dispatch mode a recorded `event=mode flags=…` value names. */
+export function dispatchModeOf(flags: string): DispatchMode {
+  const [first] = flags.split(' ');
+  return first === '--watch' ? 'watch' : first === '--auto' ? 'auto' : 'dispatch';
+}
 export type ModeFlags<M extends Mode = Mode> = { readonly mode: M; readonly track: boolean; readonly max?: string };
 const modeTraits: Readonly<Record<Mode, { readonly dispatches: boolean; readonly supervises: boolean }>> = {
   plain: { dispatches: false, supervises: false },
-  scoped: { dispatches: false, supervises: false },
   dispatch: { dispatches: true, supervises: false },
   watch: { dispatches: true, supervises: true },
   auto: { dispatches: true, supervises: true },

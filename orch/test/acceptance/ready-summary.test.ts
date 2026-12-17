@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
-import { decisionFixture } from '../fixtures/decision-db.ts';
+import { caller, decisionFixture } from '../fixtures/decision-db.ts';
 
 test('task ls --ready reads embedded beads and releases tasks blocked by local or external prerequisites', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx, { real: true });
-  const epic = f.create('Readiness', ['--type', 'epic']);
+  const epic = f.create('Readiness', ['--type', 'epic', '--metadata', JSON.stringify({ session: caller })]);
   const first = f.create('A', ['--parent', epic]);
   const local = f.create('B', ['--parent', epic]);
   const external = f.create('C', ['--parent', epic]);
@@ -23,7 +23,7 @@ test('task ls --ready reads embedded beads and releases tasks blocked by local o
   assert.deepEqual(await ready(['--epic', epic]), ['']);
   f.bd(['close', first, out]);
   assert.deepEqual(await ready(['--epic', epic]), [local, external]);
-  assert.deepEqual(await ready([], { ORCH_EPIC: epic }), [local, external]);
+  assert.deepEqual(await ready([]), [local, external]);
   const json = await f.run(['task', 'ls', '--ready', '--epic', epic, '--json']);
   assert.equal(json.status, 0, json.stderr);
   assert.deepEqual((JSON.parse(json.stdout) as { readonly id: string }[]).map(({ id }) => id), [local, external]);

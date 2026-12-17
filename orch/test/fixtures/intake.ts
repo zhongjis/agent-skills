@@ -63,7 +63,6 @@ export function intakeFixture(ctx: Context, options?: { readonly real?: boolean 
     return id;
   };
   const epic = create('Intake session', '--type', 'epic', '--metadata', '{"session":"t-orch"}');
-  env['ORCH_EPIC'] = epic;
   const fakes = intakeTools(execute, () => { clock += 1_000; });
   const run = (args: readonly string[], overrides?: NodeJS.ProcessEnv) =>
     runInProcess(args, { cwd, env: { ...env, ...overrides }, fakes });

@@ -114,7 +114,8 @@ test('agent status and slots treat an idle Pi agent with background tasks as wor
   const busy = f.terminal('c-pi', '', { status: { state: 'idle', app: 'pi' }, screen: '◉ 1 bg task' });
   const other = f.terminal('w-other', f.create('w-other'), { status: { state: 'idle', app: 'pi' }, screen: 'prompt' });
   f.save(other, busy);
-  await f.run(['agent', 'send', 'w-other', '--file', f.input('continue')], { ...env, ORCH_MAX: '1' }, 4);
+  f.bd(['comments', 'add', f.epic, 'event=mode flags=--watch --max 1 max=1', '--actor', actor]);
+  await f.run(['agent', 'send', 'w-other', '--file', f.input('continue')], env, 4);
 });
 
 test('agent self info reads any caller without beads and reserves self for info', async () => {
@@ -296,7 +297,8 @@ test('steer at the slot cap refuses an idle agent with exit 4 before recording i
   const f = setup(ctx);
   const busy = f.terminal('w-busy', f.create('w-busy'), { status: { state: 'working' } });
   f.save(f.term, busy);
-  await f.run(['agent', 'send', f.name, '--file', f.input('continue')], { ORCH_MAX: '1' }, 4);
+  f.bd(['comments', 'add', f.epic, 'event=mode flags=--watch --max 1 max=1', '--actor', actor]);
+  await f.run(['agent', 'send', f.name, '--file', f.input('continue')], {}, 4);
   assert.equal(f.history(f.bead).length, 0);
 });
 

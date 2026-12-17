@@ -1,9 +1,9 @@
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { isBeadId, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField, update } from './bd.ts';
+import { isBeadId, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
-import { CommandError, sha256, stateDir, executable, run, withLocks, requireOrchestrator, usage } from './exec.ts';
+import { CommandError, sha256, stateDir, executable, run, withLocks, inline, requireOrchestrator, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
@@ -12,7 +12,7 @@ import { encode, effectiveStatus, fleet, uniqueAgent, type Terminal } from './ac
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, unreadReport } from './events.ts';
 import { currentBead } from './launch.ts';
 import { watch } from './watch.ts';
-import { emit, jsonFlag, requiredFlag, modeFlags, modeOf, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
+import { dispatchModes, emit, jsonFlag, requiredFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -66,8 +66,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 }
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'] as const;
-const epicModes = ['scoped', 'dispatch', 'watch', 'auto'] as const;
-const startUsage = '--name <slug> [--mode <scoped|dispatch|watch|auto>] [--max <n>] [--track] [--from <handoff>] [--json]';
+const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -118,13 +117,14 @@ async function doctor({ json }: JsonFlags): Promise<void> {
   if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
 }
 
-type StartFlags = JsonFlags & ModeFlags<typeof epicModes[number]> & { readonly from?: string };
+type StartFlags = JsonFlags & ModeFlags<DispatchMode> & { readonly from?: string; readonly source?: string };
 
 function startOptions(flags: StartFlags, slug: string) {
-  const { from } = flags;
+  const { from, source } = flags;
   const mode = modeOf(flags);
   if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from))) usage(`usage: orch epic start ${startUsage}`);
-  return { slug, mode: mode || 'none', scoped: flags.mode === 'scoped', max: flags.max ?? 'none', from };
+  return { slug, mode: mode || 'none', max: flags.max ?? 'none', from,
+    source: source === undefined ? '' : inline('source', source, 'pass one short planning reference') };
 }
 
 async function pingBeads(): Promise<void> {
@@ -205,10 +205,6 @@ async function repoRoot(): Promise<string> {
   }
 }
 
-function shellWord(value: string): string {
-  return /^[a-zA-Z0-9_.-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
-}
-
 function handoffActor(bead: Bead): string | undefined {
   return bead.issueType === 'task' && bead.parent === undefined && bead.assignee?.startsWith('h-') ? bead.assignee : undefined;
 }
@@ -228,11 +224,6 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
     }
     const [existing] = await activeEpics(terminal);
     if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before start; retry', 1, '', { error: 'session_epic_changed' });
-    if (options.scoped && existing && !existsSync(offFence(terminal)) && isActiveMode(latestMode(await comments(existing.id)))) {
-      emit(flags.json, { epic: existing.id, scoped: true, reused: true, env: { ORCH_EPIC: existing.id } },
-        `epic=${shellWord(existing.id)}\nexport ORCH_EPIC=${shellWord(existing.id)}`);
-      return;
-    }
     const repo = await repoRoot();
     if (supervises(flags.mode)) {
       const source = (existing && field(existing.metadata, 'repo')) || repo;
@@ -241,16 +232,9 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
         throw new CommandError(`no_pr_host: ${source} origin ${origins.join(', ') || 'none'} is not a supported PR host; --mode watch|auto needs GitHub PRs`);
       }
     }
-    const epic = existing?.id ?? await create({ type: 'epic', actor, title: options.slug, metadata: {
-      repo, session: terminal, source: process.env['ORCH_SOURCE'] ?? '', ...(options.scoped ? { scoped: true } : {}),
-    } });
-    if (existing) {
-      const scoped = existing.metadata['scoped'] === true;
-      if (options.scoped && !scoped) await update(epic, { actor, set: { scoped: 'true' } });
-      if (!options.scoped && scoped) await update(epic, { actor, unset: ['scoped'] });
-    }
+    const epic = existing?.id ?? await create({ type: 'epic', actor, title: options.slug, metadata: { repo, session: terminal, source: options.source } });
     if (options.from) await dep.add(epic, options.from, { actor, type: 'discovered-from' });
-    const mode = `event=mode flags=${encode(options.mode)} max=${options.max}${options.scoped ? ' scope=scoped' : ''}`;
+    const mode = `event=mode flags=${encode(options.mode)} max=${options.max}`;
     await addComment(epic, actor, mode);
     signal.throwIfAborted();
     await saveActiveSession(terminal, { epic, mode }, signal);
@@ -259,9 +243,7 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
     await setContextLabel(terminal, 'orch:orchestrator', signal);
     await markPane(terminal, options.slug);
     signal.throwIfAborted();
-    const max = options.max === 'none' ? null : options.max;
-    emit(flags.json, { epic, scoped: options.scoped, reused: existing !== undefined, env: { ORCH_EPIC: epic, ORCH_MAX: max } },
-      `epic=${shellWord(epic)}\nexport ORCH_EPIC=${shellWord(epic)}\n${max === null ? 'unset ORCH_MAX' : `export ORCH_MAX=${max}`}`);
+    emit(flags.json, { epic, reused: existing !== undefined }, `epic=${epic}`);
   });
 }
 
@@ -276,33 +258,61 @@ async function closeHandoffs(epics: readonly BeadId[]): Promise<void> {
   }
 }
 
-async function clearSession(terminal: TerminalId, signal: AbortSignal): Promise<void> {
+/** Ends orchestrator mode locally. Open reviews keep the orchestrator label and the pane mark (`reviews` names the epic) for the reviews note. */
+async function clearSession(terminal: TerminalId, signal: AbortSignal, reviews?: Bead): Promise<void> {
   const fence = offFence(terminal);
   await mkdir(dirname(fence), { recursive: true, mode: 0o700 });
   signal.throwIfAborted();
   await writeFile(fence, '', { mode: 0o600, signal });
   signal.throwIfAborted();
   await clearActiveSession(terminal);
-  await setContextLabel(terminal, '', signal);
-  await markPane(terminal, undefined);
+  await setContextLabel(terminal, reviews ? 'orch:orchestrator' : '', signal);
+  await markPane(terminal, reviews?.title);
 }
 
-function scopedReviews(epic: BeadId) {
+/** Open review beads pinned to the epic (`scoped_epic` is their internal pin). */
+function openReviews(epic: BeadId) {
   return readBeads(['list', '--status', 'open,in_progress,blocked', '--limit', '0', ...metadataField('scoped_epic', epic)]);
 }
 
-/** Ends a scoped session once its last review is gone; returns whether this closed the epic. */
-export async function closeScopedSessionUnlocked(terminal: TerminalId, epic: BeadId, signal: AbortSignal): Promise<boolean> {
-  const session = await show(epic);
-  if (session.metadata['scoped'] !== true || session.metadata['session'] !== terminal || session.status === 'closed') return false;
-  if ((await scopedReviews(epic)).length) return false;
-  await clearSession(terminal, signal);
+/** Orchestrator mode is on while the epic's latest mode record is not `--off`. */
+export async function orchestratorModeOn(epic: BeadId): Promise<boolean> {
+  return isActiveMode(latestMode(await comments(epic)));
+}
+
+/**
+ * The epic a new review joins: the terminal's open epic, else a new one with orchestrator mode off. Unless orchestrator
+ * mode is on, the terminal gets the orchestrator label and pane mark so compaction restores the reviews note.
+ */
+export async function reviewEpicUnlocked(terminal: TerminalId, input: { readonly open: Bead | undefined; readonly title: string; readonly repo: string }, signal: AbortSignal): Promise<BeadId> {
+  const { open, title } = input;
+  if (open && await orchestratorModeOn(open.id)) return open.id;
   const actor = `o-${terminal}`;
-  await addComment(epic, actor, 'event=mode flags=--off max=none');
-  const closed = (await children(epic)).every((child) => child.status === 'closed');
-  if (closed) await close(epic, { actor });
-  await rm(offFence(terminal), { force: true });
-  return closed;
+  let epic = open?.id;
+  if (epic === undefined) {
+    epic = await create({ type: 'epic', actor, title, metadata: { repo: input.repo, session: terminal, source: '' } });
+    await addComment(epic, actor, 'event=mode flags=--off max=none');
+    await rm(offFence(terminal), { force: true });
+  }
+  await setContextLabel(terminal, 'orch:orchestrator', signal);
+  await markPane(terminal, open?.title ?? title);
+  return epic;
+}
+
+/**
+ * An epic with orchestrator mode off closes itself once its last child task and pinned review close; the reviews note
+ * ends with its last review. Returns whether this closed the epic.
+ */
+export async function closeEpicIfDoneUnlocked(terminal: TerminalId, epic: BeadId, signal: AbortSignal): Promise<boolean> {
+  const session = await show(epic);
+  if (session.metadata['session'] !== terminal || session.status === 'closed') return false;
+  if (await orchestratorModeOn(epic) || (await openReviews(epic)).length) return false;
+  await setContextLabel(terminal, '', signal);
+  await markPane(terminal, undefined);
+  if ((await children(epic)).some((child) => child.status !== 'closed')) return false;
+  await close(epic, { actor: `o-${terminal}` });
+  await closeHandoffs([epic]);
+  return true;
 }
 
 async function stop({ json }: JsonFlags): Promise<void> {
@@ -314,20 +324,32 @@ async function stop({ json }: JsonFlags): Promise<void> {
   });
   const pinned = known?.[0];
   await withLocks({ session: terminal, ...(pinned ? { group: { kind: 'epic', id: pinned.id } } : {}) }, async (signal) => {
-    const current = await activeEpics(terminal).catch(async (error: unknown) => {
+    const read = async () => {
+      const [epic] = await activeEpics(terminal);
+      if (!epic) return undefined;
+      const [on, reviews] = await Promise.all([orchestratorModeOn(epic.id), openReviews(epic.id)]);
+      return { epic, on, reviews: reviews.length };
+    };
+    const current = await read().catch(async (error: unknown) => {
       if (!(error instanceof CommandError)) throw error;
       await clearSession(terminal, signal);
       await pingBeads();
       throw error;
     });
-    const epic = current[0];
+    const epic = current?.epic;
     if (epic && epic.id !== pinned?.id) throw new CommandError('session epic changed before stop; retry', 1, '', { error: 'session_epic_changed' });
-    await clearSession(terminal, signal);
+    const pending = async (id: BeadId) => (await children(id)).filter((child) => child.status !== 'closed').length + (current?.reviews ?? 0);
+    if (current && !current.on) {
+      // Orchestrator mode is already off (a review-only epic): change nothing.
+      emit(json, { epic: current.epic.id, closed: false, open_children: await pending(current.epic.id) });
+      return;
+    }
+    await clearSession(terminal, signal, current?.reviews ? current.epic : undefined);
     await pingBeads();
     let openChildren = 0;
     if (epic) {
       await addComment(epic.id, actor, 'event=mode flags=--off max=none');
-      openChildren = (await children(epic.id)).filter((child) => child.status !== 'closed').length;
+      openChildren = await pending(epic.id);
       if (openChildren === 0) await close(epic.id, { actor });
     }
     const closed = await beads(['list', '--type', 'epic', ...metadataField('session', terminal), '--status', 'closed', '--limit', '0', '--brief', '--json']);
@@ -335,8 +357,7 @@ async function stop({ json }: JsonFlags): Promise<void> {
     signal.throwIfAborted();
     await rm(offFence(terminal), { force: true });
     signal.throwIfAborted();
-    emit(json, { epic: epic?.id ?? null, closed: epic !== undefined && openChildren === 0, open_children: openChildren,
-      unset: ['ORCH_EPIC', 'ORCH_MAX'] }, 'unset ORCH_EPIC\nunset ORCH_MAX');
+    emit(json, { epic: epic?.id ?? null, closed: epic !== undefined && openChildren === 0, open_children: openChildren });
   });
 }
 
@@ -357,11 +378,7 @@ function byCreation(a: Bead, b: Bead): number {
 }
 
 async function sessionEpic(explicit?: BeadId): Promise<BeadId | undefined> {
-  const epic = explicit || process.env['ORCH_EPIC'];
-  if (epic) {
-    if (!isBeadId(epic)) throw new CommandError('invalid session epic ID', 1, '', { error: 'invalid_session_epic' });
-    return epic;
-  }
+  if (explicit) return explicit;
   const terminal = process.env['HC_TERMINAL_ID'];
   if (isTerminalId(terminal)) return (await activeEpics(terminal))[0]?.id;
 }
@@ -563,7 +580,7 @@ async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undef
   }
   const epic = await sessionEpic(explicit);
   if (!epic) {
-    throw new CommandError(process.env['HC_TERMINAL_ID'] ? 'no session epic' : 'no session epic: set ORCH_EPIC or HC_TERMINAL_ID', 1, '',
+    throw new CommandError(process.env['HC_TERMINAL_ID'] ? 'no session epic' : 'no session epic: name the epic or run from its terminal', 1, '',
       { error: 'session_epic_missing' });
   }
   await show(epic, 'exists');
@@ -591,18 +608,18 @@ async function contextTable(epic: BeadId, history: readonly BeadComment[]): Prom
   }
 }
 
-function renderContext(epic: BeadId, line: string, view?: { readonly scoped: boolean; readonly table: string; readonly reviews: readonly Bead[] }): string {
+function renderContext(epic: BeadId, line: string, table?: string): string {
   const root = process.env['ORCH_MODE_SKILL_DIR'] || join(skillsDir, 'orchestrate-mode');
-  const scoped = view?.scoped ?? eventField(line, 'scope') === 'scoped';
-  const mode = scoped ? 'Scoped orchestrator session (swarm-mind)' : 'Orchestrator mode ON (orchestrate-mode)';
-  const skill = scoped ? 'the swarm-mind skill' : join(root, 'SKILL.md');
-  const reviews = !scoped || !view ? '' : 'Active reviews: '
-    + (view.reviews.map(({ id, assignee, status }) => `${id} (${assignee || 'unassigned'}, ${status})`).join(', ') || 'none') + '\n\n';
-  return `${mode}. Latest mode event: ${line}\n`
-    + `Read ${skill} and run orch --skill. Epic: ${epic}\n\n${reviews}`
-    + (view === undefined
+  return `Orchestrator mode ON (orchestrate-mode). Latest mode event: ${line}\n`
+    + `Read ${join(root, 'SKILL.md')} and run orch --skill. Epic: ${epic}\n\n`
+    + (table === undefined
       ? 'Warning: bd is unavailable; showing locally saved mode only. Restore bd and run orch epic context before acting.\n'
-      : `Use this live session table, not the compaction summary.\n\n${view.table}`);
+      : `Use this live session table, not the compaction summary.\n\n${table}`);
+}
+
+function renderReviews(epic: BeadId, reviews: readonly Bead[]): string {
+  return `Orchestrator mode OFF; reviews open (swarm-mind).\nRead the swarm-mind skill and run orch --skill. Epic: ${epic}\n\n`
+    + `Active reviews: ${reviews.map(({ id, assignee, status }) => `${id} (${assignee || 'unassigned'}, ${status})`).join(', ')}\n`;
 }
 
 async function invalidateInactiveSession(terminal: TerminalId, epic?: BeadId): Promise<void> {
@@ -641,15 +658,15 @@ async function orchestratorContext(): Promise<string> {
       observedInactive = true;
       await invalidateInactiveSession(owner, epic);
     }
-    if (session.status === 'closed' || !isActiveMode(line)) return '';
-    const scoped = session.metadata['scoped'] === true;
-    return renderContext(epic, line, { scoped, table: await contextTable(epic, history), reviews: scoped ? await scopedReviews(epic) : [] });
+    if (session.status === 'closed') return '';
+    if (isActiveMode(line)) return renderContext(epic, line, await contextTable(epic, history));
+    const reviews = await openReviews(epic);
+    return reviews.length ? renderReviews(epic, reviews) : '';
   } catch (error) {
     if (!(error instanceof CommandError) || !terminal) throw error;
     if (observedInactive) return '';
     const local = await readActiveSession(terminal);
-    const requested = epic ?? process.env['ORCH_EPIC'];
-    if (!local || (requested && local.epic !== requested)) return '';
+    if (!local || (epic && local.epic !== epic)) return '';
     try {
       await bd(['ping']);
     } catch (pingError) {
@@ -746,7 +763,8 @@ export const routes = buildRouteMap({
       parameters: {
         flags: {
           name: requiredFlag('Name for the epic.', 'slug'),
-          ...modeFlags(epicModes, 'dispatch', 'scoped: a temporary review epic; dispatch (default): dispatch only; watch: supervise work until settlement; auto: supervise and authorize gated merging.'),
+          ...modeFlags(dispatchModes, 'dispatch', 'dispatch (default): dispatch only; watch: supervise work until settlement; auto: supervise and authorize gated merging.'),
+          source: stringFlag('Planning reference recorded as the new epic\'s source.', 'ref'),
           from: stringFlag('Link an active handoff task.', 'handoff'),
           json: jsonFlag,
         },
