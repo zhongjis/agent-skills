@@ -96,7 +96,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
         return;
       }
       case 'answer': {
-        const { question, by } = request;
+        const { by } = request;
         if (decision) {
           await addComment(id, actor, `event=decided by=orchestrator q=${encode(decision.question)} a=${encode(decision.answer)}`);
           emit(json, { task: id, question: null, by, released: false });
@@ -105,7 +105,9 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
         const history = await comments(id);
         const latest = history.findLast((comment) => comment.author === actor && parseEvent(comment)?.name === 'blocked' && parseEvent(comment)?.fields.get('reason') === 'needs-user');
         const open = latest && parseEvent(latest);
-        if (!question || current.metadata['blocked_reason'] !== 'needs-user' || question !== current.metadata['blocked_question'] || question !== open?.fields.get('question')) {
+        const question = open?.fields.get('question');
+        if (!open || !question || current.metadata['blocked_reason'] !== 'needs-user' || question !== current.metadata['blocked_question']
+          || (request.question !== question && request.question !== latest?.id)) {
           throw new CommandError('stale answer: question is not open', 1, '', { error: 'stale_question' });
         }
         if (history.some((comment) => comment.author === actor && parseEvent(comment)?.name === 'decided' && parseEvent(comment)?.fields.get('question') === question)) {
@@ -169,7 +171,7 @@ export const answer = buildCommand({
   parameters: {
     flags: {
       file: { ...bodyFile, brief: 'Read the answer from a file or stdin (-); without --question, a file with ## Question and ## Answer sections.' },
-      question: stringFlag('ID of the open question to answer; omit to record an orchestrator decision.', 'id'),
+      question: stringFlag('Open question ID or its panel comment ID. Omit to record an orchestrator decision.', 'id'),
       by: { kind: 'enum', values: answerAuthors, brief: 'Answer author: user or orchestrator.' },
       json: jsonFlag,
     },

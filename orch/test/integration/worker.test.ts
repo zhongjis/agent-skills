@@ -60,6 +60,19 @@ test('worker start copies the epic default onto a task once and keeps a task ove
   assert.deepEqual([await mode(f.task), await mode(override)], ['watch', 'dispatch']);
 });
 
+test('worker start uses the latest epic mode when a change wins the dispatch lock', async () => {
+  const f = setup(testContext());
+  f.bd(['comments', 'add', f.epic, 'event=mode flags=--auto max=none', '--actor', actor]);
+  f.interceptBd((args, next) => {
+    if (args[0] === 'where') {
+      f.bd(['comments', 'add', f.epic, 'event=mode flags=--watch max=none', '--actor', actor]);
+    }
+    return next();
+  });
+  await f.start();
+  assert.equal(f.show(f.task).metadata.mode, 'watch');
+});
+
 test('worker start names the accepted --name form when the name does not match the task key', async () => {
   const f = setup(testContext());
   assert.match((await f.start(['--name', 'w-other'], {}, 1)).stderr, /^error=invalid_dispatch_worker .* next="orch agent start worker --task <task> --name w-ship-<slug>/);

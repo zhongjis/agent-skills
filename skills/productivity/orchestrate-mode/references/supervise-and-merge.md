@@ -4,8 +4,8 @@ Supervise tasks in `watch` or `auto` until settled. For `auto` tasks, the orches
 
 ## Waiting
 
-- Run one `orch epic watch` for local agents and bead reports, in a background task when supported or foreground otherwise. On wake inspect the named target and capped screen tail, read assigned-actor reports with `bd comments <task> --json`, act, then re-arm the watcher. Quiet wakes are check-ins, not failures. Never leave workers unwatched after a harness kills a background task: resume the same command in foreground.
-- After handling a report wake, acknowledge the report as `orch --skill` describes (`task ack`, `agent send --ack`, `agent result` followed by `task ack`).
+- Run one `orch epic watch` for local agents and bead reports, in a background task when supported or foreground otherwise. On wake inspect the named target and screen tail. Read the [worker result](events.md#worker-results), handle the exact report, then re-arm the watcher. Quiet wakes are check-ins, not failures. Never leave workers unwatched after a harness kills a background task: resume the same command in foreground.
+- After handling a report, run `orch task ack <bead> --report <comment-id>` on the bead named by the wake. When replying to that assignment, `orch agent send <name> --file <instr.md> --ack <comment-id>` acknowledges after delivery. Reading a result never acknowledges it.
 - Workers report to beads and end their turns; they never type into your input. See `orch --skill` for how to recognize child data, which never carries user authority. Inspect and revive through `orch agent revive <name>` when more work remains.
 - A visible chooser is not settled. See `orch --skill` for authorized chooser answers, compaction and interrupts.
 - `idle`, `done` and hibernated are lifecycle, not success. Read the worker's [result](events.md#worker-results) and check the destination itself (PR, posted review, ticket, artifact, test output) against the acceptance criteria.
@@ -14,10 +14,10 @@ Supervise tasks in `watch` or `auto` until settled. For `auto` tasks, the orches
 
 Keep one watcher per open PR alongside the local watcher. Use independent harness tasks so neither a slow PR nor a working agent delays another wake. Re-arm after handling a wake, after a push, or after resuming; stop the old watcher before replacing it. Canonical `https://github.com/owner/name/pull/42` URLs with lowercase `owner/name` keep the terminal watchers' shared lock and event cache consistent across restarts; `orch gh watch pr` also preserves the per-head bot window.
 
-In T3 Code use `watch_pull_request` first, with `babysit-pr`'s ownership and unwatch rules. Elsewhere set `task` to the task bead ID and run:
+In T3 Code use `watch_pull_request` first, with `babysit-pr`'s ownership and unwatch rules. Elsewhere use `--task` for a task with one active PR. Set `task` to its bead ID. For multiple active PRs, replace `--task "$task"` with `"$pr_url"` in both commands and run them per PR.
 
 ```bash pr-watch
-orch gh watch pr --task "$task" --until "${until:-ready}"
+orch gh watch pr --task "$task" --until "${until:-ready}" --json
 ```
 
 Check the phase on every wake. Use `--until merged` when waiting for a merge through CI changes. For `post_merge` use the returned merge SHA and follow [merged work](events.md#merged-work). A pre-merge wake alone never authorizes a merge. For a head-pinned read, use the following single-shot route (it does not start a second watcher). A JSON snapshot may come with exit 1, 3 or 4; inspect its state, not just the exit code. Exit 2 or an unusable snapshot holds the PR. If a PR reaches `ready` while the task gate still needs evidence, re-arm with `until=next-event` while waiting for new evidence, rather than cycling on the same ready wake.
@@ -52,14 +52,14 @@ Reuse the clear record across unchanged watcher wakes, subsequent reports repeat
 
 For each published head, run one bot round (currently Codex and CodeRabbit) using `babysit-pr`'s bot window. On a repair head, first comment `@codex review` on the PR. A bot that skips the head (for example, CodeRabbit at its review limit) is skipped, not counted as reviewed. Check the single-shot snapshot for the worker's exact head: record `orch task log <task> --event ready --field head=<sha>` when `status=ready` and every check bucket, required or optional, is `pass` or `skipping`. Pending checks are not passed; relay check failures (including optional checks), conflicts, a behind branch and unresolved threads as needed.
 
-Record missing reviews on timeout (15 minutes) or when `bot-active.sh` finds no activity after three minutes. A timeout is not an approval. If no bot reviewed the head, use the retained local reviewer after the window; under `auto` also use it when `status=bot_timeout` and some bots reviewed but another is still pending. Use the review loop's Round and Collect steps in the retained session, with validated `<last-reviewed>..HEAD` scope. With a split review, keep every original reviewer until fallback ends, and round each reviewer whose scope the change since its last-reviewed head touched, plus the cross-module reviewer; fallback clears only when all of them report done at the head. Record `orch task log <task> --event ready --field head=<sha> fallback=local` only after a clear fallback and all checks pass or skip. The [merge gates](#merge-gates) define which snapshot states this fallback can clear under `auto`; it never substitutes for repository approval.
+Record missing reviews on timeout (15 minutes) or when `bot-active.sh` finds no activity after three minutes. A timeout is not an approval. If no bot reviewed the head, use the retained local reviewer after the window; under `auto` also use it when `status=bot_timeout` and some bots reviewed but another is still pending. Use the review loop's Round and Collect steps in the retained session, with validated `<last-reviewed>..HEAD` scope. With a split review, keep every original reviewer until fallback ends, and round each reviewer whose scope the change since its last-reviewed head touched, plus the cross-module reviewer; fallback clears only when all of them report done at the head. Record `orch task log <task> --event ready --field head=<sha> --field fallback=local` only after a clear fallback and all checks pass or skip. The [merge gates](#merge-gates) define which snapshot states this fallback can clear under `auto`; it never substitutes for repository approval.
 
 Relay every bot and fallback finding through a worker re-instruction, citing PR threads for bot findings and the review bead for fallback findings; non-blocking findings follow the same fix-by-default rule and never start another round. The worker replies in each handled thread (a listed finding gets the reason) and resolves it, so the head can reach ready. Only blockers require repairs and a new published head/round. Allow at most **2 bot rounds**, including the first; fallback reviews count within that round, not as extra rounds, and never toward `swarm-mind`'s incremental-round cap. When CI is green and no blocker remains, `auto` applies [merge gates](#merge-gates), subject to branch protection and required approvals; `watch` reports the verified PR without merging.
 
 At either cap with a real bug still open:
 
 - Under `watch`, stop and ask the user exactly these choices: **one more round, a separate ticket, or merge it as a known issue**.
-- Under `auto`, decide and record it with `orch task log <task> --event note --field k=v…`. Trace each open blocker to the commit that introduced it (`git log -L` or blame on the flagged lines). When the repair rounds introduced it, restart the repair in a fresh worker session, or with the other harness, from the last reviewed-good head, with the task definition and findings references. Otherwise allow up to 2 more repair rounds for an in-scope correctness or security blocker, and capture out-of-scope findings as deferred follow-up beads. Ask before merging with a known issue; follow-up publication still needs the approval below.
+- Under `auto`, record the decision with `orch task answer <task> --by orchestrator --file <decision.md>` using `## Question` and `## Answer`. Trace each open blocker to the commit that introduced it (`git log -L` or blame on the flagged lines). When the repair rounds introduced it, restart the repair in a fresh worker session, or with the other harness, from the last reviewed-good head, with the task definition and findings references. Otherwise allow up to 2 more repair rounds for an in-scope correctness or security blocker, and capture out-of-scope findings as deferred follow-up beads. Ask before merging with a known issue; follow-up publication still needs the approval below.
 
 Never bypass protection.
 
@@ -83,7 +83,7 @@ A canonical bead that already has an `external_ref` is listed with its existing 
 
 ## Merge gates
 
-Immediately before each merge attempt, run `orch task gate <task> [--pr <url>] --json`. Check the fresh `head_sha` and `method`. A hold or uncertain read leaves the PR open. Send in-scope repairs to the worker. Follow the project's pre-merge instructions and invoke its delivery skill when required. A blocked shared release holds affected merges until resolved.
+Immediately before each merge attempt, run `orch task gate <task> [--pr <url>] --json`. For multiple active PRs, pass the exact recorded URL with `--pr`. Check the fresh `head_sha` and `method`. A hold or uncertain read leaves the PR open. Send in-scope repairs to the worker. Follow the project's pre-merge instructions and invoke its delivery skill when required. A blocked shared release holds affected merges until resolved.
 
 The gate does not judge these; uncertainty on any of them holds the merge:
 

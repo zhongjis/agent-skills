@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { basename, join } from 'node:path';
-import { addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
+import { activeEpics, addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
 import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
 import { bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
@@ -10,7 +10,7 @@ import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, currentBead, encode, isKind, launch, launchGuards, pointer, record, refused, requireAgyExclusive, sessionMode, slot, stamp } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, currentBead, encode, isKind, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, slot, stamp } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
 
@@ -123,11 +123,13 @@ async function start(flags: StartFlags): Promise<void> {
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
-  const mode = await sessionMode(owner) ?? refused(`no open session epic for ${owner}; run orch epic start`, { error: 'session_not_active', next: 'orch epic start --name <slug>' });
-  const epic = await openEpic(mode.epic, owner);
+  const [pinned] = await activeEpics(owner);
+  if (!pinned) refused(`no open session epic for ${owner}; run orch epic start`, { error: 'session_not_active', next: 'orch epic start --name <slug>' });
   if (!executable(kind)) refused(`agent program ${kind} not found on PATH`, { error: 'agent_program_missing' });
-  const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
-  await withLocks({ session: owner, group: { kind: 'epic', id: epic.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
+  await withLocks({ session: owner, group: { kind: 'epic', id: pinned.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
+    const epic = await openEpic(pinned.id, owner);
+    const mode = await modeOfEpic(epic.id, owner);
+    const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
     await requireAgyExclusive(kind);
     await slot(owner, undefined, { max: mode.max });
     const worker = await claimUnlocked({ owner, epic, task, repo, base: baseOverride, mode: mode.mode, ...(requested ? { name: requested } : {}) });

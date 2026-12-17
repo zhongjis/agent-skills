@@ -139,7 +139,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       term = after;
     }
     const fresh = flags.clear || term.state === 'finished';
-    const message = (instruction: string) => fresh ? `Load the orchestrate-worker skill, run bd prime, run bd show ${bead}, then: ${note(bead, name, instruction)}` : note(bead, name, instruction);
+    const message = (instruction: string) => fresh ? `Load the orchestrate-worker skill. ${note(bead, name, instruction)}` : note(bead, name, instruction);
     if (term.state === 'finished') {
       const resumed = resumeOf(term);
       if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry agent send', { error: 'resume_program_changed' });
@@ -265,7 +265,7 @@ async function handoff(term: Terminal, owner: TerminalId, bead: BeadId, kind: st
     const cleared = await screen(written.address);
     await typeCommand(written.address, '/new');
     const fresh = await settle(written, cleared, newMarker.claude) ?? uncertain(`${term.name} exited after /new`);
-    await hc(['send', fresh.address, `Read the handoff document at ${document}, then load the orchestrate-worker skill, run bd prime and bd show ${bead}. ${note(bead, term.name, instruction)}`]);
+    await hc(['send', fresh.address, `Read the handoff document at ${document}, then load the orchestrate-worker skill. ${note(bead, term.name, instruction)}`]);
     if (await confirm(fresh.address, { name: term.name, cwd: term.cwd, kind, bead }, fresh) !== 'working') uncertain('Claude handoff prompt did not start a turn');
   }
   return instruction;

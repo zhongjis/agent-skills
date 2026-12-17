@@ -43,7 +43,8 @@ branch conflicts.
 
 Set `pr_url` to the canonical URL and `babysit_pr_dir` to the absolute path
 of this skill's directory. Set `until` to `checks` or `next-event` to override
-`ready`. Probe the `--until` flag, not the exit status of help.
+`ready`. Only `orch` supports `merged`. Probe the `--until` flag, not the exit
+status of help.
 
 ```bash pr-watch
 if orch gh watch pr --help 2>/dev/null | grep -q -- '--until'; then
@@ -59,11 +60,14 @@ else
 fi
 ```
 
-Both watchers stop on merge. For post-merge Actions use `orch gh watch commit <merge-sha> --repo <owner/name>`. Investigate a post-merge failure under project instructions. Never push a repair to a merged PR.
+Both watchers stop on merge. For post-merge Actions use
+`orch gh watch commit <merge-sha> --repo <owner/name>` when available.
+Investigate failures under project instructions. Never push a repair to a merged PR.
 
 - `ready` (default) waits for all checks, automated review on the current head and resolved threads.
 - `checks` waits for required CI, or all CI when no checks are required. Use it when the repo has no review bot.
 - `next-event` exits on the next unreported event.
+- `merged` waits through failing checks until merge or closure (`orch` only).
 
 In Claude Code, run it with the Monitor tool (`timeout_ms: 3600000`), so each
 line wakes you. Without a monitor, run it as one long command. It ends on its
@@ -138,10 +142,11 @@ before you call the PR ready.
 If an overlapping PR makes this one obsolete, stop monitoring, report it to the
 user, and ask before closing the PR unless closure was explicitly authorized.
 
-If nothing has changed, stay quiet rather than posting filler comments. Stop
-when the terminal watcher exits 0, or in T3 Code when the merge gate passes on the latest
-head. Merge only when the user explicitly requested it;
-otherwise report that the PR is ready. Right before a merge, run `git fetch` and
+If nothing has changed, stay quiet. Check what ended the watch. Exit 0 can mean
+a new event, passing CI, readiness or an actual merge. Handle `next-event` and
+re-arm as needed. Report an already merged PR as merged. For an open PR, verify
+readiness before reporting it ready. Merge only when the user explicitly
+requested it. Right before a merge, run `git fetch` and
 check the PR again. Never merge when it is BEHIND or DIRTY, or when base commits
 that landed after the last green run touch this PR's files, or while a release
 or deploy run is in progress or queued on the default branch; wait for it, then

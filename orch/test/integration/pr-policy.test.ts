@@ -95,8 +95,9 @@ orch() {
 test('orchestrator PR watch examples call orch gh watch directly', () => {
   const orch = 'orch() { "$node" -p \'JSON.stringify(["orch", ...process.argv.slice(1)])\' -- "$@"; }';
   for (const { id, args, until } of [
-    { id: 'pr-watch', args: ['--until', 'ready'] },
-    { id: 'pr-watch', args: ['--until', 'next-event'], until: 'next-event' },
+    { id: 'pr-watch', args: ['--until', 'ready', '--json'] },
+    { id: 'pr-watch', args: ['--until', 'next-event', '--json'], until: 'next-event' },
+    { id: 'pr-watch', args: ['--until', 'merged', '--json'], until: 'merged' },
     { id: 'pr-snapshot', args: ['--json'] },
   ]) {
     const actual = run(`${orch}\n${script(supervise, id)}`, { node: process.execPath, task, until });

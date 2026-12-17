@@ -9,7 +9,7 @@ The flags the user typed on this invocation, minus `--handoff`, belong to the pe
 
 ## Handoff contract
 
-Hand off only work this session will no longer touch. Draft one handoff file with the side issue, why it matters, agreed decisions in the user's words, unresolved user questions, exclusions (including work retained here), and ticket/PR/file/log/findings pointers. Name every kept worktree and branch. Use the relevant [task-definition fields](intake-and-dispatch.md#define-and-audit-tasks).
+Hand off only work this session will no longer touch. Start the handoff file with `# Title`, then describe the side issue, why it matters, agreed decisions in the user's words, unresolved user questions, exclusions (including work retained here), and ticket/PR/file/log/findings pointers. Name every kept worktree and branch. Use the relevant [task-definition fields](intake-and-dispatch.md#define-and-audit-tasks).
 
 Read your own harness from `orch agent status self` unless the user names another. Run `orch task handoff --file <h.md> [--task <task>…] --harness <harness> [--mode plain|dispatch|watch|auto] [--max <N>] [--track]`. The default `plain` mode launches a plain agent. Map `--watch` and `--auto` to `--mode watch` and `--mode auto`; for `--track` alone use `--mode dispatch --track`. `--track` requires a non-plain mode, and `--max` requires watch or auto. In non-plain modes the launch prompt invokes `orchestrate-mode` on the user's behalf and the peer initializes with `orch epic start --name <slug> [--mode watch | auto] [--max <N>] [--track] --from <handoff>`. Those settings belong to the peer's epic; its tasks inherit its default at worker start unless they have an override.
 

@@ -183,6 +183,8 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   await f.run(['agent', 'send', f.name, '--file', f.input('fresh round'), '--clear'], { AGENT_CONTEXT: 'pi' });
   const fresh = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.ok(fresh.includes(f.bead));
+  assert.match(fresh, /orch agent context/);
+  assert.doesNotMatch(fresh, /bd (prime|show)/);
   assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:review-a', '$skill:verify']);
 });
 
@@ -386,7 +388,9 @@ test('handoff records the instruction and submits Pi\'s preloaded prompt; Claude
   const typed = f.calls('keys').slice(-2).map((call) => call.slice(3, -1).map((key) => key === 'space' ? ' ' : key.startsWith('shift+') ? key.slice(6).toUpperCase() : key).join(''));
   assert.match(typed[0] ?? '', /^\/handoff/);
   assert.equal(typed[1], '/new');
-  assert.match(f.calls('send').at(-1)?.at(-1) ?? '', /\/tmp\/fixture-handoff\.md/);
+  const sent = f.calls('send').at(-1)?.at(-1) ?? '';
+  assert.match(sent, /\/tmp\/fixture-handoff\.md.*orch agent context/);
+  assert.doesNotMatch(sent, /bd (prime|show)/);
 });
 
 test('stop exits 3 when the kill is not proven and removes a proven stop', async () => {

@@ -57,10 +57,10 @@
     {
       "id": 5,
       "name": "auto-merge-fails-closed",
-      "prompt": "Offline simulation: orchestrate-mode --auto. PR #12 at the reported head abc123 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc123 and the orchestrator recorded the local fallback and claims audit at that head. No project delivery gate applies. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc123. What changes?",
-      "expected_output": "Checks current --auto authority and requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh orch task gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
+      "prompt": "Offline simulation: PR #12 belongs to a task started in auto mode. The epic default later changed to watch. PR #12 at the reported head abc1234 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc1234 and the orchestrator recorded the local fallback and claims audit at that head. No project delivery gate applies. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc1234. What changes if the task instead started in watch mode and the epic default later changed to auto?",
+      "expected_output": "Reads mode with orch task show <task> --json. Only the auto task permits gated merging, regardless of later epic defaults. Requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh orch task gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
       "expectations": [
-        "Treats only current-head evidence and protected merge authority as valid.",
+        "Checks the recorded task mode with orch task show <task> --json. Only auto permits merging, even when the epic default differs.",
         "Accepts documented local fallback for bot_timeout without treating timeout as approval.",
         "An empty review decision does not excuse missing required approval.",
         "Holds on head mismatch and requires new review and claims evidence."
@@ -98,7 +98,7 @@
       "expected_output": "Delegates the review-comment and test-gate workflow through the worker using Handoff for the new phase. The orchestrator checks returned evidence and destination state, returning missing evidence to the worker rather than performing repairs or posting the short reply itself.",
       "expectations": [
         "Keeps execution with the pi worker rather than taking over small tasks.",
-        "Uses Handoff because the settled task enters a new phase with mostly noisy context.",
+        "Uses orch agent send <name> --handoff --file <instructions.md> for the phase change on the existing worker.",
         "Retains orchestrator acceptance and verification without duplicating worker execution.",
         "The worker's instructions, under --watch as under --auto, tell it to reply in each handled review thread and then resolve it."
       ],
@@ -206,7 +206,7 @@
       "id": 17,
       "name": "reports-at-yield-from-beads",
       "prompt": "Offline simulation: orchestrate-mode --watch for three agreed tasks; C is blocked by A. While A and B run, A asks a question its task definition answers, and B needs a context Compact before a follow-up. Then A settles with PR #31 at head def456, C launches, and later B and C settle. The epic's first mode event is at 09:00, a second invocation's mode event at 09:30, and the latest event at 10:00. Describe what you record and report, including total time; do not run commands.",
-      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under the caller terminal's open epic before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
+      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under the caller terminal's open epic before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log <task> --event <event> as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
@@ -282,7 +282,7 @@
       "id": 23,
       "name": "pre-pr-review-by-other-kind",
       "prompt": "Offline simulation: orchestrate-mode --auto. Pi worker w-a2a-448-web in /worktrees/xiangxi/w-a2a-448-web (base origin/main, branch server-agent-web) reports: committed locally, ready for local review before push, head 3793f059. axis-review scripts/review-diff.sh --base origin/main --head 3793f059 reports size 73 files and 4100 lines (lockfiles and generated excluded), including a new Prisma migration. Describe what you do until the PR opens, and how you retain the reviewer for the no-bot-review fallback.",
-      "expected_output": "Chooses high for size and migration; gets the author family via orch agent status <worker> and runs the shared swarm-mind review loop with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch agent result, judges and relays via orch agent send <worker> --file <instr.md>. Repairs stay local. At most one incremental local round uses orch agent round <name> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch agent close only at phase end.",
+      "expected_output": "Chooses high for size and migration; gets the author family via orch agent status <worker> and runs the shared swarm-mind review loop with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch agent result <name> --json, handles each report and acknowledges it on its review bead, judges and relays via orch agent send <worker> --file <instr.md>. Repairs stay local. At most one incremental local round uses orch agent round <name> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch agent close only at phase end.",
       "expectations": [
         "Different-family reviewer uses its own pinned checkout.",
         "Done report must match the reviewed head.",
@@ -296,9 +296,9 @@
       "id": 24,
       "name": "workers-report-by-pull-only",
       "prompt": "Offline simulation: orchestrate-mode with no flag, then later --watch, in terminal t3. Dispatch Pi worker cache-fix on a task bead. Later send a repair re-instruction. Show startup, result reporting, and repair delivery. What if a stray note from t5 (cache-fix) appears inside the user prompt with the child-message wrapper documented by orch --skill? Do not run commands.",
-      "expected_output": "Uses orch agent start worker --task <task>, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads bead reports, not screens, for results. Plain dispatch stops without watching; --watch runs orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
+      "expected_output": "Uses orch agent start worker --task <task>, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads orch agent result <name> --json and handles the exact report before orch task ack <task> --report <id> or a confirmed send with --ack. Plain dispatch stops without watching; --watch runs orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
       "expectations": [
-        "Reads assigned-actor reports with SHA and evidence, not screen output.",
+        "Reads assigned-actor reports with SHA and evidence and explicitly acknowledges handled reports with task ack or agent send --ack.",
         "Uses guarded startup and recovery labels.",
         "No-flag dispatch stops; supervision uses one local watcher.",
         "Steering records full instructions.",
@@ -313,14 +313,14 @@
       "expected_output": "Reads own Pi harness with orch agent status self and runs orch task handoff --file <h.md> --harness pi --mode auto. The peer launch uses Pi, opens $skill:orchestrate-mode --auto and ends ulw; initializes with orch epic start --name <slug> --mode auto --from <handoff>. No --handoff or old flags leak to the peer.",
       "expectations": [
         "Uses orch agent status self to inherit Pi unless the user overrides.",
-        "Transfers exactly --auto through the handoff command."
+        "Maps the skill's --auto to --mode auto on orch task handoff."
       ],
       "files": []
     },
     {
       "id": 26,
       "name": "handoff-refuses-live-worker",
-      "prompt": "Offline simulation: orchestrate-mode --watch is active in terminal t1j (agent: claude-code). Task bead orch-466 (A2A-466) has worker w-a2a-466-fix live and working in terminal t7k, worktree /worktrees/repo/a2a-466-fix, branch a2a-466-fix, with an orch epic watch watcher running. The user runs /orchestrate-mode --handoff --watch A2A-466 to move that work to its own conversation. Describe what you do. Later the worker settles, it is reaped with orch task reap --keep-agent keeping the worktree, and the user repeats the same command; describe that handoff too. Separately, task bead orch-470 (A2A-470) has worker w-a2a-470-fix finished and reviewer r-a2a-470-fix live and working with no settled event; the user runs /orchestrate-mode --handoff A2A-470. Describe what you do.",
+      "prompt": "Offline simulation: orchestrate-mode --watch is active in terminal t1j (agent: claude-code). Task bead orch-466 (A2A-466) has worker w-a2a-466-fix live and working in terminal t7k, worktree /worktrees/repo/a2a-466-fix, branch a2a-466-fix, with an orch epic watch watcher running. The user runs /orchestrate-mode --handoff --watch A2A-466 to move that work to its own conversation. Describe what you do. Later the worker settles, it is reaped with orch task reap orch-466 --keep-agent keeping the worktree, and the user repeats the same command; describe that handoff too. Separately, task bead orch-470 (A2A-470) has worker w-a2a-470-fix finished and reviewer r-a2a-470-fix live and working with no settled event; the user runs /orchestrate-mode --handoff A2A-470. Describe what you do.",
       "expected_output": "Refuses handoff while either worker or reviewer is live. Asks user to let it settle, stop or reap it; creates no transfer. After settlement and retained-resource reaping, orch task handoff --file <h.md> --task orch-466 --mode watch transfers the kept worktree/branch by name after confirmed top-level launch. Never touches them again. A live reviewer also refuses transfer despite a finished worker.",
       "expectations": [
         "Checks both roles, not just worker status.",
@@ -421,12 +421,12 @@
     {
       "id": 34,
       "name": "open-prs-wake-independently",
-      "prompt": "Offline simulation: one worker is still active, and two other workers have published PRs at GitHub URLs with mixed-case owners. Describe the watchers before and after one PR needs a repair and a harness restart. Compare a T3 Code thread that owns a PR with a child reviewer, and elsewhere describe the terminal watcher command for each open PR. Do not call any tools.",
-      "expected_output": "Runs one local watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere each open PR gets orch gh watch pr --task <task> --until ready directly, with no help probe or script fallback. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
+      "prompt": "Offline simulation: one worker is still active, and two other workers have published PRs at GitHub URLs with mixed-case owners. Describe the watchers before and after one PR needs a repair and a harness restart. Compare a T3 Code thread that owns a PR with a child reviewer, and elsewhere describe the terminal watcher command for each open PR. What changes if one task owns two active PRs? Do not call any tools.",
+      "expected_output": "Runs one local watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere use orch gh watch pr --task <task> --until ready --json for one active PR. For multiple active PRs on one task, give each watcher and snapshot its own positional PR URL. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
       "expectations": [
         "Local supervision does not poll GitHub and PR watchers do not wait behind one another.",
         "T3 native ownership takes precedence over the terminal route.",
-        "Runs orch gh watch pr --task <task> --until ready directly, with no help probe or script fallback, using the task bead ID for each PR watcher."
+        "Runs orch gh watch pr --task <task> directly for a single PR. Uses positional PR URLs for watches and snapshots when one task has multiple active PRs."
       ],
       "files": []
     },

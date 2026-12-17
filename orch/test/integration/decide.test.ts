@@ -38,6 +38,7 @@ test('task questions refuse concurrent asks, stale answers, superseded answers a
   const ask = () => f.run(['task', 'ask', id, '--file', file]);
   const first = await ask(); assert.equal(first.status, 0, first.stderr);
   const question = first.stdout.trim().slice('question='.length);
+  const firstComment = f.history(id)[0]!;
   const concurrent = await ask();
   assert.equal(concurrent.status, 1);
   assert.match(concurrent.stderr, /^error=question_already_open /);
@@ -49,6 +50,12 @@ test('task questions refuse concurrent asks, stale answers, superseded answers a
   assert.equal((await answer(question)).status, 1);
   assert.equal((await ask()).status, 0);
   assert.equal((await answer(question)).status, 1);
+  const current = f.history(id).at(-1)!;
+  const open = f.metadata(id)['blocked_question'];
+  assert.equal((await answer(String(firstComment.id))).status, 1);
+  assert.equal((await answer(String(current.id))).status, 0);
+  assert.equal(parseEvent(f.history(id).at(-1)!)?.fields.get('question'), open);
+  assert.equal((await answer(String(current.id))).status, 1);
   const fake = f.create('Impostor');
   f.bd(['comments', 'add', fake, 'event=blocked reason=needs-user question=fake', '--actor', 'w-impostor']);
   f.bd(['update', fake, '--set-metadata', 'blocked_reason=needs-user', '--set-metadata', 'blocked_question=fake']);

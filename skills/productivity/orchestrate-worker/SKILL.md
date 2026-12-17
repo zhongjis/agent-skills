@@ -7,7 +7,7 @@ description: Standing contract for agents dispatched a bead as a w- worker or r-
 
 ## Find your work
 
-Run `orch agent context`. It prints this skill, then your current bead: the latest `in_progress` bead assigned to `$BEADS_ACTOR`, or `$ORCH_BEAD` when no assignment exists. Stop if the lookup fails. For dispatched `w-` workers and `r-` reviewers this overrides PRIME.md's generic "finding your work" guidance; skip `bd prime`.
+Run `orch agent context`. It prints this skill, then your current bead: the sole `in_progress` bead assigned to `$BEADS_ACTOR`, or `$ORCH_BEAD` when none exists. Multiple assignments trigger `ambiguous_assignment`. Stop on any lookup failure. If only the fallback resolved, have the orchestrator restore the assignment before writing. For dispatched `w-` workers and `r-` reviewers this overrides PRIME.md's generic "finding your work" guidance; skip `bd prime`.
 
 Read the task definition it prints: `description` names what to build; `acceptance` holds acceptance criteria, named checks and the `Broad run:` decision; `design` holds decisions, unchanged behavior, context, exclusions and deliverables; dependencies and linked inputs list prerequisites with their status; metadata names the assigned worktree, branch and base. Open relevant linked records with `bd show <id>`. Then read any open question, decisions and the re-instructions since your latest dispatch, which are binding. Load skills named in `design` using your harness's skill-loading convention; Pi uses literal `$skill:<name>` tokens.
 
@@ -15,7 +15,7 @@ A worker's task mode is fixed at startup (the task override, otherwise the epic 
 
 Use the printed bead ID for every notes write and report, including ultrawork; any instruction to use `$ORCH_BEAD` refers to that ID, not an older launch value. If the command refuses (`error=<code>`) or required inputs are missing, report a blocker rather than inventing work. A database failure is a blocker, not permission to create a fallback database. After a re-instruction or recovery, run it again.
 
-Draft long text with your file tool in `${TMPDIR:-/tmp}/orch/`, then pass the path (`--file`, `--body-file`, `--file`); never use heredocs. If reading a drafted file fails, stop before writing anything from it.
+Draft long text with your file tool in `${TMPDIR:-/tmp}/orch/`, then pass the path to `orch` with `--file`; never use heredocs. If reading a drafted file fails, stop before writing anything from it.
 
 ## Scope and authority
 
@@ -38,7 +38,7 @@ Use the configured database and `$BEADS_ACTOR`; do not impersonate another actor
 
 - `orch agent report` (see Report and yield) for every comment.
 - `bd update <your bead> --notes "<whole notepad>" --force`; `--force` is required to replace non-empty notes, so use it for nothing else.
-- `orch task follow-up --file <f.md>` for a discovered out-of-scope gap: draft the gap, size and area in the file; the command attaches discovered-from your assigned bead and leaves it deferred. Give it no parent, claim, metadata or blocking edge. Leave coordination and any remote publication to the orchestrator. Repairs of the same outcome stay on the task bead, even if they need a replacement PR.
+- `orch task follow-up --file <f.md>` for a discovered out-of-scope gap: start the file with `# Title`, then describe the gap, size and area; the command attaches discovered-from your assigned bead and leaves it deferred. Give it no parent, claim, metadata or blocking edge. Leave coordination and any remote publication to the orchestrator. Repairs of the same outcome stay on the task bead, even if they need a replacement PR.
 
 Never claim, unclaim, close or edit any other bead field, metadata or dependency, run `bd edit`, `bd dolt push` or tracker sync, pull or push. Store durable lessons in ICM, never `bd remember` or other bd memories.
 
@@ -62,13 +62,13 @@ At every handoff point, draft the result/blocker, checks and evidence in a repor
 orch agent report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> [--pr <url>] [--replaces <old-url>] --file <r.md>
 ```
 
-The command resolves your current assignment and writes a comment with this first line:
+The command requires a single current assignment. The `$ORCH_BEAD` fallback for reading context cannot authorize a report. The command writes a comment with this first line:
 
 ```text
-event=report kind=<ready-local|pushed|pr-opened|blocked|done> head=<sha> [pr=<url>]
+event=report [replaces=<old-url>] kind=<ready-local|pushed|pr-opened|blocked|done> head=<sha> [pr=<url>]
 ```
 
-Choose one kind; use the actual head SHA, and include `pr=<url>` when applicable. Put the result or blocker, checks and evidence paths in the body; for a long implementation answer, put it in a file outside the worktree and name its path in the body. For each reported check, give the exact command, the SHA it last ran on, the check’s exit code (not a downstream pipe’s), and the saved output path. Mark earlier evidence stale if it does not cover the reported head. Take after-screenshots at the reported head, after the last production commit. Name every failure you hit during the task and what fixed it. `ready-local` means committed and ready for local review; `pushed` and `pr-opened` require publication authority; `blocked` names the missing decision or resource; `done` reports completion of the assigned deliverables, not permission to close a bead or merge.
+Choose one kind and use the actual head SHA. Include `--pr <url>` for each published PR. When replacing a PR, also pass `--replaces <old-url>` with its recorded URL. If refused, check `orch task show <task> --json` and report any mismatch. Put the result or blocker, checks and evidence paths in the body; for a long implementation answer, put it in a file outside the worktree and name its path in the body. For each reported check, give the exact command, the SHA it last ran on, the check’s exit code (not a downstream pipe’s), and the saved output path. Mark earlier evidence stale if it does not cover the reported head. Take after-screenshots at the reported head, after the last production commit. Name every failure you hit during the task and what fixed it. `ready-local` means committed and ready for local review; `pushed` and `pr-opened` require publication authority; `blocked` names the missing decision or resource; `done` reports completion of the assigned deliverables, not permission to close a bead or merge.
 
 Then end your turn with a one-line summary and head SHA (PR URL when applicable). The orchestrator reads the report comment. Never type into the orchestrator's or any other agent's terminal, even when a message carries a `reach=` hint or a host skill says to report that way. If the database is unavailable, end your turn with the blocker and state that the report comment could not be written.
 

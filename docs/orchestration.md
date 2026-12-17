@@ -28,12 +28,12 @@ Skills decide; `orch` executes. `orch` rebuilds state from its records and tools
 5. **Work.** The worker plans, implements and verifies inside its worktree, then writes a report comment on its bead (`orch agent report --kind ready-local`) and ends its turn. Workers never type into your terminal.
 6. **Review locally.** Under supervision, the orchestrator runs `swarm-mind`'s review loop on the branch and prefers a reviewer from a different model family. It reads findings with `orch agent result <name> --json`, acknowledges each handled report with `orch task ack <review> --report <id>`, sends valid ones back to the worker (`orch agent send <worker>`), and repeats at most once more.
 7. **Publish.** After a claims audit, the orchestrator lets the worker push and open the PR.
-8. **Bot review and CI.** `orch gh watch pr --task <task>` follows checks and review bots; findings go back to the worker, at most two bot rounds.
+8. **Bot review and CI.** Use `orch gh watch pr --task <task>` for one active PR. For several on one task, run `orch gh watch pr <url>` per PR. Findings go back to the worker for at most two bot rounds.
 9. **Merge.** The orchestrator reads the task mode from `orch task show <task> --json`. For `auto`, it merges once `orch task gate` reports `ok` and the project and orchestrator gates (plans, bot timeouts, claims) close; `orch` itself never merges. For `watch`, it reports the verified PR and leaves the merge to you.
 10. **Settle.** On merge, the PR watcher returns the merge SHA. Use `orch gh watch commit <merge-sha>` for Actions. The orchestrator verifies delivery through the project's instructions and skills, then supplies evidence to `orch task settle`. Settlement verifies the merge and cleans up task resources.
 11. **Finish.** When every task is settled it prints `ALL WORK FINISHED` and a summary. Orchestrator mode stays on until `/orchestrate-mode --off`, `/clear` in Claude, or `/new` in Pi. Workers keep running unsupervised with their recorded modes. The epic closes when the last child closes with mode off.
 
-A question only you can answer (a trade-off, a scope change, an unauthorized merge) holds its task with `orch task ask` until you answer; other tasks keep moving. `--handoff` transfers the tasks to a peer orchestrator in a new tab instead of running them here.
+A question only you can answer holds its task with `orch task ask` while other tasks keep moving. `orch task answer` accepts the open question ID or its matching panel comment ID. A bare `--handoff` transfers work to a plain peer in a new tab. Add `--track`, `--watch` or `--auto` for a peer orchestrator.
 
 ## Second opinions
 
