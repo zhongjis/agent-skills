@@ -17,7 +17,6 @@ const cli = fileURLToPath(new URL('../../src/cli.ts', import.meta.url));
 const mktool = readFileSync(new URL('./session-tools.mjs', import.meta.url), 'utf8');
 export const terminal = 't-orch';
 const birth = '2026-01-01T00:00:00Z';
-const helperKeys = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL'] as const;
 
 type BeadFields = {
   readonly parent?: string;
@@ -95,11 +94,14 @@ function workspace(ctx: Context) {
     execFileSync('git', ['remote', 'add', 'origin', 'git@github.com:fixture/repo.git'], { cwd: sessionGitTemplate, env, encoding: 'utf8' });
   }
   cpSync(join(sessionGitTemplate, '.git'), join(repo, '.git'), { recursive: true });
-  for (const key of helperKeys) {
-    const path = join(dir, key);
-    writeFileSync(path, `${key} fixture\n`, { mode: 0o755 });
-    env[key] = path;
-  }
+  const diff = join(dir, 'review-diff');
+  writeFileSync(diff, 'review diff fixture\n', { mode: 0o755 });
+  env['ORCH_REVIEW_DIFF'] = diff;
+  const worker = join(dir, 'worker-contract');
+  mkdirSync(join(worker, 'roles'), { recursive: true });
+  writeFileSync(join(worker, 'SKILL.md'), 'ORCH_WORKER_SKILL_DIR fixture\n');
+  for (const role of ['worker', 'reviewer']) writeFileSync(join(worker, 'roles', `${role}.md`), `${role} contract\n`);
+  env['ORCH_WORKER_SKILL_DIR'] = worker;
   return { dir, env, bin, repo, git };
 }
 

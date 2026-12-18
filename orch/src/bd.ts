@@ -29,7 +29,7 @@ export type MetaKey =
   | 'merged_sha' | 'mode' | 'model' | 'model_id'
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'required_skills'
   | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
-  | 'review_head' | 'review_previous' | 'review_round' | 'review_task' | 'reviewer' | 'round'
+  | 'review_head' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
   | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {

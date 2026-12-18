@@ -30,9 +30,9 @@ test("offline worker context carries the golden bead and instruction", () => {
   const ctx = testContext();
   const task = bead("golden-2", { status: "in_progress", assignee: "w-golden", notes: "fixture notepad" });
   const f = fixture(ctx, { beads: [task], comments: { [task.id]: [reinstruction] } });
-  const skillPath = f.env["ORCH_WORKER_SKILL"];
+  const skillPath = f.env["ORCH_WORKER_SKILL_DIR"];
   assert.ok(skillPath);
-  writeFileSync(skillPath, "---\nname: orchestrate-worker\n---\n");
+  writeFileSync(join(skillPath, "SKILL.md"), "---\nname: orchestrate-worker\n---\n");
   const out = f.run(["agent", "context"], { BEADS_ACTOR: "w-golden", HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /^name: orchestrate-worker$/m);

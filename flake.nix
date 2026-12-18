@@ -18,7 +18,7 @@
         pkgs.callPackage ./orch/nix/orch.nix {
           reviewDiff = ./skills/engineering/axis-review/scripts/review-diff.sh;
           modeSkillDir = ./skills/productivity/orchestrate-mode;
-          workerSkill = ./skills/productivity/orchestrate-worker/SKILL.md;
+          workerSkillDir = ./skills/productivity/orchestrate-worker;
         };
       packages = forAllSystems (
         system:
@@ -58,7 +58,7 @@
             root="''${ORCH_DEV_ROOT:?ORCH_DEV_ROOT unset; enter the repository through direnv}"
             export ORCH_REVIEW_DIFF="''${ORCH_REVIEW_DIFF:-$root/skills/engineering/axis-review/scripts/review-diff.sh}"
             export ORCH_MODE_SKILL_DIR="''${ORCH_MODE_SKILL_DIR:-$root/skills/productivity/orchestrate-mode}"
-            export ORCH_WORKER_SKILL="''${ORCH_WORKER_SKILL:-$root/skills/productivity/orchestrate-worker/SKILL.md}"
+            export ORCH_WORKER_SKILL_DIR="''${ORCH_WORKER_SKILL_DIR:-$root/skills/productivity/orchestrate-worker}"
             # Fresh worktrees lack the gitignored node_modules; stdout stays clean for JSON callers.
             [ -d "$root/orch/node_modules" ] || ${pkgs.bun}/bin/bun install --cwd "$root/orch" --frozen-lockfile >&2
             exec ${pkgs.bun}/bin/bun "$root/orch/src/cli.ts" "$@"

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { testContext } from '../fixtures/context.ts';
@@ -37,9 +37,9 @@ test('doctor works outside a terminal', async () => {
 test('doctor names an unreadable helper path', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
-  const out = await f.run(['doctor'], { ORCH_WORKER_SKILL: join(f.dir, 'missing') });
+  const out = await f.run(['doctor'], { ORCH_WORKER_SKILL_DIR: join(f.dir, 'missing') });
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /^error=doctor_failed message="ORCH_WORKER_SKILL:/);
+  assert.match(out.stderr, /^error=doctor_failed message="ORCH_WORKER_SKILL_DIR:/);
 });
 
 test('doctor rejects a bd version below the minimum', async () => {
@@ -73,7 +73,7 @@ test('doctor JSON lists every successful check', async () => {
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(JSON.parse(out.stdout), { ok: true, checks: [
     { name: 'bd', version: '1.3.4', ok: true }, { name: 'hc', ok: true },
-    ...['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'].map((name) => ({ name, path: f.env[name], ok: true })),
+    ...['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL_DIR', 'ORCH_MODE_SKILL_DIR'].map((name) => ({ name, path: f.env[name], ok: true })),
   ] });
 });
 
@@ -85,7 +85,7 @@ test('doctor JSON continues through missing tools and helpers', async () => {
   assert.deepEqual(JSON.parse(out.stdout), { ok: false, checks: [
     { name: 'bd', version: null, ok: false, message: 'bd not found on PATH' }, { name: 'hc', ok: true },
     { name: 'ORCH_REVIEW_DIFF', path: null, ok: false, message: 'ORCH_REVIEW_DIFF is not configured' },
-    { name: 'ORCH_WORKER_SKILL', path: f.env['ORCH_WORKER_SKILL'], ok: true },
+    { name: 'ORCH_WORKER_SKILL_DIR', path: f.env['ORCH_WORKER_SKILL_DIR'], ok: true },
     { name: 'ORCH_MODE_SKILL_DIR', path: null, ok: false, message: 'ORCH_MODE_SKILL_DIR is not configured' },
   ] });
   assert.deepEqual(JSON.parse(out.stderr), { error: { code: 'doctor_failed', exit: 1, message: 'bd not found on PATH', next: null, retry: false } });
@@ -426,9 +426,36 @@ test('worker context picks the newest active assignment and prints its inputs, d
   ] } });
   const out = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: old.id, HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
-  for (const expected of ['ORCH_WORKER_SKILL fixture', 'assigned-new:', 'keep the notepad', 'blocks prereq: Build the schema \\[closed\\]', 'discovered-from assigned-old: assigned-old',
+  for (const expected of ['ORCH_WORKER_SKILL_DIR fixture', 'assigned-new:', 'keep the notepad', 'blocks prereq: Build the schema \\[closed\\]', 'discovered-from assigned-old: assigned-old',
     'OPEN QUESTION\\n\\[comment 13\\][\\s\\S]*which flag', 'DECISIONS\\n\\[comment 12\\][\\s\\S]*use y', 'first instruction[\\s\\S]*second instruction']) assert.match(out.stdout, new RegExp(expected));
   assert.doesNotMatch(out.stdout, /previous run instruction|ignore|parent-child/);
+});
+
+test('agent context delivers the shared bootstrap and exactly the assigned role with recovery facts', async () => {
+  const worker = bead('task-context', { status: 'in_progress', assignee: 'w-role', metadata: { mode: 'watch', worktree: '/tmp/worker' } });
+  const previous = bead('review-previous', { status: 'closed', notes: 'Earlier blocker: missing test.' });
+  const reviewer = bead('review-context', { status: 'in_progress', assignee: 'r-role', metadata: {
+    review_task: worker.id, review_previous: previous.id, review_from: 'a'.repeat(40), review_head: 'b'.repeat(40),
+    review_scope: 'api', round: 2, worktree: '/tmp/reviewer',
+  } });
+  const f = sessionFixture(testContext(), { beads: [worker, reviewer, previous] });
+  const root = join(f.dir, 'contracts');
+  mkdirSync(join(root, 'roles'), { recursive: true });
+  for (const [file, text] of [['SKILL.md', 'bootstrap-fixture'], ['roles/worker.md', 'worker-fixture'], ['roles/reviewer.md', 'reviewer-fixture']] as const) {
+    writeFileSync(join(root, file), text);
+  }
+  for (const [task, actor, role, other] of [[worker, 'w-role', 'worker', 'reviewer'], [reviewer, 'r-role', 'reviewer', 'worker']] as const) {
+    const out = await f.run(['agent', 'context'], { BEADS_ACTOR: actor, ORCH_WORKER_SKILL_DIR: root, HC_TERMINAL_ID: undefined });
+    assert.equal(out.status, 0, out.stderr);
+    for (const line of ['bootstrap-fixture', `${role}-fixture`, `role: ${role}`, `actor: ${actor}`, `bead: ${task.id}`, 'task mode: watch', `checkout: /tmp/${role}`]) {
+      assert.ok(out.stdout.split('\n').includes(line), line);
+    }
+    assert.ok(!out.stdout.includes(`${other}-fixture`));
+    if (role === 'reviewer') {
+      assert.match(out.stdout, new RegExp(`range: ${'a'.repeat(40)}\\.\\.${'b'.repeat(40)}\\nscope: api\\nround: 2`));
+      assert.match(out.stdout, /Earlier blocker: missing test\./);
+    }
+  }
 });
 
 test('worker context falls back to ORCH_BEAD and lists every re-instruction when no dispatch is recorded', async () => {
@@ -451,7 +478,7 @@ test('worker context refuses with an error code when no bead resolves or the ski
   assert.equal(none.status, 1);
   assert.equal(none.stdout, '');
   assert.match(none.stderr, /^error=worker_bead_unresolved /);
-  const unreadable = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-live', ORCH_BEAD: task.id, ORCH_WORKER_SKILL: '/nonexistent/SKILL.md', HC_TERMINAL_ID: undefined });
+  const unreadable = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-live', ORCH_BEAD: task.id, ORCH_WORKER_SKILL_DIR: '/nonexistent/SKILL.md', HC_TERMINAL_ID: undefined });
   assert.equal(unreadable.status, 1);
   assert.match(unreadable.stderr, /^error=worker_context_unavailable /);
   const missing = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: 'no-such-bead', HC_TERMINAL_ID: undefined });

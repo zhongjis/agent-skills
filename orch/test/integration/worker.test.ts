@@ -42,7 +42,7 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
   for (const entry of ['AGENT_BROWSER_NAMESPACE=w-ship', 'BEADS_ACTOR=w-ship', `ORCH_BEAD=${f.task}`, `BEADS_DIR=${join(f.dir, '.beads')}`]) assert.ok(child.argv.includes(entry), entry);
-  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*\\$skill:orchestrate-worker ulw$`));
+  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.* ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
 });
@@ -62,14 +62,14 @@ async function assertWorkerSkills(harness: 'pi' | 'claude' | 'codex', expected: 
   const definition = override ? ['--file', f.input(`${markdown}check-work`)] : [];
   const { address } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--harness', harness, '--base', 'main', ...definition])).stdout);
   const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /verify|original-skill/);
+  assert.doesNotMatch(prompt, /verify|original-skill|orchestrate-worker/);
   assert.match(prompt, expected);
   const task = JSON.parse((await f.run(['task', 'show', bead, '--json'])).stdout);
   assert.deepEqual(task.metadata.required_skills, ['check-work']);
 }
 
 test('worker Pi bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('pi', /\$skill:orchestrate-worker \$skill:check-work ulw$/);
+  await assertWorkerSkills('pi', /\$skill:check-work ulw$/);
 });
 
 test('worker Claude bootstraps only explicit required skills', async () => {

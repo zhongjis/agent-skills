@@ -66,7 +66,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
   return rm(activePath(terminal), { force: true });
 }
 
-const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL', 'ORCH_MODE_SKILL_DIR'] as const;
+const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
 const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
@@ -96,10 +96,10 @@ async function doctor({ json }: JsonFlags): Promise<void> {
     const path = process.env[name] || null;
     if (!path) return { name, path, ok: false, message: `${name} is not configured` };
     try {
-      const modeSkill = name === 'ORCH_MODE_SKILL_DIR';
+      const skillDir = name !== 'ORCH_REVIEW_DIFF';
       const file = await stat(path);
-      if (modeSkill ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`, 1, '', { error: 'invalid_helper_path' });
-      await access(modeSkill ? join(path, 'SKILL.md') : path, name === 'ORCH_REVIEW_DIFF' ? constants.X_OK : constants.R_OK);
+      if (skillDir ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`, 1, '', { error: 'invalid_helper_path' });
+      await access(skillDir ? join(path, 'SKILL.md') : path, skillDir ? constants.R_OK : constants.X_OK);
       return { name, path, ok: true };
     } catch (error) {
       if (!(error instanceof Error)) throw error;
@@ -112,7 +112,7 @@ async function doctor({ json }: JsonFlags): Promise<void> {
     ...helpers,
   ];
   const failure = (hasBd ? hcMessage ?? versionError : bdMessage) ?? helpers.find((check) => !check.ok)?.message;
-  emit(json, { ok: failure === undefined, checks }, failure === undefined ? `orch doctor: ${rawVersion}; hc and helper paths available` : undefined);
+  emit(json, { ok: failure === undefined, checks }, failure === undefined ? `orch doctor: ${rawVersion}; hc available\n${helpers.map(({ name, path }) => `${name}: ${path}`).join('\n')}` : undefined);
   // A failing `bd --version` keeps bd's own exit code, as before.
   const exit = hasBd && hasHc && failure === versionError ? versionExit : 1;
   if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
@@ -706,9 +706,23 @@ async function workerContext() {
   if (kind === 'live' && (shown.status !== 'in_progress' || shown.assignee !== actor)) {
     throw new CommandError('assignment changed during context lookup', 1, '', { error: 'not_assigned' });
   }
+  const role = (kind === 'live' ? actor : shown.assignee || actor).startsWith('r-') ? 'reviewer' : 'worker';
+  const root = process.env['ORCH_WORKER_SKILL_DIR'] || join(skillsDir, 'orchestrate-worker');
   const preface = kind === 'live'
-    ? `${await readFile(process.env['ORCH_WORKER_SKILL'] || join(skillsDir, 'orchestrate-worker/SKILL.md'), 'utf8')}\n\nassignment: live`
+    ? `${(await readFile(join(root, 'SKILL.md'), 'utf8')).trimEnd()}\n\n${(await readFile(join(root, 'roles', `${role}.md`), 'utf8')).trimEnd()}\n\ncontract root: ${root}\nassignment: live`
     : 'assignment: fallback (read-only)\nAsk the orchestrator to restore the assignment before acting or writing.';
+  const reviewTask = shown.metadata['review_task'];
+  const taskMode = role === 'reviewer' && isBeadId(reviewTask)
+    ? (await show(reviewTask, 'optional'))?.metadata['mode'] : shown.metadata['mode'];
+  const fields = [`role: ${role}`, `actor: ${actor || '(unset)'}`, `bead: ${bead}`,
+    `task mode: ${isDispatchMode(taskMode) ? taskMode : '(none)'}`, `checkout: ${field(shown.metadata, 'worktree') || '(none)'}`];
+  const previous = shown.metadata['review_previous'];
+  const previousNotes = role === 'reviewer' && isBeadId(previous) ? (await show(previous, 'optional'))?.notes : undefined;
+  if (role === 'reviewer') {
+    const from = field(shown.metadata, 'review_from'), head = field(shown.metadata, 'review_head');
+    fields.push(`range: ${from ? `${from}..` : ''}${head || '(none)'}`,
+      `scope: ${field(shown.metadata, 'review_scope') || 'brief'}`, `round: ${String(shown.metadata['round'] ?? '(none)')}`);
+  }
   const history = (await comments(bead)).toSorted((a, b) => byCommentCreation(a, b) || compareText(a.id, b.id));
   const named = (name: string) => history.filter(({ text }) => firstLine(text).split(' ')[0] === `event=${name}`);
   const mine = (comment: BeadComment) => firstLine(comment.text).split(' ').includes(`agent=${actor}`);
@@ -722,9 +736,10 @@ async function workerContext() {
   const skills = requiredSkillsOf(shown.metadata) ?? [];
   const task = [`${shown.id}: ${shown.title} [${shown.status}]`, ...(['worktree', 'branch', 'base', 'target'] as const).flatMap(key => typeof shown.metadata[key] === 'string' ? [`${key}: ${String(shown.metadata[key])}`] : []),
     `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, ...(skills.length ? [`\nREQUIRED SKILLS\n${skills.join('\n')}`] : []), `\nNOTES\n${shown.notes}`,
+    ...(previousNotes ? [`\nPREVIOUS REVIEW FINDINGS (${String(previous)})\n${previousNotes}`] : []),
     ...(dependencies.length ? ['\nDEPENDENCIES AND LINKED INPUTS', ...dependencies.map(({ type, id, title, status }) => `${type} ${id}: ${title} [${status}]`)] : []),
     ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions)].join('\n');
-  return { context: `${preface}\n\n${task.replace(/\n+$/, '')}\n`, assignment: kind };
+  return { context: `${preface}\n\n${fields.join('\n')}\n\n${task.replace(/\n+$/, '')}\n`, assignment: kind };
 }
 
 function requireHc(): void {

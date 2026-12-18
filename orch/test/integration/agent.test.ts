@@ -186,7 +186,7 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   assert.ok(fresh.includes(f.bead));
   assert.match(fresh, /orch agent context/);
   assert.doesNotMatch(fresh, /bd (prime|show)/);
-  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:check-work']);
+  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:check-work']);
 });
 
 test('steer acknowledges a report only after confirmed delivery', async () => {

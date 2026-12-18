@@ -13,7 +13,7 @@
   coreutils,
   reviewDiff,
   modeSkillDir,
-  workerSkill,
+  workerSkillDir,
   node_modules ? callPackage ./node-modules.nix { },
 }:
 stdenvNoCC.mkDerivation {
@@ -56,7 +56,7 @@ stdenvNoCC.mkDerivation {
     makeBinaryWrapper $out/libexec/orch $out/bin/orch \
       --set ORCH_REVIEW_DIFF ${reviewDiff} \
       --set ORCH_MODE_SKILL_DIR ${modeSkillDir} \
-      --set ORCH_WORKER_SKILL ${workerSkill} \
+      --set ORCH_WORKER_SKILL_DIR ${workerSkillDir} \
       --prefix PATH : ${
         lib.makeBinPath [
           git
