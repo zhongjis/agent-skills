@@ -50,6 +50,22 @@ test('status shows each recorded task mode and only active PRs in JSON and text'
   assert.ok(row?.includes(`${split} ${current}`));
 });
 
+test('malformed PR metadata only flags the affected recovery row', async () => {
+  const invalid = bead('invalid-prs', { parent: epic.id, metadata: { prs: '[' } });
+  const pr = 'https://github.com/fixture/repo/pull/19';
+  const valid = bead('valid-prs', { parent: epic.id, metadata: { prs: [pr] } });
+  const f = sessionFixture(testContext(), { beads: [epic, invalid, valid], comments: { [epic.id]: [comment('1', watch)] } });
+  const view = await f.run(['epic', 'status', '--json']);
+  assert.equal(view.status, 0, view.stderr);
+  const data = JSON.parse(view.stdout);
+  assert.deepEqual(data.tasks.map((task: { prs: string[] }) => task.prs), [[], [pr]]);
+  assert.deepEqual(data.attention, [{ task: invalid.id, reason: 'invalid_pr_metadata', comment: null }]);
+  const recovery = await f.run(['epic', 'context']);
+  assert.equal(recovery.status, 0, recovery.stderr);
+  assert.match(recovery.stdout, /invalid-prs: invalid PR metadata/);
+  assert.ok(recovery.stdout.includes(pr));
+});
+
 test('task ls --ready lists only dispatchable children with closed blocking prerequisites', async () => {
   const ctx = testContext();
   const blocks = (depends_on_id: string) => ({ type: 'blocks', depends_on_id });

@@ -7,7 +7,7 @@ import { CommandError, uncertain } from './exec.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
 import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { evaluateOnce } from './gh-pr.ts';
-import { locked, recordTarget } from './settle.ts';
+import { locked, recordTargetHint } from './settle.ts';
 
 type Hold = { readonly code: string; readonly detail: string };
 const mergeStates = new Set(['CLEAN', 'HAS_HOOKS', 'UNSTABLE']);
@@ -71,12 +71,14 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
     const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
     if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
     const held: Hold[] = [];
+    const expected = field(task.metadata, 'target');
     if (task.metadata['blocked_reason']) held.push({ code: 'task_blocked', detail: `blocked_reason=${String(task.metadata['blocked_reason'])}` });
     for (const dep of task.deps.filter((entry) => entry.type === 'blocks')) {
       const settled = (await history(dep.id)).findLast((event) => orchestrator(event) && event.name === 'settled');
       if ((await show(dep.id)).status !== 'closed' || settled?.fields.get('result') !== 'succeeded') held.push({ code: 'prerequisite_unsettled', detail: `${dep.id} is not settled succeeded` });
     }
-    found.prepared = { checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected: field(task.metadata, 'target'), events, workers, held };
+    if (!expected) held.push({ code: 'target_missing', detail: recordTargetHint(task.id) });
+    found.prepared = { checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected, events, workers, held };
   });
   const { prepared } = found;
   if (!prepared) return refuse('task gate: no result', 1, { error: 'internal' });
@@ -97,8 +99,7 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
     const bot = botHold(snapshot, events, head);
     if (bot) holds.push(bot);
     holds.push(...eventsHolds(events, workers, head, url, prepared.single));
-    if (!expected) holds.push({ code: 'target_missing', detail: recordTarget });
-    else if (base !== expected) holds.push({ code: 'target_mismatch', detail: `PR targets ${base}, task expects ${expected}` });
+    if (expected && base !== expected) holds.push({ code: 'target_mismatch', detail: `PR targets ${base}, task expects ${expected}` });
     if (snapshot.draft) holds.push({ code: 'pr_draft', detail: 'the PR is a draft' });
     if (snapshot.mergeable !== 'MERGEABLE') holds.push({ code: 'not_mergeable', detail: `mergeable=${String(snapshot.mergeable)}` });
     const decision = snapshot.review_decision;

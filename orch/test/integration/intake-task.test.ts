@@ -176,9 +176,9 @@ test('task follow-up requires a worker and assigned actor then creates one defer
   const f = intakeFixture(ctx); f.write('follow.md', '# Discovered issue\n## Description\nInvestigate');
   const args = ['task', 'follow-up', '--file', `${f.env['INTAKE_FIXTURE']}/follow.md`];
   assert.equal((await f.run(args)).status, 1);
-  const unassigned = await f.run(args, { INTAKE_MODE: 'worker' });
+  const unassigned = await f.run(args, { INTAKE_MODE: 'worker', BEADS_ACTOR: undefined });
   assert.equal(unassigned.status, 1);
-  assert.match(unassigned.stderr, /^error=not_assigned /);
+  assert.match(unassigned.stderr, /^error=missing_beads_actor /);
   const source = f.create('Assigned', '--assignee', 'w-assigned', '--status', 'in_progress');
   const id = f.ok(await f.run(args, { INTAKE_MODE: 'worker', BEADS_ACTOR: 'w-assigned', ORCH_BEAD: source }));
   const row = f.show(id); assert.equal(row['status'], 'deferred'); assert.equal(row['parent'] ?? null, null);

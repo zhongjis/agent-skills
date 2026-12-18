@@ -4,12 +4,13 @@ import { activeEpics, addComment, comments, databaseLock, dispatchHold, field, i
 import type { BeadId, Bead } from './bd.ts';
 import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
 import { assertValidRef, bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
+import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, slot, stamp, withLiveAssignment } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, slot, stamp, withLiveAssignment } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
 import { selectModel } from './model-selection.ts';
@@ -116,7 +117,8 @@ type StartFlags = {
 
 async function start(flags: StartFlags): Promise<void> {
   const task = beadId(flags.task);
-  const { file: taskFile, name, base: baseOverride, resume } = flags;
+  const { file: taskFile, name, base: baseOverride, resume, target: targetOverride } = flags;
+  if (targetOverride !== undefined) assertValidRef(`refs/heads/${targetOverride}`);
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
   const document = taskFile === undefined ? undefined : splitRequiredSkills(await readInput(taskFile));
   const definition = document === undefined ? undefined : sections(document.body).sections;
@@ -151,13 +153,17 @@ async function start(flags: StartFlags): Promise<void> {
     const baseHead = previousPin ?? base.match(pin)?.[1] ?? (await git(['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${base}^{commit}`], { cwd: repo })
       .catch((error: unknown) => { if (error instanceof CommandError) refused(`base ${base} is not a commit`, { error: 'base_not_commit' }); throw error; })).trim();
     const pinnedBase = previousPin ? recordedBase : `${base.replace(pin, '')}@${baseHead}`;
-    let target = flags.target ?? field(claimed.metadata, 'target');
-    if (!target && flags.target === undefined) {
-      const ref = (await git(['rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', pinnedBase.replace(pin, '')], { cwd: repo })).trim();
-      target = /^refs\/(?:heads\/|remotes\/[^/]+\/)(.+)$/.exec(ref)?.[1]
-        ?? usage('--target <branch> is required when --base does not name a branch');
+    let target = targetOverride ?? field(claimed.metadata, 'target');
+    if (!target) {
+      const needsTarget = () => usage('--target <branch> is required when --base does not name a branch');
+      const baseRef = pinnedBase.replace(pin, '');
+      const ref = (await git(['rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', baseRef], { cwd: repo })
+        .catch((error: unknown) => { if (error instanceof CommandError) return needsTarget(); throw error; })).trim();
+      const remoteHead = /^(?:refs\/remotes\/)?[^/]+\/HEAD$/;
+      if (ref.startsWith('refs/remotes/') && (remoteHead.test(baseRef) || remoteHead.test(ref))) needsTarget();
+      target = /^refs\/(?:heads\/|remotes\/[^/]+\/)(.+)$/.exec(ref)?.[1] ?? needsTarget();
     }
-    assertValidRef(`refs/heads/${target}`);
+    if (targetOverride === undefined) assertValidRef(`refs/heads/${target}`);
     const expectedIdentity = claimed.metadata['checkout_identity'];
     if (expectedIdentity !== undefined && !await present(worktree)) refused('recorded worktree is missing; cannot resume dispatch', { error: 'recorded_worktree_missing' });
     await provision(repo, worktree, { branch, base: baseHead });
@@ -197,12 +203,18 @@ type ReportFlags = {
 };
 
 async function report(v: ReportFlags): Promise<void> {
+  const terminal = process.env['HC_TERMINAL_ID'];
+  if (!isTerminalId(terminal) || !executable('hc')) refused('role_denied: only a worker or reviewer can report');
+  const caller = await callerTerminal(terminal);
+  if (!caller.isWorker || caller.labels['orch-consult']) refused('role_denied: only a worker or reviewer can report');
+  const actor = agentName(process.env['BEADS_ACTOR']);
+  requireAssignmentActor(actor, caller.snapshot['name']);
   if (!/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
   if (v.pr !== undefined && !httpUrl(v.pr)) usage('invalid --pr URL');
   if (v.kind === 'pr-opened' && !v.pr) usage('pr-opened needs --pr');
   if (v.replaces !== undefined && (!httpUrl(v.replaces) || !v.pr || v.pr === v.replaces)) usage('--replaces needs a distinct --pr');
-  const message = (await readInput(v.file)).trim();
-  await withLiveAssignment(async (t, actor) => {
+  await withLiveAssignment(actor, async (t) => {
+    const message = (await readInput(v.file)).trim();
     const bead = t.id;
     if (v.replaces) {
       const raw = t.metadata['prs'];

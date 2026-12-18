@@ -60,7 +60,7 @@ async function mergedProof(scope: Scope, tip: string, input: { readonly task: Be
   const { proofGit } = scope;
   // Settlement writes one merge record per PR; task-wide merged_sha metadata is a legacy hint only.
   const merged = str(t.metadata['merged_sha']);
-  const base = str(t.metadata['base']).split('@')[0]?.replace(/^origin\//, '') ?? '';
+  const landing = field(t.metadata, 'target') || str(t.metadata['base']).split('@')[0]?.replace(/^origin\//, '') || '';
   const fullSha = /^[a-f0-9]{40}$/;
   const ready = new Map<string | undefined, string>();
   const proofs: { readonly sha: string; readonly head: string | undefined; readonly target: string }[] = [];
@@ -73,7 +73,7 @@ async function mergedProof(scope: Scope, tip: string, input: { readonly task: Be
     if (e.name !== 'merged' || !sha || !fullSha.test(sha)) continue;
     // A squash receipt names the actual merged head, even if dispatch never recorded ready.
     const exactHead = pr && /^https?:\/\/\S+$/.test(pr) && head && fullSha.test(head) ? head : undefined;
-    const proof = { sha, head: exactHead ?? ready.get(pr) ?? ready.get(undefined), target: e.fields.get('target') ?? base };
+    const proof = { sha, head: exactHead ?? ready.get(pr) ?? ready.get(undefined), target: e.fields.get('target') ?? landing };
     // An unscoped ready applies only to the next merge, never to a later PR.
     ready.delete(undefined);
     proofs.push(proof);
@@ -91,7 +91,7 @@ async function mergedProof(scope: Scope, tip: string, input: { readonly task: Be
   primary ??= fullSha.test(merged) ? proofs.findLast(({ sha }) => sha === merged) : proofs.at(-1);
   if (!primary && !fullSha.test(merged)) refuse('no verified merge on base', 1, { error: 'merge_unverified' });
   const primarySha = primary?.sha ?? merged;
-  const target = primary?.target ?? base;
+  const target = primary?.target ?? landing;
   if (!target) refuse('no verified merge on base', 1, { error: 'merge_unverified' });
   const targetSha = await targetTip(target);
   if (!await succeeds(proofGit('merge-base', '--is-ancestor', primarySha, targetSha))) refuse(`no verified merge on ${target}`, 1, { error: 'merge_unverified' });
@@ -451,12 +451,13 @@ async function reapUnlocked(scope: Scope, { task, events, workers }: ReapFacts, 
   if (!entry && !existsRef && removeRemote && await remoteTip(branch)) {
     refuse('cleanup pending: cannot attribute remote branch without its local ref', 1, { error: 'remote_ref_unattributed' });
   }
-  const heads = removeRemote || !entry ? await mergedProof(scope, tip, { task, events: trusted, authorized }) : new Set<string>();
   const targets = new Set([
+    field(task.metadata, 'target'),
     field(task.metadata, 'base').split('@')[0]?.replace(/^origin\//, ''),
     ...trusted.filter((e) => e.name === 'merged').map((e) => e.fields.get('target')),
   ]);
   if (targets.has(branch)) refuse('cannot delete the landing branch', 1, { error: 'landing_branch_protected' });
+  const heads = removeRemote || !entry ? await mergedProof(scope, tip, { task, events: trusted, authorized }) : new Set<string>();
   if (ported) {
     if (trusted.findLast((e) => e.name === 'settled')?.fields.get('result') !== 'succeeded') refuse('port requires result=succeeded', 1, { error: 'port_requires_success' });
     await port(scope, root, { dest: ported, tip });
@@ -563,7 +564,9 @@ export async function reap(flags: OutputFlags & {
   }, flags.dryRun ? [...plan.actions.map((line) => `would ${line}`), 'dry run: no changes'].join('\n') : undefined);
 }
 
-export const recordTarget = 'Record the landing branch with orch agent start worker --task <task> --target <branch>.';
+export function recordTargetHint(id: Bead['id']): string {
+  return `From the orchestrator, run bd update ${id} --set-metadata target=<approved-branch>, replacing <approved-branch> with the agreed landing branch.`;
+}
 
 async function verifyPr(scope: Scope, task: Bead, url: string) {
   const {repo, epic, proofGit} = scope;
@@ -581,7 +584,7 @@ async function verifyPr(scope: Scope, task: Bead, url: string) {
     refuse(`no verified merged PR at ${url}`, 1, { error: 'pr_merge_unverified' });
   }
   const expected = field(task.metadata, 'target');
-  if (!expected) refuse(`no landing target for ${task.id}. ${recordTarget}`, 1, { error: 'pr_target_missing' });
+  if (!expected) refuse(`no landing target for ${task.id}. ${recordTargetHint(task.id)}`, 1, { error: 'pr_target_missing' });
   const target = pr['baseRefName'];
   if (target !== expected) refuse(`PR target mismatch: ${url}`, 1, { error: 'pr_target_mismatch' });
   const sha = pr['mergeCommit']['oid'], tip = await githubTip(scope,target,authorized);

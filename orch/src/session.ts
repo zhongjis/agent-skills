@@ -399,6 +399,7 @@ const attentionText = {
   open_question: 'open question',
   blocked: 'blocked',
   uncertain_effect: 'uncertain effect',
+  invalid_pr_metadata: 'invalid PR metadata; active PRs unavailable',
 } as const;
 
 type Attention = { readonly task: BeadId; readonly reason: keyof typeof attentionText; readonly comment: string | null };
@@ -437,9 +438,18 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       const event = parseEvent(comment);
       return event ? [{ ...event, comment }] : [];
     });
+    let prs: readonly string[] = [];
+    if (index < tasks.length) {
+      try { prs = taskPullRequests(task, parsed).urls; }
+      catch (error) {
+        if (!(error instanceof SyntaxError || (error instanceof CommandError
+          && ['invalid_pr_metadata', 'invalid_pr_url'].includes(error.info.error ?? '')))) throw error;
+        attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
+      }
+    }
     const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,
       terminal: terminal ?? null, pr: field(task.metadata, 'pr_url') || null,
-      mode, prs: taskPullRequests(task, parsed).urls,
+      mode, prs,
       latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
     const activity = live && worker ? await terminalState(term) : '';
     if (options.attention && task.status !== 'closed') {

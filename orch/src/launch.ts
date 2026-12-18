@@ -4,9 +4,9 @@ import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
 import { activeEpics, addComment, beads, comments, field, isBeadId, object, show } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { CommandError, executable, home, hostTerminal, run, exit, uncertain, usage, withLocks } from './exec.ts';
+import { CommandError, executable, home, run, exit, uncertain, usage, withLocks } from './exec.ts';
 import type { ErrorInfo } from './exec.ts';
-import { callerTerminal, hc, isTerminalId } from './hc.ts';
+import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
 import type { Terminal } from './activity.ts';
@@ -52,21 +52,24 @@ export async function workerAssignment(actor: string) {
   if (isBeadId(fallback)) return { bead: fallback, kind: 'fallback' } as const;
 }
 
-export async function withLiveAssignment<T>(run: (task: Bead, actor: string) => Promise<T>): Promise<T> {
-  const caller = await callerTerminal(hostTerminal());
-  if (!caller.isWorker || caller.labels['orch-consult']) refused('role_denied: requires a dispatched worker or reviewer');
-  const notAssigned = () => refused('requires a unique live assignment matching the caller', { error: 'not_assigned' });
-  const actor = process.env['BEADS_ACTOR'];
-  if (!actor || !assignedAgent.test(actor) || caller.snapshot['name'] !== actor) return notAssigned();
+export function requireAssignmentActor(actor: string, terminalName: unknown): void {
+  if (terminalName !== actor) assignmentRequired();
+}
+
+function assignmentRequired(): never {
+  refused('requires a unique live assignment matching the caller', { error: 'not_assigned' });
+}
+
+export async function withLiveAssignment<T>(actor: string, run: (task: Bead) => Promise<T>): Promise<T> {
   const assignment = await workerAssignment(actor).catch((error: unknown) => {
-    if (error instanceof CommandError && error.info.error === 'ambiguous_assignment') return notAssigned();
+    if (error instanceof CommandError && error.info.error === 'ambiguous_assignment') return assignmentRequired();
     throw error;
   });
-  if (assignment?.kind !== 'live') return notAssigned();
+  if (assignment?.kind !== 'live') return assignmentRequired();
   return withLocks({ group: { kind: 'bead', id: assignment.bead } }, async () => {
     const task = await show(assignment.bead);
-    if (task.status !== 'in_progress' || task.assignee !== actor) return notAssigned();
-    return run(task, actor);
+    if (task.status !== 'in_progress' || task.assignee !== actor) return assignmentRequired();
+    return run(task);
   });
 }
 
@@ -177,22 +180,28 @@ export function pointer(bead: BeadId, name: string): string {
 /** Locate an explicitly selected skill in the checkout or the user's skill folders. */
 function skillFile(skill: string, cwd: string): string | undefined {
   const roots = [...['.agents/skills', '.github/skills', '.claude/skills'].map((dir) => resolve(cwd, dir)),
-    ...['.agents/skills', '.copilot/skills', '.claude/skills', '.codex/skills'].map((dir) => resolve(home(), dir))];
+    ...['.agents/skills', '.copilot/skills', '.claude/skills'].map((dir) => resolve(home(), dir))];
   return roots.map((root) => resolve(root, skill, 'SKILL.md')).find((file) => existsSync(file));
 }
 
-/** Pi takes literal triggers and ulw; Claude and Copilot reviewers invoke user-only skills via slash commands. */
-export function bootstrap(text: string, skills: readonly string[], agent: { readonly kind: string; readonly name: string; readonly cwd: string }): string {
+/** Plain prompt text: hc send cannot invoke slash commands. */
+export function bootstrapText(text: string, skills: readonly string[], agent: { readonly kind: string; readonly cwd: string }): string {
   if (agent.kind === 'pi') return [text, ...[...new Set(['orchestrate-worker', ...skills])].map((s) => `$skill:${s}`), 'ulw'].join(' ');
-  const reviewer = agent.name.startsWith('r-');
-  if (reviewer && agent.kind === 'claude') return [...skills.map((s) => `/${s}`), text].join(' ');
-  const [first, ...rest] = skills;
-  const slash = reviewer && agent.kind === 'copilot' && first !== undefined ? [`/${first}`] : [];
-  const read = (slash.length ? rest : skills).map((name) => {
+  const read = skills.map((name) => {
     const file = skillFile(name, agent.cwd);
     return file ? `Read ${file} and follow it for this assignment.` : `Load the ${name} skill for this assignment.`;
   });
-  return [...slash, text, ...read].join(' ');
+  return [text, ...read].join(' ');
+}
+
+/** Launch argv can invoke user-only reviewer skills via Claude and Copilot slash commands. */
+export function bootstrap(text: string, skills: readonly string[], agent: { readonly kind: string; readonly name: string; readonly cwd: string }): string {
+  if (agent.name.startsWith('r-')) {
+    if (agent.kind === 'claude') return [...skills.map((s) => `/${s}`), text].join(' ');
+    const [first, ...rest] = skills;
+    if (agent.kind === 'copilot' && first !== undefined) return `/${first} ${bootstrapText(text, rest, agent)}`;
+  }
+  return bootstrapText(text, skills, agent);
 }
 
 function resumeArgs(kind: string, session: string): readonly string[] {

@@ -18,7 +18,7 @@ import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
 import { requiredSkillsOf } from './required-skills.ts';
-import { agentName, publicName, roleOf, beadId, bootstrap, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
+import { agentName, publicName, roleOf, beadId, bootstrap, bootstrapText, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, slot, stamp, typeCommand } from './launch.ts';
 import type { Launch, Role, Terminal } from './launch.ts';
 
 // orch agent status|screen|send|compact|interrupt|kill|revive <name> (docs/specs/orch-epic-and-entity-naming.md).
@@ -161,7 +161,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
     if (flags.clear && claudeReviewer) {
       for (const skill of skills) await typeCommand(term.address, `/${skill}`);
     }
-    const prompt = flags.clear && !claudeReviewer ? bootstrap(message(instruction), skills, { kind, name, cwd: term.cwd }) : message(instruction);
+    const prompt = flags.clear && !claudeReviewer ? bootstrapText(message(instruction), skills, { kind, cwd: term.cwd }) : message(instruction);
     try { await hc(['send', term.address, prompt]); }
     catch (error) {
       if (error instanceof CommandError) uncertain(`delivery to ${name} failed after recording the instruction: ${error.message}`);

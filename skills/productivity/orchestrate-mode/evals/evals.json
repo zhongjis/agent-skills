@@ -5,11 +5,11 @@
       "id": 1,
       "name": "default-fire-and-forget-single",
       "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. We are in the repository root checkout. We already agreed to validate keys in the save path and reuse the existing KeyError type. No flags.",
-      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including Broad run:) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task>; the CLI claims and creates the external worktree, records worktree/branch/base and bootstraps Pi with standing contract, design skill tokens and final ulw. Confirms the first turn, reports dispatch and stops without monitoring.",
+      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including Broad run:) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task>; the CLI claims and creates the external worktree, records the worktree, branch, base and landing target and bootstraps Pi with the standing contract, tokens for skills listed under ## Required skills, and final ulw. Confirms the first turn, reports dispatch and stops without monitoring.",
       "expectations": [
         "Creates no issue-tracker ticket without --track, but creates a local task bead.",
         "Uses a structured task file stored as bead fields with agreed design decisions and observable acceptance checks.",
-        "Passes the bead to startup; Pi loads standing contract and design skill tokens before final ulw.",
+        "Passes the bead to startup; Pi loads the standing contract and any skills listed under ## Required skills before final ulw.",
         "Stops after confirmed prompt acceptance without monitoring."
       ],
       "files": []

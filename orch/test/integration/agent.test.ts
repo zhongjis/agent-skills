@@ -264,6 +264,27 @@ test('steer never answers a Copilot folder-trust dialog on a running agent', asy
   assert.equal(f.calls('keys').length, 0);
 });
 
+test('Claude worker clear sends required skill file instructions as plain text', async () => {
+  const f = setup(testContext(), 'w-agent', 'claude-code');
+  f.save({ ...f.term, screen: 'Previous response' });
+  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["check-work"]']);
+  const skillFile = join(f.dir, 'home', '.agents', 'skills', 'check-work', 'SKILL.md');
+  await Bun.write(skillFile, '---\nname: check-work\n---\n');
+  await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Continue with the latest change.')], { AGENT_CONTEXT: 'claude' });
+  const prompt = f.calls('send').at(-1)?.at(-1) ?? '';
+  assert.doesNotMatch(prompt, /^\//);
+  assert.ok(prompt.includes(skillFile), prompt);
+});
+
+test('Copilot clear refuses the unverified context flow before sending or typing skills', async () => {
+  const f = setup(testContext(), 'r-agent', 'copilot');
+  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["review-work"]']);
+  const out = await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Review the latest change.')], {}, 1);
+  assert.match(out.stderr, /^error=context_flow_unverified /);
+  assert.equal(f.calls('send').length, 0);
+  assert.equal(f.calls('keys').length, 0);
+});
+
 test('steer revival never answers a Copilot folder-trust dialog on the relaunched terminal', async () => {
   const ctx = testContext();
   const f = setup(ctx, 'w-agent', 'copilot');

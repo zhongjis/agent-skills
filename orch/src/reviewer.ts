@@ -219,7 +219,8 @@ async function start(v: StartFlags): Promise<void> {
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
     let epic: BeadId | undefined;
     try {
-      const { body: brief, skills } = splitRequiredSkills(v.file ? await readInput(v.file) : '');
+      const { body: brief, skills: requestedSkills } = splitRequiredSkills(v.file ? await readInput(v.file) : '');
+      const skills = requestedSkills ?? (task ? ['axis-review'] : undefined);
       const source = task ? field(task.metadata, 'worktree') || refused(`${task.id} records no worktree`, { error: 'task_worktree_missing' }) : process.cwd();
       const repo = await sourceCheckout(source);
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');

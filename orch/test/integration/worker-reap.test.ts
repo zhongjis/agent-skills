@@ -107,6 +107,27 @@ test('merged full reap validates authoritative ready/merge ordering, cleanliness
  await f.run(f.args); // closed task whose worktree and branch are already gone
 });
 
+test('full reap checks legacy merge proof on the recorded landing branch, not the checkout base', async () => {
+  const f = setup(testContext());
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'land on release');
+  const tip = f.git(f.wt, 'rev-parse', 'HEAD');
+  f.git(f.wt, 'push', '-q', 'origin', 'feature', 'feature:release');
+  f.close();
+  f.set('target', 'release');
+  f.set('merged_sha', tip);
+  await f.run(f.args);
+  assert.ok(!f.local('feature') && !f.upstream('feature') && f.upstream('release'));
+});
+
+test('full reap refuses to delete the recorded landing branch', async () => {
+  const f = setup(testContext());
+  f.close();
+  f.set('target', 'feature');
+  const out = await f.run([...f.args, '--keep-remote'], {}, 1);
+  assert.match(out.stderr, /^error=landing_branch_protected /);
+  assert.ok(f.local('feature') && f.upstream('feature'));
+});
+
 test('full reap uses ordered legacy ready for a scoped merge without borrowing another PR head', async () => {
   const ctx = testContext();
   const f = setup(ctx), base = f.git(f.repo, 'rev-parse', 'HEAD');

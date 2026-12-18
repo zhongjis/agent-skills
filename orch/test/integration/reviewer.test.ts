@@ -22,7 +22,6 @@ test('reviewer start pins a detached checkout and launches a parentless review',
   assert.deepEqual([bead.status, bead.assignee, bead.metadata.session, bead.metadata.review_task, bead.metadata.review_head], ['in_progress', out.name, caller, f.task, head]);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['main', f.git(f.repo, 'rev-parse', 'main')]);
   assert.equal(bead.metadata.same_family, false);
-  assert.equal(bead.metadata.required_skills, undefined);
   assert.equal(f.git(worktree, 'rev-parse', 'HEAD'), head);
   assert.equal(f.git(worktree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
   assert.equal(f.git(f.wt, 'symbolic-ref', '--short', 'HEAD'), 'feature');
@@ -199,26 +198,60 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   assert.ok(relaunched?.argv.includes(`ORCH_BEAD=${next.review}`));
 });
 
-for (const harness of ['claude', 'codex']) {
-  test(`reviewer ${harness} bootstraps only explicit required skills`, async () => {
-    const f = setup(testContext());
-    const directory = join(f.dir, 'home', '.agents', 'skills');
-    for (const name of ['task-only', 'prose-only', 'check-review']) {
-      const skill = join(directory, name);
-      mkdirSync(skill, { recursive: true });
-      writeFileSync(join(skill, 'SKILL.md'), `---\nname: ${name}\ndisable-model-invocation: true\n---\n`);
-    }
-    f.bd(['update', f.task, '--set-metadata', 'required_skills=["task-only"]']);
-    const file = f.input('Example: $skill:prose-only\n\n## Required skills\ncheck-review');
-    const selection = harness === 'claude'
-      ? ['--harness', harness, '--model', 'opus', '--confirm-same-model-family'] : f.codex;
-    const out = JSON.parse((await f.start([...selection, '--file', file])).stdout);
-    const prompt = f.state().find(({ address }) => address === out.address)?.argv.at(-1) ?? '';
-    assert.doesNotMatch(prompt, /prose-only|task-only|axis-review/);
-    if (harness === 'claude') assert.match(prompt, /^\/check-review /);
-    else assert.ok(prompt.includes(join(directory, 'check-review', 'SKILL.md')), prompt);
-  });
+async function assertReviewerSkills(harness: 'claude' | 'codex', expected: RegExp) {
+  const f = setup(testContext());
+  const directory = join(f.dir, 'home', '.agents', 'skills');
+  for (const name of ['task-only', 'prose-only', 'check-review']) {
+    const skill = join(directory, name);
+    mkdirSync(skill, { recursive: true });
+    writeFileSync(join(skill, 'SKILL.md'), `---\nname: ${name}\ndisable-model-invocation: true\n---\n`);
+  }
+  f.bd(['update', f.task, '--set-metadata', 'required_skills=["task-only"]']);
+  const file = f.input('Example: $skill:prose-only\n\n## Required skills\ncheck-review');
+  const selection = harness === 'claude'
+    ? ['--harness', harness, '--model', 'opus', '--confirm-same-model-family'] : f.codex;
+  const out = JSON.parse((await f.start([...selection, '--file', file])).stdout);
+  const prompt = f.state().find(({ address }) => address === out.address)?.argv.at(-1) ?? '';
+  assert.doesNotMatch(prompt, /prose-only|task-only|axis-review/);
+  assert.match(prompt, expected);
 }
+
+test('reviewer Claude bootstraps only explicit required skills', async () => {
+  await assertReviewerSkills('claude', /^\/check-review /);
+});
+
+test('reviewer Codex bootstraps only explicit required skills', async () => {
+  await assertReviewerSkills('codex', /\/home\/\.agents\/skills\/check-review\/SKILL\.md/);
+});
+
+test('task reviewer defaults to axis-review without inheriting task skills or prose', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.task, '--set-metadata', 'required_skills=["task-only"]']);
+  const file = f.input('Example: $skill:prose-only');
+  const { address, review } = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6', '--file', file])).stdout);
+  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
+  assert.deepEqual(prompt.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:axis-review']);
+  assert.deepEqual(f.show(review).metadata.required_skills, ['axis-review']);
+});
+
+test('task reviewer explicit empty list suppresses axis-review', async () => {
+  const f = setup(testContext());
+  const file = f.input('Example: $skill:prose-only\n\n## Required skills');
+  const { address, review } = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6', '--file', file])).stdout);
+  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
+  assert.deepEqual(prompt.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker']);
+  assert.deepEqual(f.show(review).metadata.required_skills, []);
+});
+
+test('standalone reviewer without a list has no default review skill', async () => {
+  const f = setup(testContext());
+  const file = f.input('Example: $skill:prose-only');
+  const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', file, '--author', 'claude', '--harness', 'pi', '--model', 'openai/gpt-6'];
+  const { address, review } = JSON.parse((await f.runIn(f.repo, args, f.env)).stdout);
+  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
+  assert.deepEqual(prompt.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker']);
+  assert.equal(f.show(review).metadata.required_skills, undefined);
+});
 
 test('reviewer start reads the author family from the recorded task model and refuses conflicting authors', async () => {
   const ctx = testContext();
