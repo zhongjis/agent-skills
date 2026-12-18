@@ -16,8 +16,8 @@ async function ready(options: { readonly record?: boolean } = {}) {
   const f = await setupSettlement(agentHarness(testContext()));
   const seed = (change: Partial<Github>) => { Object.assign(f.host.db, change); f.host.save(); };
   const pr = (change: Record<string, unknown>) => { Object.assign(f.prState, change); f.host.save(); };
-  const record = (...fields: string[]) => f.run(['task', 'log', f.bead, '--event', 'ready', ...fields.flatMap(field => ['--field', field])]);
-  const note = (...fields: string[]) => record(`pr=${url}`, 'target=main', ...fields);
+  const record = (fields: readonly string[], status = 0) => f.run(['task', 'log', f.bead, '--event', 'ready', ...fields.flatMap(field => ['--field', field]), '--json'], {}, status);
+  const note = (...fields: string[]) => record([`pr=${url}`, 'target=main', ...fields]);
   if (options.record ?? true) await note(`head=${f.tip}`);
   const gate = async (status: 0 | 1 | 3 = 0, env: NodeJS.ProcessEnv = {}, extra: readonly string[] = []) => {
     const out = await f.run(['task', 'gate', f.bead, ...extra, '--json'], env, status);
@@ -32,8 +32,38 @@ async function ready(options: { readonly record?: boolean } = {}) {
     utimesSync(path, 1, 1);
     return { PR_WAIT_STATE_DIR: dir };
   };
-  return { ...f, seed, pr, note, gate, codes, expireWindow };
+  return { ...f, seed, pr, record, note, gate, codes, expireWindow };
 }
+
+test('task log refuses readiness for nonactive PR spellings and replaced PRs', async () => {
+  const f = await ready({ record: false });
+  const replaced = url.replace(/7$/, '8');
+  f.bd(['update', f.bead, '--set-metadata', `prs=${JSON.stringify([replaced])}`]);
+  f.bd(['comments', 'add', f.bead, `event=report kind=pr-opened head=${f.tip} pr=${url} replaces=${replaced}`, '--actor', f.name]);
+  const before = f.history(f.bead);
+  for (const pr of [`${url}/`, url.replace('fixture', 'Fixture'), replaced]) {
+    const out = await f.record([`pr=${pr}`, 'target=main', `head=${f.tip}`], 1);
+    assert.equal(JSON.parse(out.stderr).error.code, 'ready_scope_mismatch');
+  }
+  assert.deepEqual(f.history(f.bead), before);
+});
+
+test('task log refuses readiness for a different recorded landing target', async () => {
+  const f = await ready({ record: false });
+  const before = f.history(f.bead);
+  const out = await f.record([`pr=${url}`, 'target=release', `head=${f.tip}`], 1);
+  assert.equal(JSON.parse(out.stderr).error.code, 'ready_scope_mismatch');
+  assert.deepEqual(f.history(f.bead), before);
+});
+
+test('task log refuses readiness when the landing target is not recorded', async () => {
+  const f = await ready({ record: false });
+  f.bd(['update', f.bead, '--unset-metadata', 'target']);
+  const before = f.history(f.bead);
+  const out = await f.record([`pr=${url}`, 'target=main', `head=${f.tip}`], 1);
+  assert.equal(JSON.parse(out.stderr).error.code, 'ready_scope_mismatch');
+  assert.deepEqual(f.history(f.bead), before);
+});
 
 test('task gate holds without a recorded landing target even when base is recorded', async () => {
   const f = await ready();

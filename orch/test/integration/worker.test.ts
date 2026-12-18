@@ -147,6 +147,25 @@ test('worker start requires a target for a tracking ref with no configured remot
   assert.equal(f.calls('run').length, 0);
 });
 
+test('worker start requires a target when the configured remote probe fails', async () => {
+  const f = setup(testContext());
+  f.git(f.repo, 'remote', 'add', 'upstream', '/unused');
+  f.git(f.repo, 'update-ref', 'refs/remotes/upstream/main', 'main');
+  const git = Bun.which('git');
+  assert.ok(git);
+  writeFileSync(join(f.bin, 'git'), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === 'remote') {
+  console.error('remote probe failed');
+  process.exit(9);
+}
+process.exit(Bun.spawnSync([${JSON.stringify(git)}, ...args], { stdout: 'inherit', stderr: 'inherit' }).exitCode);
+`, { mode: 0o755 });
+  const out = await f.start(['--base', 'upstream/main'], {}, 2);
+  assert.match(out.stderr, /^error=usage .*--target <branch> is required because the remote could not be resolved/);
+  assert.equal(f.calls('run').length, 0);
+});
+
 test('worker start requires a target for a commit base', async () => {
   const f = setup(testContext());
   const sha = f.git(f.repo, 'rev-parse', 'main');
@@ -437,18 +456,28 @@ test('worker report writes to the newest assigned bead from a worker terminal on
   assert.deepEqual(f.history(bead).map(({ author, text }) => [author, text]), [[name, 'event=report kind=ready-local head=abcdef1\n\nevidence\nsecond']]);
 });
 
-async function refusesDispatchPublication(kind: 'pushed' | 'pr-opened') {
+async function refusesDispatchPublication(kind: string, prFlags: readonly string[]) {
   const f = setup(testContext());
   f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
   const { address, name } = JSON.parse((await f.start()).stdout);
-  const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', '--pr', 'https://github.com/example/repo/pull/1', '--file', f.input('proof'), '--json'],
+  const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', ...prFlags, '--file', f.input('proof'), '--json'],
     { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 1);
   assert.equal(JSON.parse(out.stderr).error.code, 'dispatch_publication_denied');
   assert.ok(f.history(f.task).every(({ text }) => !text.startsWith('event=report ')));
 }
 
-test('dispatch refuses pushed reports without writing a comment', () => refusesDispatchPublication('pushed'));
-test('dispatch refuses pr-opened reports without writing a comment', () => refusesDispatchPublication('pr-opened'));
+const dispatchPr = ['--pr', 'https://github.com/example/repo/pull/1'] as const;
+test('dispatch refuses pushed reports without writing a comment', () => refusesDispatchPublication('pushed', []));
+test('dispatch refuses pr-opened reports without writing a comment', () => refusesDispatchPublication('pr-opened', dispatchPr));
+
+test('dispatch refuses PR-bearing local report kinds without writing a comment', async () => {
+  for (const kind of ['ready-local', 'blocked', 'done']) {
+    await refusesDispatchPublication(kind, dispatchPr);
+  }
+});
+
+test('dispatch refuses PR replacement reports without writing a comment', () =>
+  refusesDispatchPublication('done', [...dispatchPr, '--replaces', 'https://github.com/example/repo/pull/2']));
 
 test('worker report requires a supported kind before touching the bead', async () => {
   const f = setup(testContext());

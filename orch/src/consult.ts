@@ -251,6 +251,7 @@ export async function ask({ file, json }: { readonly file: string; readonly json
     const next = { ...record, question: record.question + 1 };
     const answer = answerPath(dir, next.question);
     const question = questionPath(dir, next.question);
+    await mkdir(join(dir, 'questions'), { recursive: true, mode: 0o700 });
     await writeFile(question, brief, { mode: 0o600 });
     await saveConsult(dir, next);
     await rm(questionPath(dir, record.question), { force: true });

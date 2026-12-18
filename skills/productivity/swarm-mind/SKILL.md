@@ -16,7 +16,7 @@ For code or a plan, read [Review loop](playbooks/review.md) and [Code](playbooks
 
 ## Frame, judge, report
 
-Pin the target. Send each reviewer the same self-contained authority: agreed spec, user decisions, current behavior and exclusions. Ask for every evidence-backed issue and a verdict; no findings is valid. Require locations and command output for runtime claims. Keep reviews independent: share neither your conclusions nor peers' answers during a round. Freeze the target until collection ends; report dropouts and treat late answers as feedback only.
+Pin the target. Send each reviewer the same self-contained authority: agreed spec, user decisions, current behavior and exclusions. Ask for evidence-backed issues, including efficiency and scope creep, and a verdict. No findings is valid. Require locations and command output for runtime claims. Keep reviews independent: share neither your conclusions nor peers' answers during a round. Freeze the target until collection ends; report dropouts and treat late answers as feedback only.
 
 Check each cited location and rerun each cited command before accepting findings. Pool common causes and note which reviewers found them or had findings dropped. Agreement is not proof. Block on correctness, real runtime/data-loss/security risk, conflict with authority, broken existing flows, earlier unresolved blockers, or unauthorized weakening of authority, ownership or isolation. Other findings are notes. Work no requirement needs is scope creep; necessary work outside scope requires approval, not an automatic blocker. If findings disagree on intended behavior, clarify the authority, never average them.
 

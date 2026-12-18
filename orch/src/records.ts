@@ -4,7 +4,7 @@ import { addComment, comments, create, databaseLock, field, isBeadId, show, upda
 import type { BeadId } from './bd.ts';
 import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
-import { hasReport, parseEvent } from './events.ts';
+import { hasReport, history, parseEvent, taskPullRequests } from './events.ts';
 import { withLocks } from './exec.ts';
 import { requireAssignmentActor, requireLiveAssignment, withAssignmentLock } from './launch.ts';
 import { callerTerminal } from './hc.ts';
@@ -76,6 +76,13 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     switch (request.verb) {
       case 'log': {
         const { name } = request;
+        if (name === 'ready') {
+          const { urls } = taskPullRequests(current, await history(id));
+          const target = field(current.metadata, 'target');
+          if (!urls.includes(fields.get('pr') ?? '') || fields.get('target') !== target) {
+            throw new CommandError(`ready requires an active PR of ${id} (${urls.join(', ') || 'none'}) and its recorded target (${target || 'missing'})`, 1, '', { error: 'ready_scope_mismatch' });
+          }
+        }
         const comment = await addComment(id, actor, [`event=${name}`, ...[...fields].map(([key, value]) => `${key}=${encode(value)}`)].join(' ') + (body ? `\n\n${body}` : ''));
         if (name === 'ready') await update(id, { actor, set: { head_sha: String(fields.get('head')) } });
         emit(json, { comment, event: name });

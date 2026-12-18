@@ -206,7 +206,8 @@ async function assertReviewerSkills(harness: 'claude' | 'codex', expected: RegEx
     ? ['--harness', harness, '--model', 'opus', '--confirm-same-model-family'] : f.codex;
   const out = JSON.parse((await f.start([...selection, '--file', file])).stdout);
   const prompt = f.state().find(({ address }) => address === out.address)?.argv.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /prose-only|task-only|axis-review/);
+  assert.doesNotMatch(prompt, /prose-only|task-only|axis-review|orchestrate-worker/);
+  assert.match(prompt, /orch agent context/);
   assert.match(prompt, expected);
 }
 

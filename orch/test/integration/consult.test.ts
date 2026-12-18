@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'bun:test';
 import { actor, agentHarness, caller } from '../fixtures/agent.ts';
@@ -309,6 +309,20 @@ test('the council can recover its current private question until close, without 
   assert.equal(existsSync(first), false);
   assert.equal(existsSync(second), false);
   assert.equal(readFileSync(answer, 'utf8'), 'First answer');
+});
+
+test('consult follow-up recreates the private question directory when absent', async () => {
+  const f = setup();
+  const { name, term, answer } = await f.start();
+  const questions = join(dirname(answer), 'questions');
+  rmSync(questions, { recursive: true });
+  writeFileSync(answer, 'Prior answer');
+  f.save(f.author, { ...term, status: { state: 'idle' } });
+  await f.run(['send', name, '--file', f.input('What next?')]);
+  const path = join(questions, 'question-2.md');
+  assert.equal(readFileSync(path, 'utf8'), 'What next?');
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  assert.equal(statSync(questions).mode & 0o777, 0o700);
 });
 
 test('consult list recovers the last answer for a gone consultant', async () => {

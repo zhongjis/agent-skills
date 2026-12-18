@@ -227,7 +227,8 @@ async function report(v: ReportFlags): Promise<void> {
   const message = (await readInput(v.file)).trim();
   await withAssignmentLock(assignment, async (t) => {
     const bead = t.id;
-    if (t.metadata['mode'] === 'dispatch' && (v.kind === 'pushed' || v.kind === 'pr-opened')) {
+    // A valid --replaces always carries a distinct --pr.
+    if (t.metadata['mode'] === 'dispatch' && (v.kind === 'pushed' || v.pr !== undefined)) {
       refused('dispatch tasks cannot report publication', { error: 'dispatch_publication_denied' });
     }
     if (v.replaces) {

@@ -67,6 +67,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 }
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
+const workerRoleFiles = { worker: 'roles/worker.md', reviewer: 'roles/reviewer.md' } as const;
 const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
@@ -99,7 +100,14 @@ async function doctor({ json }: JsonFlags): Promise<void> {
       const skillDir = name !== 'ORCH_REVIEW_DIFF';
       const file = await stat(path);
       if (skillDir ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`, 1, '', { error: 'invalid_helper_path' });
-      await access(skillDir ? join(path, 'SKILL.md') : path, skillDir ? constants.R_OK : constants.X_OK);
+      if (skillDir) {
+        const assets = name === 'ORCH_WORKER_SKILL_DIR' ? ['SKILL.md', ...Object.values(workerRoleFiles)] : ['SKILL.md'];
+        for (const asset of assets) {
+          const file = join(path, asset);
+          if (!(await stat(file)).isFile()) throw new CommandError(`${file} is not a file`, 1, '', { error: 'invalid_helper_path' });
+          await access(file, constants.R_OK);
+        }
+      } else await access(path, constants.X_OK);
       return { name, path, ok: true };
     } catch (error) {
       if (!(error instanceof Error)) throw error;
@@ -709,7 +717,7 @@ async function workerContext() {
   const role = (kind === 'live' ? actor : shown.assignee || actor).startsWith('r-') ? 'reviewer' : 'worker';
   const root = process.env['ORCH_WORKER_SKILL_DIR'] || join(skillsDir, 'orchestrate-worker');
   const preface = kind === 'live'
-    ? `${(await readFile(join(root, 'SKILL.md'), 'utf8')).trimEnd()}\n\n${(await readFile(join(root, 'roles', `${role}.md`), 'utf8')).trimEnd()}\n\ncontract root: ${root}\nassignment: live`
+    ? `${(await readFile(join(root, 'SKILL.md'), 'utf8')).trimEnd()}\n\n${(await readFile(join(root, workerRoleFiles[role]), 'utf8')).trimEnd()}\n\ncontract root: ${root}\nassignment: live`
     : 'assignment: fallback (read-only)\nAsk the orchestrator to restore the assignment before acting or writing.';
   const reviewTask = shown.metadata['review_task'];
   const taskMode = role === 'reviewer' && isBeadId(reviewTask)

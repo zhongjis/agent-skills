@@ -4,7 +4,7 @@
 
 Use one watcher owned by the PR's thread, never a child task. Use canonical `https://github.com/owner/name/pull/42` URLs with lowercase `owner/name` so watchers share their lock and cache. Do not poll separately. Inspect current checks and comments first.
 
-In T3 Code use `watch_pull_request`, then end the turn. Call `unwatch_pull_request` when ready, blocked, asking or handing off; merge and closure end the watch. A stopped/unreadable watch may mean GraphQL limits: read `gh api rate_limit --jq .resources.graphql`; wait for reset once, not in a retry loop. Read PRs or checks with REST if GraphQL is exhausted.
+In T3 Code use `watch_pull_request`, then end the turn. It reports conflicts, not BEHIND; check BEHIND yourself before reporting ready. Call `unwatch_pull_request` when ready, blocked, asking or handing off; merge and closure end the watch. A stopped/unreadable watch may mean GraphQL limits: read `gh api rate_limit --jq .resources.graphql`; wait for reset once, not in a retry loop. Read PRs or checks with REST if GraphQL is exhausted.
 
 Elsewhere set `pr_url` and `babysit_pr_dir` (absolute skill directory). Probe for the wait flag, not the help exit status.
 
