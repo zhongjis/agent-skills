@@ -8,13 +8,13 @@ import { commandTimeout } from '../fixtures/timeout.ts';
 
 const skills = new URL('../../../skills/productivity/', import.meta.url);
 const babysit = new URL('babysit-pr/playbooks/observe.md', skills);
-const supervise = new URL('orchestrate-mode/references/supervise-and-merge.md', skills);
-const events = new URL('orchestrate-mode/references/events.md', skills);
+const pullRequest = new URL('orchestrate-mode/playbooks/pull-request.md', skills);
+const merge = new URL('orchestrate-mode/playbooks/merge.md', skills);
+const settle = new URL('orchestrate-mode/playbooks/settle.md', skills);
 const repo = 'example-widget/tools';
 const prUrl = `https://github.com/${repo}/pull/17`;
 const headSha = 'f'.repeat(40);
 const mergeSha = 'a'.repeat(40);
-const base = 'release/next';
 const task = 'widget-17';
 
 function script(doc: URL, id: string): string {
@@ -53,7 +53,7 @@ function expectGh(doc: URL, id: string, calls: readonly GhCall[]): void {
 }`;
   const actual = run(`${fixture}\n${script(doc, id)}`, {
     node: process.execPath, allowed: JSON.stringify(calls), pr_url: prUrl,
-    repo, target_path: base, head_sha: headSha, merge_sha: mergeSha,
+    head_sha: headSha,
   });
   assert.deepEqual(actual, calls);
 }
@@ -92,28 +92,27 @@ orch() {
   }
 });
 
+const orch = 'orch() { "$node" -p \'JSON.stringify(["orch", ...process.argv.slice(1)])\' -- "$@"; }';
+
 test('orchestrator PR watch examples call orch gh watch directly', () => {
-  const orch = 'orch() { "$node" -p \'JSON.stringify(["orch", ...process.argv.slice(1)])\' -- "$@"; }';
   for (const { id, args, until } of [
     { id: 'pr-watch', args: ['--until', 'ready', '--json'] },
     { id: 'pr-watch', args: ['--until', 'next-event', '--json'], until: 'next-event' },
     { id: 'pr-watch', args: ['--until', 'merged', '--json'], until: 'merged' },
     { id: 'pr-snapshot', args: ['--json'] },
   ]) {
-    const actual = run(`${orch}\n${script(supervise, id)}`, { node: process.execPath, task, until });
+    const actual = run(`${orch}\n${script(pullRequest, id)}`, { node: process.execPath, task, until });
     assert.deepEqual(actual, [['orch', 'gh', id === 'pr-watch' ? 'watch' : 'status', 'pr', '--task', task, ...args]], id);
   }
 });
 
 test('queue and squash examples both pin the head and disable interactive prompts', () => {
   const pinned = ['pr', 'merge', prUrl, '--match-head-commit', headSha];
-  expectGh(supervise, 'merge-queue', [{ argv: pinned, prompt: '1' }]);
-  expectGh(supervise, 'merge-squash', [{ argv: [...pinned, '--squash'], prompt: '1' }]);
+  expectGh(merge, 'merge-queue', [{ argv: pinned, prompt: '1' }]);
+  expectGh(merge, 'merge-squash', [{ argv: [...pinned, '--squash'], prompt: '1' }]);
 });
 
-test('merge readback queries supported fields and the authoritative GitHub target tip', () => {
-  expectGh(events, 'merged-pr', [
-    { argv: ['pr', 'view', prUrl, '--json', 'url,state,baseRefName,headRefOid,mergeCommit'] },
-    { argv: ['api', `repos/${repo}/git/ref/heads/${base}`, '--jq', '.object.sha'] },
-  ]);
+test('settlement observes delivery on the exact merge SHA', () => {
+  const actual = run(`${orch}\n${script(settle, 'post-merge-actions')}`, { node: process.execPath, repo, merge_sha: mergeSha });
+  assert.deepEqual(actual, [['orch', 'gh', 'watch', 'commit', mergeSha, '--repo', repo, '--json']]);
 });

@@ -1,0 +1,12 @@
+# Supervise
+
+**Entry:** A supervised task starts, a local wake arrives, or the user changes or pauses work.
+
+1. Keep one `orch epic watch` for local agents and reports, alongside independent PR watches. If the harness stops the background watch, resume it in foreground. Inspect the named target and screen on wake; quiet wakes are check-ins. Idle, done and hibernated are not evidence of success.
+2. Match the wake's bead, report, head and attribution with `orch agent result` or the exact comment in `orch task show`. Verify evidence at the destination. Route reports through the mode's event table. Acknowledge the exact report on its bead after handling it; use `agent send --ack` with an instruction. Re-arm the local watcher.
+3. Decide questions from the task definition or hold per the mode. To steer, send the delta in a file with decision, review bead or thread references and blocking dispositions. Keep useful history. Clear an idle agent's misleading history, hand off a new phase or compact when needed; wait out background work and compaction first. Confirm delivery; do not re-pull to steer.
+4. Investigate dialogs and uncertain effects before retry. Revive a resumable worker when more work remains. Before asking the user, try authorized access relevant to the blocker: authenticated CLIs, credential sources or signed-in browser. Record exact failure and what was tried. File an unsupported refusal or crash as an `orch-defect` and list it under Risks.
+5. A provider failure is isolated if an eligible tool or model avoids it; switch that task and record why. Pause new dispatch for a shared outage or broken required verification surface. Fix that surface first or ask; only the user can accept a weaker check. Keep independent tasks moving and failed prerequisites queued. For a hook blocking the worker's commit, verify the same failure on base and route an in-scope repair or ask. Leave hooks enabled.
+6. On user pause, interrupt each working agent without destroying resume data, stop its processes and record a pause note. On resume steer what was interrupted. For a separately authorized history-rewriting push pinned to main use `git-master`'s pinned push script and any build gate, unless `land-pr-change` calls for stable atomic updates.
+
+**Stop:** Wake handled and appropriate watches re-armed, or the affected work is held. Keep uncertainty and progress in beads, not additional status messages.

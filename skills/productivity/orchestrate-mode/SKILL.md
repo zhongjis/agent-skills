@@ -31,11 +31,11 @@ Read only the playbook for the event and task in front of you. After compaction 
 | User transfers work to a peer | [Handoff](playbooks/handoff.md) |
 | Agreed ticket needs creation, import or refresh | [Tickets](playbooks/tickets.md) |
 | Agreed tasks ready to define or launch | [Dispatch](playbooks/dispatch.md) |
-| Local wake, re-instruction or pause | [Supervision](references/supervise-and-merge.md#waiting) |
-| Worker reports ready-local for a PR | [Local review](references/supervise-and-merge.md#local-review-before-push) |
-| PR opened, updated or watched | [PR review](references/supervise-and-merge.md#bot-review-after-push) |
-| Auto task has reviewed green PR | [Merge](references/supervise-and-merge.md#merge-gates) |
-| Verifiable local or published outcome | [Settle](references/events.md) |
+| Local wake, re-instruction or pause | [Supervision](playbooks/supervise.md) |
+| Worker reports ready-local for a PR | [Local review](playbooks/publish.md) |
+| PR opened, updated or watched | [PR review](playbooks/pull-request.md) |
+| Auto task has reviewed green PR | [Merge](playbooks/merge.md) |
+| Verifiable local or published outcome | [Settle](playbooks/settle.md) |
 
 ## Decisions and briefs
 
