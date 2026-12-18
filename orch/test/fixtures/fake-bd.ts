@@ -302,7 +302,7 @@ export class FakeBd {
     const labels = parsed.one('--set-labels');
     if (labels !== undefined) issue.labels = labels.split(',').filter(Boolean);
     const notesWarning = parsed.has('--force') && parsed.one('--notes') !== undefined && issue.notes
-      ? `warning: ${id}: --force replaced existing notes (--append-notes preserves history)\n` : '';
+      ? `warning: ${id}: --notes replaced existing notes (use --append-notes to preserve history)\n` : '';
     Object.assign(issue, {
       title: parsed.one('--title') ?? issue.title, description: body ?? issue.description, design: design ?? issue.design,
       acceptance_criteria: parsed.one('--acceptance') ?? issue.acceptance_criteria, external_ref: parsed.one('--external-ref') ?? issue.external_ref,
