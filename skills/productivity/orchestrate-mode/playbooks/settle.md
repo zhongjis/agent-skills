@@ -8,7 +8,7 @@
 orch gh watch commit "$merge_sha" --repo "$repo" --json
 ```
 
-2. Record applicable project evidence for every active PR in the outcome file and run `orch task settle`. Rely on settlement for merge proof; do not reimplement it. On cleanup pending, inspect and resolve the named guard, then retry settlement. List every retained resource under Risks. Preserve evidence on refusal or uncertainty. Use guarded reap only for a retry, retained remote evidence or a real port destination; never force-close or delete around refusal.
+2. Record applicable project evidence for every active PR in the outcome file and run `orch task settle`. Rely on settlement for merge proof and automatic full reap after successful published settlement. Do not run a separate reap on success. On cleanup pending, inspect and resolve the named guard, then retry settlement. List every retained resource under Risks. Preserve evidence on refusal or uncertainty. Use guarded reap separately only for a retry, retained remote evidence or a real port destination; never force-close or delete around refusal.
 3. Find deferred follow-ups sourced from task or review beads (upstream `discovered-from` edges, `follow-up` label). Ask the assigned agent to capture uncaptured gaps. Set repo and session from the epic on new gaps. Deduplicate against backlog, preserving discovery edges on the canonical bead and preferring a remotely linked one.
 4. List canonical gaps under Risks with existing URLs, leaving them deferred. Publish an approved unlinked gap only on user request, then use [Tickets](tickets.md) to retain the bead and links. Never infer approval to publish from settlement. Brief release as live only with project proof. Launch newly released dependencies after success.
 
