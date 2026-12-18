@@ -444,7 +444,7 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       catch (error) {
         if (!(error instanceof SyntaxError || (error instanceof CommandError
           && ['invalid_pr_metadata', 'invalid_pr_url'].includes(error.info.error ?? '')))) throw error;
-        attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
+        if (options.attention && task.status !== 'closed') attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
       }
     }
     const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,

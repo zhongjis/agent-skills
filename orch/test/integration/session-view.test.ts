@@ -54,15 +54,17 @@ test('malformed PR metadata only flags the affected recovery row', async () => {
   const invalid = bead('invalid-prs', { parent: epic.id, metadata: { prs: '[' } });
   const pr = 'https://github.com/fixture/repo/pull/19';
   const valid = bead('valid-prs', { parent: epic.id, metadata: { prs: [pr] } });
-  const f = sessionFixture(testContext(), { beads: [epic, invalid, valid], comments: { [epic.id]: [comment('1', watch)] } });
+  const closed = bead('closed-invalid-prs', { parent: epic.id, status: 'closed', metadata: { prs: {} } });
+  const f = sessionFixture(testContext(), { beads: [epic, invalid, valid, closed], comments: { [epic.id]: [comment('1', watch)] } });
   const view = await f.run(['epic', 'status', '--json']);
   assert.equal(view.status, 0, view.stderr);
   const data = JSON.parse(view.stdout);
-  assert.deepEqual(data.tasks.map((task: { prs: string[] }) => task.prs), [[], [pr]]);
+  assert.deepEqual(Object.fromEntries(data.tasks.map((task: { id: string; prs: string[] }) => [task.id, task.prs])),
+    { [invalid.id]: [], [valid.id]: [pr], [closed.id]: [] });
   assert.deepEqual(data.attention, [{ task: invalid.id, reason: 'invalid_pr_metadata', comment: null }]);
   const recovery = await f.run(['epic', 'context']);
   assert.equal(recovery.status, 0, recovery.stderr);
-  assert.match(recovery.stdout, /invalid-prs: invalid PR metadata/);
+  assert.doesNotMatch(recovery.stdout, /Needs attention:/);
   assert.ok(recovery.stdout.includes(pr));
 });
 

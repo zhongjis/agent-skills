@@ -10,7 +10,7 @@ import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, slot, stamp, withLiveAssignment } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
 import { selectModel } from './model-selection.ts';
@@ -159,9 +159,10 @@ async function start(flags: StartFlags): Promise<void> {
       const baseRef = pinnedBase.replace(pin, '');
       const ref = (await git(['rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', baseRef], { cwd: repo })
         .catch((error: unknown) => { if (error instanceof CommandError) return needsTarget(); throw error; })).trim();
-      const remoteHead = /^(?:refs\/remotes\/)?[^/]+\/HEAD$/;
-      if (ref.startsWith('refs/remotes/') && (remoteHead.test(baseRef) || remoteHead.test(ref))) needsTarget();
-      target = /^refs\/(?:heads\/|remotes\/[^/]+\/)(.+)$/.exec(ref)?.[1] ?? needsTarget();
+      const remote = /^refs\/remotes\/([^/]+)\/(.+)$/.exec(ref);
+      const name = remote?.[1];
+      if (name && [name, `${name}/HEAD`, `remotes/${name}/HEAD`, `refs/remotes/${name}/HEAD`].includes(baseRef)) needsTarget();
+      target = remote?.[2] ?? /^refs\/heads\/(.+)$/.exec(ref)?.[1] ?? needsTarget();
     }
     if (targetOverride === undefined) assertValidRef(`refs/heads/${target}`);
     const expectedIdentity = claimed.metadata['checkout_identity'];
@@ -213,8 +214,9 @@ async function report(v: ReportFlags): Promise<void> {
   if (v.pr !== undefined && !httpUrl(v.pr)) usage('invalid --pr URL');
   if (v.kind === 'pr-opened' && !v.pr) usage('pr-opened needs --pr');
   if (v.replaces !== undefined && (!httpUrl(v.replaces) || !v.pr || v.pr === v.replaces)) usage('--replaces needs a distinct --pr');
-  await withLiveAssignment(actor, async (t) => {
-    const message = (await readInput(v.file)).trim();
+  const assignment = await requireLiveAssignment(actor);
+  const message = (await readInput(v.file)).trim();
+  await withAssignmentLock(assignment, async (t) => {
     const bead = t.id;
     if (v.replaces) {
       const raw = t.metadata['prs'];
@@ -241,7 +243,7 @@ export const startWorker = buildCommand({
       harness: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'harness', brief: 'Choose the worker harness.' },
       model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
       resume: stringFlag('Resume the given agent session.', 'session'),
-      base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded.', 'ref'),
+      base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded. Remote HEAD aliases require --target.', 'ref'),
       target: stringFlag('Record a different PR landing branch, or supply one when --base is not a branch.', 'branch'),
       name: stringFlag('Choose the worker name.', 'name'),
     },

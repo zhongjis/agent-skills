@@ -6,7 +6,7 @@ import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, u
 import { encode } from './activity.ts';
 import { hasReport, parseEvent } from './events.ts';
 import { withLocks } from './exec.ts';
-import { requireAssignmentActor, withLiveAssignment } from './launch.ts';
+import { requireAssignmentActor, requireLiveAssignment, withAssignmentLock } from './launch.ts';
 import { callerTerminal } from './hc.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
@@ -16,7 +16,7 @@ export async function followUp(title: string, body: string): Promise<BeadId> {
   const actor = process.env['BEADS_ACTOR'];
   if (!actor) throw new CommandError('follow-up requires BEADS_ACTOR', 1, '', { error: 'missing_beads_actor' });
   requireAssignmentActor(actor, caller.snapshot['name']);
-  return withLiveAssignment(actor, ({ id }) => create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
+  return withAssignmentLock(await requireLiveAssignment(actor), ({ id }) => create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
     deps: `discovered-from:${id}`, actor, body }));
 }
 

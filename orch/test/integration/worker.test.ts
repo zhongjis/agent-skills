@@ -147,13 +147,17 @@ test('worker start requires a target for a commit base', async () => {
   const out = await f.start(['--base', sha], {}, 2);
   assert.match(out.stderr, /--target <branch> is required when --base does not name a branch/);
   assert.equal(f.calls('run').length, 0);
+  const bead = f.show(f.task);
+  assert.deepEqual([bead.status, bead.assignee, bead.metadata.target], ['in_progress', 'w-ship', undefined]);
 });
 
 test('worker start refuses a remote HEAD alias as a landing target', async () => {
   const f = setup(testContext());
   f.git(f.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
   f.git(f.repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
-  assert.match((await f.start(['--base', 'origin/HEAD'], {}, 2)).stderr, /--target <branch> is required/);
+  for (const ref of ['origin', 'origin/HEAD', 'remotes/origin/HEAD', 'refs/remotes/origin/HEAD']) {
+    assert.match((await f.start(['--base', ref], {}, 2)).stderr, /--target <branch> is required/);
+  }
 });
 
 test('worker restart infers a target from the recorded pin without moving the checkout base', async () => {
@@ -454,7 +458,23 @@ test('report preserves role and invalid actor refusal precedence over invalid op
   const out = JSON.parse((await f.start()).stdout);
   const args = ['agent', 'report', '--kind', 'done', '--head', 'invalid', '--file', f.input('report')];
   assert.match((await f.run(args, { HC_TERMINAL_ID: caller }, 1)).stderr, /^error=role_denied /);
-  assert.match((await f.run(args, { HC_TERMINAL_ID: out.address, BEADS_ACTOR: 'invalid' }, 2)).stderr, /invalid agent name/);
+  for (const BEADS_ACTOR of ['invalid', undefined]) {
+    assert.match((await f.run(args, { HC_TERMINAL_ID: out.address, BEADS_ACTOR }, 2)).stderr, /invalid agent name/);
+  }
+});
+
+test('worker report reads its file before the in-lock assignment recheck', async () => {
+  const f = setup(testContext());
+  const { address, name } = JSON.parse((await f.start()).stdout);
+  f.interceptBd((args, next) => {
+    const out = next();
+    if (args[0] === 'list' && args.includes('--assignee')) f.bd(['close', f.task, '--actor', name]);
+    return out;
+  });
+  const out = await f.run(['agent', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', join(f.dir, 'missing')],
+    { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 2);
+  assert.match(out.stderr, /cannot read .*missing/);
+  assert.doesNotMatch(f.history(f.task).at(-1)?.text ?? '', /^event=report /);
 });
 
 test('worker report refuses an actor not assigned to the bead', async () => {

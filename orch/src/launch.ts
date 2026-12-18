@@ -60,14 +60,20 @@ function assignmentRequired(): never {
   refused('requires a unique live assignment matching the caller', { error: 'not_assigned' });
 }
 
-export async function withLiveAssignment<T>(actor: string, run: (task: Bead) => Promise<T>): Promise<T> {
+type LiveAssignment = { readonly actor: string; readonly bead: BeadId };
+
+export async function requireLiveAssignment(actor: string): Promise<LiveAssignment> {
   const assignment = await workerAssignment(actor).catch((error: unknown) => {
     if (error instanceof CommandError && error.info.error === 'ambiguous_assignment') return assignmentRequired();
     throw error;
   });
   if (assignment?.kind !== 'live') return assignmentRequired();
-  return withLocks({ group: { kind: 'bead', id: assignment.bead } }, async () => {
-    const task = await show(assignment.bead);
+  return { actor, bead: assignment.bead };
+}
+
+export function withAssignmentLock<T>({ actor, bead }: LiveAssignment, run: (task: Bead) => Promise<T>): Promise<T> {
+  return withLocks({ group: { kind: 'bead', id: bead } }, async () => {
+    const task = await show(bead);
     if (task.status !== 'in_progress' || task.assignee !== actor) return assignmentRequired();
     return run(task);
   });
