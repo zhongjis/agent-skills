@@ -628,7 +628,7 @@ function renderContext(epic: BeadId, line: string, table?: string): string {
     + `Read ${join(root, 'SKILL.md')} and run orch --skill. Epic: ${epic}\n\n`
     + (table === undefined
       ? 'Warning: bd is unavailable; showing locally saved mode only. Restore bd and run orch epic context before acting.\n'
-      : `Use this live session table, not the compaction summary.\n\n${table}`);
+      : `Use this live session table and the mode's event table, not the compaction summary.\n\n${table}`);
 }
 
 function renderReviews(epic: BeadId, reviews: readonly Bead[]): string {

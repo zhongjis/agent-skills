@@ -1,6 +1,6 @@
 # Events and bead state
 
-The routine recording rule is in [Records](../SKILL.md#records); user holds are in [Blocking questions](../SKILL.md#blocking-questions).
+The routine recording rule is in [Decisions and briefs](../SKILL.md#decisions-and-briefs).
 
 ## Events
 
