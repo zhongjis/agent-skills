@@ -41,8 +41,8 @@ A question only you can answer holds its task with `orch task ask` while other t
 
 | Need | Command | Records |
 | --- | --- | --- |
-| Review a code change or a plan | `orch agent start reviewer` / `result` / `round` / `close` ([run-reviews](../skills/productivity/swarm-mind/references/run-reviews.md)) | A review bead per round. Reviewer start joins the open session epic or creates a review-only epic, which closes when its last review closes. |
-| Ask an open question, such as a repo audit | `orch agent start council` / `watch` / `result` / `send` / `close` ([run-consults](../skills/productivity/swarm-mind/references/run-consults.md)) | None in beads; answers are files under `orch`'s state directory |
+| Review a code change or a plan | `orch agent start reviewer` / `result` / `round` / `close` ([run-reviews](../skills/productivity/swarm-mind/playbooks/review.md)) | A review bead per round. Reviewer start joins the open session epic or creates a review-only epic, which closes when its last review closes. |
+| Ask an open question, such as a repo audit | `orch agent start council` / `watch` / `result` / `send` / `close` ([run-consults](../skills/productivity/swarm-mind/playbooks/consult.md)) | None in beads; answers are files under `orch`'s state directory |
 
 Councils create no epic or bead but share the active epic's working-agent cap with workers and reviewers. Both pin the target to a commit in a detached checkout, so the reviewer or council cannot see or change your uncommitted work. Outside a supported host, `swarm-mind` falls back to the harness's own agents.
 
