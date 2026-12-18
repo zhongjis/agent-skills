@@ -437,17 +437,18 @@ test('worker report writes to the newest assigned bead from a worker terminal on
   assert.deepEqual(f.history(bead).map(({ author, text }) => [author, text]), [[name, 'event=report kind=ready-local head=abcdef1\n\nevidence\nsecond']]);
 });
 
-for (const kind of ['pushed', 'pr-opened'] as const) {
-  test(`dispatch refuses ${kind} reports without writing a comment`, async () => {
-    const f = setup(testContext());
-    f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
-    const { address, name } = JSON.parse((await f.start()).stdout);
-    const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', '--pr', 'https://github.com/example/repo/pull/1', '--file', f.input('proof'), '--json'],
-      { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 1);
-    assert.equal(JSON.parse(out.stderr).error.code, 'dispatch_publication_denied');
-    assert.ok(f.history(f.task).every(({ text }) => !text.startsWith('event=report ')));
-  });
+async function refusesDispatchPublication(kind: 'pushed' | 'pr-opened') {
+  const f = setup(testContext());
+  f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
+  const { address, name } = JSON.parse((await f.start()).stdout);
+  const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', '--pr', 'https://github.com/example/repo/pull/1', '--file', f.input('proof'), '--json'],
+    { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 1);
+  assert.equal(JSON.parse(out.stderr).error.code, 'dispatch_publication_denied');
+  assert.ok(f.history(f.task).every(({ text }) => !text.startsWith('event=report ')));
 }
+
+test('dispatch refuses pushed reports without writing a comment', () => refusesDispatchPublication('pushed'));
+test('dispatch refuses pr-opened reports without writing a comment', () => refusesDispatchPublication('pr-opened'));
 
 test('worker report requires a supported kind before touching the bead', async () => {
   const f = setup(testContext());
