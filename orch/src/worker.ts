@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { basename, join } from 'node:path';
-import { activeEpics, addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
+import { activeEpics, addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, replaceNotes, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
 import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
 import { assertValidRef, bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
@@ -160,9 +160,13 @@ async function start(flags: StartFlags): Promise<void> {
       const ref = (await git(['rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', baseRef], { cwd: repo })
         .catch((error: unknown) => { if (error instanceof CommandError) return needsTarget(); throw error; })).trim();
       if (ref.startsWith('refs/remotes/')) {
-        const remotes = (await git(['remote'], { cwd: repo })).trimEnd().split('\n');
+        const unresolvedRemote = () => usage('--target <branch> is required because the remote could not be resolved');
+        const remotes = (await git(['remote'], { cwd: repo }).catch((error: unknown) => {
+          if (error instanceof CommandError) return unresolvedRemote();
+          throw error;
+        })).trimEnd().split('\n');
         const remote = remotes.toSorted((a, b) => b.length - a.length)
-          .find(name => name && ref.startsWith(`refs/remotes/${name}/`)) ?? needsTarget();
+          .find(name => name && ref.startsWith(`refs/remotes/${name}/`)) ?? unresolvedRemote();
         if ([remote, `${remote}/HEAD`, `remotes/${remote}/HEAD`, `refs/remotes/${remote}/HEAD`].includes(baseRef)) needsTarget();
         target = ref.slice(`refs/remotes/${remote}/`.length);
       } else {
@@ -223,6 +227,9 @@ async function report(v: ReportFlags): Promise<void> {
   const message = (await readInput(v.file)).trim();
   await withAssignmentLock(assignment, async (t) => {
     const bead = t.id;
+    if (t.metadata['mode'] === 'dispatch' && (v.kind === 'pushed' || v.kind === 'pr-opened')) {
+      refused('dispatch tasks cannot report publication', { error: 'dispatch_publication_denied' });
+    }
     if (v.replaces) {
       const raw = t.metadata['prs'];
       const prs: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -238,6 +245,26 @@ async function report(v: ReportFlags): Promise<void> {
     emit(v.json, { bead, comment, kind: v.kind, head: v.head, pr: v.pr ?? null }, bead);
   });
 }
+
+export const notesCommand = buildCommand({
+  func: async ({ file, json }: { readonly file: string; readonly json: boolean }) => {
+    const terminal = process.env['HC_TERMINAL_ID'];
+    if (!isTerminalId(terminal) || !executable('hc')) refused('role_denied: only a worker or reviewer can write notes');
+    const caller = await callerTerminal(terminal);
+    if (!caller.isWorker || caller.labels['orch-consult']) refused('role_denied: only a worker or reviewer can write notes');
+    const actor = agentName(process.env['BEADS_ACTOR']);
+    requireAssignmentActor(actor, caller.snapshot['name']);
+    const assignment = await requireLiveAssignment(actor);
+    const notes = await readInput(file);
+    if (!notes.trim()) usage('notes must not be empty');
+    await withAssignmentLock(assignment, async ({ id }) => {
+      await replaceNotes(id, { actor, notes });
+      emit(json, { bead: id }, id);
+    });
+  },
+  parameters: { flags: { file: requiredFlag('Read the whole notepad from a file or stdin (-).', 'path|-'), json: jsonFlag } },
+  docs: { brief: 'Replace the notepad on the caller’s unique live assignment.', ...usageLine('--file <path|-> [--json]') },
+});
 
 export const startWorker = buildCommand({
   func: start,

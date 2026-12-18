@@ -73,6 +73,10 @@ export function update(id: BeadId, change: Update, options?: Omit<RunOptions, 'i
   return bd(updateArgs(id, change), change.body === undefined ? options : { ...options, input: change.body });
 }
 
+export function replaceNotes(id: BeadId, assignment: { readonly actor: string; readonly notes: string }): Promise<string> {
+  return bd(['update', id, '--if-status', 'in_progress', '--if-assignee', assignment.actor, '--actor', assignment.actor, '--notes', assignment.notes, '--force']);
+}
+
 type Close = { readonly actor: string; readonly reason?: string };
 
 export function closeArgs(id: BeadId, options: Close): readonly string[] {

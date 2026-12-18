@@ -139,6 +139,14 @@ test('worker start infers the landing branch using the longest configured remote
   assert.equal(f.show(f.task).metadata.target, 'release/train');
 });
 
+test('worker start requires a target for a tracking ref with no configured remote', async () => {
+  const f = setup(testContext());
+  f.git(f.repo, 'update-ref', 'refs/remotes/gone/main', 'main');
+  const out = await f.start(['--base', 'gone/main'], {}, 2);
+  assert.match(out.stderr, /--target <branch> is required because the remote could not be resolved/);
+  assert.equal(f.calls('run').length, 0);
+});
+
 test('worker start requires a target for a commit base', async () => {
   const f = setup(testContext());
   const sha = f.git(f.repo, 'rev-parse', 'main');
@@ -428,6 +436,18 @@ test('worker report writes to the newest assigned bead from a worker terminal on
   assert.equal((await f.run(args, env)).stdout.trim(), bead);
   assert.deepEqual(f.history(bead).map(({ author, text }) => [author, text]), [[name, 'event=report kind=ready-local head=abcdef1\n\nevidence\nsecond']]);
 });
+
+for (const kind of ['pushed', 'pr-opened'] as const) {
+  test(`dispatch refuses ${kind} reports without writing a comment`, async () => {
+    const f = setup(testContext());
+    f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
+    const { address, name } = JSON.parse((await f.start()).stdout);
+    const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', '--pr', 'https://github.com/example/repo/pull/1', '--file', f.input('proof'), '--json'],
+      { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 1);
+    assert.equal(JSON.parse(out.stderr).error.code, 'dispatch_publication_denied');
+    assert.ok(f.history(f.task).every(({ text }) => !text.startsWith('event=report ')));
+  });
+}
 
 test('worker report requires a supported kind before touching the bead', async () => {
   const f = setup(testContext());

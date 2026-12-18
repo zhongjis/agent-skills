@@ -39,9 +39,12 @@ export function ghTool(file: string, repo: string, remote: string): ToolFake {
       return ok(JSON.stringify(Object.fromEntries(wanted.map((name) => [name, full[name] ?? null]))));
     }
     if (a[0] === 'api' && a[1] === 'graphql') {
-      const pr = db.prs['https://github.com/fixture/target/pull/7'];
+      const number = a.find(arg => /^number=[1-9]\d*$/.test(arg))?.slice('number='.length);
+      const pr = number === undefined
+        ? Object.values(db.prs).find(p => a.includes(`head=${p.headRefOid}`))
+        : db.prs[`https://github.com/fixture/target/pull/${number}`];
       if (!pr || !a.includes('owner=fixture') || !a.includes('name=target')) return fail(68);
-      if (a.includes('number=7')) {
+      if (number !== undefined) {
         const threads = Array.from({ length: db.unresolvedThreads ?? 0 }, () => ({ isResolved: false, path: 'a.ts', line: 1, comments: { nodes: [] } }));
         const detail = { ...pr, mergeCommit: pr.state === 'MERGED' ? pr.mergeCommit : null, mergeStateStatus: db.mergeState ?? 'CLEAN', mergeQueueEntry: db.queueState ? { state: db.queueState } : null, author: { login: 'mine' }, comments: { nodes: db.comments ?? [] }, reviews: { nodes: [] }, reviewThreads: { pageInfo: { hasPreviousPage: false }, nodes: threads } };
         return ok(JSON.stringify({ data: { viewer: { login: 'fixture' }, repository: { pullRequest: detail } } }));
@@ -53,9 +56,9 @@ export function ghTool(file: string, repo: string, remote: string): ToolFake {
       }
       return fail(68);
     }
-    if (a[0] === 'api' && a[1] === 'repos/fixture/target/rules/branches/main' && a.length === 2) return ok(JSON.stringify(db.rules ?? []));
-    if (a[0] === 'api' && a[1] === 'repos/fixture/target/branches/main/protection/required_status_checks') return fail(1, 'HTTP 404');
-    if (a[0] === 'api' && a[1] === 'repos/fixture/target/branches/main/protection/required_pull_request_reviews') return db.protection ? ok(JSON.stringify(db.protection)) : fail(1, 'gh: Branch not protected (HTTP 404)');
+    if (a[0] === 'api' && Object.values(db.prs).some(pr => a[1] === `repos/fixture/target/rules/branches/${encodeURIComponent(pr.baseRefName)}`) && a.length === 2) return ok(JSON.stringify(db.rules ?? []));
+    if (a[0] === 'api' && Object.values(db.prs).some(pr => a[1] === `repos/fixture/target/branches/${encodeURIComponent(pr.baseRefName)}/protection/required_status_checks`)) return fail(1, 'HTTP 404');
+    if (a[0] === 'api' && Object.values(db.prs).some(pr => a[1] === `repos/fixture/target/branches/${encodeURIComponent(pr.baseRefName)}/protection/required_pull_request_reviews`)) return db.protection ? ok(JSON.stringify(db.protection)) : fail(1, 'gh: Branch not protected (HTTP 404)');
     const prefix = 'repos/fixture/target/git/ref/heads/';
     if (a.length === 4 && a[0] === 'api' && a[1]?.startsWith(prefix) && a[2] === '--jq' && a[3] === '.object.sha') {
       const segments = a[1].slice(prefix.length).split('/').map(decodeURIComponent);

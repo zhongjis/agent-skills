@@ -59,6 +59,9 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     if (name === 'blocked' && fields.get('reason') === 'needs-user') throw new CommandError('needs-user requires orch task ask', 1, '', { error: 'use_task_ask', next: `orch task ask ${id} --file <path|->` });
     if (name === 'ready' || name === 'claims') {
       if (!/^[a-f0-9]{7,40}$/.test(fields.get('head') ?? '')) throw new CommandError(`${name} requires head=<sha>`, 1, '', { error: 'invalid_event_head' });
+      if (name === 'ready' && (!/^https:\/\/github\.com\/[a-z0-9-]+\/[a-z0-9_.-]+\/pull\/[1-9]\d*\/?$/i.test(fields.get('pr') ?? '') || !fields.get('target'))) {
+        throw new CommandError('ready requires pr=<GitHub PR URL> and target=<landing branch>', 1, '', { error: 'ready_scope_missing' });
+      }
       if (name === 'claims' && !['clear', 'open'].includes(fields.get('result') ?? '')) throw new CommandError('claims requires result=clear|open', 1, '', { error: 'invalid_claims_result' });
       if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
     }

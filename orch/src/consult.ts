@@ -23,6 +23,7 @@ const consultName = /^c-(claude|codex|pi|agy|copilot)(?:-[1-9]\d*)?$/;
 const consultRoot = () => resolve(stateDir(), 'consults');
 const dirOf = (owner: TerminalId, name: string) => join(consultRoot(), name, sha256(owner));
 const answerPath = (dir: string, question: number) => join(dir, `answer-${question}.md`);
+const questionPath = (dir: string, question: number) => join(dir, 'questions', `question-${question}.md`);
 const missing = (error: unknown) => error instanceof Error && 'code' in error && error.code === 'ENOENT';
 
 type Consult = {
@@ -78,8 +79,8 @@ async function councilTerminal(name: string, owner: TerminalId, signal?: AbortSi
   return term;
 }
 
-const frame = (record: Consult, answer: string, brief: string) =>
-  `Consult on pinned commit ${record.head} in ${record.checkout}. Uncommitted caller work is not visible. Change no tracked files and post nothing. Use only read-only orch commands. Write the whole answer to ${answer}, then end your turn.\n\n${brief}`;
+const frame = (record: Consult, paths: { readonly answer: string; readonly question: string }) =>
+  `Consult on pinned commit ${record.head} in ${record.checkout}. Uncommitted caller work is not visible. Change no tracked files and post nothing. Use only read-only orch commands. Read the current question from ${JSON.stringify(paths.question)} (including after compaction). Write the whole answer to ${paths.answer}, then end your turn.`;
 
 /** The active epic's max from the local session file: councils need no Beads service. */
 async function sessionMax(owner: TerminalId): Promise<string | undefined> {
@@ -127,12 +128,15 @@ async function start(flags: StartFlags): Promise<void> {
     const checkout = join(dir, 'checkout');
     const record: Consult = { kind: chosen.kind, family: chosen.family, model: chosen.model, head, checkout, repo, question: 1, excluded: chosen.excluded, sameFamily: chosen.sameFamily };
     const answer = answerPath(state, record.question);
+    const question = questionPath(dir, record.question);
+    await mkdir(join(dir, 'questions'), { mode: 0o700 });
+    await writeFile(question, brief, { mode: 0o600 });
     await saveConsult(dir, record);
     let address: TerminalId;
     try {
       await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', checkout, head], { cwd: repo });
       const launched = await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
-        role: 'council', prompt: frame(record, answer, brief), model: chosen.model, max,
+        role: 'council', prompt: frame(record, { answer, question }), model: chosen.model, max,
       });
       address = launched;
     } catch (error) {
@@ -141,6 +145,7 @@ async function start(flags: StartFlags): Promise<void> {
       if ((await maybeTerminal(name))?.state === 'live') uncertain(`council ${name} is live after failure: ${error.message}`);
       const saved = await readConsult(dir) ?? refused(`missing consult state in ${dir}`, { error: 'consult_state_missing' });
       await removeCheckout(dir, saved);
+      await rm(join(dir, 'questions'), { recursive: true, force: true });
       await rm(join(dir, 'consult.json'));
       await rmdir(dir);
       await rmdir(join(root, name));
@@ -245,10 +250,13 @@ export async function ask({ file, json }: { readonly file: string; readonly json
     await slot(owner, undefined, { max: await sessionMax(owner) });
     const next = { ...record, question: record.question + 1 };
     const answer = answerPath(dir, next.question);
+    const question = questionPath(dir, next.question);
+    await writeFile(question, brief, { mode: 0o600 });
     await saveConsult(dir, next);
+    await rm(questionPath(dir, record.question), { force: true });
     try {
       await hc(['label', term.address, `orch-consult=${next.question}`]);
-      await hc(['send', term.address, frame(next, answer, brief)]);
+      await hc(['send', term.address, frame(next, { answer, question })]);
     } catch (error) {
       if (error instanceof CommandError) uncertain(`delivery to ${name} not confirmed: ${error.message}`);
       throw error;
@@ -306,6 +314,7 @@ export async function close({ json }: { readonly json: boolean }, name: string):
     if (term) await removeTerm(term);
     await closeBrowser(name);
     await removeCheckout(dir, record);
+    await rm(join(dir, 'questions'), { recursive: true, force: true });
     if (json) {
       const files = await readdir(dir, { withFileTypes: true });
       emit(json, { name, stopped: term !== undefined,

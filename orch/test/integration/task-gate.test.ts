@@ -16,7 +16,8 @@ async function ready(options: { readonly record?: boolean } = {}) {
   const f = await setupSettlement(agentHarness(testContext()));
   const seed = (change: Partial<Github>) => { Object.assign(f.host.db, change); f.host.save(); };
   const pr = (change: Record<string, unknown>) => { Object.assign(f.prState, change); f.host.save(); };
-  const note = (...fields: string[]) => f.run(['task', 'log', f.bead, '--event', 'ready', ...fields.flatMap(field => ['--field', field])]);
+  const record = (...fields: string[]) => f.run(['task', 'log', f.bead, '--event', 'ready', ...fields.flatMap(field => ['--field', field])]);
+  const note = (...fields: string[]) => record(`pr=${url}`, 'target=main', ...fields);
   if (options.record ?? true) await note(`head=${f.tip}`);
   const gate = async (status: 0 | 1 | 3 = 0, env: NodeJS.ProcessEnv = {}, extra: readonly string[] = []) => {
     const out = await f.run(['task', 'gate', f.bead, ...extra, '--json'], env, status);
@@ -46,10 +47,11 @@ test('task gate holds without a recorded landing target even when base is record
 
 test('task gate passes with the squash method when every fact holds', async () => {
   const f = await ready();
+  f.bd(['update', f.bead, '--set-metadata', 'mode=auto']);
   const { out, value } = await f.gate();
-  assert.deepEqual(value, { verdict: 'ok', holds: [], method: 'squash', head_sha: f.tip, pr: url });
+  assert.deepEqual(value, { verdict: 'ok', holds: [], method: 'squash', head_sha: f.tip, pr: url, mode: 'auto', target: 'main' });
   assert.equal(out.stderr, '');
-  assert.match((await f.run(['task', 'gate', f.bead])).stdout, new RegExp(`^verdict=ok method=squash pr=${url} head=${f.tip}\n$`));
+  assert.match((await f.run(['task', 'gate', f.bead])).stdout, new RegExp(`^verdict=ok method=squash pr=${url} head=${f.tip} mode=auto target=main\n$`));
 });
 
 test('task gate picks the queue method from a merge_queue rule on the target branch', async () => {
@@ -115,6 +117,24 @@ test('task gate matches the latest worker report for the selected PR', async () 
   assert.deepEqual((await f.gate(1, {}, ['--pr', url])).value?.holds.map(h => h.code), ['report_head_mismatch']);
 });
 
+test('task gate does not reuse readiness or local fallback across pull requests with the same head', async () => {
+  const f = await ready({ record: false });
+  const other = url.replace(/7$/, '8');
+  f.host.db.prs[other] = { ...f.prState, url: other };
+  f.host.save();
+  f.seed({ checks: onlyCi });
+  f.bd(['comments', 'add', f.bead, `event=report kind=pr-opened head=${f.tip} pr=${other}`, '--actor', 'w-topic']);
+  await f.note(`head=${f.tip}`, 'fallback=local');
+  assert.deepEqual((await f.gate(1, {}, ['--pr', other])).value?.holds.map(h => h.code), ['bot_review_missing', 'ready_missing']);
+});
+
+test('task gate does not reuse readiness after a PR and task change landing target', async () => {
+  const f = await ready();
+  f.pr({ baseRefName: 'release' });
+  f.bd(['update', f.bead, '--set-metadata', 'target=release']);
+  assert.deepEqual(await f.codes(), ['ready_missing']);
+});
+
 test('task gate holds a missing ready event and a worker report for another head', async () => {
   const f = await ready({ record: false });
   assert.deepEqual(await f.codes(), ['ready_missing']);
@@ -138,7 +158,7 @@ test('task gate holds a task with an open question, an unsettled prerequisite an
   assert.match(held?.holds[0]?.detail ?? '', new RegExp(prerequisite));
   f.bd(['dep', 'remove', f.bead, prerequisite]);
   f.bd(['update', f.bead, '--set-metadata', 'target=release']);
-  assert.deepEqual(await f.codes(), ['target_mismatch']);
+  assert.deepEqual(await f.codes(), ['ready_missing', 'target_mismatch']);
 });
 
 test('task gate treats a pending or absent review bot as a hold that only a current-head local fallback clears at timeout', async () => {
@@ -189,6 +209,6 @@ test('task gate refuses a task without an active PR and a PR that is not its own
 test('task gate prints holds as text and exits with the merge_held code', async () => {
   const f = await ready({ record: false });
   const out = await f.run(['task', 'gate', f.bead], {}, 1);
-  assert.match(out.stdout, new RegExp(`^verdict=hold pr=${url} head=${f.tip}\nhold ready_missing: `));
+  assert.match(out.stdout, new RegExp(`^verdict=hold pr=${url} head=${f.tip} mode=unknown target=main\nhold ready_missing: `));
   assert.match(out.stderr, /^error=merge_held message="ready_missing"/);
 });

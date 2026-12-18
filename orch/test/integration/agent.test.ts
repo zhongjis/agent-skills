@@ -502,14 +502,25 @@ test('worker wait and result follow the current instruction and close retains th
   assert.equal(f.git(f.wt, 'branch', '--show-current'), 'feature');
 });
 
+test('agent notes replaces the current assignment notepad verbatim', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.bead, '--notes', 'Old notes']);
+  const contents = '## Plan\nKeep `$HOME` literal.\n\n## Now\nReady.\n';
+  const env = { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address };
+  await f.run(['agent', 'notes', '--file', f.input(contents)], env);
+  const task = JSON.parse((await f.run(['task', 'show', f.bead, '--json'])).stdout);
+  assert.equal(task.notes, contents);
+});
+
 test('worker write commands reject fallback, missing, ambiguous and conflicting assignments', async () => {
   const f = setup(testContext());
   const file = f.input('# Follow up');
   const followUp = ['task', 'follow-up', '--file', file];
+  const notes = ['agent', 'notes', '--file', file];
   const report = ['agent', 'report', '--kind', 'done', '--head', 'a'.repeat(40), '--file', file];
   const env = { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address, ORCH_BEAD: f.bead };
   const refuseWrites = async (callerEnv: NodeJS.ProcessEnv) => {
-    for (const args of [followUp, report]) {
+    for (const args of [followUp, report, notes]) {
       const out = await f.run([...args, '--json'], callerEnv, 1);
       assert.equal(JSON.parse(out.stderr).error.code, 'not_assigned');
     }

@@ -262,7 +262,7 @@ export class FakeBd {
       values: ['--if-status', '--if-assignee', '--actor', '--status', '--assignee', '--set-labels', '--title', '--description',
         '--acceptance', '--design', '--design-file', '--body-file', '--external-ref', '--notes', '--parent'],
       repeated: ['--set-metadata', '--unset-metadata'],
-      switches: ['--claim', '--allow-empty-description'],
+      switches: ['--claim', '--allow-empty-description', '--force'],
     });
     const [id, ...rest] = parsed.positionals;
     if (id === undefined || rest.length) return this.#unmodeled(args);

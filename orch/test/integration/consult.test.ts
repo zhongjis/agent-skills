@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'bun:test';
 import { actor, agentHarness, caller } from '../fixtures/agent.ts';
@@ -286,6 +286,29 @@ test('consult ask allocates the next answer path without replacing earlier answe
   const row = JSON.parse(readFileSync(join(dirname(answer), 'consult.json'), 'utf8'));
   assert.deepEqual([row.excluded, row.sameFamily], ['claude', true]);
   assert.equal(f.bdCalls(), 0);
+});
+
+test('the council can recover its current private question until close, without losing answers', async () => {
+  const f = setup();
+  const { name, term, answer } = await f.start();
+  const question = (prompt: string | undefined) => {
+    const path = /Read the current question from ("[^"\n]+")/.exec(prompt ?? '')?.[1];
+    assert.ok(path, prompt);
+    return JSON.parse(path) as string;
+  };
+  const first = question(term.argv.at(-1));
+  assert.equal(readFileSync(first, 'utf8'), 'Assess the design.');
+  assert.equal(statSync(first).mode & 0o777, 0o600);
+  writeFileSync(answer, 'First answer');
+  f.save(f.author, { ...term, status: { state: 'idle' } });
+  await f.run(['send', name, '--file', f.input('What did we miss?')]);
+  const second = question(f.calls('send').at(-1)?.at(-1));
+  assert.notEqual(second, first);
+  assert.equal(readFileSync(second, 'utf8'), 'What did we miss?');
+  await f.run(['close', name]);
+  assert.equal(existsSync(first), false);
+  assert.equal(existsSync(second), false);
+  assert.equal(readFileSync(answer, 'utf8'), 'First answer');
 });
 
 test('consult list recovers the last answer for a gone consultant', async () => {

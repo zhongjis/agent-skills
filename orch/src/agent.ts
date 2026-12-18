@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { normalize } from 'node:path';
 import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { startWorker, reportCommand } from './worker.ts';
+import { startWorker, reportCommand, notesCommand } from './worker.ts';
 import { startReviewer, roundCommand, findings, close as closeReview } from './reviewer.ts';
 import * as council from './consult.ts';
 import { agentContextCommand } from './session.ts';
@@ -451,6 +451,7 @@ export const routes = buildRouteMap({
     }),
     context: agentContextCommand,
     report: reportCommand,
+    notes: notesCommand,
     round: roundCommand,
     ls: buildCommand({
       func: listAgents,
