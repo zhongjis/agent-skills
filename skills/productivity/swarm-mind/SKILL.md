@@ -5,14 +5,14 @@ description: Get and judge an independent second opinion on a code change, plan,
 
 # Swarm mind
 
-For code or a plan, read [Review loop](playbooks/review.md) and [Code](playbooks/code.md) or [Plan](playbooks/plan.md). For an open question, read [Consult](playbooks/consult.md). Use your harness instead if `orch` is absent or the first start refuses the host. A tool check is not a host check. A calling workflow sets the reviewer count and disposes of findings.
+For code or a plan, read [Review loop](playbooks/review.md) and [Code](playbooks/code.md) or [Plan](playbooks/plan.md). For an open question, read [Consult](playbooks/consult.md). Fall back to your harness only if `orch` is absent or start refuses the host, not on a doctor failure. A calling workflow sets the reviewer count and disposes of findings.
 
 ## Pick independent minds
 
 - Honor user-selected models or harnesses; ask before substituting a refused choice. Prefer a different family from the author for review. For a council avoid the investigator's family; if nobody investigated, mix yours and another.
-- Look up actual models with `orch agent models`; follow its hint for a non-listable harness. Use `orch agent status self` for your family. For an independently known author or investigator, pass `--author` by agent or known family; do not guess. A task review uses its recorded author.
+- Look up models with `orch agent models`; use `/model` when the hint says the harness cannot list IDs. Pass the exact selected ID and harness, preserving author exclusion even for a user pick. Use `orch agent status self` for your family. For an independently known author or investigator, pass `--author` by agent or known family; do not guess. A task review uses its recorded author.
 - Prefer Claude, Codex, Pi, then Agy, with Agy first for visual review. Skip families already picked and harnesses with a known outage or quota. In harness fallback classify IDs containing `gpt` as GPT, IDs containing `gemini` or providers starting with `google` as Gemini, otherwise Claude.
-- Deliberately confirm same-family picks with `--confirm-same-model-family` when no other family qualifies or the user chose that model. Keep eligible reviewers across rounds. If none qualify, ask; if fewer qualify than requested, use them and report the shortfall.
+- Deliberately confirm same-family picks with `--confirm-same-model-family` when no other family qualifies, the user chose that model, or a council with no investigator deliberately includes the caller’s family. Keep eligible reviewers across rounds. If none qualify, ask; if fewer qualify than requested, use them and report the shortfall.
 
 ## Frame, judge, report
 

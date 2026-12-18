@@ -28,16 +28,28 @@ _Avoid_: Run, remote planning parent.
 One **Orchestrator**'s period of ownership grouped under a **Session epic**, spanning agent turns across compaction and restart.
 _Avoid_: Run, invocation, or bare session when referring to the whole period.
 
+**Mode**:
+A user-invoked session instruction layer with shared authority and a table for choosing a **Playbook**.
+_Avoid_: Task mode when referring to the instruction layer.
+
 **Orchestrator mode**:
-The on/off state of a **Session epic**. `/orchestrate-mode` turns it on across later requests; `--off`, Claude `/clear`, or Pi `/new` turns it off. This is separate from the epic's default task mode (`dispatch`, `watch`, or `auto`).
-_Avoid_: Task mode when referring to the on/off state.
+The delivery **Mode** for an **Orchestrator session**. It stays active across requests until ended.
+_Avoid_: Task mode when referring to whether delivery mode is active.
+
+**Task mode**:
+The authority recorded for a **Task bead**: `dispatch` stops at dispatch, `watch` adds supervision, and `auto` also permits a gated merge.
+_Avoid_: Epic default when referring to a started task's authority.
+
+**Playbook**:
+Instructions entered on a particular **Event** or decision, with a defined stopping point.
+_Avoid_: Scheduler, task mode.
 
 **Review-only epic**:
 A **Session epic** with **Orchestrator mode** off, opened for standalone review and closed when its last review closes.
 _Avoid_: Parentless review when referring to the epic.
 
 **Council**:
-A lightweight second opinion on an open question at a pinned commit, run through `orch agent start council` without creating an epic or bead.
+A lightweight second opinion on an open question at a pinned commit, without a **Session epic** or **Bead** of its own.
 _Avoid_: Review bead, review-only epic.
 
 **Orchestrator**:
@@ -112,6 +124,6 @@ _Avoid_: Idle, committed, merged when used alone as proof of settlement.
 The bead's agreed outcome, acceptance criteria, decisions, context, boundaries, prerequisites, and deliverables.
 _Avoid_: Brief, standing contract.
 
-**Standing contract**:
-The fixed rules shared by all dispatched workers and reviewers, independent of their assigned outcomes.
-_Avoid_: Task definition, per-task brief.
+**Role contract**:
+The fixed authority, tripwires and handoff obligations of a **Worker** or **Reviewer**, independent of the assignment's outcome.
+_Avoid_: Task definition, shared standing contract.

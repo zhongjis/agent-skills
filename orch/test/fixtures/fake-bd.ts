@@ -301,6 +301,8 @@ export class FakeBd {
     issue.assignee = reassign ?? issue.assignee;
     const labels = parsed.one('--set-labels');
     if (labels !== undefined) issue.labels = labels.split(',').filter(Boolean);
+    const notesWarning = parsed.has('--force') && parsed.one('--notes') !== undefined && issue.notes
+      ? `warning: ${id}: --force replaced existing notes (--append-notes preserves history)\n` : '';
     Object.assign(issue, {
       title: parsed.one('--title') ?? issue.title, description: body ?? issue.description, design: design ?? issue.design,
       acceptance_criteria: parsed.one('--acceptance') ?? issue.acceptance_criteria, external_ref: parsed.one('--external-ref') ?? issue.external_ref,
@@ -314,7 +316,7 @@ export class FakeBd {
       this.#deps.push({ issue_id: id, depends_on_id: parent, type: 'parent-child', created_at: this.#second(), created_by: by });
     }
     issue.updated_at = this.#second();
-    return ok(`✓ Updated issue: ${id} — ${issue.title}\n`);
+    return { ...ok(`✓ Updated issue: ${id} — ${issue.title}\n`), stderr: notesWarning };
   }
 
   #close(args: readonly string[], actor: (parsed: Parsed) => string): ToolResult {

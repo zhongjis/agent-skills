@@ -8,4 +8,4 @@
 4. Ask before adopting from a dead session; uncertain terminal state is not proof of death. Do not pull a claimed bead. For Lark or local spec resolve exact `external_ref` before creating; keep one bead per source and re-read it immediately before launch. Update the existing definition if it changed; ask if work was withdrawn.
 5. For a published follow-up reuse the deferred local bead: write its canonical `external_ref`, import it as a blocker to recover that exact ID, and preserve label, discovery links and repo/session metadata. Keep it deferred without remote parent, assignee or blocking links. If pull fails, keep the ticket URL and retry by URL, never by creating a duplicate. Only later agreed work can undefer and reparent it for dispatch.
 
-**Stop:** All scoped tickets are identified and imported or held with a precise reason.
+**Stop:** All scoped tickets are imported or held with a precise reason. Take the imported wave to [Dispatch](dispatch.md) without splitting checkpoints into extra workers.

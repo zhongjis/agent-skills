@@ -8,4 +8,4 @@ Own commits and authorized rewrites on this branch. Never merge, deploy or rewri
 
 Use harness subagents if useful, not other agent terminals. Write your own notes and reports. Keep the assigned browser namespace; launch through the browser tool so reaping owns it. Stop browsers, dev servers and containers you started, or name intentional survivors.
 
-Read `playbooks/verify.md` under the contract root before checks and handoff. At a completed local commit, push or review-thread reply, record the exact head and yield. For a PR start with `ready-local`; fix local findings and yield again until released. The supervisor owns CI, review and merge waits. Never type into another agent's terminal.
+Read `playbooks/verify.md` under the contract root before checks and handoff. At a completed local commit, push or review-thread reply, record the exact head and yield. Report the completed local head as `ready-local`, even without a PR. For PR delivery, fix local findings and yield again until released. The supervisor owns CI, review and merge waits. Never type into another agent's terminal.

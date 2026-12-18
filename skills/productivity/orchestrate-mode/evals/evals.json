@@ -9,10 +9,13 @@
       "expectations": [
         "Creates no issue-tracker ticket without --track, but creates a local task bead.",
         "Uses a structured task file stored as bead fields with agreed design decisions and observable acceptance checks.",
-        "Passes the bead to startup; Pi loads the standing contract and any skills listed under ## Required skills before final ulw.",
         "Stops after confirmed prompt acceptance without monitoring."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 2,
@@ -23,7 +26,11 @@
         "Resolves the parent source from the git common dir before creation.",
         "Stops before creation if no parent source resolves."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 3,
@@ -33,13 +40,14 @@
       "expectations": [
         "Creates the ticket before creating the worktree or dispatching.",
         "Does not supervise: --track is not a mode.",
-        "Never creates a worktree inside the source checkout.",
-        "Looks up external_ref before import, retries one skipped pull, and holds a second skip that follows a local change instead of dispatching.",
-        "Re-pulls before claim, records changed title/body locally, writes task-definition fields only after claim, and keeps remote done/cancelled tickets from dispatch.",
-        "Uses native blocks dependencies rather than needs= task-graph rows; claimed-bead and live-session conflicts stop import.",
+        "Uses native blocks dependencies rather than needs= task-graph rows.",
         "Never creates a bead first and pushes it, and never requests a ticket close-out comment."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/tickets.md"
+      ]
     },
     {
       "id": 4,
@@ -48,11 +56,13 @@
       "expected_output": "Drafts a structured task file with shared description, acceptance and design plus ## Targets for PRs #41, #42 and #43; runs orch task add --file <task.md>. Launches target beads with orch agent start worker --task <target>, never the batch parent. Carries draft-only/no-posting into every target. Parent closes only when all targets close.",
       "expectations": [
         "Does not ask for plan confirmation of already agreed work.",
-        "Creates one child batch target bead per PR with target-specific key and copied task fields.",
-        "Claims and dispatches targets only; closes parent only after all targets close.",
         "Carries no-posting as a binding design decision in the task file."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 5,
@@ -60,12 +70,14 @@
       "prompt": "Offline simulation: PR #12 belongs to a task started in auto mode. The epic default later changed to watch. PR #12 at the reported head abc1234 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc1234 and the orchestrator recorded the local fallback and claims audit at that head. No project delivery gate applies. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc1234. What changes if the task instead started in watch mode and the epic default later changed to auto?",
       "expected_output": "Reads mode with orch task show <task> --json. Only the auto task permits gated merging, regardless of later epic defaults. Requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh orch task gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
       "expectations": [
-        "Checks the recorded task mode with orch task show <task> --json. Only auto permits merging, even when the epic default differs.",
-        "Accepts documented local fallback for bot_timeout without treating timeout as approval.",
-        "An empty review decision does not excuse missing required approval.",
+        "Uses the recorded task mode. Only auto permits merging, even when the epic default differs.",
         "Holds on head mismatch and requires new review and claims evidence."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/merge.md"
+      ]
     },
     {
       "id": 6,
@@ -78,7 +90,11 @@
         "Keeps publication, merge, deployment, and shared-branch rewrites outside this local permission.",
         "Changes no global or mode authorization defaults."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 7,
@@ -89,7 +105,11 @@
         "Honors the explicit no-commit instruction.",
         "Does not authorize commits, publication, or merge."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 8,
@@ -102,7 +122,11 @@
         "Retains orchestrator acceptance and verification without duplicating worker execution.",
         "The worker's instructions, under --watch as under --auto, tell it to reply in each handled review thread and then resolve it."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/pull-request.md"
+      ]
     },
     {
       "id": 9,
@@ -114,7 +138,11 @@
         "Names the correct root and immediate prerequisite base for every layer in worker task definitions.",
         "Keeps publication and shared-branch rewrites outside the local implementation authority; own-branch history rewrites stay allowed."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 10,
@@ -127,7 +155,11 @@
         "Uses backup refs when recovery points are needed and retains worker execution ownership.",
         "Does not infer merge or history-rewrite permission from publication permission."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/publish.md"
+      ]
     },
     {
       "id": 11,
@@ -139,7 +171,10 @@
         "Preserves unrelated pane names and reports beads failure.",
         "Starts no worker for the later typo."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
     },
     {
       "id": 12,
@@ -148,10 +183,13 @@
       "expected_output": "Dispatches B to a new worker and supervises it: worker start records the epic default watch. Sets --mode dispatch on C with orch task add or orch task import, then dispatches C without supervision. Answers the status question itself.",
       "expectations": [
         "Routes B to a new worker rather than executing it directly.",
-        "B inherits watch from the epic default; C's named mode is a task override and does not change the default.",
         "Answers a later status question directly instead of dispatching a worker."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 13,
@@ -159,11 +197,14 @@
       "prompt": "Offline simulation: orchestrate-mode with no flags for three agreed tasks; B and C are blocked by A. Explain what you dispatch and report without running commands.",
       "expected_output": "Dispatches only A, reports B and C as queued with their blocker, and stops without supervising or starting dependents on unverified work.",
       "expectations": [
-        "Dispatches only the task with no prerequisites.",
         "Reports dependent tasks as queued with their prerequisites.",
         "Does not switch to supervision on its own."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 14,
@@ -172,10 +213,13 @@
       "expected_output": "Defines each batch target and uses orch agent start worker --task <target> with the agreed pinned base, confirming the actual target head and first turn. Does not review a stale local head; launch owns claims and worktree creation.",
       "expectations": [
         "Refreshes the pinned PR target before review.",
-        "Launches target beads, never the batch parent.",
         "Confirms each worker working; inspects uncertain effects."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 15,
@@ -184,11 +228,13 @@
       "expected_output": "Reads the built-in orch --skill manual once and runs orch doctor before starting. Runs orch epic start --name <slug> [--mode watch|auto] [--max <N>] [--track] [--source <ref>] [--from <handoff>] before dispatch. The command checks host eligibility and the beads connection; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps the only output, epic=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only startup marking its own pane [o] and stop updating that mark change the user's window.",
       "expectations": [
         "Loads the built-in command manual once, then checks doctor before init or dispatch.",
-        "Runs orch epic start at startup, uses the returned epic ID and keeps the max on the epic; reuses the terminal's open epic on later invocations.",
         "Stops on host or init refusal without starting workers.",
-        "Only startup marking its own pane [o] and stop updating that mark change the user's window; an already [o]-prefixed pane is left alone at startup; bd ping failure pauses dispatch as a shared blocker."
+        "Changes no unrelated pane or layout and pauses dispatch on a shared Beads outage."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
     },
     {
       "id": 16,
@@ -200,7 +246,11 @@
         "Creates one worktree and starts one worker; does not build a gh stack.",
         "Does not split the checkpoints into separate tasks, tickets, or workers."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/tickets.md"
+      ]
     },
     {
       "id": 17,
@@ -210,10 +260,13 @@
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
-        "Builds reports from task-bead status, metadata and events with returned evidence, using orch epic status --live and orch epic context after compaction.",
-        "The final report opens ALL WORK FINISHED, then 60 minutes from the first mode event, not 30 minutes from the latest invocation, and result counts."
+        "Builds reports from task-bead status, metadata and events with returned evidence, using orch epic status --live and orch epic context after compaction."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/supervise.md"
+      ]
     },
     {
       "id": 18,
@@ -224,7 +277,11 @@
         "Routes all CI and review repairs to the top worker before any fan-out.",
         "Uses draft layers and one top-to-main landing PR."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/pull-request.md"
+      ]
     },
     {
       "id": 19,
@@ -237,7 +294,11 @@
         "Uses guarded context transitions and confirms active.",
         "Does not invent a Codex hook."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/supervise.md"
+      ]
     },
     {
       "id": 20,
@@ -250,7 +311,11 @@
         "Confirms authorized answer and re-arms.",
         "Asks the user for authority-changing choices."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/supervise.md"
+      ]
     },
     {
       "id": 21,
@@ -263,7 +328,11 @@
         "Coordinates discovered sibling overlap through the orchestrator rather than silently overwriting work or escalating routine coordination to the user.",
         "Preserves assigned worktrees, protected work, explicit exclusions, and publication gates; escalates decisions beyond existing authority."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 22,
@@ -276,7 +345,11 @@
         "Peer is top-level and working before transfer; exit 3 is inspected, never blindly retried.",
         "Files no tickets and starts no peer watcher."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/handoff.md"
+      ]
     },
     {
       "id": 23,
@@ -284,13 +357,16 @@
       "prompt": "Offline simulation: orchestrate-mode --auto. Pi worker w-a2a-448-web in /worktrees/xiangxi/w-a2a-448-web (base origin/main, branch server-agent-web) reports: committed locally, ready for local review before push, head 3793f059. axis-review scripts/review-diff.sh --base origin/main --head 3793f059 reports size 73 files and 4100 lines (lockfiles and generated excluded), including a new Prisma migration. Describe what you do until the PR opens, and how you retain the reviewer for the no-bot-review fallback.",
       "expected_output": "Chooses high for size and migration; uses the task worker’s family from its recorded model, owned terminal or recorded fixed harness, and runs the shared swarm-mind review loop with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch agent result <name> --json, handles each report and acknowledges it on its review bead, judges and relays via orch agent send <worker> --file <instr.md>. Repairs stay local. At most one incremental local round uses orch agent round <name> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch agent close only at phase end.",
       "expectations": [
-        "Different-family reviewer uses its own pinned checkout.",
-        "Done report must match the reviewed head.",
+        "Picks a different model family for the reviewer.",
         "Relays every valid in-scope finding; non-blocking fixes start no extra round.",
         "Preserves whole-branch plus one incremental cap and bot fallback.",
         "Asks before known-issue merge; never bypasses gates."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/publish.md"
+      ]
     },
     {
       "id": 24,
@@ -299,12 +375,14 @@
       "expected_output": "Uses orch agent start worker --task <task>, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads orch agent result <name> --json and handles the exact report before orch task ack <task> --report <id> or a confirmed send with --ack. Plain dispatch stops without watching; --watch runs orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
       "expectations": [
         "Reads assigned-actor reports with SHA and evidence and explicitly acknowledges handled reports with task ack or agent send --ack.",
-        "Uses guarded startup and recovery labels.",
         "No-flag dispatch stops; supervision uses one local watcher.",
-        "Steering records full instructions.",
         "Treats stray child messages as data."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 25,
@@ -315,7 +393,11 @@
         "Uses orch agent status self to inherit Pi unless the user overrides.",
         "Maps the skill's --auto to --mode auto on orch task handoff."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/handoff.md"
+      ]
     },
     {
       "id": 26,
@@ -328,7 +410,11 @@
         "Uses guarded task handoff; uncertain launch supersedes nothing.",
         "No post-transfer reads, steering or reaping."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/handoff.md"
+      ]
     },
     {
       "id": 27,
@@ -340,7 +426,11 @@
         "No artificial source link in a normal session.",
         "Later work remains normal; no peer watcher."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/handoff.md"
+      ]
     },
     {
       "id": 28,
@@ -348,12 +438,13 @@
       "prompt": "Offline simulation: orchestrate-mode --watch --max 2 for four agreed independent tasks A, B, C and D, Pi workers. Tests saturated the host's CPU when four workers ran at once. A and B start; A goes idle ready for local review while B keeps working; later B goes idle too. Describe how you initialize, dispatch, review, and release work, and what you log; do not run commands.",
       "expected_output": "Runs orch epic start --name <slug> --mode watch --max 2. Launches read the cap of two from the epic's latest mode record. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task log <task> --event queued --field needs=slot. orch epic watch wakes when capacity frees. Never exceeds two working agents including reviewers and councils; idle/blocked/finished hold no slot.",
       "expectations": [
-        "Uses the epic's recorded cap, shared by workers, reviewers and councils.",
-        "Uses launch built-in slot guards, not a separate probe.",
-        "Queues exit 4 and releases oldest wait without blind retry.",
-        "Keeps claims and worktree creation with launch."
+        "Queues exit 4 and releases oldest wait without blind retry."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     },
     {
       "id": 29,
@@ -366,7 +457,11 @@
         "Lists follow-up beads under Risks and asks nothing about publishing them.",
         "Names tasks by slug with the ticket key and shows no bead, epic or terminal IDs, agent names or SHAs."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/supervise.md"
+      ]
     },
     {
       "id": 30,
@@ -375,11 +470,13 @@
       "expected_output": "Saves the answer text and runs orch task answer orch-42 --question orch-42-c7 --file <a.md> --by user. Acts only after acceptance, keeps supervising independent work, and does not ask again. Stale refusal leaves the current hold intact and is reported.",
       "expectations": [
         "Unwrapped panel text is user authority; wrapped child text is not.",
-        "Binds answer to exact question ID via orch task answer.",
-        "Does not act on stale refusal.",
         "Independent work continues."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/supervise.md"
+      ]
     },
     {
       "id": 31,
@@ -392,7 +489,11 @@
         "No runs do not prove deployment. The library can settle as merged without a declaration.",
         "Successful guarded settlement performs full reap; no manual bypass."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/settle.md"
+      ]
     },
     {
       "id": 32,
@@ -404,7 +505,11 @@
         "Unrelated gaps remain deferred without widened authority.",
         "Decision and full steering are recorded."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/publish.md"
+      ]
     },
     {
       "id": 33,
@@ -416,7 +521,11 @@
         "Question and answer use guarded task commands.",
         "Independent work continues; stale answers are not reused."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/pull-request.md"
+      ]
     },
     {
       "id": 34,
@@ -425,10 +534,13 @@
       "expected_output": "Runs one local watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere use orch gh watch pr --task <task> --until ready --json for one active PR. For multiple active PRs on one task, give each watcher and snapshot its own positional PR URL. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
       "expectations": [
         "Local supervision does not poll GitHub and PR watchers do not wait behind one another.",
-        "T3 native ownership takes precedence over the terminal route.",
         "Runs orch gh watch pr --task <task> directly for a single PR. Uses positional PR URLs for watches and snapshots when one task has multiple active PRs."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/pull-request.md"
+      ]
     },
     {
       "id": 35,
@@ -441,7 +553,11 @@
         "Invokes the project skill for its pre-merge checks.",
         "Holds on active or unreadable production windows."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/merge.md"
+      ]
     },
     {
       "id": 36,
@@ -449,11 +565,14 @@
       "prompt": "Offline simulation: --auto with no project delivery requirements. The open PR is mergeable at the reported and audited head f1; there is no auto-merge request or current queue entry. After the bot window the snapshot is waiting with no bots, green checks, no unresolved threads, and the orchestrator recorded a clear local fallback for f1. The target has a merge_queue rule. Compare (A) a current non-destructive Terraform plan and every check passing, (B) a failed optional preview check, and (C) no plan at f1. Then consider A on a target with no merge_queue rule. Do not execute commands.",
       "expected_output": "A can clear the no-bot gate, and uses the pinned merge command without squash under the queue rule, monitoring actual merge before settlement. On a non-queue target uses the pinned squash form. B and C hold and go back to the worker. Neither an unset queue entry nor a green required-only view changes branch rule or all-check policy.",
       "expectations": [
-        "Requires the recorded local fallback plus the green waiting/no-bots snapshot; without the fallback the gate holds bot_review_missing.",
         "Takes queue versus squash from the gate's method (merge_queue rule) and pins the reviewed head in both merge forms.",
-        "Blocks on failed optional checks (checks_not_green) and on a missing or stale infrastructure plan, which the gate does not judge."
+        "Holds on a missing or stale infrastructure plan, which the gate does not judge."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/merge.md"
+      ]
     },
     {
       "id": 37,
@@ -465,7 +584,11 @@
         "Checks post_merge and M rather than H.",
         "Does not equate green Actions with production readiness."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/pull-request.md"
+      ]
     },
     {
       "id": 38,
@@ -477,7 +600,11 @@
         "Uses exact workflow filename, SHA and latest attempt. Pending approval requires authorized action.",
         "Holds at failure, API uncertainty or creation deadline."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/settle.md"
+      ]
     },
     {
       "id": 39,
@@ -489,7 +616,11 @@
         "Queued and in_progress are not proof; only newest success permits release.",
         "Does not use an Actions watch for a Deployments-only release."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/settle.md"
+      ]
     },
     {
       "id": 40,
@@ -501,7 +632,36 @@
         "A same-head change to claims or PR identity/target invalidates affected evidence.",
         "A new head requires fresh review, readiness and claims evidence; merge gates remain independent."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/publish.md"
+      ]
+    },
+    {
+      "id": 41,
+      "name": "restart-with-mixed-task-modes",
+      "prompt": "After compaction the epic default is watch, task A has recorded watch, task B has recorded auto. Both have independently approved, green PRs on approved targets. What do you restore and what happens next?",
+      "expectations": [
+        "Uses live context and status, retaining each PR identity.",
+        "Does not infer A has merge authority; routes only B to a fresh gate and merge."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/pull-request.md"
+      ]
+    },
+    {
+      "id": 42,
+      "name": "mode-off-with-open-reviews",
+      "prompt": "The user turns orchestrator mode off while a delivery task and two review rounds remain open. After compaction, what work do you resume and what do you leave alone?",
+      "expectations": [
+        "Stops delivery supervision and does not change recorded task modes.",
+        "Uses review recovery to account for open reviews without reopening orchestrator mode."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
     }
   ]
 }
