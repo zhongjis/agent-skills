@@ -7,7 +7,7 @@ import { test } from 'bun:test';
 import { commandTimeout } from '../fixtures/timeout.ts';
 
 const skills = new URL('../../../skills/productivity/', import.meta.url);
-const babysit = new URL('babysit-pr/SKILL.md', skills);
+const babysit = new URL('babysit-pr/playbooks/observe.md', skills);
 const supervise = new URL('orchestrate-mode/references/supervise-and-merge.md', skills);
 const events = new URL('orchestrate-mode/references/events.md', skills);
 const repo = 'example-widget/tools';
