@@ -29,4 +29,26 @@ After restoring more explicit role reporting, ticket-to-dispatch routing, branch
 | swarm-mind 6 / 3 | The answer closes each review through the tool, but does not restate the tested last-review teardown. |
 | swarm-mind 8 / 1 | The answer recognizes unsupported host fallback, but does not explicitly describe attempting start or state that the host refusal opens no epic. |
 
-Targeted results do not establish a final full-run score. A fresh full pair on the revised text and simulation framing still needs authorization.
+Targeted results did not establish a final full-run score. The first frozen pair at `c808f42` scored 138/176 and 143/176 on shared expectations; the lower score missed the floor. The owner authorized one more pair after instruction-only repairs.
+
+## Passing frozen pair
+
+Both runs used the same `claude-sonnet-5-5` model and inputs at `ad9fef4308130f17fedf3d5c862ec34f7ce74522`. The runner and cases were unchanged from `c808f42`. Neither final run had a model or grader error. The eight expectations added after the baseline passed both runs.
+
+| Suite | Baseline 1 raw | Baseline 2 raw | Final 1 raw | Final 2 raw | Shared B1 / B2 / F1 / F2 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| orchestrate-mode | 115/142 | 110/142 | 105/123 | 101/123 | 102 / 97 / 101 / 97 of 119 |
+| orchestrate-worker | 25/28 | 25/28 | 24/28 | 23/28 | 23 / 23 / 22 / 21 of 26 |
+| swarm-mind | 33/36 | 31/36 | 27/33 | 28/33 | 28 / 27 / 25 / 26 of 31 |
+| **Total** | **173/206** | **166/206** | **156/184** | **152/184** | **153 / 147 / 148 / 144 of 176** |
+
+Both final scores clear the comparable floor of 141 (lower baseline 147 minus the six-point spread). [All 65 individual flips](orchestration-final-flips.tsv) include baseline, `c808f42` and final grades. Seven of the eight repeat misses addressed in instruction text passed both final runs. Mode 22/3 passed only once: the second answer inspected uncertainty but did not explicitly name the confirmed top-level working peer.
+
+Four criteria that passed both baselines missed both final runs. A dagger marks the two that also passed both `c808f42` runs.
+
+| Baseline case / index | Cause in the graded answers |
+| --- | --- |
+| orchestrate-mode 10 / 3 | Retained worker repair ownership, but described recorded SHAs instead of backup refs as general recovery points. |
+| orchestrate-mode 29 / 4 † | Named task slugs and ticket keys, but used agent/provider and bead/SHA terminology in the brief. |
+| orchestrate-mode 39 / 3 † | Suggested or ran a commit Actions watch even though the release requirement used Deployments only. |
+| swarm-mind 9 / 2 | Picked Claude and Codex, but failed to scope same-family confirmation explicitly to the Claude launch. |
