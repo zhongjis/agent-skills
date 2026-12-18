@@ -159,10 +159,15 @@ async function start(flags: StartFlags): Promise<void> {
       const baseRef = pinnedBase.replace(pin, '');
       const ref = (await git(['rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', baseRef], { cwd: repo })
         .catch((error: unknown) => { if (error instanceof CommandError) return needsTarget(); throw error; })).trim();
-      const remote = /^refs\/remotes\/([^/]+)\/(.+)$/.exec(ref);
-      const name = remote?.[1];
-      if (name && [name, `${name}/HEAD`, `remotes/${name}/HEAD`, `refs/remotes/${name}/HEAD`].includes(baseRef)) needsTarget();
-      target = remote?.[2] ?? /^refs\/heads\/(.+)$/.exec(ref)?.[1] ?? needsTarget();
+      if (ref.startsWith('refs/remotes/')) {
+        const remotes = (await git(['remote'], { cwd: repo })).trimEnd().split('\n');
+        const remote = remotes.toSorted((a, b) => b.length - a.length)
+          .find(name => name && ref.startsWith(`refs/remotes/${name}/`)) ?? needsTarget();
+        if ([remote, `${remote}/HEAD`, `remotes/${remote}/HEAD`, `refs/remotes/${remote}/HEAD`].includes(baseRef)) needsTarget();
+        target = ref.slice(`refs/remotes/${remote}/`.length);
+      } else {
+        target = /^refs\/heads\/(.+)$/.exec(ref)?.[1] ?? needsTarget();
+      }
     }
     if (targetOverride === undefined) assertValidRef(`refs/heads/${target}`);
     const expectedIdentity = claimed.metadata['checkout_identity'];

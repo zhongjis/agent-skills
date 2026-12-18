@@ -134,10 +134,12 @@ test('worker start launches with --model and records the kind and model on the t
   assert.deepEqual([bead.metadata.agent_harness, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });
 
-test('worker start infers a slash-named branch from a remote-tracking base', async () => {
+test('worker start infers the landing branch using the longest configured remote name', async () => {
   const f = setup(testContext());
-  f.git(f.repo, 'update-ref', 'refs/remotes/upstream/release/train', 'main');
-  await f.start(['--base', 'upstream/release/train']);
+  f.git(f.repo, 'remote', 'add', 'upstream', '/unused');
+  f.git(f.repo, 'config', 'remote.upstream/team.url', '/unused');
+  f.git(f.repo, 'update-ref', 'refs/remotes/upstream/team/release/train', 'main');
+  await f.start(['--base', 'upstream/team/release/train']);
   assert.equal(f.show(f.task).metadata.target, 'release/train');
 });
 
@@ -153,10 +155,13 @@ test('worker start requires a target for a commit base', async () => {
 
 test('worker start refuses a remote HEAD alias as a landing target', async () => {
   const f = setup(testContext());
-  f.git(f.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  f.git(f.repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main');
-  for (const ref of ['origin', 'origin/HEAD', 'remotes/origin/HEAD', 'refs/remotes/origin/HEAD']) {
-    assert.match((await f.start(['--base', ref], {}, 2)).stderr, /--target <branch> is required/);
+  for (const remote of ['origin', 'upstream/team']) {
+    f.git(f.repo, 'remote', 'add', remote, '/unused');
+    f.git(f.repo, 'update-ref', `refs/remotes/${remote}/main`, 'main');
+    f.git(f.repo, 'symbolic-ref', `refs/remotes/${remote}/HEAD`, `refs/remotes/${remote}/main`);
+    for (const ref of [remote, `${remote}/HEAD`, `remotes/${remote}/HEAD`, `refs/remotes/${remote}/HEAD`]) {
+      assert.match((await f.start(['--base', ref], {}, 2)).stderr, /--target <branch> is required/);
+    }
   }
 });
 

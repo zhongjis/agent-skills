@@ -50,7 +50,7 @@ test('status shows each recorded task mode and only active PRs in JSON and text'
   assert.ok(row?.includes(`${split} ${current}`));
 });
 
-test('malformed PR metadata only flags the affected recovery row', async () => {
+test('malformed PR metadata flags only the open task in status attention', async () => {
   const invalid = bead('invalid-prs', { parent: epic.id, metadata: { prs: '[' } });
   const pr = 'https://github.com/fixture/repo/pull/19';
   const valid = bead('valid-prs', { parent: epic.id, metadata: { prs: [pr] } });

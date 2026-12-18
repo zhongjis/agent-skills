@@ -60,7 +60,7 @@ function assignmentRequired(): never {
   refused('requires a unique live assignment matching the caller', { error: 'not_assigned' });
 }
 
-type LiveAssignment = { readonly actor: string; readonly bead: BeadId };
+export type LiveAssignment = { readonly actor: string; readonly bead: BeadId };
 
 export async function requireLiveAssignment(actor: string): Promise<LiveAssignment> {
   const assignment = await workerAssignment(actor).catch((error: unknown) => {
