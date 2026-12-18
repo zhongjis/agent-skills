@@ -189,11 +189,21 @@ test('CLI rejects an unknown reviewer round flag and points to the command help'
   assert.equal(out.stderr, 'No flag registered for --bogus\nrun: orch agent round --help\n');
 });
 
-test('CLI reviewer start rejects repeated --not', async () => {
-  const out = await run(['agent', 'start', 'reviewer', '--task', 'task-1', '--not', 'claude', '--not', 'gpt']);
-  assert.equal(out.status, 2);
-  assert.match(out.stderr, /^Too many arguments for --not[^\n]*\nrun: orch agent start reviewer --help\n$/);
-});
+for (const role of ['reviewer', 'council']) {
+  test(`CLI ${role} start rejects the retired exclusion flag`, async () => {
+    const retired = '--' + 'not';
+    const unknown = await run(['agent', 'start', role, retired, 'claude']);
+    assert.equal(unknown.status, 2);
+    assert.ok(unknown.stderr.startsWith(`No flag registered for ${retired}`));
+    assert.ok(unknown.stderr.endsWith(`\nrun: orch agent start ${role} --help\n`));
+  });
+
+  test(`CLI ${role} start rejects repeated --author`, async () => {
+    const repeated = await run(['agent', 'start', role, '--author', 'claude', '--author', 'gpt']);
+    assert.equal(repeated.status, 2);
+    assert.match(repeated.stderr, /^Too many arguments for --author[^\n]*\n/);
+  });
+}
 
 for (const [verb, args, flag] of [
   ['round', ['review-1', '--target', 'HEAD'], 'repin'],

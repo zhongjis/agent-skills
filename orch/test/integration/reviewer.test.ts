@@ -21,6 +21,7 @@ test('reviewer start pins a detached checkout and launches a parentless review',
   assert.equal(bead.parent, undefined);
   assert.deepEqual([bead.status, bead.assignee, bead.metadata.session, bead.metadata.review_task, bead.metadata.review_head], ['in_progress', out.name, caller, f.task, head]);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['main', f.git(f.repo, 'rev-parse', 'main')]);
+  assert.equal(bead.metadata.same_family, false);
   assert.match(bead.design, /\$skill:axis-review/);
   assert.equal(f.git(worktree, 'rev-parse', 'HEAD'), head);
   assert.equal(f.git(worktree, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
@@ -64,8 +65,8 @@ test('split reviewers are named by scope and a bad scope is a usage error', asyn
 test('reviewer launch exit 127 removes the dead terminal and releases the failed review claim', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  const out = await f.run(['agent', 'start', 'reviewer', '--task', f.task, ...f.codex], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
-  assert.equal(out.stderr.trim(), 'error=not_installed message="codex (r-topic)"');
+  const out = await f.run(['agent', 'start', 'reviewer', '--task', f.task, '--harness', 'claude', '--model', 'opus', '--confirm-same-model-family'], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
+  assert.equal(out.stderr.trim(), 'error=not_installed message="claude (r-topic)"');
   assert.deepEqual(f.state().map(({ address }) => address), [caller, f.worker.address]);
   const [failed] = JSON.parse(f.bd(['list', '--all', '--metadata-field', 'review_agent=r-topic', '--json']));
   assert.equal(failed?.status, 'closed');
@@ -79,35 +80,42 @@ test('reviewer start requires the kind and model the orchestrator chose', async 
     assert.match(out.stderr, /\nrun: orch agent start reviewer --help\n$/);
   }
   const help = (await f.run(['agent', 'start', 'reviewer', '--help'])).stdout;
-  assert.match(help, /--harness <harness> --model <id> \[--not <family>\]/);
+  assert.match(help, /--harness <harness> --model <id> \[--author <agent\|family>\]/);
   assert.equal(f.calls('run').length, 0);
 });
 
 test('reviewer start refuses the author model family', async () => {
   const ctx = testContext();
   const f = setup(ctx);
+  const before = f.bd(['list', '--all', '--json']);
   for (const flags of [['--harness', 'claude', '--model', 'opus'], ['--harness', 'pi', '--model', 'anthropic/claude-x'], ['--harness', 'copilot', '--model', 'claude-sonnet-5.5']]) {
-    assert.match((await f.start(flags, 1)).stderr, /^error=same_family message="model .* is the author's family claude"/);
+    assert.match((await f.start(flags, 1)).stderr, /^error=same_family message="model .* is the author's family claude" next=".*--confirm-same-model-family/);
   }
+  assert.equal(f.bd(['list', '--all', '--json']), before);
   assert.equal(f.calls('run').length, 0);
   assert.ok(!existsSync(f.root) || !existsSync(join(f.root, 'r-topic')));
 });
 
 test('same-family retry keeps the open epic and the confirmed reviewer across rounds', async () => {
   const f = modeOffSetup(testContext());
-  const args = ['agent', 'start', 'reviewer', '--target', 'main', '--file', f.input('Review the plan.'), '--not', 'gpt', ...f.codex];
+  const args = ['agent', 'start', 'reviewer', '--target', 'main', '--file', f.input('Review the plan.'), '--author', 'gpt', ...f.codex];
   const refusal = await f.runIn(f.repo, args, f.env, 1);
   assert.match(refusal.stderr, /^error=same_family .*next=".*--confirm-same-model-family/);
   assert.equal(f.show(f.epic).status, 'open');
   const retry = await f.runIn(f.repo, [...args, '--confirm-same-model-family'], f.env);
   assert.match(retry.stderr, /^warning=same_family author=gpt reviewer=gpt/m);
   const first = JSON.parse(retry.stdout);
-  assert.equal(f.show(first.review).metadata.scoped_epic, f.epic);
+  assert.deepEqual([f.show(first.review).metadata.scoped_epic, f.show(first.review).metadata.same_family], [f.epic, true]);
+  const [row] = JSON.parse((await f.run(['agent', 'ls', '--role', 'reviewer', '--json'])).stdout);
+  assert.equal(row.same_family, true);
+  assert.match((await f.run(['agent', 'ls', '--role', 'reviewer'])).stdout, /\bsame_family=true/);
   const launched = f.state().find(({ address }) => address === first.address);
   assert.ok(launched);
   f.save({ ...launched, state: 'finished' });
   const next = await f.run(['agent', 'round', first.name, '--target', first.head, ...f.codex], f.env);
-  assert.equal(f.show(JSON.parse(next.stdout).review).metadata.model_id, 'gpt-6');
+  const metadata = f.show(JSON.parse(next.stdout).review).metadata;
+  assert.deepEqual([metadata.model_id, metadata.review_excluded, metadata.same_family], ['gpt-6', 'gpt', true]);
+  assert.doesNotMatch(next.stderr, /warning=same_family/);
 });
 
 test('reviewer starts Pi with --model and its brief in one launch', async () => {
@@ -195,16 +203,122 @@ test('a codex reviewer reads a user-only design skill from its file', async () =
   assert.ok(prompt.includes(join(skill, 'SKILL.md')), prompt);
 });
 
-test('reviewer start reads the author family from the recorded task model without --not', async () => {
+test('reviewer start reads the author family from the recorded task model and refuses conflicting authors', async () => {
   const ctx = testContext();
   const f = setup(ctx);
+  f.bd(['update', f.task, '--unset-metadata', 'model_id']);
   f.save({ ...f.worker, argv: ['env', `ORCH_BEAD=${f.task}`, 'copilot'], status: { state: 'idle', app: 'copilot' } });
   assert.match((await f.start(['--confirm-same-model-family'], 1)).stderr, /^error=model_family_unknown /);
   f.bd(['update', f.task, '--set-metadata', 'agent_harness=copilot', '--set-metadata', 'model_id=gpt-6']);
   assert.match((await f.start([], 1)).stderr, /^error=same_family /);
-  assert.match((await f.start(['--harness', 'claude', '--model', 'opus', '--not', 'claude'], 1)).stderr, /^error=author_family_conflict /);
-  const out = JSON.parse((await f.start(['--harness', 'claude', '--model', 'opus', '--not', 'gpt'])).stdout);
+  assert.match((await f.start(['--harness', 'claude', '--model', 'opus', '--author', 'claude'], 1)).stderr, /^error=author_family_conflict /);
+  const out = JSON.parse((await f.start(['--harness', 'claude', '--model', 'opus', '--author', 'gpt'])).stdout);
   assert.deepEqual([out.harness, out.family, f.show(out.review).metadata.review_excluded], ['claude', 'claude', 'gpt']);
+});
+
+test('reviewer uses the owned task worker family when no model was selected', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
+  const task = f.bd(['create', 'Default-model task', '--silent', '--parent', f.epic, '--metadata', '{"key":"default-model"}']);
+  await f.run(['agent', 'start', 'worker', '--task', task, '--base', 'main', '--harness', 'codex']);
+  assert.equal(f.show(task).metadata.model_id, undefined);
+  const out = await f.run(['agent', 'start', 'reviewer', '--task', task, ...f.codex], f.env, 1);
+  assert.match(out.stderr, /^error=same_family .*family gpt/);
+});
+
+test('reviewer uses the task worker’s recorded fixed harness when its terminal is not owned', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.task, '--unset-metadata', 'model_id', '--set-metadata', 'agent_harness=codex']);
+  f.save({ ...f.worker, labels: { orch: 't-other' } });
+  assert.match((await f.start([], 1)).stderr, /^error=same_family .*family gpt/);
+});
+
+test('standalone reviewer uses the caller’s terminal family without querying its assignment', async () => {
+  const f = setup(testContext());
+  const [owner] = f.state();
+  assert.ok(owner);
+  writeFileSync(join(f.dir, 'terminals.json'), JSON.stringify([{ ...owner, name: 'r-top-level', argv: ['pi'], labels: { model: 'fixture/claude-x' } }, f.worker]));
+  f.interceptBd((args, next) => {
+    assert.ok(!args.includes('--assignee') || !args.includes('r-top-level'), JSON.stringify(args));
+    return next();
+  });
+  const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.input('Review the plan.'), ...f.codex];
+  const out = JSON.parse((await f.runIn(f.repo, args, f.env)).stdout);
+  assert.equal(f.show(out.review).metadata.review_excluded, 'claude');
+});
+
+test('worker-named top-level reviewer caller with no terminal model does not query its assignment', async () => {
+  const f = setup(testContext());
+  const [owner] = f.state();
+  assert.ok(owner);
+  writeFileSync(join(f.dir, 'terminals.json'), JSON.stringify([{ ...owner, name: 'w-top-level', argv: ['pi'] }, f.worker]));
+  f.interceptBd((args, next) => {
+    assert.ok(!args.includes('--assignee') || !args.includes('w-top-level'), JSON.stringify(args));
+    return next();
+  });
+  const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.input('Review the plan.'), ...f.codex];
+  assert.match((await f.runIn(f.repo, args, f.env, 1)).stderr, /^error=model_family_unknown .*--author/);
+});
+
+test('standalone reviewer resolves a named author from the caller’s fleet', async () => {
+  const f = setup(testContext());
+  const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.input('Review the plan.'), ...f.codex, '--author', f.worker.name];
+  const out = JSON.parse((await f.runIn(f.repo, args, f.env)).stdout);
+  assert.equal(f.show(out.review).metadata.review_excluded, 'claude');
+});
+
+test('standalone reviewer surfaces an invalid Beads response when resolving a named author', async () => {
+  const f = setup(testContext());
+  f.save({ ...f.worker, status: { state: 'idle', app: 'pi' } });
+  f.interceptBd((args, next) => args.includes('--assignee') && args.includes(f.worker.name)
+    ? { code: 0, stdout: '{ malformed', stderr: '' } : next());
+  const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.input('Review the plan.'), ...f.codex, '--author', f.worker.name];
+  const out = await f.runIn(f.repo, args, f.env, 1);
+  assert.match(out.stderr, /^error=internal /);
+});
+
+for (const [flags, message] of [
+  [['--harness', 'unknown', '--model', 'opus'], /unknown agent kind/],
+  [['--harness', 'claude', '--model', ' '], /invalid model/],
+] as const) {
+  test(`reviewer validates ${flags[1]} launch input before requiring a host`, async () => {
+    const f = setup(testContext());
+    const out = await f.run(['agent', 'start', 'reviewer', '--task', f.task, ...flags], { HC_TERMINAL_ID: '' }, 2);
+    assert.match(out.stderr, message);
+  });
+}
+
+test('round accepts the exact recorded pair without an excluded family', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start()).stdout);
+  f.bd(['update', first.review, '--unset-metadata', 'review_excluded']);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, state: 'finished' });
+  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', first.head, ...f.codex], f.env)).stdout);
+  assert.equal(f.show(next.review).metadata.model_id, 'gpt-6');
+  assert.equal(f.show(next.review).metadata.review_excluded, undefined);
+});
+
+test('round refuses an author override on an already recorded model', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start()).stdout);
+  const out = await f.run(['agent', 'round', first.name, '--target', first.head, ...f.codex, '--author', 'gpt'], f.env, 2);
+  assert.match(out.stderr, /apply only when choosing a new harness and model/);
+  assert.equal(f.show(first.review).status, 'in_progress');
+});
+
+test('round refuses a new pair for a live reviewer with no recorded model', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start()).stdout);
+  f.bd(['update', first.review, '--unset-metadata', 'model_id', '--unset-metadata', 'model']);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, status: { state: 'idle', app: 'codex' } });
+  const out = await f.run(['agent', 'round', first.name, '--target', first.head, '--harness', 'pi', '--model', 'openai/gpt-6'], f.env, 1);
+  assert.match(out.stderr, /^error=reviewer_live_model_choice /);
+  assert.equal(f.show(first.review).status, 'in_progress');
+  assert.equal(f.calls('send').length, 0);
 });
 
 test('a review recorded without a model continues its round only with an explicit kind and model', async () => {
@@ -227,12 +341,36 @@ test('a review recorded without a model continues its round only with an explici
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id, bead.metadata.review_previous], ['codex', 'gpt', 'gpt-6', first.review]);
 });
 
+test('round selection honors the linked task author over an explicit author', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start()).stdout);
+  f.bd(['update', first.review, '--unset-metadata', 'model_id']);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, state: 'finished' });
+  const out = await f.run(['agent', 'round', first.name, '--target', first.head, ...f.codex, '--author', 'gpt'], f.env, 1);
+  assert.match(out.stderr, /^error=author_family_conflict /);
+  assert.equal(f.show(first.review).status, 'in_progress');
+});
+
+test('round resumes a finished legacy reviewer with the newly selected model', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6'])).stdout);
+  f.bd(['update', first.review, '--unset-metadata', 'model_id']);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: 'pi --session review-session' } });
+  const args = ['agent', 'round', first.name, '--target', first.head, '--harness', 'pi', '--model', 'openai/gpt-next'];
+  const next = JSON.parse((await f.run(args, f.env)).stdout);
+  assert.deepEqual(f.state().find(({ address }) => address === next.address)?.argv.slice(-6, -1), ['pi', '--session', 'review-session', '--model', 'openai/gpt-next']);
+});
+
 test('reviewer start --target without an open epic opens a mode-off epic that closes with its last review', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.bd(['close', f.epic, '--force']);
   const head = f.git(f.repo, 'rev-parse', 'HEAD');
-  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the plan in docs/plan.md.'), '--not', 'claude', ...f.codex], f.env)).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the plan in docs/plan.md.'), '--author', 'claude', ...f.codex], f.env)).stdout);
   const bead = f.show(out.review);
   assert.equal(bead.parent, undefined);
   assert.equal(bead.metadata.session, caller);
@@ -253,7 +391,7 @@ test('reviewer start records the declared base and range for a standalone target
   const ctx = testContext();
   const f = setup(ctx);
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the change.'), '--base', 'main', '--not', 'claude', ...f.codex], f.env)).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the change.'), '--base', 'main', '--author', 'claude', ...f.codex], f.env)).stdout);
   const bead = f.show(out.review);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['main', f.git(f.repo, 'rev-parse', 'main')]);
 });

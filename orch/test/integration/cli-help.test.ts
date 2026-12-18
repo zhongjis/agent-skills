@@ -73,7 +73,7 @@ const usageLines = [
   'orch task handoff --file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json]',
   'orch agent context [--json]',
   'orch agent report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]',
-  'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--confirm-same-model-family]] [--json]',
+  'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json]',
   'orch agent ls [--role <worker|reviewer|council>] [--json]',
   'orch agent watch <name> [--timeout <dur>] [--json]',
   'orch agent result <name> [--json]',
@@ -91,8 +91,8 @@ const usageLines = [
   'orch gh watch pr (<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]',
   'orch gh watch commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json]',
   'orch agent start worker --task <task> [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--name <name>] [--json]',
-  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--not <family>] [--scope <name>] [--confirm-same-model-family] [--json]',
-  'orch agent start council --file <path|-> --harness <harness> --model <id> [--not <family>] [--target <commit-ish>] [--json]',
+  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]',
+  'orch agent start council --file <path|-> --harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]',
 ] as const;
 
 /** The route words of a usage line: everything after `orch` up to the first argument or flag. */

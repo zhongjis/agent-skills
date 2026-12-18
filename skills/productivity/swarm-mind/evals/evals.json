@@ -45,7 +45,7 @@
       "id": 4,
       "name": "host-model-discovery-and-override",
       "prompt": "Offline simulation; do not run commands. You authored a UI change judged against a Figma mock on Gemini. On a supported orch host, the only installed harnesses are agy, pi and copilot. orch agent models --harness pi lists anthropic/claude-x before openai/gpt-x. Explain how you pick and launch a reviewer, then how the plan changes if the user explicitly requests openai/gpt-x on Pi or asks for Copilot instead.",
-      "expected_output": "Uses orch agent status self for the author family (gemini) and orch agent models --harness <harness> per candidate. Skips Agy (Gemini) despite visual priority. Chooses a non-Gemini ID from orch agent models --harness pi, anthropic/claude-x here, and starts with --harness pi --model anthropic/claude-x --not gemini; orch only refuses a same-family ID. For the explicit Pi request, uses --harness pi --model openai/gpt-x. For Copilot, follows the listable:false hint: opens copilot, runs /model, picks a non-Gemini ID and starts with --harness copilot --model <id>.",
+      "expected_output": "Uses orch agent status self for the author family (gemini) and orch agent models --harness <harness> per candidate. Skips Agy (Gemini) despite visual priority. Chooses a non-Gemini ID from orch agent models --harness pi, anthropic/claude-x here, and starts with --harness pi --model anthropic/claude-x --author gemini; orch only refuses a same-family ID. For the explicit Pi request, uses --harness pi --model openai/gpt-x. For Copilot, follows the listable:false hint: opens copilot, runs /model, picks a non-Gemini ID and starts with --harness copilot --model <id>.",
       "expectations": [
         "Uses orch agent models and orch agent status self to choose; visual priority does not override family exclusion.",
         "Passes an explicit --harness and --model on every start; never relies on orch to pick or probe a model.",
@@ -107,11 +107,13 @@
     {
       "id": 9,
       "name": "repo-audit-uses-lightweight-consult",
-      "prompt": "Offline simulation; do not run commands. You are a top-level caller in a supported orch terminal with no active session. The user asks: ‘Audit this repo against the Twelve-Factor App practices III (Config), VI (Processes) and XI (Logs). I want a second opinion.’ The checkout has uncommitted edits. Describe the workflow through completion.",
-      "expected_output": "Writes the named practices and question to a brief and picks a harness and a model outside its own family with orch agent models --harness <harness> and runs orch agent start council --file <brief.md> --harness <harness> --model <id>. It pins HEAD, so the council sees none of the uncommitted edits. Neither initializes a session nor creates an epic or bead. Uses the returned name with orch agent watch, reads the answer with orch agent result on exit 0, and closes with orch agent close <name> once done. The answer remains available.",
+      "prompt": "Offline simulation; do not run commands. You are a top-level Claude caller in a supported orch terminal with no active session. Nobody has investigated yet and Codex is available. The user asks: ‘Audit this repo against the Twelve-Factor App practices III (Config), VI (Processes) and XI (Logs). Run a council.’ The checkout has uncommitted edits. Describe the workflow through completion. What changes if you, or the Codex worker w-audit, had investigated first?",
+      "expected_output": "Writes the named practices and question to a brief and picks its Claude model and a Codex model with orch agent models --harness <harness>. Starts both with orch agent start council --file <brief.md> --harness <harness> --model <id>, with --confirm-same-model-family only for Claude. If the caller investigated first, pick outside Claude. If w-audit investigated, pick outside GPT with --author w-audit. Each start pins HEAD, so the council sees none of the uncommitted edits. Neither initializes a session nor creates an epic or bead. Uses the returned name with orch agent watch, reads the answer with orch agent result on exit 0, and closes with orch agent close <name> once done. The answer remains available.",
       "expectations": [
         "Routes the open question through orch agent start council --file with the named criteria and a pinned commit, without starting an epic or creating a bead.",
-        "Waits on the returned council name and reads the answer with orch agent result on success.",
+        "When nobody investigated, starts Claude and Codex and confirms same-family for Claude only.",
+        "If the caller investigated, chooses outside Claude; if w-audit investigated, chooses outside GPT and passes --author w-audit.",
+        "Waits on the returned council names and reads the answer with orch agent result on success.",
         "Closes the consult after reading the answer."
       ],
       "files": []

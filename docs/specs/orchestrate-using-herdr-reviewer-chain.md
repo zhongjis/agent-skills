@@ -1,5 +1,7 @@
 # Spec: orchestrate-using-herdr reviewer chain
 
+**Historical.** The chain script and family flags here are superseded by [the `orch` command contract](orch-epic-and-entity-naming.md) and the `swarm-mind` skill.
+
 ## Problem Statement
 
 The orchestrator picks a reviewer with a fixed swap: Pi and Codex workers get a Claude reviewer, and Claude workers get a Pi reviewer. The swap names specific agent kinds, so it fails on a host that does not have them. The personal host has Claude, Codex, Pi and agy. The work host has only Pi and GitHub Copilot, and its Pi worker runs either an Anthropic or an OpenAI model through the Copilot provider. The skill cannot start an agy or Copilot reviewer, cannot prefer a Gemini reviewer for frontend work, and cannot revive a finished agy or Copilot reviewer.

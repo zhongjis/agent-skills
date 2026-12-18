@@ -16,7 +16,7 @@ Use your harness only if `orch` is not installed or the first operation refuses 
 
 ## Principles
 
-- **Different minds.** Prefer another model family to reduce shared blind spots. Consults require one.
+- **Different minds.** Prefer another model family for reviews. For councils, avoid the family that already investigated; if nobody did, mix the caller’s model and another family.
 - **Cold start.** A reviewer knows only its brief. Whatever the brief leaves out, the reviewer guesses.
 - **One contract.** The brief is the contract: every reviewer gets the same one, and the target stays fixed while they read it.
 - **Independence.** Give reviewers the work, not your conclusions; no reviewer sees another's output during a round. A reviewer handed your hypothesis tends to return it confirmed.
@@ -29,7 +29,7 @@ Use your harness only if `orch` is not installed or the first operation refuses 
 
 - Honor a harness or model the user names. If the backend refuses that choice, explain why and ask before substituting.
 - **On `orch`:** you pick the harness and model. If no other family is available for a review, confirm the fallback without asking the user. Use `orch agent models --harness <harness>` and `orch agent status self`; see [Pick on orch](references/run-reviews.md#pick-on-orch).
-- **Harness fallback:** exclude the author's family (the caller's for a consult): `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`. Prefer Claude, Codex, Pi, Agy in that order, with Agy first for a visual review, and skip models whose eligibility you cannot establish.
+- **Harness fallback:** exclude the author's family for reviews; for councils, apply the investigator rule above to the models available in your harness. Classify the family as `gpt` when the model ID contains `gpt`, `gemini` when it contains `gemini` or the provider starts with `google`, otherwise `claude`. Prefer Claude, Codex, Pi, Agy in that order, with Agy first for a visual review, and skip models whose eligibility you cannot establish.
 - Skip harnesses with a quota or outage seen this session (see the [quota rule](../orchestrate-mode/references/supervise-and-merge.md#steering)) and, when using several reviewers, families already picked. If none are eligible, ask the user; if some are eligible but fewer than requested, use those and report the shortfall.
 
 ## Approach

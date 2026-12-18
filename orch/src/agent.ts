@@ -351,7 +351,7 @@ async function agentActivity(term: Terminal) {
 
 async function listAgents({ role, json }: Output & { role?: Role }) {
   const owner = hostTerminal();
-  const rows: { name: string; role: Role; status: string; address: string | null; head?: string; bead?: string; answer?: string; question?: number }[] = [];
+  const rows: { name: string; role: Role; status: string; address: string | null; head?: string; bead?: string; answer?: string; question?: number; same_family?: boolean | 'unknown' }[] = [];
   const terminals = (await fleet(`orch=${owner}`)).filter(t => t.labels['orch'] === owner);
   if (!role || role === 'council') rows.push(...await council.councilList(owner, terminals));
   if (role !== 'council') {
@@ -368,12 +368,13 @@ async function listAgents({ role, json }: Output & { role?: Role }) {
       const kind = bead.metadata['review_head'] ? 'reviewer' : 'worker';
       if (role && role !== kind) continue;
       const term = terms.find(t => t.name === name);
-      rows.push({ name, role: kind, ...(kind === 'reviewer' ? { head: str(bead.metadata['review_head']) } : {}), bead: bead.id, address: term?.address ?? null, status: term ? await agentActivity(term) : 'gone' });
+      const same = bead.metadata['same_family'];
+      rows.push({ name, role: kind, ...(kind === 'reviewer' ? { head: str(bead.metadata['review_head']), same_family: typeof same === 'boolean' ? same : 'unknown' } : {}), bead: bead.id, address: term?.address ?? null, status: term ? await agentActivity(term) : 'gone' });
     }
     for (const term of terms) {
       const kind = roleOf(term);
       if ((!role || role === kind) && !rows.some(row => row.address === term.address)) {
-        rows.push({ name: term.name, role: kind, address: term.address, status: await agentActivity(term) });
+        rows.push({ name: term.name, role: kind, address: term.address, status: await agentActivity(term), ...(kind === 'reviewer' ? { same_family: 'unknown' } : {}) });
       }
     }
   }

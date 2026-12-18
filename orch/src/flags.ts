@@ -70,6 +70,11 @@ export function modeOf({ mode, track, max }: ModeFlags): string {
   return [supervises && `--${mode}`, max && `--max ${max}`, track && '--track'].filter(Boolean).join(' ');
 }
 
+export const modelFamilyFlags = {
+  author: stringFlag('Avoid the model family of this agent or family (claude, gpt or gemini).', 'agent|family'),
+  confirmSameModelFamily: { kind: 'boolean', default: false, withNegated: false, brief: 'Allow the model family that would otherwise be excluded.' },
+} as const;
+
 export const jsonFlag = { kind: 'boolean', default: false, withNegated: false, brief: 'Print one JSON value on stdout instead of text.' } as const;
 
 /** The one `--json` rule: exactly one JSON value on stdout; otherwise the verb's text, if it has any. */

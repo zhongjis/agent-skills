@@ -33,11 +33,12 @@ Invocations below omit the `orch` prefix unless needed for clarity.
 | `gh status` or `gh watch` with `--pr`, `--task` or `--commit` | For each action, use `pr (<pr> \| --task <task>) [--repo]` or `commit <sha> [--repo] [--workflow]`. Teach `pr --task <task>` for task-backed PRs and positional PRs for standalone use. `--until` belongs only to `watch pr`; both watches take `--interval` and `--timeout`. |
 | `kind` in harness-facing output and guide; bead metadata `agent_kind` | `harness` in user-visible JSON and prose; `agent_harness` in bead metadata. Report `--kind` is unchanged. |
 | Send help describes a pointer; compact help describes one line of keep instructions | `agent send` delivers a context pointer to the recorded comment. `agent compact --file` supplies the prompt describing what the summary must preserve. |
+| Reviewer and council family selection | Both take `--author <agent\|family>` and `--confirm-same-model-family`. The recorded task model wins for task reviews; otherwise use an explicit author, the owned task worker’s terminal family, the task’s recorded fixed harness, or the terminal-only caller family, in that order when applicable. Confirmation is recorded, displayed by `agent ls`, and reused for rounds and follow-ups. Workers do not exclude a family. |
 | Worker `--base` help describes the launch base | The base ref is the branch point, review-range start and PR target that task gate and settlement check. It is required unless the task already records one. |
 
 ## Unchanged
 
-- Keep `--file`, `--target`, `watch`, `--after`, `--once`, `task log --event` for other events, `task ack`, `agent result`, `agent revive`, `agent send --handoff`, reviewer selection flags and `--dry-run`.
+- Keep `--file`, `--target`, `watch`, `--after`, `--once`, `task log --event` for other events, `task ack`, `agent result`, `agent revive`, `agent send --handoff`, and `--dry-run`.
 - Preserve guards, refusal and exit codes, and Python-compatible GitHub watcher errors. Keep mode and report/event comments, terminal labels, and `ORCH_EPIC` / `ORCH_MAX` output byte-compatible.
 
 ## Migration

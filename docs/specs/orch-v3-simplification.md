@@ -84,7 +84,7 @@ See the [current command contract and migration map](orch-agent-consolidation.md
      - Keep actor + round-head `kind=done` gate (exit 6 `pending` while working; exit 1 if finished without done report).
      - Delete `findingsOf()` heading slicing: return the review bead's full `notes` verbatim (or the done report comment body when `notes` is blank; exit 1 if both are empty — never synthesize `"No findings."`).
 
-3. **Model selection:** Use `orch agent models --harness <harness>`. Persist reviewer choice across incremental rounds. Only reviewers may confirm same-family selection. Councils require a different family.
+3. **Model selection:** Use `orch agent models --harness <harness>`. Persist reviewer choice across incremental rounds. Reviewer and council selections share the [family rule and confirmation flags](orch-epic-and-entity-naming.md#implementation-decisions).
 
 4. **Single-level lock ordering, `agy` exclusion & scoped-session synchronization (`exec.ts`, `launch.ts`, `session.ts`, `reviewer.ts`):**
    - **Non-nesting ordered locks:** Because `withLocks` rejects nested calls (`exec.ts:115-128`), every mutating command acquires ALL required lock scopes in **one single top-level `withLocks(...)` call** (ordered canonically: `session` → `group` → `repo` → `exclusive`), calling internal `*Unlocked()` helpers inside:

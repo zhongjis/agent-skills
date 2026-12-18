@@ -88,6 +88,14 @@ test('worker start launches with --model and records the kind and model on the t
   assert.deepEqual([bead.metadata.agent_harness, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });
 
+test('worker rejects invalid launch inputs before claiming the task', async () => {
+  const f = setup(testContext());
+  assert.match((await f.start(['--harness', 'unknown'], {}, 2)).stderr, /unknown agent kind unknown/);
+  assert.match((await f.start(['--model', ' '], {}, 2)).stderr, /invalid model/);
+  assert.equal(f.show(f.task).status, 'open');
+  assert.equal(f.calls('run').length, 0);
+});
+
 test('a refused worker restart keeps the recorded author kind and model', async () => {
   const f = setup(testContext());
   await f.start(['--harness', 'copilot', '--model', 'gpt-6']);

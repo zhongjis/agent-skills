@@ -12,7 +12,7 @@ import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, namedAgent, s
 import type { Terminal } from './activity.ts';
 import { eventField } from './events.ts';
 import { dispatchModeOf, type DispatchMode } from './flags.ts';
-import { familyOfModel, isFamily, isKind, modelFlag } from './models.ts';
+import { familyOfModel, fixedHarnessFamily, isFamily, isKind, modelFlag } from './models.ts';
 import type { Family, Kind } from './models.ts';
 export { encode } from './activity.ts';
 
@@ -78,21 +78,25 @@ export async function owned(target: string, owner: TerminalId, prefixes: RegExp,
  */
 export async function familyOf(term: Terminal, recorded?: { readonly bead: BeadId | undefined }): Promise<Family | undefined> {
   const kind = kindOf(term);
-  if (kind === 'claude') return 'claude';
-  if (kind === 'codex') return 'gpt';
-  if (kind === 'agy') return 'gemini';
+  const fixed = fixedHarnessFamily(kind);
+  if (fixed) return fixed;
   if (kind !== 'pi' && kind !== 'copilot') return undefined;
   let model = str(term.labels['model']);
   const session = /(?:^|\s)--session[= ]([a-zA-Z0-9_-]+)(?=\s|$)/.exec(str(term.labels['resume']))?.[1];
   if (!model && kind === 'pi' && session) {
-    for await (const path of glob(resolve(home(), `.pi/agent/sessions/*/*_${session}.jsonl`))) {
-      await using file = await open(path);
-      for await (const row of file.readLines()) {
-        if (!row.trim()) continue;
-        const event: unknown = JSON.parse(row);
-        if (object(event) && event['type'] === 'model_change' && typeof event['modelId'] === 'string') model = `${str(event['provider'])}/${event['modelId']}`;
+    try {
+      for await (const path of glob(resolve(home(), `.pi/agent/sessions/*/*_${session}.jsonl`))) {
+        await using file = await open(path);
+        for await (const row of file.readLines()) {
+          if (!row.trim()) continue;
+          const event: unknown = JSON.parse(row);
+          if (object(event) && event['type'] === 'model_change' && typeof event['modelId'] === 'string') model = `${str(event['provider'])}/${event['modelId']}`;
+        }
+        break;
       }
-      break;
+    } catch (error) {
+      if (error instanceof SyntaxError || (error instanceof Error && 'syscall' in error)) model = '';
+      else throw error;
     }
   }
   if (model) return familyOfModel(model);

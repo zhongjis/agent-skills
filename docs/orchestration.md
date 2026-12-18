@@ -37,7 +37,7 @@ A question only you can answer holds its task with `orch task ask` while other t
 
 ## Second opinions
 
-`swarm-mind` prefers another model family. If none is available, the agent retries a review with `--confirm-same-model-family` and keeps that reviewer across rounds. Councils still require another family.
+`swarm-mind` prefers another model family for reviews. If none is available, it confirms the fallback and keeps that reviewer across rounds. For a council, avoid the family of whoever already investigated. Name another investigator with `--author <agent>`. If nobody investigated, mix the caller’s model with another family when convening a council. Both starts accept `--confirm-same-model-family` for a deliberate same-family choice; `orch agent ls` shows the recorded choice.
 
 | Need | Command | Records |
 | --- | --- | --- |

@@ -11,6 +11,15 @@ const excludedProviders = new Set(['opencode', 'opencode-go', 'llama-swap']);
 export function isFamily(value: unknown): value is Family { return families.some((family) => family === value); }
 export function isKind(value: unknown): value is Kind { return kinds.some((kind) => kind === value); }
 
+export function fixedHarnessFamily(kind: string): Family | undefined {
+  switch (kind) {
+    case 'claude': return 'claude';
+    case 'codex': return 'gpt';
+    case 'agy': return 'gemini';
+    default: return undefined;
+  }
+}
+
 export function familyOfModel(model: string): Family {
   const [provider = '', id = model] = model.toLowerCase().split(/\/(.*)/);
   return id.includes('gpt') ? 'gpt' : id.includes('gemini') || provider.startsWith('google') ? 'gemini' : 'claude';

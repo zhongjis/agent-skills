@@ -25,7 +25,7 @@ console.log(JSON.stringify({ from, head: arg('--head'), mode: 'full', range: fro
   const env = { ORCH_REVIEW_DIFF: diff };
   const codex = ['--harness', 'codex', '--model', 'gpt-6'];
   const task = f.create('w-topic');
-  f.bd(['update', task, '--set-metadata', `base=main@${f.git(f.repo, 'rev-parse', 'main')}`]);
+  f.bd(['update', task, '--set-metadata', `base=main@${f.git(f.repo, 'rev-parse', 'main')}`, '--set-metadata', 'model_id=claude-fixture']);
   writeFileSync(join(f.wt, 'change.txt'), 'worker change\n');
   f.git(f.wt, 'add', 'change.txt');
   f.git(f.wt, 'commit', '-qm', 'worker change');
@@ -44,6 +44,6 @@ export function modeOffSetup(ctx: Context, options?: { readonly real?: boolean }
   f.bd(['close', f.task, '--actor', 'w-topic']);
   f.bd(['comments', 'add', f.epic, 'event=mode flags=--off max=none', '--actor', actor]);
   const startReview = (fault?: string, exit = 0) => f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', f.git(f.repo, 'rev-parse', 'main'),
-    '--file', f.input('Review the plan.'), '--not', 'claude', ...f.codex], { ...f.env, ...(fault ? { AGENT_FAULT: fault } : {}) }, exit);
+    '--file', f.input('Review the plan.'), '--author', 'claude', ...f.codex], { ...f.env, ...(fault ? { AGENT_FAULT: fault } : {}) }, exit);
   return { ...f, startReview };
 }

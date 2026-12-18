@@ -3,9 +3,9 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommand } from '@stricli/core';
-import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, jsonFlag, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { modelFlag } from './models.ts';
-import type { Kind } from './models.ts';
+import { selectModel, type ReviewModel } from './model-selection.ts';
 import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from './session.ts';
 import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
@@ -13,11 +13,11 @@ import { CommandError, executable, run, withLocks, exit, readInput, requireOrche
 import { assertValidRef, git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { encode, fleet, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
+import { encode, fleet, maybeTerminal, namedAgent, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { byCommentCreation, currentReports, parseEvent } from './events.ts';
-import { currentBead, beadId, bootstrap, confirm, familyOf, familyOfModel, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
-import type { Family, Launch, Terminal } from './launch.ts';
+import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
+import type { Launch, Terminal } from './launch.ts';
 
 // orch agent start reviewer, round, result and close (docs/specs/orch-agent-consolidation.md). Review beads are parentless with
 // `session=<caller>`; the reviewer works in its own detached checkout pinned at the reviewed head.
@@ -100,24 +100,6 @@ async function detachedCheckout(repo: string, path: string): Promise<boolean> {
   return true;
 }
 
-type Picked = { readonly kind: Kind; readonly model: string; readonly family: Family };
-
-/** The orchestrator chooses the kind and model (see orch agent models --harness <harness>); orch refuses only the excluded family unless the reviewer selection is confirmed. */
-export function pick(input: { readonly kind: string; readonly model: string; readonly excluded: Family; readonly confirmSameModelFamily?: boolean }): Picked {
-  const { kind, model, excluded } = input;
-  if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
-  if (!model.trim() || model.startsWith('-')) usage(`invalid model ${model}`);
-  const family = familyOfModel(model);
-  if (family === excluded) {
-    if (!input.confirmSameModelFamily) refused(`model ${model} is the author's family ${excluded}`, {
-      error: 'same_family',
-      ...(input.confirmSameModelFamily === false ? { next: 'Prefer another family. If unavailable, retry with --confirm-same-model-family.' } : {}),
-    });
-    process.stderr.write(`warning=same_family author=${excluded} reviewer=${family}\n`);
-  }
-  return { kind, model, family };
-}
-
 /** `r-<stem>[-<scope>]`, numbered from `-2` only when taken; the stem is cut so the scope and number fit 32 characters. */
 async function nextName(owner: TerminalId, slot: { readonly stem: string; readonly scope: string; readonly root: string }): Promise<string> {
   const { stem, scope, root } = slot;
@@ -145,8 +127,12 @@ export async function launchReviewer(l: Launch, owner: TerminalId, input: { read
   if (l.bead !== undefined) await record(l.bead, owner, `event=dispatched agent=${l.name} terminal=${address} worktree=${l.cwd} kind=${l.kind} result=${result}`);
   if (result !== 'working') uncertain(`${role} ${l.name} launched as ${address} but its first turn is ${result}`);
   if (l.bead !== undefined) await stamp(address, 'dispatched');
-  return { address, family: familyOfModel(input.model) };
+  return address;
 }
+
+const modelMetadata = (chosen: ReviewModel) => ({
+  reviewer: chosen.kind, model: chosen.family, model_id: chosen.model, review_excluded: chosen.excluded, same_family: chosen.sameFamily,
+});
 
 const rangeLine = (range: string, worktree: string, size: unknown) => `Pinned range: ${range} in ${worktree}; size ${JSON.stringify(size)}.`;
 
@@ -209,22 +195,23 @@ type StartFlags = {
   readonly json: boolean;
   readonly confirmSameModelFamily: boolean;
   readonly task?: string; readonly target?: string; readonly file?: string;
-  readonly harness: string; readonly model: string; readonly not?: string; readonly base?: string; readonly scope?: string;
+  readonly harness: string; readonly model: string; readonly author?: string; readonly base?: string; readonly scope?: string;
 };
 
-const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--not <family>] [--scope <name>] [--confirm-same-model-family] [--json]';
+const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]';
 
 async function start(v: StartFlags): Promise<void> {
   const shape = `usage: orch agent start reviewer ${startUsage}`;
   if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v.file) || (v.task !== undefined && v.base !== undefined)) usage(shape);
-  if (v.not !== undefined && !isFamily(v.not)) usage('--not takes claude, gpt or gemini');
-  if (!isKind(v.harness)) usage(`unknown agent kind ${v.harness}`);
+  const selection = selectModel(v);
   if (v.scope !== undefined && !/^[a-z0-9][a-z0-9_-]{0,15}$/.test(v.scope)) usage('--scope takes 1-16 of a-z 0-9 - _, starting with a letter or digit');
   const owner = await requireOrchestrator();
   const [active] = await activeEpics(owner);
   await withLocks({ session: owner, ...(active ? { group: { kind: 'epic', id: active.id } } : {}),
-    ...(v.harness === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
+    ...(selection.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const [current] = await activeEpics(owner);
+    const task = v.task === undefined ? undefined : await show(beadId(v.task));
+    const chosen = await selection.reviewAgainst({ ...v, role: 'reviewer', owner, task });
     const max = current ? (await modeOfEpic(current.id, owner)).max : undefined;
     let name: string | undefined;
     let bead: BeadId | undefined;
@@ -232,23 +219,10 @@ async function start(v: StartFlags): Promise<void> {
     let epic: BeadId | undefined;
     try {
       const brief = v.file ? (await readInput(v.file)).trim() : '';
-      const task = v.task === undefined ? undefined : await show(beadId(v.task));
       const source = task ? field(task.metadata, 'worktree') || refused(`${task.id} records no worktree`, { error: 'task_worktree_missing' }) : process.cwd();
       const repo = await sourceCheckout(source);
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');
-      let excluded = v.not;
-      const recorded = task && field(task.metadata, 'model_id');
-      if (task && recorded) {
-        // The recorded author model is the authority; --not only fills in when nothing is recorded.
-        excluded = familyOfModel(recorded);
-        if (v.not !== undefined && v.not !== excluded) refused(`--not ${v.not} conflicts with ${task.id}'s recorded model ${recorded} (family ${excluded})`, { error: 'author_family_conflict' });
-      } else if (!excluded && task) {
-        const author = await maybeTerminal(task.assignee);
-        excluded = author && author.labels['orch'] === owner ? await familyOf(author) : undefined;
-      } else if (!excluded) excluded = await familyOf(await snapshot(owner));
-      if (!isFamily(excluded)) refused('cannot read the author family; pass --not <family>', { error: 'model_family_unknown' });
       await slot(owner, undefined, { max });
-      const chosen = pick({ kind: v.harness, model: v.model, excluded, confirmSameModelFamily: v.confirmSameModelFamily });
       let baseRef = v.base;
       const standaloneFrom = baseRef === undefined ? '' : await reviewBase(repo, await sourceRef(repo, baseRef), head);
       if (chosen.kind === 'agy') await requireAgyExclusive('agy');
@@ -279,7 +253,7 @@ async function start(v: StartFlags): Promise<void> {
       const title = `Review ${task?.id ?? head.slice(0, 12)}`;
       epic = await reviewEpicUnlocked(owner, { open: current, title, repo }, signal);
       bead = await createReview({ title: `${title} round 1`, design, owner, epic, metadata: {
-        session: owner, review_head: head, review_from: from, round: 1, worktree, repo, reviewer: chosen.kind, model: chosen.family, model_id: chosen.model, review_agent: name, review_excluded: excluded,
+        session: owner, review_head: head, review_from: from, round: 1, worktree, repo, review_agent: name, ...modelMetadata(chosen),
         scoped_epic: epic,
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}) } });
@@ -292,10 +266,11 @@ async function start(v: StartFlags): Promise<void> {
         design,
         l,
       );
-      const { address, family } = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, max, assigned: true });
-      console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family }));
+      const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, max, assigned: true });
+      if (chosen.warning) console.error(chosen.warning);
+      console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family: chosen.family }));
     } catch (error) {
-      if (error instanceof CommandError && error.code !== exit.uncertain && error.info.error !== 'same_family') {
+      if (error instanceof CommandError && error.code !== exit.uncertain) {
         await rollbackReview({
           error, owner, signal,
           ...(name === undefined ? {} : { name }),
@@ -319,12 +294,14 @@ async function currentReview(name: string, owner: TerminalId) {
   return r;
 }
 
-type RoundFlags = { readonly json: boolean; readonly confirmSameModelFamily: boolean; readonly target: string; readonly repin: boolean; readonly base?: string; readonly harness?: string; readonly model?: string };
+type RoundFlags = { readonly json: boolean; readonly confirmSameModelFamily: boolean; readonly target: string; readonly repin: boolean; readonly base?: string; readonly harness?: string; readonly model?: string; readonly author?: string };
 
 async function round(flags: RoundFlags, subject: string): Promise<void> {
   const target = flags.target;
   if (flags.base !== undefined && !flags.repin) usage('--base requires --repin');
-  if ((flags.harness === undefined) !== (flags.model === undefined)) usage('--harness and --model go together');
+  const { harness, model } = flags;
+  if ((harness === undefined) !== (model === undefined)) usage('--harness and --model go together');
+  const selection = harness !== undefined && model !== undefined ? selectModel({ harness, model }) : undefined;
   const owner = await requireOrchestrator();
   const initial = await currentReview(subject, owner);
   const id = initial.bead.id;
@@ -332,30 +309,33 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
   const group = isBeadId(pinnedEpic) ? pinnedEpic : (await activeEpics(owner))[0]?.id;
   const previousKind = initial.bead.metadata['reviewer'];
   await withLocks({ session: owner, ...(group ? { group: { kind: 'epic', id: group } } : {}),
-    ...(previousKind === 'agy' || flags.harness === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
+    ...(previousKind === 'agy' || selection?.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const prev = await review(id, owner);
     if (prev.name !== subject || prev.bead.assignee !== subject || await currentBead(subject) !== id) refused('review assignment changed', { error: 'review_assignment_changed' });
     if (prev.bead.status === 'closed') refused('review round is already closed', { error: 'review_round_closed' });
-    if (previousKind === 'agy' || flags.harness === 'agy') {
-      const previous = await namedAgent(prev.name, owner);
-      if (previous?.state !== 'live') await requireAgyExclusive('agy');
-    }
     const epic = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
     const recordedModel = field(prev.bead.metadata, 'model_id');
     const recordedKind = str(prev.bead.metadata['reviewer']);
-    // A review from before orch recorded models continues only with the caller's explicit choice; orch never picks one.
-    let chosen: Picked | undefined;
-    if (flags.harness !== undefined && flags.model !== undefined) {
-      if (recordedModel && (flags.harness !== recordedKind || flags.model !== recordedModel)) {
-        refused(`${prev.bead.id} records ${recordedKind} ${recordedModel}; a round keeps the reviewer's kind and model`, { error: 'review_model_recorded' });
-      }
-      const excluded = prev.bead.metadata['review_excluded'];
-      if (!isFamily(excluded)) refused(`${prev.bead.id} records no excluded family; start a fresh review`, { error: 'model_family_unknown' });
-      if (!recordedModel) chosen = pick({ kind: flags.harness, model: flags.model, excluded, confirmSameModelFamily: flags.confirmSameModelFamily });
+    const excluded = prev.bead.metadata['review_excluded'];
+    if ((recordedModel || !selection) && (flags.author !== undefined || flags.confirmSameModelFamily)) {
+      usage('--author and --confirm-same-model-family apply only when choosing a new harness and model');
     }
-    if (isKind(recordedKind) && recordedModel) chosen = { kind: recordedKind, model: recordedModel, family: familyOfModel(recordedModel) };
+    if (selection && recordedModel && (selection.kind !== recordedKind || selection.model !== recordedModel)) {
+      refused(`${prev.bead.id} records ${recordedKind} ${recordedModel}; a round keeps the reviewer's kind and model`, { error: 'review_model_recorded' });
+    }
     if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
     const head = await commit(prev.worktree, target);
+    const term = await namedAgent(prev.name, owner);
+    if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
+    let chosen: ReviewModel | undefined;
+    if (selection && !recordedModel) {
+      if (term?.state === 'live') refused(`${prev.name} is live; a round cannot change the model of a live reviewer`, {
+        error: 'reviewer_live_model_choice', next: 'Omit --harness and --model to keep the live reviewer.',
+      });
+      const task = prev.task ? await show(beadId(prev.task)) : undefined;
+      chosen = await selection.reviewAgainst({ ...flags, role: 'reviewer', owner, task, excluded: isFamily(excluded) ? excluded : undefined });
+    }
+    if (term?.state !== 'live' && (chosen?.kind ?? recordedKind) === 'agy') await requireAgyExclusive('agy');
     const baseRef = flags.base ?? field(prev.bead.metadata, 'review_base_ref');
     let base = prev.head;
     if (flags.repin) {
@@ -370,11 +350,10 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         throw error;
       }
     }
-    const term = await namedAgent(prev.name, owner);
-    if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
     // A live reviewer keeps its session; only a relaunch needs the kind and model.
+    const recorded = isKind(recordedKind) && recordedModel ? { kind: recordedKind, model: recordedModel } : undefined;
     const relaunch = term?.state === 'live' ? undefined
-      : chosen ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });
+      : chosen ?? recorded ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });
     if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
     if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent screen ${prev.name}` });
     const max = (await sessionMode(owner))?.max;
@@ -397,7 +376,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         round: n,
         review_previous: prev.bead.id,
         ...(baseRef ? { review_base_ref: baseRef } : {}),
-        ...(relaunch ? { reviewer: relaunch.kind, model: relaunch.family, model_id: relaunch.model } : {}),
+        ...(chosen ? modelMetadata(chosen) : {}),
       },
     });
     await update(bead, { claim: true, actor: prev.name });
@@ -422,12 +401,13 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         await hc(['rm', term.address]);
         if (resumed?.kind === relaunch.kind) {
           await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-          ({ address } = await launchReviewer({ ...l, session: resumed.session }, owner, { role: 'reviewer', prompt, model: relaunch.model, max }));
+          address = await launchReviewer({ ...l, session: resumed.session }, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
         }
       }
-      if (address === undefined && relaunch) ({ address } = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: relaunch.model, max }));
+      if (address === undefined && relaunch) address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
       if (address === undefined) uncertain(`no reviewer process for ${prev.name}`);
       await stamp(address, 're-instructed');
+      if (chosen?.warning) console.error(chosen.warning);
       console.log(JSON.stringify({ role: 'reviewer', review: bead, name: prev.name, address, head, from: base }));
     } catch (error) {
       if (error instanceof CommandError && error.code !== exit.uncertain) {
@@ -530,7 +510,6 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   return { stopped, actions, closed };
 }
 
-const confirmSameModelFamily = { kind: 'boolean', default: false, withNegated: false, brief: "Allow a reviewer from the author's model family." } as const;
 const reviewArgument = { placeholder: 'name', brief: 'Reviewer name.', parse: String } as const;
 const reviewPositionals = { kind: 'tuple', parameters: [reviewArgument] } as const;
 
@@ -544,8 +523,7 @@ export const startReviewer = buildCommand({
       base: stringFlag('Base ref for a standalone review.', 'ref'),
       harness: requiredFlag('Reviewer harness.', 'harness'),
       model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),
-      json: jsonFlag, confirmSameModelFamily,
-      not: stringFlag('Exclude the author family (claude, gpt or gemini).', 'family'),
+      json: jsonFlag, ...modelFamilyFlags,
       scope: stringFlag('Split-review scope (module group or cross) appended to the reviewer name.', 'name'),
     },
   },
@@ -558,12 +536,12 @@ export const roundCommand = buildCommand({
     positional: reviewPositionals,
     flags: {
       target: requiredFlag('Commit to review next.', 'commit'),
-      json: jsonFlag, confirmSameModelFamily,
+      json: jsonFlag, ...modelFamilyFlags,
       repin: { kind: 'boolean', default: false, brief: 'Review the full range again after a rewrite.' },
       base: stringFlag('Override the saved base ref when repinning.', 'ref'),
       harness: stringFlag('Reviewer harness for a review that records none; requires --model.', 'harness'),
       model: stringFlag('Model ID for a review that records none; requires --harness.', 'id'),
     },
   },
-  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--confirm-same-model-family]] [--json]') },
+  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json]') },
 });

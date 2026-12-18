@@ -46,8 +46,8 @@ Use resource, action, optional variant, then an existing subject. Use named flag
 | Surface | Contract |
 | --- | --- |
 | `agent start worker` | Require `--task`. Keep optional task definition via `--file`, base, name, resume, harness and model. Default harness remains Pi. |
-| `agent start reviewer` | Require `--task` with optional brief, or `--target` with required brief and optional base. Use `--file` for the brief. Keep scope, family restrictions and explicit same-family confirmation. |
-| `agent start council` | Require `--file`. Use `--target` for the pinned commit, defaulting to caller HEAD. Require a different model family. Keep the `c-` prefix. |
+| `agent start reviewer` | Require `--task` with optional brief, or `--target` with required brief and optional base. Use `--file` for the brief. Keep scope. Family selection follows the [shared command contract](orch-epic-and-entity-naming.md#implementation-decisions). |
+| `agent start council` | Require `--file`. Use `--target` for the pinned commit, defaulting to caller HEAD. Use the same family selection flags as reviewer start. Keep the `c-` prefix. |
 | `agent list`, `agent models` | Filter by `--role` with worker, reviewer or council and `--harness` respectively. List owner-visible agents, including recoverable records without live terminals. |
 | `agent status`, `read`, `send`, `watch`, `result` | Put the agent name after the verb. Reserve `self` for status. Host addresses are machine data, including Herdr revival. Use `send --file` for steering and council follow-ups. Only idle Pi and Claude workers and reviewers support `--fresh` or `--handoff`. Support bounded waits via `--timeout`. |
 | `agent report`, `agent round` | Reports use the caller’s assignment, `--kind`, `--head`, `--file` and existing PR evidence flags. Round takes the reviewer name and `--target`, preserving repin, base and relaunch options. |

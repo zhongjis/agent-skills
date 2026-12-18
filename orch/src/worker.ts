@@ -10,9 +10,10 @@ import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, currentBead, encode, isKind, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, slot, stamp } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, currentBead, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, slot, stamp } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
+import { selectModel } from './model-selection.ts';
 
 // orch agent start worker, agent report and task reap (docs/specs/orch-agent-consolidation.md).
 
@@ -114,12 +115,11 @@ type StartFlags = {
 
 async function start(flags: StartFlags): Promise<void> {
   const task = beadId(flags.task);
-  const { file: taskFile, name, base: baseOverride, resume, harness: kind, model } = flags;
+  const { file: taskFile, name, base: baseOverride, resume } = flags;
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
   const definition = taskFile === undefined ? undefined : sections(await readInput(taskFile)).sections;
   if (definition && !definition.get('acceptance')?.trim()) usage('--file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
-  if (!isKind(kind)) usage(`unknown agent kind ${kind}`);
-  if (model !== undefined && (!model.trim() || model.startsWith('-'))) usage(`invalid model ${model}`);
+  const { kind, model } = selectModel(flags);
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
