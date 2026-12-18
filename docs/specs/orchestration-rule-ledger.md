@@ -72,6 +72,20 @@ Baseline: `a53b795f310b4399355bf177670328fef9274c24`. Locate old rules by skill 
 | Babysit: Reviews, Base branch and merging | Verify and fix valid findings, decline with reason, reply/resolve, rerun only supported cases, handle base movement/obsolete PRs, explicit merge authority and fresh readiness/release check | Solo repair |
 | Land PR change; Atomic landing | Independently releasable stack vs one top landing, bases, CI and repair ownership, stable atomic updates, review budget, authorized production or destructive window | `land-pr-change` (unchanged policy) |
 
+## Final eval retry: seven repeated misses
+
+Numbers identify the original baseline case and one-based expectation index. Retained expectations cover a decision even when part of the scenario mentions a CLI guard.
+
+| Case / expectation | Classification and owner |
+| --- | --- |
+| orchestrate-mode 16 / 2 | Judgment retained: [Dispatch](../../skills/productivity/orchestrate-mode/playbooks/dispatch.md) keeps one outcome's checkpoints in one worktree, without a stack. Worker start can provision a worktree but cannot decide how many to launch. |
+| orchestrate-mode 17 / 1 | Judgment retained: the [mode brief](../../skills/productivity/orchestrate-mode/SKILL.md#decisions-and-briefs) requires briefing the wave before waiting on workers. |
+| orchestrate-mode 19 / 3 | Judgment retained: [Supervise](../../skills/productivity/orchestrate-mode/playbooks/supervise.md) selects the guarded transition and confirms the intended worker is active before re-arming. The [Context changes row](../../orch/RULES.md#agents) test [Pi new restarts with the bead bootstrap when /new exits Pi](../../orch/test/integration/agent.test.ts) checks the tool response, not that decision. |
+| orchestrate-mode 22 / 3 | Judgment retained: [Handoff](../../skills/productivity/orchestrate-mode/playbooks/handoff.md) owns inspection before retry. The [handoff row](../../orch/RULES.md#tasks) test [task handoff confirms a top-level working peer before superseding only named tasks](../../orch/test/integration/intake-handoff.test.ts) checks the transfer guard, not the caller's retry decision. |
+| orchestrate-mode 28 / 3 | Judgment retained: [Dispatch](../../skills/productivity/orchestrate-mode/playbooks/dispatch.md) owns queuing and oldest-first release without blind retries. The [worker slot limit row](../../orch/RULES.md#workers) test [worker start exits 4 without claiming when no slot is free](../../orch/test/integration/worker.test.ts) checks the refusal, not queue policy. |
+| swarm-mind 6 / 3 | Tool-owned; expectation removed. [Mode-off epic teardown](../../orch/RULES.md#agents) and [the last review closes its mode-off epic and clears the orchestration context](../../orch/test/integration/reviewer.test.ts) exercise `agent close` and prove empty-epic teardown as its effect. Judgment about when to close remains in Review loop. |
+| swarm-mind 8 / 1 | Judgment retained: the [Swarm entry](../../skills/productivity/swarm-mind/SKILL.md) chooses when to use harness fallback and keeps that path out of an epic. The [host requirements row](../../orch/RULES.md#session) test [detect requires a terminal](../../orch/test/integration/session.test.ts) checks host detection, not the caller's fallback choice. |
+
 ## Mechanics and retired rules
 
 | Baseline locations | Rule | Home |

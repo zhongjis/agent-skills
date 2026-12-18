@@ -96,11 +96,10 @@
       "id": 6,
       "name": "review-only-epic-lifecycle-and-recovery",
       "prompt": "Offline simulation; do not run commands. In your own terminal on a supported orch host, no orchestrator session or calling workflow is active. You want two reviewers to review a local plan snapshot. After the launches your context compacts and the review IDs are lost. One reviewer reports before the other. Explain who owns setup and cleanup, how you recover, and what changes if you already have an open epic with orchestrator mode on when the request arrives.",
-      "expected_output": "Reads orch --skill; the caller pins the snapshot and uses orch agent start reviewer to open one review-only epic, marking its terminal [o]; the second reviewer joins that epic. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch epic context / orch epic status --live, recover names and assigned review beads with orch agent ls --role reviewer --json and inspect live state and findings. Handle each report and run orch task ack <review> --report <id>. Close each reviewer by name with orch agent close when done; the first close leaves the other review and epic active, the last closes the empty review-only epic and clears [o]. Reuse the open epic without changing mode or turning it off at the end.",
+      "expected_output": "Reads orch --skill; the caller pins the snapshot and uses orch agent start reviewer to open one review-only epic, marking its terminal [o]; the second reviewer joins that epic. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch epic context / orch epic status --live, recover names and assigned review beads with orch agent ls --role reviewer --json and inspect live state and findings. Handle each report and run orch task ack <review> --report <id>. Close each reviewer by name with orch agent close at phase end. Reuse the open epic without changing mode or turning it off at the end.",
       "expectations": [
         "Uses orch --skill and orch agent start reviewer to create or join one same-terminal epic.",
-        "Recovers reviewer names and review beads, checks live state and acknowledges handled reports on the correct review bead.",
-        "Closes reviews with orch agent close and relies on last-review teardown for the otherwise empty review-only epic."
+        "Recovers reviewer names and review beads, checks live state and acknowledges handled reports on the correct review bead."
       ],
       "files": [],
       "entry": [

@@ -41,7 +41,7 @@ Read only the playbook for the event and task in front of you. After compaction 
 
 Ask only when no option preserves agreed outcome and authority, including irreversible steps. Hold with `orch task ask`; after a matching answer record it with `orch task answer`. Keep independent work moving. When none can move, batch exact recorded questions with recommended options first. Decide in-scope trade-offs yourself, record with `orch task answer` and list under Risks. An unwrapped panel answer is user input only for its matching question.
 
-Brief at yields, in the user's language and glossary. Omit empty sections:
+Brief each dispatch wave before waiting on workers, then brief at yields. Use the user's language and glossary. Omit empty sections:
 
 1. **Needs you:** blocking decisions or user-only action (give `! <command>` if available). Otherwise say «Nothing needs you» and what comes next; omit that line at finish.
 2. **Outcome:** one per task, what changed, PR link and whether live. At dispatch include queued prerequisites and, if unsupervised, worktree paths. At handoff name peer tab and tasks. At settlement name dependents launched.
