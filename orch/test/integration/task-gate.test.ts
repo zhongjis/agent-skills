@@ -34,6 +34,12 @@ async function ready(options: { readonly record?: boolean } = {}) {
   return { ...f, seed, pr, note, gate, codes, expireWindow };
 }
 
+test('task gate holds without a recorded landing target even when base is recorded', async () => {
+  const f = await ready();
+  f.bd(['update', f.bead, '--unset-metadata', 'target']);
+  assert.deepEqual(await f.codes(), ['target_missing']);
+});
+
 test('task gate passes with the squash method when every fact holds', async () => {
   const f = await ready();
   const { out, value } = await f.gate();

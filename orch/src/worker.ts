@@ -3,17 +3,17 @@ import { basename, join } from 'node:path';
 import { activeEpics, addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
 import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
-import { bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
-import { callerTerminal, isTerminalId } from './hc.ts';
+import { assertValidRef, bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { parseEvent } from './events.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, currentBead, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, slot, stamp } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, slot, stamp, withLiveAssignment } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
 import { selectModel } from './model-selection.ts';
+import { requiredSkillsOf, splitRequiredSkills } from './required-skills.ts';
 
 // orch agent start worker, agent report and task reap (docs/specs/orch-agent-consolidation.md).
 
@@ -110,6 +110,7 @@ type StartFlags = {
   readonly model?: string;
   readonly resume?: string;
   readonly base?: string;
+  readonly target?: string;
   readonly name?: string;
 };
 
@@ -117,7 +118,8 @@ async function start(flags: StartFlags): Promise<void> {
   const task = beadId(flags.task);
   const { file: taskFile, name, base: baseOverride, resume } = flags;
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
-  const definition = taskFile === undefined ? undefined : sections(await readInput(taskFile)).sections;
+  const document = taskFile === undefined ? undefined : splitRequiredSkills(await readInput(taskFile));
+  const definition = document === undefined ? undefined : sections(document.body).sections;
   if (definition && !definition.get('acceptance')?.trim()) usage('--file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
   const { kind, model } = selectModel(flags);
   const requested = name === undefined ? undefined : agentName(name);
@@ -149,6 +151,13 @@ async function start(flags: StartFlags): Promise<void> {
     const baseHead = previousPin ?? base.match(pin)?.[1] ?? (await git(['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${base}^{commit}`], { cwd: repo })
       .catch((error: unknown) => { if (error instanceof CommandError) refused(`base ${base} is not a commit`, { error: 'base_not_commit' }); throw error; })).trim();
     const pinnedBase = previousPin ? recordedBase : `${base.replace(pin, '')}@${baseHead}`;
+    let target = flags.target ?? field(claimed.metadata, 'target');
+    if (!target && flags.target === undefined) {
+      const ref = (await git(['rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', pinnedBase.replace(pin, '')], { cwd: repo })).trim();
+      target = /^refs\/(?:heads\/|remotes\/[^/]+\/)(.+)$/.exec(ref)?.[1]
+        ?? usage('--target <branch> is required when --base does not name a branch');
+    }
+    assertValidRef(`refs/heads/${target}`);
     const expectedIdentity = claimed.metadata['checkout_identity'];
     if (expectedIdentity !== undefined && !await present(worktree)) refused('recorded worktree is missing; cannot resume dispatch', { error: 'recorded_worktree_missing' });
     await provision(repo, worktree, { branch, base: baseHead });
@@ -157,11 +166,12 @@ async function start(flags: StartFlags): Promise<void> {
     const description = definition?.get('description')?.trim(), acceptance = definition?.get('acceptance')?.trim(), designText = definition?.get('design')?.trim();
     await update(task, { ifAssignee: worker, actor: `o-${owner}`,
       ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),
-      set: { repo, worktree, branch, base: pinnedBase, checkout_identity: identity } });
-    const design = definition?.get('design')?.trim() || claimed.design;
+      set: { repo, worktree, branch, base: pinnedBase, target, checkout_identity: identity,
+        ...(document?.skills === undefined ? {} : { required_skills: JSON.stringify(document.skills) }) } });
+    const skills = document?.skills ?? requiredSkillsOf(claimed.metadata) ?? [];
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
     await launchGuards(l, owner, { max: mode.max });
-    const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), design, l), args: model === undefined ? [] : [modelFlag(kind), model] });
+    const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), skills, l), args: model === undefined ? [] : [modelFlag(kind), model] });
     const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
     await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_harness: kind, ...(model === undefined ? {} : { model_id: model }) },
@@ -187,21 +197,13 @@ type ReportFlags = {
 };
 
 async function report(v: ReportFlags): Promise<void> {
-  const terminal = process.env['HC_TERMINAL_ID'];
-  if (!isTerminalId(terminal) || !executable('hc')) refused('role_denied: only a worker or reviewer can report');
-  const caller = await callerTerminal(terminal);
-  if (!caller.isWorker || caller.labels['orch-consult']) refused('role_denied: only a worker or reviewer can report');
-  const actor = agentName(process.env['BEADS_ACTOR']);
-  if (caller.snapshot['name'] !== actor) refused('not_assigned: caller does not match the assigned agent');
   if (!/^[a-f0-9]{7,40}$/.test(v.head)) usage('--head <sha> must be a 7-40 character hex SHA');
   if (v.pr !== undefined && !httpUrl(v.pr)) usage('invalid --pr URL');
   if (v.kind === 'pr-opened' && !v.pr) usage('pr-opened needs --pr');
   if (v.replaces !== undefined && (!httpUrl(v.replaces) || !v.pr || v.pr === v.replaces)) usage('--replaces needs a distinct --pr');
-  const bead = await currentBead(actor) ?? refused('not_assigned: no current assignment');
   const message = (await readInput(v.file)).trim();
-  await withLocks({ group: { kind: 'bead', id: bead } }, async () => {
-    const t = await show(bead);
-    if (t.status !== 'in_progress' || t.assignee !== actor) refused(`not_assigned: ${bead} is assigned to ${t.assignee || 'nobody'}, not ${actor}`);
+  await withLiveAssignment(async (t, actor) => {
+    const bead = t.id;
     if (v.replaces) {
       const raw = t.metadata['prs'];
       const prs: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -223,15 +225,16 @@ export const startWorker = buildCommand({
   parameters: {
     flags: {
       task: requiredFlag('Task bead ID.', 'task'), json: jsonFlag,
-      file: stringFlag('Read the task definition from a file or stdin (-).', 'path|-'),
+      file: stringFlag('Read the task definition from a file or stdin (-); optional ## Required skills takes one bare skill name per line.', 'path|-'),
       harness: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'harness', brief: 'Choose the worker harness.' },
       model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
       resume: stringFlag('Resume the given agent session.', 'session'),
-      base: stringFlag('Base ref the worktree branches from; also the PR target task gate checks and task settle proves the merge onto, and the start of the review range. Required unless the task records one.', 'ref'),
+      base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded.', 'ref'),
+      target: stringFlag('Record a different PR landing branch, or supply one when --base is not a branch.', 'branch'),
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },
-  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--name <name>] [--json]') },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--name <name>] [--json]') },
 });
 
 export const reportCommand = buildCommand({
@@ -244,5 +247,5 @@ export const reportCommand = buildCommand({
     file: requiredFlag('Read the report from a file or stdin (-).', 'path|-'),
     json: jsonFlag,
   } },
-  docs: { brief: 'Record progress on the assigned task.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]') },
+  docs: { brief: 'Record progress on the caller’s unique live assignment.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]') },
 });

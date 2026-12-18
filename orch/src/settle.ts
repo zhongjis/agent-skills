@@ -563,13 +563,7 @@ export async function reap(flags: OutputFlags & {
   }, flags.dryRun ? [...plan.actions.map((line) => `would ${line}`), 'dry run: no changes'].join('\n') : undefined);
 }
 
-/** The branch a task's PR must target, from task metadata, its definition's landing, then the session epic. */
-export function expectedTarget(task: Bead, epic: Bead) {
-  const definition = task.metadata['orch_definition'];
-  const d = typeof definition === 'string' ? json(definition,'orch_definition') : definition;
-  const landing = object(d) ? d['landing'] : undefined;
-  return task.metadata['target'] ?? (object(landing) ? landing['target'] : undefined) ?? epic.metadata['target'];
-}
+export const recordTarget = 'Record the landing branch with orch agent start worker --task <task> --target <branch>.';
 
 async function verifyPr(scope: Scope, task: Bead, url: string) {
   const {repo, epic, proofGit} = scope;
@@ -586,9 +580,10 @@ async function verifyPr(scope: Scope, task: Bead, url: string) {
     || !oid(pr['mergeCommit']['oid'])) {
     refuse(`no verified merged PR at ${url}`, 1, { error: 'pr_merge_unverified' });
   }
-  const expected = expectedTarget(task, epic);
+  const expected = field(task.metadata, 'target');
+  if (!expected) refuse(`no landing target for ${task.id}. ${recordTarget}`, 1, { error: 'pr_target_missing' });
   const target = pr['baseRefName'];
-  if (typeof target !== 'string' || !target || (expected !== undefined && target !== expected)) refuse(`PR target mismatch: ${url}`, 1, { error: 'pr_target_mismatch' });
+  if (target !== expected) refuse(`PR target mismatch: ${url}`, 1, { error: 'pr_target_mismatch' });
   const sha = pr['mergeCommit']['oid'], tip = await githubTip(scope,target,authorized);
   await ensureCommit(proofGit, sha);
   if (!await succeeds(proofGit('merge-base','--is-ancestor',sha,tip))) refuse(`merge ${sha} is not on GitHub's ${target}`, 1, { error: 'pr_merge_not_on_target' });
@@ -716,7 +711,7 @@ export const settle = buildCommand({
     },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Record a task result and clean up its resources.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
+  docs: { brief: 'Record a task result and clean up its resources. Published success requires a merge onto the recorded landing target.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
 });
 
 const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;

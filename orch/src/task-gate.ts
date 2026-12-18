@@ -2,12 +2,12 @@ import { buildCommand } from '@stricli/core';
 import { history, orchestrator } from './events.ts';
 import type { History } from './events.ts';
 import { refuse } from './activity.ts';
-import { show } from './bd.ts';
+import { field, show } from './bd.ts';
 import { CommandError, uncertain } from './exec.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
 import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { evaluateOnce } from './gh-pr.ts';
-import { expectedTarget, locked } from './settle.ts';
+import { locked, recordTarget } from './settle.ts';
 
 type Hold = { readonly code: string; readonly detail: string };
 const mergeStates = new Set(['CLEAN', 'HAS_HOOKS', 'UNSTABLE']);
@@ -59,7 +59,7 @@ function snapshotHolds(snapshot: OpenPr): readonly Hold[] {
 }
 
 async function taskGate(flags: { readonly pr?: string; readonly json: boolean }, id: string): Promise<void> {
-  const found: { prepared?: { readonly checkout: string; readonly authorized: string; readonly number: string; readonly single: boolean; readonly url: string; readonly expected: unknown;
+  const found: { prepared?: { readonly checkout: string; readonly authorized: string; readonly number: string; readonly single: boolean; readonly url: string; readonly expected: string;
     readonly events: History; readonly workers: ReadonlySet<string>; readonly held: readonly Hold[] } } = {};
   await locked(id, { dryRun: true, json: flags.json }, async (scope, facts) => {
     const { task, events, urls, workers } = facts;
@@ -76,7 +76,7 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
       const settled = (await history(dep.id)).findLast((event) => orchestrator(event) && event.name === 'settled');
       if ((await show(dep.id)).status !== 'closed' || settled?.fields.get('result') !== 'succeeded') held.push({ code: 'prerequisite_unsettled', detail: `${dep.id} is not settled succeeded` });
     }
-    found.prepared = { checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected: expectedTarget(task, scope.epic), events, workers, held };
+    found.prepared = { checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected: field(task.metadata, 'target'), events, workers, held };
   });
   const { prepared } = found;
   if (!prepared) return refuse('task gate: no result', 1, { error: 'internal' });
@@ -97,7 +97,8 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
     const bot = botHold(snapshot, events, head);
     if (bot) holds.push(bot);
     holds.push(...eventsHolds(events, workers, head, url, prepared.single));
-    if (typeof expected === 'string' && base !== expected) holds.push({ code: 'target_mismatch', detail: `PR targets ${base}, task expects ${expected}` });
+    if (!expected) holds.push({ code: 'target_missing', detail: recordTarget });
+    else if (base !== expected) holds.push({ code: 'target_mismatch', detail: `PR targets ${base}, task expects ${expected}` });
     if (snapshot.draft) holds.push({ code: 'pr_draft', detail: 'the PR is a draft' });
     if (snapshot.mergeable !== 'MERGEABLE') holds.push({ code: 'not_mergeable', detail: `mergeable=${String(snapshot.mergeable)}` });
     const decision = snapshot.review_decision;
@@ -123,5 +124,5 @@ export const gate = buildCommand({
     flags: { pr: stringFlag('The active PR to check when the task has several.', 'url'), json: jsonFlag },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Check the pre-merge facts of a task\'s PR; never merges.', ...usageLine('<task> [--pr <url>] [--json]') },
+  docs: { brief: 'Check pre-merge facts, including the recorded PR landing target. Never merges.', ...usageLine('<task> [--pr <url>] [--json]') },
 });

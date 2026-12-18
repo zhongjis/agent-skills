@@ -18,6 +18,7 @@ import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { byCommentCreation, currentReports, parseEvent } from './events.ts';
 import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
+import { requiredSkillsOf, splitRequiredSkills } from './required-skills.ts';
 
 // orch agent start reviewer, round, result and close (docs/specs/orch-agent-consolidation.md). Review beads are parentless with
 // `session=<caller>`; the reviewer works in its own detached checkout pinned at the reviewed head.
@@ -139,7 +140,7 @@ const rangeLine = (range: string, worktree: string, size: unknown) => `Pinned ra
 function taskBrief(task: Bead): string {
   return [
     `Review ${task.id} (${task.ref || 'the task bead is the authority'}), author ${task.assignee}. Read the task definition and acceptance criteria with bd show ${task.id} --json | jq '.[0] | {title, description, acceptance_criteria, design}' (never the human bd show, which dumps every comment).`,
-    'Load $skill:axis-review. Review only: no edits, commits or remote comments. Record findings under Findings in this bead’s notes; tag pre-existing issues fix-here, widen, or ticket.',
+    'Review only: no edits, commits or remote comments. Record findings under Findings in this bead’s notes; tag pre-existing issues fix-here, widen, or ticket.',
   ].join('\n');
 }
 
@@ -218,7 +219,7 @@ async function start(v: StartFlags): Promise<void> {
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
     let epic: BeadId | undefined;
     try {
-      const brief = v.file ? (await readInput(v.file)).trim() : '';
+      const { body: brief, skills } = splitRequiredSkills(v.file ? await readInput(v.file) : '');
       const source = task ? field(task.metadata, 'worktree') || refused(`${task.id} records no worktree`, { error: 'task_worktree_missing' }) : process.cwd();
       const repo = await sourceCheckout(source);
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');
@@ -255,6 +256,7 @@ async function start(v: StartFlags): Promise<void> {
       bead = await createReview({ title: `${title} round 1`, design, owner, epic, metadata: {
         session: owner, review_head: head, review_from: from, round: 1, worktree, repo, review_agent: name, ...modelMetadata(chosen),
         scoped_epic: epic,
+        ...(skills === undefined ? {} : { required_skills: skills }),
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}) } });
       await update(bead, { claim: true, actor: name });
@@ -263,7 +265,7 @@ async function start(v: StartFlags): Promise<void> {
       const prompt = bootstrap(
         `Load the orchestrate-worker skill, run orch agent context, and review the bead it prints (expected ${bead}) per its design. `
         + `It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`,
-        design,
+        skills ?? [],
         l,
       );
       const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, max, assigned: true });
@@ -386,7 +388,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
       const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
       const l: Launch = { name: prev.name, cwd: prev.worktree, kind: relaunch?.kind ?? recordedKind, bead };
-      const prompt = bootstrap(roundPointer(bead, prev.name), design, l);
+      const prompt = bootstrap(`Load the orchestrate-worker skill. ${roundPointer(bead, prev.name)}`, requiredSkillsOf(prev.bead.metadata) ?? [], l);
       let address: TerminalId | undefined;
       if (term?.state === 'live') {
         const instruction = await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
@@ -519,7 +521,7 @@ export const startReviewer = buildCommand({
     flags: {
       task: stringFlag('Review the head of this task checkout instead of --target.', 'task'),
       target: stringFlag('Review a commit directly; requires --file.', 'commit'),
-      file: stringFlag('Read the review brief from a file or stdin (-).', 'path|-'),
+      file: stringFlag('Read the review brief from a file or stdin (-); optional ## Required skills takes one bare skill name per line.', 'path|-'),
       base: stringFlag('Base ref for a standalone review.', 'ref'),
       harness: requiredFlag('Reviewer harness.', 'harness'),
       model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),

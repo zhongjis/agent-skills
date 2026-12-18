@@ -42,9 +42,45 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
   for (const entry of ['AGENT_BROWSER_NAMESPACE=w-ship', 'BEADS_ACTOR=w-ship', `ORCH_BEAD=${f.task}`, `BEADS_DIR=${join(f.dir, '.beads')}`]) assert.ok(child.argv.includes(entry), entry);
-  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*.*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
+  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*\\$skill:orchestrate-worker ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
+});
+
+test('worker start records the base branch as the landing target', async () => {
+  const f = setup(testContext());
+  await f.start(['--base', 'refs/heads/main']);
+  assert.equal(f.show(f.task).metadata.target, 'main');
+});
+
+for (const harness of ['pi', 'claude', 'codex']) {
+  test(`worker ${harness} bootstraps only explicit required skills`, async () => {
+    const f = setup(testContext());
+    const directory = join(f.dir, 'home', '.agents', 'skills');
+    for (const name of ['verify', 'check-work']) {
+      await Bun.write(join(directory, name, 'SKILL.md'), `---\nname: ${name}\n---\n`);
+    }
+    const markdown = '# Ship another\n## Acceptance\nDone\n## Design\nExample: $skill:verify\n## Required skills\n';
+    const override = harness === 'codex';
+    const file = f.input(`${markdown}${override ? 'original-skill' : 'check-work'}`);
+    const { bead } = JSON.parse((await f.run(['task', 'add', '--file', file])).stdout);
+    const definition = override ? ['--file', f.input(`${markdown}check-work`)] : [];
+    const { address } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--harness', harness, '--base', 'main', '--target', 'main', ...definition])).stdout);
+    const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
+    assert.doesNotMatch(prompt, /verify/);
+    assert.match(prompt, harness === 'pi' ? /\$skill:orchestrate-worker \$skill:check-work ulw$/ : /check-work\/SKILL\.md/);
+    const task = JSON.parse((await f.run(['task', 'show', bead, '--json'])).stdout);
+    assert.deepEqual(task.metadata.required_skills, ['check-work']);
+  });
+}
+
+test('worker start can pin a commit and record a different landing branch', async () => {
+  const f = setup(testContext());
+  const base = f.git(f.repo, 'rev-parse', 'main');
+  await f.start(['--base', base, '--target', 'release/train']);
+  const { metadata } = f.show(f.task);
+  assert.equal(metadata.target, 'release/train');
+  assert.equal(metadata.base, `${base}@${base}`);
 });
 
 test('worker start copies the epic default onto a task once and keeps a task override', async () => {

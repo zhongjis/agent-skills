@@ -180,12 +180,13 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   assert.ok(sent.includes(f.bead));
   assert.ok(!sent.includes('private second line') && !sent.includes('$skill:'));
   f.save({ ...f.term, screen: 'Previous response' });
+  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["check-work"]']);
   await f.run(['agent', 'send', f.name, '--file', f.input('fresh round'), '--clear'], { AGENT_CONTEXT: 'pi' });
   const fresh = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.ok(fresh.includes(f.bead));
   assert.match(fresh, /orch agent context/);
   assert.doesNotMatch(fresh, /bd (prime|show)/);
-  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:review-a', '$skill:verify']);
+  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:check-work']);
 });
 
 test('steer acknowledges a report only after confirmed delivery', async () => {
@@ -480,12 +481,38 @@ test('worker wait and result follow the current instruction and close retains th
   assert.equal(f.git(f.wt, 'branch', '--show-current'), 'feature');
 });
 
+test('worker write commands reject fallback, missing, ambiguous and conflicting assignments', async () => {
+  const f = setup(testContext());
+  const file = f.input('# Follow up');
+  const followUp = ['task', 'follow-up', '--file', file];
+  const report = ['agent', 'report', '--kind', 'done', '--head', 'a'.repeat(40), '--file', file];
+  const env = { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address, ORCH_BEAD: f.bead };
+  const refuseWrites = async (callerEnv: NodeJS.ProcessEnv) => {
+    for (const args of [followUp, report]) {
+      const out = await f.run([...args, '--json'], callerEnv, 1);
+      assert.equal(JSON.parse(out.stderr).error.code, 'not_assigned');
+    }
+  };
+  f.bd(['close', f.bead, '--actor', f.name]);
+  await refuseWrites(env);
+  assert.match((await f.run(['agent', 'context'], env)).stdout, /^assignment: fallback \(read-only\)$/m);
+  await refuseWrites({ ...env, ORCH_BEAD: undefined });
+  const active = f.create(f.name);
+  const other = f.create(f.name);
+  await refuseWrites(env);
+  f.bd(['close', other, '--actor', f.name]);
+  const conflict = f.create('w-conflict');
+  await refuseWrites({ ...env, BEADS_ACTOR: 'w-conflict', ORCH_BEAD: conflict });
+  assert.deepEqual([f.history(f.bead), f.history(active), f.history(other), f.history(conflict)], [[], [], [], []]);
+  assert.deepEqual(JSON.parse(f.bd(['list', '--status', 'deferred', '--json'])), []);
+});
+
 test('ambiguous assignments refuse send before recording an instruction', async () => {
   const f = setup(testContext());
   const other = f.create(f.name);
   const env = { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address, ORCH_BEAD: f.bead };
   for (const args of [['agent', 'context'], ['task', 'follow-up', '--file', f.input('# Follow up')]]) {
-    assert.match((await f.run(args, env, 1)).stderr, /ambiguous_assignment/);
+    assert.match((await f.run(args, env, 1)).stderr, args[0] === 'agent' ? /^error=ambiguous_assignment / : /^error=not_assigned /);
   }
   const out = await f.run(['agent', 'send', f.name, '--file', f.input('do not send'), '--json'], {}, 1);
   assert.equal(JSON.parse(out.stderr).error.code, 'ambiguous_assignment');

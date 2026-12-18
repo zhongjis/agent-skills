@@ -28,6 +28,28 @@ test('status --all includes only tagged epics whose newest orchestrator mode is 
   assert.deepEqual(out.stdout.match(/^Epic: .+$/gm), [`Epic: ${epic.id}`]);
 });
 
+test('status shows each recorded task mode and only active PRs in JSON and text', async () => {
+  const old = 'https://github.com/fixture/repo/pull/11';
+  const current = 'https://github.com/fixture/repo/pull/12';
+  const split = 'https://github.com/fixture/repo/pull/13';
+  const task = bead('published', { parent: epic.id, assignee: 'w-task', metadata: { mode: 'auto', prs: [old, split] } });
+  const waiting = bead('waiting', { parent: epic.id });
+  const f = sessionFixture(testContext(), { beads: [epic, task, waiting], comments: {
+    [epic.id]: [comment('1', watch)],
+    [task.id]: [{ ...comment('2', `event=report replaces=${old} kind=pr-opened pr=${current}`), author: 'w-task' }],
+  } });
+  const view = await f.run(['epic', 'status', '--json']);
+  assert.equal(view.status, 0, view.stderr);
+  assert.deepEqual(JSON.parse(view.stdout).tasks.map(({ id, mode, prs }: { id: string; mode: string | null; prs: string[] }) => ({ id, mode, prs })), [
+    { id: task.id, mode: 'auto', prs: [split, current] }, { id: waiting.id, mode: null, prs: [] },
+  ]);
+  const table = await f.run(['epic', 'status']);
+  assert.equal(table.status, 0, table.stderr);
+  const row = table.stdout.split('\n').find(line => line.startsWith(`| ${task.id} |`));
+  assert.match(row ?? '', /\| auto \|/);
+  assert.ok(row?.includes(`${split} ${current}`));
+});
+
 test('task ls --ready lists only dispatchable children with closed blocking prerequisites', async () => {
   const ctx = testContext();
   const blocks = (depends_on_id: string) => ({ type: 'blocks', depends_on_id });

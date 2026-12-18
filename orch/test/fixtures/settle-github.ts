@@ -103,6 +103,7 @@ function hasRef(gitDir: string, branch: string): boolean {
 
 export async function setupSettlement<F extends ReturnType<typeof agentFixture> | ReturnType<typeof agentHarness>>(f: F, { pr = true } = {}) {
   const name = 'w-topic', bead = f.create(name);
+  f.bd(['update', bead, '--set-metadata', 'target=main']);
   let tip: string;
   let host: ReturnType<typeof github>;
   if (seededSettlement) {

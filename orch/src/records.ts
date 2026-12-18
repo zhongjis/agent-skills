@@ -2,23 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { buildCommand } from '@stricli/core';
 import { addComment, comments, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
 import type { BeadId } from './bd.ts';
-import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, usage } from './exec.ts';
+import { CommandError, readInput, requireOrchestrator, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
 import { hasReport, parseEvent } from './events.ts';
 import { withLocks } from './exec.ts';
-import { currentBead } from './launch.ts';
-import { callerTerminal } from './hc.ts';
+import { withLiveAssignment } from './launch.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 export async function followUp(title: string, body: string): Promise<BeadId> {
-  const terminal = hostTerminal();
-  if (!(await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: follow-up requires a dispatched agent');
-  const actor = process.env['BEADS_ACTOR'];
-  if (!actor) throw new CommandError('follow-up requires BEADS_ACTOR', 1, '', { error: 'missing_beads_actor' });
-  const id = await currentBead(actor, process.env['ORCH_BEAD']);
-  if (!isBeadId(id) || (await show(id)).assignee !== actor) throw new CommandError('follow-up requires an assigned bead', 1, '', { error: 'assigned_bead_required' });
-  return create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
-    deps: `discovered-from:${id}`, actor, body });
+  return withLiveAssignment(({ id }, actor) => create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
+    deps: `discovered-from:${id}`, actor, body }));
 }
 
 type JsonFlags = { readonly json: boolean };
