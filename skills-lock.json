@@ -56,13 +56,6 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
-    "correct": {
-      "commit": "afb86ec1a63782b2fbf7c7baa77753f5b232135d",
-      "computedHash": "63f55b279f1298d3cabe91999063920cdc2a2f16a671cb8fbd87ddecc7fde216",
-      "skillPath": "harness/pstack/claude-code/skills/correct/SKILL.md",
-      "source": "cursor/plugins",
-      "sourceType": "github"
-    },
     "database-schema-design": {
       "commit": "3f5182cfd739fc113f4af5244a1cf342ad7f7911",
       "computedHash": "9e2d638a86866952925701512b4c159f76f57f04701d83df29425f0d217a0f73",
