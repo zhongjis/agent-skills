@@ -13,4 +13,6 @@ Both accepted runs used `claude-sonnet-5-5` for executor and grader at `67c99d21
 | swarm-mind | 31/33 | 28/33 | 29/31 | 26/31 |
 | **Total** | **159/184** | **157/184** | **152/176** | **149/176** |
 
-Later changes must meet or exceed **141/176** on the frozen comparison. New cases do not count toward that comparison, and excluded criteria covered by tested tool guards are not scored in it.
+Comparable totals exclude criteria now covered by tool tests.
+
+Later changes must score at least **151/184** raw on the current cases: the lower accepted total minus the 6-point spread between runs. When cases change, record a new accepted pair and floor here.
