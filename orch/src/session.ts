@@ -403,6 +403,7 @@ const attentionText = {
   agent_idle_no_report: 'agent idle with no report',
   agent_gone_no_report: 'agent unavailable with no report',
   merged_unsettled: 'merged but unsettled',
+  landed_unsettled: 'landed but unsettled',
   report_waiting: 'report waiting',
   open_question: 'open question',
   blocked: 'blocked',
@@ -412,14 +413,14 @@ const attentionText = {
 
 type Attention = { readonly task: BeadId; readonly reason: keyof typeof attentionText; readonly comment: string | null };
 
-async function statusView(epic: BeadId, live: boolean, options: { readonly history?: readonly BeadComment[]; readonly attention?: boolean }) {
+async function statusView(epic: BeadId, live: boolean, options: { readonly history?: readonly BeadComment[]; readonly attention: 'all' | 'landing' }) {
   const owner = (await show(epic)).session;
   const agents = live && owner ? await fleet(`orch=${owner}`) : [];
   const tasks = (await children(epic)).toSorted(byCreation);
   const notes = (options.history ?? await comments(epic)).filter(({ text }) => /^event=note( |$)/.test(text)).length;
   const attention: Attention[] = [];
   const rows = [];
-  const targets = options.attention ? (await Promise.all(tasks.map(({ id }) => children(id)))).flat() : [];
+  const targets = (await Promise.all(tasks.map(({ id }) => children(id)))).flat();
   const all = [...tasks, ...targets];
   const histories = await Promise.all(all.map((task) => comments(task.id)));
   for (const [index, task] of all.entries()) {
@@ -452,7 +453,7 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       catch (error) {
         if (!(error instanceof SyntaxError || (error instanceof CommandError
           && ['invalid_pr_metadata', 'invalid_pr_url'].includes(error.info.error ?? '')))) throw error;
-        if (options.attention && task.status !== 'closed') attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
+        if (options.attention === 'all' && task.status !== 'closed') attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
       }
     }
     const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,
@@ -460,10 +461,14 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       mode, prs,
       latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
     const activity = live && worker ? await terminalState(term) : '';
-    if (options.attention && task.status !== 'closed') {
+    const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });
+    // A successful settle closes the bead before recording settlement.
+    const landing = owner && parsed.findLast(({ name, comment }) => comment.author === `o-${owner}`
+      && (name === 'landed' || name === 'settled'));
+    if (landing && landing.name === 'landed') flag('landed_unsettled', landing.comment.id);
+    if (options.attention === 'all' && task.status !== 'closed') {
       const dispatch = parsed.findLast((event) => event.name === 'dispatched');
       const last = parsed.at(-1);
-      const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });
       if (activity && !parsed.some((event) => event.name === 'report')) {
         if (activity === 'idle' || activity === 'done') flag('agent_idle_no_report');
         if (activity === 'gone') flag('agent_gone_no_report');
@@ -594,7 +599,7 @@ async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undef
       if (!epic.session || existsSync(offFence(epic.session))) continue;
       const history = await comments(epic.id);
       if (!isActiveMode(latestMode(history))) continue;
-      views.push(await statusView(epic.id, false, { history, attention: true }));
+      views.push(await statusView(epic.id, false, { history, attention: 'all' }));
     }
     emit(json, json ? views.map(statusJson) : undefined,
       json ? undefined : views.length ? views.map((view) => `Epic: ${view.epic}\n${renderStatus(view)}`).join('\n') : 'No active sessions.\n');
@@ -616,17 +621,17 @@ async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undef
       ...(data.max === null ? [] : [`max ${data.max} working`]),
     ].join(', '));
   } else {
-    const view = await statusView(epic, mode === '--live', { attention: true });
+    const view = await statusView(epic, mode === '--live', { attention: 'all' });
     emit(json, json ? statusJson(view) : undefined, json ? undefined : renderStatus(view));
   }
 }
 
 async function contextTable(epic: BeadId, history: readonly BeadComment[]): Promise<string> {
   try {
-    return renderStatus(await statusView(epic, true, { history }));
+    return renderStatus(await statusView(epic, true, { history, attention: 'landing' }));
   } catch (error) {
     if (!(error instanceof CommandError || error instanceof SyntaxError)) throw error;
-    return renderStatus(await statusView(epic, false, { history }));
+    return renderStatus(await statusView(epic, false, { history, attention: 'landing' }));
   }
 }
 

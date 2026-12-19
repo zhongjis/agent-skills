@@ -1,14 +1,15 @@
 import { buildCommand } from '@stricli/core';
-import { history, orchestrator } from './events.ts';
+import { join } from 'node:path';
+import { history, orchestrator, requireUnpublished } from './events.ts';
 import type { History } from './events.ts';
 import { refuse } from './activity.ts';
 import { field, show } from './bd.ts';
 import { CommandError, uncertain } from './exec.ts';
 import { emit, isDispatchMode, jsonFlag, stringFlag, usageLine } from './flags.ts';
 import type { DispatchMode } from './flags.ts';
-import { githubRepoOf, sourceOrigins } from './git-repo.ts';
+import { githubRepoOf, present, sourceOrigins } from './git-repo.ts';
 import { evaluateOnce } from './gh-pr.ts';
-import { locked, recordTargetHint } from './settle.ts';
+import { localFacts, localRef, locked, recordTargetHint } from './settle.ts';
 
 type Hold = { readonly code: string; readonly detail: string };
 const mergeStates = new Set(['CLEAN', 'HAS_HOOKS', 'UNSTABLE']);
@@ -47,31 +48,74 @@ function snapshotHolds(snapshot: OpenPr): readonly Hold[] {
   return holds;
 }
 
+async function collides(repo: string, additions: string) {
+  for (const path of additions.split('\0').filter(Boolean)) {
+    let current = repo;
+    for (const part of path.split('/')) {
+      current = join(current, part);
+      const entry = await present(current);
+      if (!entry) break;
+      if (!entry.isDirectory() || current === join(repo, path)) return true;
+    }
+  }
+  return false;
+}
+
 async function taskGate(flags: { readonly pr?: string; readonly json: boolean }, id: string): Promise<void> {
-  const found: { prepared?: { readonly checkout: string; readonly authorized: string; readonly number: string; readonly single: boolean; readonly url: string; readonly expected: string;
+  const found: { local?: boolean; prepared?: { readonly checkout: string; readonly authorized: string; readonly number: string; readonly single: boolean; readonly url: string; readonly expected: string;
     readonly mode: DispatchMode | null; readonly events: History; readonly workers: ReadonlySet<string>; readonly held: readonly Hold[] } } = {};
   await locked(id, { dryRun: true, json: flags.json }, async (scope, facts) => {
     const { task, events, urls, workers } = facts;
-    if (!urls.length) refuse(`${task.id} has no active PR`, 1, { error: 'no_active_pr' });
+    const local = task.metadata['delivery'] === 'local-squash';
+    if (local) requireUnpublished(task, events);
+    if (!local && !urls.length) refuse(`${task.id} has no active PR`, 1, { error: 'no_active_pr' });
     if (flags.pr !== undefined && !urls.includes(flags.pr)) refuse(`${flags.pr} is not an active PR of ${task.id}; active: ${urls.join(', ')}`, 1, { error: 'pr_not_active' });
     const [url, ...others] = flags.pr ? [flags.pr] : urls;
-    if (!url || others.length) refuse(`${task.id} has ${urls.length} active PRs: ${urls.join(', ')}; pick one with --pr`, 1, { error: 'pr_ambiguous' });
-    const authorized = githubRepoOf(await sourceOrigins(scope.repo));
-    const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
-    if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
+    if (!local && (!url || others.length)) refuse(`${task.id} has ${urls.length} active PRs: ${urls.join(', ')}; pick one with --pr`, 1, { error: 'pr_ambiguous' });
     const held: Hold[] = [];
     const expected = field(task.metadata, 'target');
-    if (task.metadata['blocked_reason']) held.push({ code: 'task_blocked', detail: `blocked_reason=${String(task.metadata['blocked_reason'])}` });
+    if (local && task.status === 'blocked') held.push({ code: 'task_blocked', detail: 'task status is blocked' });
+    else if (task.metadata['blocked_reason']) held.push({ code: 'task_blocked', detail: `blocked_reason=${String(task.metadata['blocked_reason'])}` });
     for (const dep of task.deps.filter((entry) => entry.type === 'blocks')) {
       const settled = (await history(dep.id)).findLast((event) => orchestrator(event) && event.name === 'settled');
       if ((await show(dep.id)).status !== 'closed' || settled?.fields.get('result') !== 'succeeded') held.push({ code: 'prerequisite_unsettled', detail: `${dep.id} is not settled succeeded` });
     }
     if (!expected) held.push({ code: 'target_missing', detail: recordTargetHint(task.id) });
     const mode = task.metadata['mode'];
+    if (local) {
+      const { head, claims, tip, reported, target, branch } = await localFacts(scope, facts);
+      const targetTip = target ? await localRef(scope.repo, `refs/heads/${target}`) : undefined;
+      const sourceBranch = await scope.proofGit('branch', '--show-current');
+      const clean = !await scope.proofGit('--no-optional-locks', 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none');
+      if (mode !== 'watch' && mode !== 'auto') held.push({ code: 'not_supervised', detail: 'local landing requires watch or auto' });
+      if (!head || claims !== 'clear') held.push({ code: 'claims_missing', detail: 'audit the reviewed head and target' });
+      if (!tip || reported !== tip || head !== tip) held.push({ code: 'report_head_mismatch', detail: 'the report, audit and worker branch must agree' });
+      if (branch === target) held.push({ code: 'landing_branch_protected', detail: target });
+      if (!targetTip || sourceBranch !== target) held.push({ code: 'source_target_mismatch', detail: target });
+      if (!clean) held.push({ code: 'source_dirty', detail: scope.repo });
+      if (!held.length && targetTip && tip) {
+        // With a clean checkout only additions can shadow ignored paths. Count renames as delete/add.
+        const additions = await scope.proofGit('diff', '--no-renames', '--name-only', '--diff-filter=A', '-z', targetTip, tip, '--');
+        if (await collides(scope.repo, additions)) held.push({ code: 'source_collision', detail: 'an incoming path overlaps local files or directories' });
+      }
+      const verdict = held.length ? 'hold' : 'ok';
+      emit(flags.json, { verdict, holds: held, mode, head_sha: head ?? null, branch_tip: tip ?? null, target, target_tip: targetTip ?? null,
+        source_branch: sourceBranch, source_clean: clean, claims: claims ?? null },
+        [`verdict=${verdict} mode=${mode} head=${head} branch_tip=${tip} target=${target} target_tip=${targetTip} source_branch=${sourceBranch} source_clean=${clean} claims=${claims}`,
+          ...held.map(h => `hold ${h.code}: ${h.detail}`)].join('\n'));
+      if (held.length) throw new CommandError(`merge_held: ${held.map(h => h.code).join(', ')}`, 1, '', { error: 'merge_held' });
+      found.local = true;
+      return;
+    }
+    if (!url) return refuse('task gate: no PR selected', 1, { error: 'internal' });
+    const authorized = githubRepoOf(await sourceOrigins(scope.repo));
+    const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
+    if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
     found.prepared = { checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected,
       mode: isDispatchMode(mode) ? mode : null, events, workers, held };
   });
   const { prepared } = found;
+  if (found.local) return;
   if (!prepared) return refuse('task gate: no result', 1, { error: 'internal' });
   const { checkout, authorized, number, url, expected, mode, events, workers } = prepared;
   const holds = [...prepared.held];
@@ -123,5 +167,5 @@ export const gate = buildCommand({
     flags: { pr: stringFlag('The active PR to check when the task has several.', 'url'), json: jsonFlag },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Check pre-merge facts, including the recorded PR landing target. Never merges.', ...usageLine('<task> [--pr <url>] [--json]') },
+  docs: { brief: 'Check pre-merge facts, including the recorded PR or local squash target. Never merges.', ...usageLine('<task> [--pr <url>] [--json]') },
 });

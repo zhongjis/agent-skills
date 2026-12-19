@@ -8,9 +8,9 @@ import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
-import { parseEvent } from './events.ts';
-import { emit, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, slot, stamp, withAssignmentLock } from './launch.ts';
+import { history, parseEvent, requireUnpublished } from './events.ts';
+import { emit, isDispatchMode, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
+import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
 import { selectModel } from './model-selection.ts';
@@ -60,9 +60,20 @@ async function liveAgentGuard(bead: Bead): Promise<void> {
 }
 
 /** Claims through the intake helpers: tracker tasks are re-pulled once, before their first dispatch. */
-async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly task: BeadId; readonly base: string | undefined; readonly name?: string; readonly repo: string; readonly mode: DispatchMode }): Promise<string> {
+async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly task: BeadId; readonly base: string | undefined; readonly delivery: string | undefined; readonly target: string | undefined; readonly name?: string; readonly repo: string; readonly mode: DispatchMode }): Promise<string> {
   const { owner, epic, task, name: requested, repo, mode } = input;
   const { bead, batch } = await sessionTask(task, epic);
+  if (input.delivery || bead.metadata['delivery'] === 'local-squash') {
+    const recorded = bead.metadata['mode'];
+    if ((isDispatchMode(recorded) ? recorded : mode) === 'dispatch') {
+      refused('--delivery local-squash requires watch or auto', { error: 'local_delivery_unsupervised' });
+    }
+    if (bead.metadata['worktree'] && (bead.metadata['delivery'] !== 'local-squash'
+      || (input.target !== undefined && input.target !== bead.metadata['target']))) {
+      refused('relaunch must preserve the recorded delivery and target', { error: 'local_binding_mismatch' });
+    }
+    requireUnpublished(bead, await history(task));
+  }
   if (!(input.base ?? field(bead.metadata, 'base'))) usage(`--base <ref> is required for ${task}`);
   await liveAgentGuard(bead);
   if (/^w-/.test(bead.assignee)) {
@@ -112,18 +123,21 @@ type StartFlags = {
   readonly resume?: string;
   readonly base?: string;
   readonly target?: string;
+  readonly delivery?: string;
   readonly name?: string;
 };
 
 async function start(flags: StartFlags): Promise<void> {
   const task = beadId(flags.task);
   const { file: taskFile, name, base: baseOverride, resume, target: targetOverride } = flags;
+  if (flags.delivery !== undefined && flags.delivery !== 'local-squash') usage('--delivery local-squash');
   if (targetOverride !== undefined) assertValidRef(`refs/heads/${targetOverride}`);
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
   const document = taskFile === undefined ? undefined : splitRequiredSkills(await readInput(taskFile));
   const definition = document === undefined ? undefined : sections(document.body).sections;
   if (definition && !definition.get('acceptance')?.trim()) usage('--file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
   const { kind, model } = selectModel(flags);
+  if (resume) resumeArgs(kind, resume);
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
@@ -136,7 +150,7 @@ async function start(flags: StartFlags): Promise<void> {
     const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
     await requireAgyExclusive(kind);
     await slot(owner, undefined, { max: mode.max });
-    const worker = await claimUnlocked({ owner, epic, task, repo, base: baseOverride, mode: mode.mode, ...(requested ? { name: requested } : {}) });
+    const worker = await claimUnlocked({ owner, epic, task, repo, base: baseOverride, delivery: flags.delivery, target: targetOverride, mode: mode.mode, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`, { error: 'claim_lost' });
     await liveAgentGuard(claimed);
@@ -179,14 +193,15 @@ async function start(flags: StartFlags): Promise<void> {
     await provision(repo, worktree, { branch, base: baseHead });
     const identity = await bindCheckoutIdentity(worktree, task, expectedIdentity);
     await prepareDirenv(repo, worktree);
+    const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
+    await launchGuards(l, owner, { max: mode.max });
     const description = definition?.get('description')?.trim(), acceptance = definition?.get('acceptance')?.trim(), designText = definition?.get('design')?.trim();
     await update(task, { ifAssignee: worker, actor: `o-${owner}`,
       ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),
       set: { repo, worktree, branch, base: pinnedBase, target, checkout_identity: identity,
+        ...(flags.delivery ? { delivery: flags.delivery } : {}),
         ...(document?.skills === undefined ? {} : { required_skills: JSON.stringify(document.skills) }) } });
     const skills = document?.skills ?? requiredSkillsOf(claimed.metadata) ?? [];
-    const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
-    await launchGuards(l, owner, { max: mode.max });
     const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), skills, l), args: model === undefined ? [] : [modelFlag(kind), model] });
     const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
@@ -230,6 +245,12 @@ async function report(v: ReportFlags): Promise<void> {
     // A valid --replaces always carries a distinct --pr.
     if (t.metadata['mode'] === 'dispatch' && (v.kind === 'pushed' || v.pr !== undefined)) {
       refused('dispatch tasks cannot report publication', { error: 'dispatch_publication_denied' });
+    }
+    if (t.metadata['delivery'] === 'local-squash' && (v.kind === 'pushed' || v.pr !== undefined)) {
+      refused('local squash tasks cannot report publication', { error: 'local_publication_denied' });
+    }
+    if (t.metadata['delivery'] === 'local-squash' && v.head.length !== 40) {
+      refused('local reports require a full 40-hex head', { error: 'local_head_invalid' });
     }
     if (v.replaces) {
       const raw = t.metadata['prs'];
@@ -277,11 +298,12 @@ export const startWorker = buildCommand({
       model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
       resume: stringFlag('Resume the given agent session.', 'session'),
       base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded. Remote HEAD aliases require --target.', 'ref'),
-      target: stringFlag('Record a different PR landing branch, or supply one when --base is not a branch.', 'branch'),
+      delivery: stringFlag('Record supervised squash delivery without publication.', 'local-squash'),
+      target: stringFlag('Record a different landing branch, or supply one when --base is not a branch.', 'branch'),
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },
-  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--name <name>] [--json]') },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery local-squash] [--name <name>] [--json]') },
 });
 
 export const reportCommand = buildCommand({

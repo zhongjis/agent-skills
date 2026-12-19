@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, appendFileSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -45,6 +45,205 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.* ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
+});
+
+async function localLanding(empty = false) {
+  const f = setup(testContext());
+  await f.start(['--delivery', 'local-squash']);
+  f.save();
+  const { worktree } = JSON.parse((await f.start()).stdout);
+  const parent = f.git(f.repo, 'rev-parse', 'HEAD');
+  if (!empty) {
+    writeFileSync(join(worktree, 'change'), 'reviewed');
+    f.git(worktree, 'add', 'change');
+  }
+  f.git(worktree, 'commit', '--allow-empty', '-qm', 'change');
+  const head = f.git(worktree, 'rev-parse', 'HEAD');
+  f.bd(['comments', 'add', f.task, `event=report kind=ready-local head=${head}`, '--actor', 'w-ship']);
+  const log = (event: string, ...fields: string[]) => f.run(['task', 'log', f.task, '--event', event, '--field', 'target=main', '--field', `head=${head}`, ...fields.flatMap(field => ['--field', field])]);
+  const audit = () => log('claims', 'result=clear', 'report=' + f.history(f.task).findLast(e => e.author === 'w-ship')?.id);
+  const settle = (status = 0) => f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, status);
+  const land = async () => {
+    await audit();
+    f.git(f.repo, 'merge', '--squash', head);
+    f.git(f.repo, 'commit', '-qm', 'squash');
+    const sha = f.git(f.repo, 'rev-parse', 'HEAD');
+    await log('landed', 'parent=' + parent, 'sha=' + sha);
+    return sha;
+  };
+  return { ...f, worktree, head, parent, log, audit, settle, land };
+}
+
+test('local gate after relaunch requires a clear audit and a clean target checkout', async () => {
+  const f = await localLanding();
+  const gate = async () => (await f.run(['task', 'gate', f.task], {}, 1)).stdout;
+  assert.match(await gate(), /hold claims/);
+  await f.audit();
+  writeFileSync(join(f.repo, 'mine'), 'user work');
+  assert.match(await gate(), /hold source_dirty/);
+});
+
+test('dispatch refuses local squash delivery before claiming', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
+  assert.match((await f.start(['--delivery', 'local-squash'], {}, 1)).stderr, /local_delivery_unsupervised/);
+  assert.equal(f.show(f.task).status, 'open');
+});
+
+test('local gate identifies a missing landing target', async () => {
+  const f = await localLanding();
+  f.bd(['update', f.task, '--unset-metadata', 'target']);
+  assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stdout, /hold target_missing: .*bd update/);
+});
+
+for (const [reason, code] of Object.entries({ missing: 'local_proof_missing', empty: 'local_tree_mismatch', tree: 'local_tree_mismatch', tip: 'local_tip_changed',
+  'side history': 'local_history_mismatch', 'two parents': 'local_history_mismatch' })) {
+  test(`local settlement refuses invalid squash proof: ${reason}`, async () => {
+    const f = await localLanding(reason === 'empty');
+    await f.audit();
+    if (reason !== 'missing') {
+      if (reason === 'tree') {
+        writeFileSync(join(f.repo, 'other'), 'unreviewed');
+        f.git(f.repo, 'add', 'other');
+      }
+      const tree = reason === 'tree' ? f.git(f.repo, 'write-tree') : f.git(f.repo, 'rev-parse', f.head + '^{tree}');
+      const sha = f.git(f.repo, 'commit-tree', tree, '-p', f.parent, ...(reason === 'two parents' ? ['-p', f.head] : []), '-m', 'squash');
+      if (reason === 'side history') f.git(f.repo, 'merge', '--no-ff', '-qm', 'side', sha);
+      else f.git(f.repo, 'merge', '--ff-only', sha);
+      if (reason === 'tip') f.git(f.worktree, 'commit', '--allow-empty', '-qm', 'new work');
+      await f.log('landed', `parent=${f.parent}`, `sha=${sha}`);
+    }
+    const out = await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1);
+    assert.ok(out.stderr.startsWith(`error=${code} `), out.stderr);
+    assert.equal(f.show(f.task).status, 'in_progress');
+  });
+}
+
+test('local settlement repairs a lost reap receipt after deletion', async () => {
+  const f = await localLanding();
+  await f.land();
+  f.interceptBd((args, next) => {
+    const file = args.indexOf('--file');
+    if (args[0] === 'comments' && file !== -1 && readFileSync(args[file + 1] ?? '', 'utf8').startsWith('event=reaped')) {
+      return { code: 65, stdout: '', stderr: '' };
+    }
+    return next();
+  });
+  assert.match((await f.settle()).stdout, /cleanup pending/);
+  assert.ok(!existsSync(f.worktree));
+  assert.equal(f.git(f.repo, 'branch', '--list', 'w-ship'), '');
+  f.interceptBd(undefined);
+  assert.match((await f.settle()).stdout, /cleanup done/);
+  assert.ok(f.history(f.task).some(e => e.text.startsWith('event=reaped')));
+});
+
+test('local settlement holds cleanup on a target rewind during close', async () => {
+  const f = await localLanding();
+  const sha = await f.land();
+  f.interceptBd((args, next) => {
+    if (args[0] === 'close') f.git(f.repo, 'update-ref', 'refs/heads/main', f.parent);
+    return next();
+  });
+  assert.match((await f.settle()).stdout, /cleanup pending/);
+  assert.ok(existsSync(f.worktree));
+  f.interceptBd(undefined);
+  f.git(f.repo, 'update-ref', 'refs/heads/main', sha);
+  assert.match((await f.settle()).stdout, /cleanup done/);
+});
+
+for (const attack of ['tag', 'graft']) {
+  test('local proof rejects a substitute target: ' + attack, async () => {
+    const f = await localLanding();
+    const sha = await f.land();
+    if (attack === 'tag') {
+      f.git(f.repo, 'tag', 'refs/heads/main', sha);
+      f.git(f.repo, 'update-ref', '-d', 'refs/heads/main');
+    } else {
+      const other = f.git(f.repo, 'commit-tree', f.parent + '^{tree}', '-p', f.parent, '-m', 'other');
+      f.git(f.repo, 'update-ref', 'refs/heads/main', other);
+      writeFileSync(join(f.repo, '.git/info/grafts'), other + ' ' + sha + '\n');
+    }
+    assert.match((await f.settle(1)).stderr, /local_history_mismatch/);
+  });
+}
+
+for (const shape of ['fast-forward', 'diverged']) {
+  test('local gate protects ignored paths for ' + shape, async () => {
+    const f = await localLanding();
+    await f.audit();
+    if (shape === 'diverged') f.git(f.repo, 'commit', '--allow-empty', '-qm', 'later');
+    appendFileSync(join(f.repo, '.git/info/exclude'), '\nchange\ncache\n');
+    writeFileSync(join(f.repo, 'cache'), 'unrelated');
+    const gate = ['task', 'gate', f.task];
+    await f.run(gate);
+    if (shape === 'diverged') mkdirSync(join(f.repo, 'change'));
+    else writeFileSync(join(f.repo, 'change'), 'user');
+    assert.match((await f.run(gate, {}, 1)).stdout, /source_collision/);
+  });
+}
+
+test('local gate requires renewed claims after a same-head report', async () => {
+  const f = await localLanding();
+  await f.audit();
+  f.bd(['comments', 'add', f.task, 'event=report kind=ready-local head=' + f.head, '--actor', 'w-ship']);
+  assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stdout, /claims_missing/);
+  await f.audit();
+  await f.run(['task', 'gate', f.task]);
+});
+
+test('local gate holds native blocked tasks', async () => {
+  const f = await localLanding();
+  await f.audit();
+  f.bd(['update', f.task, '--status', 'blocked']);
+  assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stdout, /task_blocked/);
+});
+
+test('local delivery rejects publication evidence at gate, log, relaunch and settle', async () => {
+  const f = await localLanding();
+  await f.land();
+  f.bd(['update', f.task, '--set-metadata', 'pr_url=https://github.com/example/repo/pull/1']);
+  for (const args of [['gate', f.task], ['settle', f.task, '--result', 'succeeded'], ['log', f.task, '--event', 'landed', '--field', 'target=main', '--field', 'head=' + f.head, '--field', 'parent=' + f.parent, '--field', 'sha=' + f.head]]) {
+    assert.match((await f.run(['task', ...args], {}, 1)).stderr, /local_publication_conflict/);
+  }
+  f.save();
+  assert.match((await f.start([], {}, 1)).stderr, /local_publication_conflict/);
+});
+
+test('local worker cannot report publication or abbreviated heads', async () => {
+  const f = await localLanding();
+  const worker = f.state().find(t => t.name === 'w-ship');
+  assert.ok(worker);
+  const report = (kind: string, head: string) => f.run(['agent', 'report', '--kind', kind, '--head', head, '--file', f.input('Report.')],
+    { HC_TERMINAL_ID: worker.address, BEADS_ACTOR: worker.name, ORCH_BEAD: f.task }, 1);
+  assert.match((await report('pushed', f.head)).stderr, /local_publication_denied/);
+  assert.match((await report('ready-local', f.head.slice(0, 8))).stderr, /local_head_invalid/);
+});
+
+test('local landing requires a valid owner receipt and refuses standalone full reap', async () => {
+  const f = await localLanding();
+  await f.audit();
+  const result = await f.run(['task', 'log', f.task, '--event', 'landed', '--field', 'target=main'], {}, 1);
+  assert.match(result.stderr, /local_receipt_invalid/);
+  f.git(f.repo, 'merge', '--squash', f.head);
+  f.git(f.repo, 'commit', '-qm', 'squash');
+  const sha = f.git(f.repo, 'rev-parse', 'HEAD');
+  f.bd(['comments', 'add', f.task, 'event=landed target=main head=' + f.head + ' parent=' + f.parent + ' sha=' + sha, '--actor', 'o-other']);
+  assert.match((await f.settle(1)).stderr, /local_proof_missing/);
+  assert.match((await f.run(['task', 'reap', f.task, '--full', 'w-ship', '--keep-remote', '--dry-run'], {}, 1)).stderr, /orch task settle/);
+});
+
+test('unsupported local resume leaves the task unclaimed', async () => {
+  const f = setup(testContext());
+  const out = await f.start(['--delivery', 'local-squash', '--harness', 'codex', '--resume', 'unsupported'], {}, 1);
+  assert.match(out.stderr, /resume_unsupported/);
+  assert.equal(f.show(f.task).status, 'open');
+});
+
+test('local relaunch refuses target drift and preserves the binding', async () => {
+  const f = await localLanding();
+  f.save();
+  await f.start(['--target', 'other'], {}, 1);
+  assert.equal(f.show(f.task).metadata.target, 'main');
 });
 
 test('worker start records the base branch as the landing target', async () => {

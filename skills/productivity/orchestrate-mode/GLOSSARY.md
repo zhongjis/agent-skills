@@ -37,7 +37,7 @@ The delivery **Mode** for an **Orchestrator session**. It stays active across re
 _Avoid_: Task mode when referring to whether delivery mode is active.
 
 **Task mode**:
-The authority recorded for a **Task bead**: `dispatch` stops at dispatch, `watch` adds supervision, and `auto` also permits a gated merge.
+The authority recorded for a **Task bead**. `dispatch` stops after launch. `watch` adds supervision and leaves landing to the user. `auto` also lets the orchestrator land after the applicable gates clear.
 _Avoid_: Epic default when referring to a started task's authority.
 
 **Playbook**:
@@ -116,8 +116,21 @@ _Avoid_: Sync, re-instruction.
 A later direction to an existing worker, including repairs, review findings, and context after a restart.
 _Avoid_: Follow-up, new task.
 
+**Design deliverable**:
+The agreed destination for supervised work. `PR` requires reviewed publication. `None` retains the local branch. `Squash into local <target> after review` requires reviewed local delivery without a push.
+
+**Landing target**:
+The recorded branch that receives a change. It can differ from the checkout base.
+
+**Local landing**:
+The user in watch or the supervisor in auto squashes the reviewed head into the local landing target without pushing.
+
+**Landed**:
+The recorded local squash on the agreed target, identified by the reviewed head, pre-squash parent and resulting commit. The receipt still requires settlement.
+_Avoid_: Published or settled.
+
 **Settled**:
-The final delivery outcome confirmed by the orchestrator, including any required release result.
+The final delivery outcome confirmed by the orchestrator, including any required landing or release result.
 _Avoid_: Idle, committed, merged when used alone as proof of settlement.
 
 **Task definition**:

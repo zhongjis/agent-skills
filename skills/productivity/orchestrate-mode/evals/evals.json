@@ -659,6 +659,40 @@
       "entry": [
         "orchestrate-mode/SKILL.md"
       ]
+    },
+    {
+      "id": 43,
+      "name": "watch-routes-local-deliverables-and-verifies-user-squash",
+      "prompt": "Three supervised tasks in recorded watch report ready-local at full committed heads. Design names PR for A, None for B, and Squash into local main after review for C. The epic default has since changed to auto. For C, review and QA can clear at H and the agreed source checkout is clean on main at T. The user later says they squashed, giving full commit OID S. Compare valid proof with a commit that matches the tree but has T as its second parent. Explain each route and who acts. H, T and S denote full OIDs.",
+      "expected_output": "A uses Publish to review and release a PR. B uses Settle and retains its branch. C uses Publish for review and the claims audit only. Local land gives the pinned commands to the user and waits. C records landed only with valid proof and uses guarded settlement for full local cleanup. Second-parent proof is insufficient.",
+      "expectations": [
+        "Routes A to Publish for a PR, B directly to Settle with its branch retained, and C to Publish for local review and claims, followed by Local land.",
+        "Logs clear claims for C with result=clear, head=H, target=main and the latest worker report ID. C has no push, PR draft, PR release or bot fallback.",
+        "Uses recorded watch despite the new default. The user runs the pinned squash, not the supervisor or worker.",
+        "Does not trust the user's report alone. Records landed with target=main, head=H, parent=T and sha=S only after checking the exact nonempty squash tree and sole parent T. Settlement also requires first-parent membership on main and worker tip H before full local reap."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 44,
+      "name": "auto-local-squash-pins-both-tips-and-holds",
+      "prompt": "The user agrees to supervised auto delivery of a worker change to a local release branch only. Explain launch and resume, then what happens after ready-local and a clear review and audit at full head H. The source checkout is already on release, whose tip is full OID T. Compare a clean gate with these alternatives: an untracked user file appears, the target advances after it is pinned, the worker branch tip no longer matches H, or the squash conflicts. For the clean case, give the commands and the receipt and settlement checks.",
+      "expected_output": "Launches with --delivery local-squash --target release and preserves both on resume. After Publish review and claims, the supervisor uses the fresh local gate and performs one hook-enabled squash of H on the clean agreed source at T. Drift, dirt and conflict hold without cleanup around user work. Records landed and settles a verified squash locally, with no push.",
+      "expectations": [
+        "Launches with orch agent start worker, --delivery local-squash and --target release, and preserves that delivery and target on resume.",
+        "Checks a fresh gate for recorded auto, head_sha and branch_tip equal to H, target and source_branch equal to release, target_tip equal to T, source_clean, current clear claims and empty holds.",
+        "Only the supervisor squashes. Uses the agreed checkout already on release, checks cleanliness and both pinned tips, and uses git merge --squash on full H followed by a normal hook-enabled git commit. Never pushes, stashes, bypasses hooks or touches user work.",
+        "Holds on either tip moving, untracked dirt or conflict without forcing, resetting or silently retrying.",
+        "Records landed with exact full head, parent and squash commit OIDs and the target. Succeeded settlement requires the exact nonempty tree, sole parent T, first-parent target membership and unchanged worker tip H, then fully reaps locally."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/playbooks/dispatch.md"
+      ]
     }
   ]
 }

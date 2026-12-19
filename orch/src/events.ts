@@ -120,6 +120,14 @@ export async function taskFacts(id: string) {
   return { task, events, ...taskPullRequests(task, events) };
 }
 
+export function requireUnpublished(task: Bead, events: History) {
+  const { workers, urls } = taskPullRequests(task, events);
+  if (task.metadata['pr_url'] || urls.length || events.some(e => e.name === 'report' && workers.has(e.comment.author)
+    && (e.fields.has('pr') || e.fields.get('kind') === 'pushed' || e.fields.get('kind') === 'pr-opened'))) {
+    throw new CommandError('local squash conflicts with recorded publication', 1, '', { error: 'local_publication_conflict' });
+  }
+}
+
 export function taskPullRequests(task: Bead, events: History) {
   const urls = new Set<string>();
   const raw: unknown = typeof task.metadata['prs'] === 'string' ? JSON.parse(task.metadata['prs']) : task.metadata['prs'] ?? [];

@@ -4,7 +4,7 @@ import { addComment, comments, create, databaseLock, field, isBeadId, show, upda
 import type { BeadId } from './bd.ts';
 import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
-import { hasReport, history, parseEvent, taskPullRequests } from './events.ts';
+import { hasReport, history, parseEvent, requireUnpublished, taskPullRequests } from './events.ts';
 import { withLocks } from './exec.ts';
 import { requireAssignmentActor, requireLiveAssignment, withAssignmentLock } from './launch.ts';
 import { callerTerminal } from './hc.ts';
@@ -24,7 +24,7 @@ type JsonFlags = { readonly json: boolean };
 type LogFlags = JsonFlags & { readonly file?: string };
 type AskFlags = JsonFlags & { readonly file: string };
 const answerAuthors = ['user', 'orchestrator'] as const;
-const logEvents: readonly string[] = ['note', 'queued', 'blocked', 'ready', 'claims'];
+const logEvents: readonly string[] = ['note', 'queued', 'blocked', 'ready', 'claims', 'landed'];
 type AnswerFlags = AskFlags & { readonly question?: string; readonly by: typeof answerAuthors[number] };
 type RecordRequest =
   | ({ readonly verb: 'log'; readonly name: string | undefined; readonly inputs: readonly string[] } & LogFlags)
@@ -76,6 +76,18 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     switch (request.verb) {
       case 'log': {
         const { name } = request;
+        if (name === 'claims' && current.metadata['delivery'] === 'local-squash' && fields.get('head')?.length !== 40) {
+          throw new CommandError('local claims require a full 40-hex head', 1, '', { error: 'local_head_invalid' });
+        }
+        if (name === 'landed') {
+          requireUnpublished(current, await history(id));
+          const invalid = ['head', 'parent', 'sha'].find(key => !/^[a-f0-9]{40}$/.test(fields.get(key) ?? ''));
+          if (invalid) throw new CommandError('landed requires a full 40-hex ' + invalid, 1, '', { error: 'local_receipt_invalid' });
+          if (current.metadata['delivery'] !== 'local-squash' || (current.metadata['mode'] !== 'watch' && current.metadata['mode'] !== 'auto')
+            || !fields.get('target') || fields.get('target') !== current.metadata['target']) {
+            throw new CommandError('landed requires the local target and full head, parent and sha', 1, '', { error: 'local_receipt_invalid' });
+          }
+        }
         if (name === 'ready') {
           const { urls } = taskPullRequests(current, await history(id));
           const target = field(current.metadata, 'target');
@@ -153,7 +165,7 @@ export const log = buildCommand({
     taskRecord(task, { verb: 'log', name: event, inputs: field, ...flags }),
   parameters: {
     flags: {
-      event: requiredFlag('Event kind: note, queued, blocked, ready or claims.', 'event'),
+      event: requiredFlag('Event kind: note, queued, blocked, ready, claims or landed.', 'event'),
       field: { kind: 'parsed', variadic: true, default: [], placeholder: 'key=value', parse: String, brief: 'Event field. Repeat for each field.' },
       file: stringFlag(bodyFile.brief, bodyFile.placeholder), json: jsonFlag,
     },

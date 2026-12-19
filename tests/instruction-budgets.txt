@@ -1,6 +1,7 @@
 785 skills/productivity/orchestrate-mode/SKILL.md
 650 skills/productivity/orchestrate-mode/playbooks/dispatch.md
 250 skills/productivity/orchestrate-mode/playbooks/handoff.md
+525 skills/productivity/orchestrate-mode/playbooks/local-land.md
 250 skills/productivity/orchestrate-mode/playbooks/merge.md
 650 skills/productivity/orchestrate-mode/playbooks/publish.md
 450 skills/productivity/orchestrate-mode/playbooks/pull-request.md

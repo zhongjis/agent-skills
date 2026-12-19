@@ -11,7 +11,7 @@ import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, refuse, repoOf, str } from './activity.ts';
 import { cleanResources, inside, planResources, removeTerm } from './resources.ts';
-import { taskFacts } from './events.ts';
+import { requireUnpublished, taskFacts } from './events.ts';
 import { closeReviewUnlocked } from './reviewer.ts';
 import { closeEpicIfDoneUnlocked } from './session.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
@@ -53,9 +53,9 @@ async function port(scope: Scope, root: string, input: { readonly dest: string; 
   } finally { await rm(dir,{recursive:true,force:true}); }
 }
 type Branch = { readonly name: string; readonly tip: string };
-async function localRef(repo: string, ref: string): Promise<string | undefined> {
-  try { return await gitAt(repo, 'rev-parse', '--verify', '--quiet', ref); }
-  catch (error) { if (error instanceof CommandError && error.code === 1) return undefined; throw error; }
+export async function localRef(repo: string, ref: string): Promise<string | undefined> {
+  if (!await succeeds(gitAt(repo, 'show-ref', '--verify', '--quiet', ref))) return undefined;
+  return gitAt(repo, 'show-ref', '--verify', '--hash', ref);
 }
 async function checkedOut(repo: string, ref: string): Promise<boolean> {
   return (await gitAt(repo, 'worktree', 'list', '--porcelain', '-z')).split('\0').includes(`branch ${ref}`);
@@ -77,7 +77,7 @@ phase="$1"
 check_prepared() {
   while IFS=' ' read -r _old _new line_ref _rest || [ -n "\${line_ref:-}" ]; do
     if [ "\${line_ref:-}" = "$ORCH_REAP_REF" ]; then
-      current=$(git rev-parse --verify "$ORCH_REAP_REF" 2>/dev/null || true)
+      current=$(git show-ref --verify --hash "$ORCH_REAP_REF" 2>/dev/null || true)
       if [ "$current" != "$ORCH_REAP_TIP" ]; then
         printf 'local tip changed: %s\\n' "$ORCH_REAP_REF" >&2
         exit 1
@@ -92,9 +92,11 @@ if [ -f "$ORCH_REAP_ORIG" ] && [ -x "$ORCH_REAP_ORIG" ]; then
   cat > "$input_file"
   if [ "$phase" = "prepared" ]; then check_prepared < "$input_file"; fi
   "$ORCH_REAP_ORIG" "$phase" < "$input_file"
-  exit $?
+elif [ "$phase" = "prepared" ]; then check_prepared
 fi
-if [ "$phase" = "prepared" ]; then check_prepared; fi
+if [ "$phase" = "prepared" ] && [ -n "$ORCH_REAP_TARGET" ]; then
+  test "$(git show-ref --verify --hash "$ORCH_REAP_TARGET")" = "$ORCH_REAP_TARGET_TIP"
+fi
 `;
 
 let cachedHookDir: string | undefined;
@@ -116,7 +118,7 @@ async function ensureRefTransactionHook(): Promise<string> {
   return dir;
 }
 
-async function removeLocalBranch(repo: string, branch: Branch): Promise<'deleted' | 'absent' | 'kept'> {
+async function removeLocalBranch(repo: string, branch: Branch, target?: Branch): Promise<'deleted' | 'absent' | 'kept'> {
   const ref = `refs/heads/${branch.name}`;
   if (!await localTipMatches(repo, branch)) return 'absent';
   // Keep Git's checkout guard, and check the pinned OID again while Git holds the ref lock.
@@ -128,6 +130,7 @@ async function removeLocalBranch(repo: string, branch: Branch): Promise<'deleted
     const count = Number(process.env['GIT_CONFIG_COUNT'] ?? '0');
     await git(['branch', '-D', '--', branch.name], { cwd: repo, env: { ...process.env,
       GIT_CONFIG_COUNT: String(count + 1), ORCH_REAP_CONFIG_COUNT: String(count),
+      ORCH_REAP_TARGET: target ? 'refs/heads/' + target.name : '', ORCH_REAP_TARGET_TIP: target?.tip ?? '',
       ORCH_REAP_REF: ref, ORCH_REAP_TIP: branch.tip, ORCH_REAP_ORIG: original,
       [`GIT_CONFIG_KEY_${count}`]: 'core.hooksPath', [`GIT_CONFIG_VALUE_${count}`]: hooks,
     } });
@@ -188,10 +191,11 @@ export async function locked(key: string, { dryRun, json: quiet }: OutputFlags, 
         return { ...process.env, GIT_OBJECT_DIRECTORY: scratch, GIT_SHALLOW_FILE: join(scratch, 'shallow'), GIT_NO_LAZY_FETCH: '1' };
       };
       const proofGit: ProofGit = async (...args) => {
-        if (!dryRun) return gitAt(repo, '--no-replace-objects', ...args);
+        const local = facts.task.metadata['delivery'] === 'local-squash';
+        if (!dryRun && !local) return gitAt(repo, '--no-replace-objects', ...args);
         const fetch = args[0] === 'fetch';
         const fetchOptions = fetch ? ['--no-auto-maintenance', '--no-write-commit-graph', '--no-recurse-submodules', '--no-prune', '--no-prune-tags'] : [];
-        const env = scratch || fetch ? await scratchEnv() : { ...process.env, GIT_NO_LAZY_FETCH: '1' };
+        const env = { ...(scratch || fetch ? await scratchEnv() : process.env), GIT_NO_LAZY_FETCH: '1', ...(local ? { GIT_GRAFT_FILE: '/dev/null' } : {}) };
         return (await git(['--no-replace-objects', ...args, ...fetchOptions], { cwd: repo, env })).trimEnd();
       };
       try {
@@ -215,7 +219,7 @@ function reapPlan(): ReapPlan {
   return { stopped: new Set(), deleted: [], actions: [] };
 }
 
-async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts, mode: Mode & { readonly proof?: { targets: readonly string[]; merges: readonly Merge[] }; readonly plan: ReapPlan }) {
+async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts, mode: Mode & { readonly proof?: { targets: readonly string[]; merges: readonly Merge[]; local?: Awaited<ReturnType<typeof verifyLocal>> }; readonly plan: ReapPlan }) {
   const { owner, repo, signal, writing, dryRun, quiet, proofGit } = scope;
   const { stopped, deleted, actions } = mode.plan;
   const clean = async (root: string, name: string, keep: boolean) => {
@@ -233,6 +237,10 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   };
   const bead = task.id;
   const keep = !mode.full;
+  const local = mode.proof?.local;
+  if (!keep && !local && task.metadata['delivery'] === 'local-squash') {
+    refuse('local squash cleanup requires orch task settle ' + task.id + ' --result succeeded', 1, { error: 'local_settle_required' });
+  }
   const { ported, keepRemote } = mode;
   const name = agentName(/^w-/.test(task.assignee) ? task.assignee : [...workers].at(-1));
   const trusted = events.filter((e) => e.comment.author === `o-${owner}`);
@@ -289,7 +297,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
     await record();
     return;
   }
-  const removeRemote = !ported && !keepRemote;
+  const removeRemote = !ported && !keepRemote && !local;
   const remoteTip = async () => {
     return (await gitAt(repo, 'ls-remote', '--heads', 'origin', ref))
       .split('\n').find((line) => line.endsWith(`\t${ref}`))?.split('\t')[0] ?? '';
@@ -330,6 +338,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   if (targets.includes(branch) || branch === base || trusted.some(e => e.name === 'merged' && e.fields.get('target') === branch)) {
     refuse('cannot delete the landing branch', 1, { error: 'landing_branch_protected' });
   }
+  if (local && localTip !== undefined && localTip !== local.head) refuse('worker tip changed after local proof', 1, { error: 'local_tip_changed' });
   if (removeRemote) {
     const merges = mode.proof?.merges ?? await verifyMerges(scope, { task, urls }, targets);
     if (!merges.length) refuse('no verified merged PR', 1, { error: 'merge_unverified' });
@@ -402,11 +411,13 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
     }
     if (ported) await port(scope, root, { dest: ported, tip });
     await verifyCheckout();
+    if (local && !await localTipMatches(repo, local.target)) refuse('local landing target disappeared', 1, { error: 'local_target_missing' });
     if (dryRun) actions.push(`remove worktree ${root}`);
     else await gitAt(repo, 'worktree', 'remove', ...(ported ? ['--force'] : []), '--', root);
   }
   if (!dryRun) writing();
-  const removal = dryRun ? (await localTipMatches(repo, pinned) ? 'deleted' : 'absent') : await removeLocalBranch(repo, pinned);
+  if (local && !await localTipMatches(repo, local.target)) refuse('local landing target disappeared', 1, { error: 'local_target_missing' });
+  const removal = dryRun ? (await localTipMatches(repo, pinned) ? 'deleted' : 'absent') : await removeLocalBranch(repo, pinned, local?.target);
   if (removal === 'kept') refuse('primary branch checked out elsewhere', 1, { error: 'checked_out_elsewhere' });
   if (removal === 'deleted') {
     if (dryRun) actions.push(`delete local branch ${branch}`);
@@ -437,6 +448,48 @@ export async function reap(flags: OutputFlags & {
 
 export function recordTargetHint(id: Bead['id']): string {
   return `From the orchestrator, run bd update ${id} --set-metadata target=<approved-branch>, replacing <approved-branch> with the agreed landing branch.`;
+}
+
+export async function localFacts(scope: Scope, { task, events, workers }: Facts) {
+  const target = field(task.metadata, 'target');
+  const branch = field(task.metadata, 'branch');
+  if (target) assertValidRef(`refs/heads/${target}`);
+  assertValidRef(`refs/heads/${branch}`);
+  const report = events.findLast(e => e.name === 'report' && workers.has(e.comment.author));
+  const audit = events.findLast(e => e.name === 'claims' && e.comment.author === `o-${scope.owner}`);
+  const head = audit?.fields.get('head');
+  const claims = report && audit?.fields.get('target') === target && audit.fields.get('report') === report.comment.id
+    ? audit.fields.get('result') : undefined;
+  const tip = await localRef(scope.repo, `refs/heads/${branch}`);
+  const reported = report?.fields.get('kind') === 'ready-local' ? report.fields.get('head') : undefined;
+  return { head, claims, tip, reported, target, branch };
+}
+
+async function verifyLocal(scope: Scope, facts: Facts) {
+  const { task, urls, events } = facts;
+  const { head, claims, tip, reported, target, branch } = await localFacts(scope, facts);
+  const own = events.filter(e => e.comment.author === `o-${scope.owner}`);
+  const receipt = own.findLast(e => e.name === 'landed');
+  const sha = receipt?.fields.get('sha'), parent = receipt?.fields.get('parent');
+  if (!target || (task.metadata['mode'] !== 'watch' && task.metadata['mode'] !== 'auto') || urls.length || !oid(head) || !oid(sha) || !oid(parent) || claims !== 'clear' || reported !== head
+    || receipt?.fields.get('target') !== target || receipt.fields.get('head') !== head) {
+    refuse('expected a reviewed local squash receipt for the recorded target', 1, { error: 'local_proof_missing' });
+  }
+  if (branch === target) refuse('cannot delete the landing branch', 1, { error: 'landing_branch_protected' });
+  const removed = !tip && task.status === 'closed' && own.findLast(e => e.name === 'settled')?.fields.get('result') === 'succeeded'
+    && !await present(field(task.metadata, 'worktree'));
+  if (tip !== head && !removed) refuse('worker tip differs from the reviewed head', 1, { error: 'local_tip_changed' });
+  const git = scope.proofGit;
+  const targetTip = await localRef(scope.repo, 'refs/heads/' + target);
+  if (!targetTip || await git('show', '-s', '--format=%P', sha) !== parent
+    || !(await git('rev-list', '--first-parent', parent + '..' + targetTip, '--')).split('\n').includes(sha)) {
+    refuse('squash is not a single-parent commit on the local target first-parent history', 1, { error: 'local_history_mismatch' });
+  }
+  const tree = await git('rev-parse', `${sha}^{tree}`);
+  if (tree !== await git('rev-parse', `${head}^{tree}`) || tree === await git('rev-parse', `${parent}^{tree}`)) {
+    refuse('expected a nonempty squash matching the reviewed tree', 1, { error: 'local_tree_mismatch' });
+  }
+  return { head, target: { name: target, tip: targetTip } };
 }
 
 async function containsTip(git: ProofGit, tip: string, merges: readonly Merge[]) {
@@ -510,7 +563,9 @@ async function settleTask(flags: SettleFlags, id: string) {
     const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => e.comment.author === actor);
+    if (task.metadata['delivery'] === 'local-squash') requireUnpublished(task, events);
     const targets = result === 'succeeded' && urls.length ? await landingTargets(task) : [];
+    let local: Awaited<ReturnType<typeof verifyLocal>> | undefined;
     let receipts: readonly Merge[] = [];
     const closed: Bead['id'][] = [];
     const actions: string[] = [];
@@ -536,7 +591,8 @@ async function settleTask(flags: SettleFlags, id: string) {
     let projectedTask = task;
     if (result === 'succeeded') {
       if (!urls.length && events.some(e => e.name === 'report' && workers.has(e.comment.author) && ['pushed','pr-opened'].includes(e.fields.get('kind') ?? ''))) refuse('published work has no recorded PR', 1, { error: 'published_pr_missing' });
-      if (urls.length) receipts = await verifyMerges(scope, facts, targets);
+      if (task.metadata['delivery'] === 'local-squash') local = await verifyLocal(scope, facts);
+      else if (urls.length) receipts = await verifyMerges(scope, facts, targets);
       for (const {url,sha,head,target} of receipts) {
         if (own.some(e => e.name === 'merged' && e.fields.get('pr') === url && e.fields.get('merged_sha') === sha && e.fields.get('head') === head && e.fields.get('target') === target)) continue;
         await comment(`event=merged sha=${sha} merged_sha=${sha} head=${head} target=${target} pr=${url}`);
@@ -584,9 +640,9 @@ async function settleTask(flags: SettleFlags, id: string) {
     if (task.metadata['worktree'] && workers.size) {
       const plan = reapPlan();
       await attempt('worker', async () => {
-        const full = result === 'succeeded' && urls.length ? field(task.metadata,'branch') || refuse('no branch recorded', 1, { error: 'branch_not_recorded' }) : undefined;
+        const full = result === 'succeeded' && (urls.length || local) ? field(task.metadata,'branch') || refuse('no branch recorded', 1, { error: 'branch_not_recorded' }) : undefined;
         const reapFacts = { ...facts, task: projectedTask };
-        await reapUnlocked(scope, reapFacts, { full, plan, proof: { targets, merges: receipts } });
+        await reapUnlocked(scope, reapFacts, { full, plan, proof: { targets, merges: receipts, ...(local ? { local } : {}) } });
       });
       actions.push(...plan.actions);
       for (const step of plan.stopped) done.add(step);
@@ -615,7 +671,7 @@ export const settle = buildCommand({
     },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Record the result. Published success requires every PR merged on the recorded target or final stack target.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
+  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Published success requires every PR merged on the recorded target or final stack target.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
 });
 
 const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;

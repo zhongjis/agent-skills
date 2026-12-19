@@ -633,6 +633,36 @@ test('epic status highlights report, question, uncertain and unsettled merge att
   for (const reason of ['report waiting', 'open question', 'uncertain effect', 'merged but unsettled']) assert.ok(out.stdout.includes(reason));
 });
 
+for (const surface of ['status', 'context'] as const) {
+  test(`epic ${surface} recovers unsettled owner landings for tasks and batch children`, async () => {
+    const direct = bead('task-direct', { parent: a.id, status: 'closed' });
+    const batch = bead('batch', { parent: a.id, metadata: { batch: true } });
+    const child = bead('task-child', { parent: batch.id, assignee: 'w-task', metadata: { key: 'child' } });
+    const settled = bead('task-settled', { parent: batch.id, metadata: { key: 'settled' } });
+    const other = bead('task-other', { parent: a.id });
+    const receipt = `event=landed target=main head=${'1'.repeat(40)} parent=${'2'.repeat(40)} sha=${'3'.repeat(40)}`;
+    const f = sessionFixture(testContext(), { beads: [a, direct, batch, child, settled, other], comments: {
+      [a.id]: [activeMode],
+      [direct.id]: [comment('1', receipt)],
+      [child.id]: [comment('2', 'event=settled result=blocked'),
+        { ...comment('3', 'event=report kind=ready-local'), author: 'w-task' }, comment('4', receipt),
+        comment('5', 'event=acked report=3'), { ...comment('6', 'event=settled result=succeeded'), author: 'o-t-other' }],
+      [settled.id]: [comment('7', receipt), comment('8', 'event=settled result=succeeded')],
+      [other.id]: [{ ...comment('9', receipt), author: 'o-t-other' }],
+    } });
+    const out = await f.run(surface === 'status' ? ['epic', 'status', '--live', '--json'] : ['epic', 'context']);
+    assert.equal(out.status, 0, out.stderr);
+    if (surface === 'status') {
+      assert.deepEqual(JSON.parse(out.stdout).attention, [
+        { task: direct.id, reason: 'landed_unsettled', comment: '1' },
+        { task: child.id, reason: 'landed_unsettled', comment: '4' },
+      ]);
+    } else {
+      assert.match(out.stdout, /Needs attention:\n- task-direct: landed but unsettled\n- task-child: landed but unsettled\n$/);
+    }
+  });
+}
+
 test('epic status flags the latest unconfirmed dispatch even after a later note', async () => {
   const ctx = testContext();
   const task = bead('uncertain-launch', { parent: a.id });

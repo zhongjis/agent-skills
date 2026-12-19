@@ -30,7 +30,7 @@ export type MetaKey =
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'required_skills'
   | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
   | 'review_head' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
-  | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+  | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {
   readonly actor: string;

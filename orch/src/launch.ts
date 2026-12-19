@@ -198,7 +198,7 @@ export function bootstrap(text: string, skills: readonly string[], agent: { read
   return [...skills.map((s) => skillCommand(kind, s)), text].join(' ');
 }
 
-function resumeArgs(kind: string, session: string): readonly string[] {
+export function resumeArgs(kind: string, session: string): readonly string[] {
   if (!session) return [];
   switch (kind) {
     case 'pi': return ['--session', session];

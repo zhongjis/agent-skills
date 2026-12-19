@@ -55,6 +55,42 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   assert.ok(!existsSync(worktree));
 });
 
+test('supervised local squash settles and reaps without an origin', async () => {
+  const f = agentFixture(testContext());
+  f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
+  await f.run(['epic', 'start', '--name', 'local']);
+  const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'auto', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
+  const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--base', 'main', '--delivery', 'local-squash'])).stdout);
+  const worker = f.state().find(t => t.address === address);
+  assert.ok(worker);
+  f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
+  writeFileSync(join(worktree, 'change'), 'reviewed');
+  f.git(worktree, 'add', 'change');
+  f.git(worktree, 'commit', '-qm', 'worker');
+  const head = f.git(worktree, 'rev-parse', 'HEAD');
+  const parent = f.git(f.repo, 'rev-parse', 'HEAD');
+  await f.run(['agent', 'report', '--kind', 'ready-local', '--head', head, '--file', f.input('Checked.')], { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: bead });
+  const log = ['task', 'log', bead, '--field', `head=${head}`, '--field', 'target=main'];
+  const report = f.history(bead).findLast(e => e.author === name && e.text.startsWith('event=report'));
+  assert.ok(report);
+  await f.run([...log, '--event', 'claims', '--field', 'result=clear', '--field', 'report=' + report.id]);
+  const gate = JSON.parse((await f.run(['task', 'gate', bead, '--json'])).stdout);
+  assert.deepEqual([gate.verdict, gate.mode, gate.head_sha, gate.branch_tip, gate.target_tip], ['ok', 'auto', head, head, parent]);
+  f.git(f.repo, 'merge', '--squash', head);
+  f.git(f.repo, 'commit', '-qm', 'squash');
+  const sha = f.git(f.repo, 'rev-parse', 'HEAD');
+  await f.run([...log, '--event', 'landed', '--field', `parent=${parent}`, '--field', `sha=${sha}`]);
+  f.git(f.repo, 'commit', '--allow-empty', '-qm', 'later');
+  const settle = ['task', 'settle', bead, '--result', 'succeeded'];
+  assert.match((await f.run([...settle, '--dry-run'])).stdout, /would delete local branch/);
+  assert.ok(existsSync(worktree));
+  assert.equal(f.git(f.repo, 'rev-parse', branch), head);
+  assert.match((await f.run(settle)).stdout, /cleanup done/);
+  assert.equal(existsSync(worktree), false);
+  assert.equal(f.git(f.repo, 'branch', '--list', branch), '');
+  assert.equal(f.state().some(t => t.address === address), false);
+});
+
 test('offline v3 lifecycle covers local-only task delivery and a standalone review epic that closes with its review', async () => {
   await Promise.all([
     (async () => {

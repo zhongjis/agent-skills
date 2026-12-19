@@ -180,6 +180,7 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
     const skills = requiredSkillsOf(before.metadata);
     const target = field(before.metadata, 'target');
     const restore = {
+      ...(before.metadata['delivery'] === 'local-squash' && after.metadata['delivery'] !== 'local-squash' ? { delivery: 'local-squash' } : {}),
       ...(skills !== undefined && JSON.stringify(after.metadata['required_skills']) !== JSON.stringify(skills) ? { required_skills: JSON.stringify(skills) } : {}),
       ...(target && field(after.metadata, 'target') !== target ? { target } : {}),
     };
