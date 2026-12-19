@@ -1,18 +1,17 @@
 import { buildCommand } from '@stricli/core';
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { agentName, beadId } from './launch.ts';
 import { addComment, close, field, json, metadataField, object, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
-import { carriedInfo, CommandError, envelope, exit, gh, home, sha256, stateDir, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
+import { carriedInfo, CommandError, envelope, exit, gh, home, sha256, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { assertValidRef, checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, refuse, repoOf, str } from './activity.ts';
 import { cleanResources, inside, planResources, removeTerm } from './resources.ts';
-import { parseEvent, taskFacts } from './events.ts';
-import type { History } from './events.ts';
+import { taskFacts } from './events.ts';
 import { closeReviewUnlocked } from './reviewer.ts';
 import { closeEpicIfDoneUnlocked } from './session.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
@@ -27,9 +26,8 @@ async function ensureCommit(proofGit: ProofGit, sha: string) {
     await proofGit('fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', sha);
   }
 }
-async function githubTip({ repo, proofGit }: Scope, target: string, authorized?: string) {
+async function githubTip({ repo, proofGit }: Scope, target: string, authority: string) {
   assertValidRef(`refs/heads/${target}`);
-  const authority = authorized ?? githubRepoOf(await sourceOrigins(repo)) ?? refuse('source origin must identify one GitHub repository', 1, { error: 'github_origin_required' });
   const refPath = target.split('/').map(encodeURIComponent).join('/');
   const tip = (await gh(['api', `repos/${authority}/git/ref/heads/${refPath}`, '--jq', '.object.sha'], {cwd:repo})).trim();
   if (!oid(tip)) refuse('invalid GitHub target tip', 1, { error: 'github_tip_invalid' });
@@ -54,60 +52,6 @@ async function port(scope: Scope, root: string, input: { readonly dest: string; 
     await git(['apply','-R','--check'],{cwd:checkout,input:patch});
   } finally { await rm(dir,{recursive:true,force:true}); }
 }
-const matchesHead = (tip: string, head: string) => head.length === 40 ? tip === head : tip.startsWith(head);
-async function mergedProof(scope: Scope, tip: string, input: { readonly task: Bead; readonly events: readonly ReapEvent[]; readonly authorized: string | undefined }) {
-  const { task: t, events, authorized } = input;
-  const { proofGit } = scope;
-  // Settlement writes one merge record per PR; task-wide merged_sha metadata is a legacy hint only.
-  const merged = str(t.metadata['merged_sha']);
-  const landing = field(t.metadata, 'target') || str(t.metadata['base']).split('@')[0]?.replace(/^origin\//, '') || '';
-  const fullSha = /^[a-f0-9]{40}$/;
-  const ready = new Map<string | undefined, string>();
-  const proofs: { readonly sha: string; readonly head: string | undefined; readonly target: string }[] = [];
-  let primary: (typeof proofs)[number] | undefined;
-  for (const e of events) {
-    const pr = e.fields.get('pr');
-    const head = e.fields.get('head');
-    if (e.name === 'ready' && head && /^[a-f0-9]{7,40}$/.test(head)) ready.set(pr, head);
-    const sha = e.fields.get('merged_sha');
-    if (e.name !== 'merged' || !sha || !fullSha.test(sha)) continue;
-    // A squash receipt names the actual merged head, even if dispatch never recorded ready.
-    const exactHead = pr && /^https?:\/\/\S+$/.test(pr) && head && fullSha.test(head) ? head : undefined;
-    const proof = { sha, head: exactHead ?? ready.get(pr) ?? ready.get(undefined), target: e.fields.get('target') ?? landing };
-    // An unscoped ready applies only to the next merge, never to a later PR.
-    ready.delete(undefined);
-    proofs.push(proof);
-    // Task-wide merge metadata can point to a sibling that landed later.
-    if (exactHead === tip) primary = proof;
-  }
-  const targets = new Map<string, string>();
-  async function targetTip(target: string) {
-    const cached = targets.get(target);
-    if (cached) return cached;
-    const fetched = await githubTip(scope, target, authorized);
-    targets.set(target, fetched);
-    return fetched;
-  }
-  primary ??= fullSha.test(merged) ? proofs.findLast(({ sha }) => sha === merged) : proofs.at(-1);
-  if (!primary && !fullSha.test(merged)) refuse('no verified merge on base', 1, { error: 'merge_unverified' });
-  const primarySha = primary?.sha ?? merged;
-  const target = primary?.target ?? landing;
-  if (!target) refuse('no verified merge on base', 1, { error: 'merge_unverified' });
-  const targetSha = await targetTip(target);
-  if (!await succeeds(proofGit('merge-base', '--is-ancestor', primarySha, targetSha))) refuse(`no verified merge on ${target}`, 1, { error: 'merge_unverified' });
-  if (primary?.head) {
-    if (!matchesHead(tip, primary.head)) refuse(`branch has commits after the merged head ${primary.head}`, 1, { error: 'branch_ahead_of_merge' });
-  } else if (!await succeeds(proofGit('merge-base', '--is-ancestor', tip, targetSha))) {
-    refuse(`no usable orchestrator merged head for merged_sha=${merged}; tip is not on ${target}`, 1, { error: 'merged_head_unusable' });
-  }
-  const heads = new Set<string>();
-  for (const proof of proofs) {
-    if (!proof.head || !proof.target) continue;
-    if ((proof.sha === primarySha && proof.target === target)
-      || await succeeds(proofGit('merge-base', '--is-ancestor', proof.sha, await targetTip(proof.target)))) heads.add(proof.head);
-  }
-  return heads;
-}
 type Branch = { readonly name: string; readonly tip: string };
 async function localRef(repo: string, ref: string): Promise<string | undefined> {
   try { return await gitAt(repo, 'rev-parse', '--verify', '--quiet', ref); }
@@ -115,32 +59,6 @@ async function localRef(repo: string, ref: string): Promise<string | undefined> 
 }
 async function checkedOut(repo: string, ref: string): Promise<boolean> {
   return (await gitAt(repo, 'worktree', 'list', '--porcelain', '-z')).split('\0').includes(`branch ${ref}`);
-}
-type KeepReason = 'checked_out_elsewhere' | 'not_merged_head' | 'remote_tip_changed' | 'landing_branch';
-type KeptBranch = { readonly branch: string; readonly reason: KeepReason; readonly message: string };
-type NoteKept = (branch: string, reason: KeepReason, detail: string) => void;
-
-async function branches(root: string, primary: Branch, checks: {
-  readonly heads: ReadonlySet<string>;
-  readonly trees: Awaited<ReturnType<typeof worktrees>>;
-  readonly noteKept: NoteKept;
-}) {
-  const { heads, trees, noteKept } = checks;
-  const remove=[primary];
-  if(!heads.size) return remove;
-  const log=await gitAt(root,'reflog','show','--format=%gs','HEAD');
-  const names=new Set(log.split('\n').flatMap(l=>/^checkout: moving from (\S+) to (\S+)$/.exec(l)?.slice(1) ?? []));
-  const checkedOutRefs=new Set(trees.flatMap((tree)=>tree.branch ? [tree.branch] : []));
-  for(const name of names) {
-    if(name===primary.name) continue;
-    const tip=await localRef(root,`refs/heads/${name}`);
-    if(!tip) continue;
-    const checked=checkedOutRefs.has(`refs/heads/${name}`);
-    if (checked) noteKept(name, 'checked_out_elsewhere', 'checked out elsewhere');
-    else if (![...heads].some(h=>matchesHead(tip,h))) noteKept(name, 'not_merged_head', `tip ${tip} is no merged ready head`);
-    else remove.push({name, tip});
-  }
-  return remove;
 }
 async function localTipMatches(repo: string, branch: Branch): Promise<boolean> {
   const ref = `refs/heads/${branch.name}`;
@@ -223,8 +141,7 @@ async function removeLocalBranch(repo: string, branch: Branch): Promise<'deleted
 }
 
 type Facts = Awaited<ReturnType<typeof taskFacts>>;
-type ReapEvent = Pick<History[number], 'name' | 'fields'> & { readonly comment: Pick<History[number]['comment'], 'author'> };
-type ReapFacts = Pick<Facts, 'task' | 'workers'> & { readonly events: readonly ReapEvent[] };
+type Merge = Awaited<ReturnType<typeof verifyPr>>;
 type ProofGit = (...args: string[]) => Promise<string>;
 type OutputFlags = { readonly dryRun: boolean; readonly json: boolean };
 type Scope = {
@@ -293,42 +210,14 @@ export async function locked(key: string, { dryRun, json: quiet }: OutputFlags, 
   }
 }
 
-async function refuseLegacyJournals(key: readonly string[], repo: string, branch: string): Promise<void> {
-  const dir = join(stateDir(), 'reap');
-  if (!await present(dir)) return;
-  const exact = join(dir, `${sha256(JSON.stringify(key))}.json`);
-  if (await present(exact)) {
-    refuse(`v2 reap journal present: inspect ${exact} and reconcile its pinned resources manually`, 1, { error: 'legacy_reap_journal' });
-  }
-  for (const file of await readdir(dir)) {
-    if (!file.endsWith('.json')) continue;
-    const entry = join(dir, file);
-    let raw: unknown;
-    try {
-      raw = json(await readFile(entry, 'utf8'), entry);
-    } catch (error) {
-      if (error instanceof CommandError) continue;
-      throw error;
-    }
-    if (object(raw) && ((raw['repo'] === repo && raw['branch'] === branch) || raw['bead'] === key[1])) {
-      refuse(`v2 reap journal belongs to another cleanup identity: inspect ${entry} before retrying`, 1, { error: 'legacy_reap_identity_mismatch' });
-    }
-  }
-}
-
-type ReapPlan = { readonly stopped: Set<string>; readonly deleted: string[]; readonly kept: KeptBranch[]; readonly actions: string[] };
+type ReapPlan = { readonly stopped: Set<string>; readonly deleted: string[]; readonly actions: string[] };
 function reapPlan(): ReapPlan {
-  return { stopped: new Set(), deleted: [], kept: [], actions: [] };
+  return { stopped: new Set(), deleted: [], actions: [] };
 }
 
-async function reapUnlocked(scope: Scope, { task, events, workers }: ReapFacts, mode: Mode & { readonly plan: ReapPlan }) {
+async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts, mode: Mode & { readonly proof?: { targets: readonly string[]; merges: readonly Merge[] }; readonly plan: ReapPlan }) {
   const { owner, repo, signal, writing, dryRun, quiet, proofGit } = scope;
-  const { stopped, deleted, kept, actions } = mode.plan;
-  const noteKept: NoteKept = (branch, reason, detail) => {
-    const message = `kept branch ${branch}: ${detail}`;
-    kept.push({ branch, reason, message });
-    if (!quiet) emit(false, null, message);
-  };
+  const { stopped, deleted, actions } = mode.plan;
   const clean = async (root: string, name: string, keep: boolean) => {
     if (dryRun) {
       for (const step of await planResources(root, { bead: task.id, keep })) {
@@ -371,19 +260,10 @@ async function reapUnlocked(scope: Scope, { task, events, workers }: ReapFacts, 
   const names = keep ? [name] : [name, `r-${name.slice(2)}`];
   const listed = await fleet();
   const terms = listed.filter((t) => names.includes(t.name));
-  await refuseLegacyJournals([owner, bead, root, name], repo, branch);
   const verifyCheckout = async () => {
     const identity = task.metadata['checkout_identity'];
     if (identity !== undefined) {
       if (await checkoutIdentity(root, bead) !== identity) refuse('replacement worktree: checkout identity changed', 1, { error: 'worktree_replaced' });
-    } else if (!keep) {
-      // A legacy checkout must strictly predate the recorded close. A coarse timestamp
-      // cannot distinguish a same-second close from a same-second replacement.
-      const closed = Date.parse(task.closedAt);
-      const admin = await present(await gitAt(root, 'rev-parse', '--absolute-git-dir'));
-      if (!admin?.birthtimeMs || !(admin.birthtimeMs < closed)) {
-        refuse('cannot prove checkout predates task close: possible replacement worktree', 1, { error: 'worktree_age_unverified' });
-      }
     }
   };
   if (entry) await verifyCheckout();
@@ -410,12 +290,10 @@ async function reapUnlocked(scope: Scope, { task, events, workers }: ReapFacts, 
     return;
   }
   const removeRemote = !ported && !keepRemote;
-  const remoteTip = async (branchName: string) => {
-    const branchRef = `refs/heads/${branchName}`;
-    return (await gitAt(repo, 'ls-remote', '--heads', 'origin', branchRef))
-      .split('\n').find((line) => line.endsWith(`\t${branchRef}`))?.split('\t')[0] ?? '';
+  const remoteTip = async () => {
+    return (await gitAt(repo, 'ls-remote', '--heads', 'origin', ref))
+      .split('\n').find((line) => line.endsWith(`\t${ref}`))?.split('\t')[0] ?? '';
   };
-  let authorized: string | undefined;
   if (removeRemote || keepRemote) {
     const [pushOut, fetchOut, origins] = await Promise.all([
       gitAt(repo, 'remote', 'get-url', '--push', '--all', 'origin'),
@@ -424,7 +302,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers }: ReapFacts, 
     ]);
     const pushes = pushOut.split('\n');
     if (removeRemote) {
-      authorized = githubRepoOf(origins ?? []);
+      const authorized = githubRepoOf(origins ?? []);
       if (!authorized || githubRepoOf(pushes) !== authorized) {
         refuse('origin push destination is not the authorized GitHub repository', 1, { error: 'push_origin_unauthorized' });
       }
@@ -440,24 +318,36 @@ async function reapUnlocked(scope: Scope, { task, events, workers }: ReapFacts, 
   const existsRef = localTip !== undefined;
   if (entry && !existsRef) refuse('cannot verify HEAD of the registered worktree', 1, { error: 'worktree_head_unverified' });
   if (!entry && !existsRef && trusted.some((e) => e.name === 'reaped' && e.fields.get('stopped')?.split(',').includes('worktree'))) return;
-  if (!entry && (trees.some((tree) => tree.branch === ref) || ported)) {
+  if (!entry && (trees.some((tree) => tree.branch === ref) || ported || keepRemote)) {
     refuse('cleanup pending: missing worktree; cannot prove ownership of remaining ref', 1, { error: 'remaining_ref_unattributed' });
   }
-  const receipts = trusted.filter((e) => e.name === 'merged' && oid(e.fields.get('head')) && e.fields.get('target'));
-  const tip = localTip ?? receipts.at(-1)?.fields.get('head') ?? '';
-  if (!entry && !receipts.some((e) => e.fields.get('head') === tip)) {
-    refuse('cleanup pending: missing worktree without a matching merged head and target', 1, { error: 'missing_worktree_merge_unverified' });
-  }
-  if (!entry && !existsRef && removeRemote && await remoteTip(branch)) {
+  const upstream = removeRemote ? await remoteTip() : '';
+  if (!entry && !existsRef && upstream) {
     refuse('cleanup pending: cannot attribute remote branch without its local ref', 1, { error: 'remote_ref_unattributed' });
   }
-  const targets = new Set([
-    field(task.metadata, 'target'),
-    field(task.metadata, 'base').split('@')[0]?.replace(/^origin\//, ''),
-    ...trusted.filter((e) => e.name === 'merged').map((e) => e.fields.get('target')),
-  ]);
-  if (targets.has(branch)) refuse('cannot delete the landing branch', 1, { error: 'landing_branch_protected' });
-  const heads = removeRemote || !entry ? await mergedProof(scope, tip, { task, events: trusted, authorized }) : new Set<string>();
+  const targets = mode.proof?.targets ?? await landingTargets(task);
+  const base = field(task.metadata, 'base').split('@')[0]?.replace(/^origin\//, '');
+  if (targets.includes(branch) || branch === base || trusted.some(e => e.name === 'merged' && e.fields.get('target') === branch)) {
+    refuse('cannot delete the landing branch', 1, { error: 'landing_branch_protected' });
+  }
+  if (removeRemote) {
+    const merges = mode.proof?.merges ?? await verifyMerges(scope, { task, urls }, targets);
+    if (!merges.length) refuse('no verified merged PR', 1, { error: 'merge_unverified' });
+    if (localTip && !await containsTip(proofGit, localTip, merges)) {
+      refuse('branch tip is outside the merged heads and landing branches', 1, { error: 'branch_ahead_of_merge' });
+    }
+    if (upstream && upstream !== localTip) {
+      if (!oid(upstream)) refuse(`invalid remote tip: ${ref}`, 1, { error: 'remote_tip_invalid' });
+      await ensureCommit(proofGit, upstream);
+      if (!await containsTip(proofGit, upstream, merges)) refuse(`remote tip changed: ${ref}`, 1, { error: 'remote_tip_changed' });
+    }
+  }
+  if (!localTip) {
+    stopped.add('branch');
+    stopped.add('worktree');
+    return record();
+  }
+  const tip = localTip;
   if (ported) {
     if (trusted.findLast((e) => e.name === 'settled')?.fields.get('result') !== 'succeeded') refuse('port requires result=succeeded', 1, { error: 'port_requires_success' });
     await port(scope, root, { dest: ported, tip });
@@ -465,83 +355,64 @@ async function reapUnlocked(scope: Scope, { task, events, workers }: ReapFacts, 
     refuse('refusing: uncommitted work', 1, { error: 'uncommitted_work' });
   }
   if (keepRemote) {
-    const upstream = await remoteTip(branch);
+    const upstream = await remoteTip();
     if (!oid(upstream)) refuse('branch is not published', 1, { error: 'branch_unpublished' });
     await ensureCommit(proofGit, upstream);
     if (!await succeeds(proofGit('merge-base', '--is-ancestor', tip, upstream))) {
       refuse('branch head not on origin', 1, { error: 'head_not_on_origin' });
     }
   }
-  const primary = { name: branch, tip };
-  const primaryRemote = removeRemote ? await remoteTip(branch) : '';
-  if (primaryRemote && primaryRemote !== tip) refuse(`remote tip changed: ${ref}`, 1, { error: 'remote_tip_changed' });
-  const refs = entry ? await branches(root, primary, { heads, trees, noteKept }) : [primary];
-  // Finish siblings while the task's worktree reflog still identifies them on retry.
-  for (const b of [...refs.slice(1), primary]) {
-    const r = `refs/heads/${b.name}`;
-    const upstream = b === primary ? primaryRemote : await remoteTip(b.name);
-    const elsewhere = (await worktrees(repo)).some((tree) => tree.branch === r && tree.path !== root);
-    if (elsewhere || targets.has(b.name)) {
-      if (b === primary) refuse(`primary branch ${branch} checked out elsewhere`, 1, { error: 'checked_out_elsewhere' });
-      noteKept(b.name, elsewhere ? 'checked_out_elsewhere' : 'landing_branch', 'checked out elsewhere or landing branch');
-      continue;
-    }
-    if (upstream && upstream !== b.tip) {
-      noteKept(b.name, 'remote_tip_changed', 'remote tip changed');
-      continue;
-    }
-    await localTipMatches(repo, b);
-    if (upstream) {
-      if (dryRun) actions.push(`push deletion of origin/${b.name}`);
-      else {
-        try {
-          await gitAt(repo, 'push', '--no-verify', `--force-with-lease=${r}:${b.tip}`, 'origin', '--delete', r);
-        } catch (error) {
-          const after = await remoteTip(b.name).catch(() => undefined);
-          if (after === undefined) {
-            writing();
-            throw error;
-          }
-          if (after) throw error;
-        }
-        writing();
-      }
-      stopped.add('remote-branch');
-      deleted.push(`origin/${b.name}`);
-    }
-    if (b === primary && entry) {
-      await clean(root, name, false);
-      for (const t of terms) {
-        if (dryRun) actions.push(`stop and remove terminal ${t.name} (${t.address})`);
-        else await removeTerm(t);
-        stopped.add(t.name === name ? 'worker' : 'reviewer');
-      }
-      if ((await fleet()).some((t) => names.includes(t.name) && (!dryRun || !terms.some((term) => term.address === t.address)))) {
-        refuse('replacement terminal present before worktree removal', 1, { error: 'terminal_replaced' });
-      }
-      if (!await localTipMatches(repo, b)
-        || await gitAt(root, 'symbolic-ref', 'HEAD') !== ref
-        || (await present(root))?.ino !== entry.ino) {
-        refuse('replacement worktree or branch', 1, { error: 'worktree_mismatch' });
-      }
-      if (ported) await port(scope, root, { dest: ported, tip });
-      await verifyCheckout();
-      if (dryRun) actions.push(`remove worktree ${root}`);
-      else await gitAt(repo, 'worktree', 'remove', ...(ported ? ['--force'] : []), '--', root);
-    }
-    if (!dryRun) writing();
-    const removal = dryRun ? (await localTipMatches(repo, b) ? 'deleted' : 'absent') : await removeLocalBranch(repo, b);
-    if (removal !== 'kept') {
-      if (removal === 'deleted') {
-        if (dryRun) actions.push(`delete local branch ${b.name}`);
-        deleted.push(b.name);
-      }
-      stopped.add(b === primary ? 'branch' : 'sibling-branches');
-    } else {
-      noteKept(b.name, 'checked_out_elsewhere', 'checked out elsewhere');
-      if (b === primary) refuse('primary branch checked out elsewhere', 1, { error: 'checked_out_elsewhere' });
-    }
+  const pinned = { name: branch, tip };
+  if ((await worktrees(repo)).some(tree => tree.branch === ref && tree.path !== root)) {
+    refuse(`primary branch ${branch} checked out elsewhere`, 1, { error: 'checked_out_elsewhere' });
   }
+  await localTipMatches(repo, pinned);
+  if (upstream) {
+    if (dryRun) actions.push(`push deletion of origin/${branch}`);
+    else {
+      try {
+        await gitAt(repo, 'push', '--no-verify', `--force-with-lease=${ref}:${upstream}`, 'origin', '--delete', ref);
+      } catch (error) {
+        const after = await remoteTip().catch(() => undefined);
+        if (after === undefined) {
+          writing();
+          throw error;
+        }
+        if (after) throw error;
+      }
+      writing();
+    }
+    stopped.add('remote-branch');
+    deleted.push(`origin/${branch}`);
+  }
+  if (entry) {
+    await clean(root, name, false);
+    for (const t of terms) {
+      if (dryRun) actions.push(`stop and remove terminal ${t.name} (${t.address})`);
+      else await removeTerm(t);
+      stopped.add(t.name === name ? 'worker' : 'reviewer');
+    }
+    if ((await fleet()).some((t) => names.includes(t.name) && (!dryRun || !terms.some((term) => term.address === t.address)))) {
+      refuse('replacement terminal present before worktree removal', 1, { error: 'terminal_replaced' });
+    }
+    if (!await localTipMatches(repo, pinned)
+      || await gitAt(root, 'symbolic-ref', 'HEAD') !== ref
+      || (await present(root))?.ino !== entry.ino) {
+      refuse('replacement worktree or branch', 1, { error: 'worktree_mismatch' });
+    }
+    if (ported) await port(scope, root, { dest: ported, tip });
+    await verifyCheckout();
+    if (dryRun) actions.push(`remove worktree ${root}`);
+    else await gitAt(repo, 'worktree', 'remove', ...(ported ? ['--force'] : []), '--', root);
+  }
+  if (!dryRun) writing();
+  const removal = dryRun ? (await localTipMatches(repo, pinned) ? 'deleted' : 'absent') : await removeLocalBranch(repo, pinned);
+  if (removal === 'kept') refuse('primary branch checked out elsewhere', 1, { error: 'checked_out_elsewhere' });
+  if (removal === 'deleted') {
+    if (dryRun) actions.push(`delete local branch ${branch}`);
+    deleted.push(branch);
+  }
+  stopped.add('branch');
   stopped.add('worktree');
   await record();
 }
@@ -560,7 +431,7 @@ export async function reap(flags: OutputFlags & {
   await locked(task, flags, async (scope, facts) => reapUnlocked(scope, facts, { full, keepRemote, ported, plan }));
   emit(flags.json, {
     task, dry_run: flags.dryRun, stopped: [...plan.stopped], deleted: plan.deleted,
-    kept: plan.kept.map(({ branch, reason }) => ({ branch, reason })),
+    kept: [],
   }, flags.dryRun ? [...plan.actions.map((line) => `would ${line}`), 'dry run: no changes'].join('\n') : undefined);
 }
 
@@ -568,13 +439,49 @@ export function recordTargetHint(id: Bead['id']): string {
   return `From the orchestrator, run bd update ${id} --set-metadata target=<approved-branch>, replacing <approved-branch> with the agreed landing branch.`;
 }
 
-async function verifyPr(scope: Scope, task: Bead, url: string) {
-  const {repo, epic, proofGit} = scope;
-  if (!isAbsolute(field(task.metadata,'repo') || field(epic.metadata,'repo'))) refuse('PR requires a recorded source checkout', 1, { error: 'pr_source_missing' });
-  const authorized = githubRepoOf(await sourceOrigins(repo));
+async function containsTip(git: ProofGit, tip: string, merges: readonly Merge[]) {
+  for (const merge of merges) {
+    if (await succeeds(git('merge-base', '--is-ancestor', tip, merge.tip))) return true;
+  }
+  for (const { head } of merges) {
+    await ensureCommit(git, head);
+    if (await succeeds(git('merge-base', '--is-ancestor', tip, head))) return true;
+  }
+  return false;
+}
+
+async function verifyMerges(scope: Scope, { task, urls }: Pick<Facts, 'task' | 'urls'>, targets: readonly string[]) {
+  if (!isAbsolute(field(task.metadata, 'repo') || field(scope.epic.metadata, 'repo'))) refuse('PR requires a recorded source checkout', 1, { error: 'pr_source_missing' });
+  if (!field(task.metadata, 'target')) refuse(`no landing target for ${task.id}. ${recordTargetHint(task.id)}`, 1, { error: 'pr_target_missing' });
+  const authorized = githubRepoOf(await sourceOrigins(scope.repo));
+  const merges: Merge[] = [];
+  for (const url of urls) merges.push(await verifyPr(scope, { authorized, targets }, url));
+  return merges;
+}
+
+async function landingTargets(task: Bead) {
+  const recorded = field(task.metadata, 'target');
+  const parent = task.parents[0];
+  if (!recorded || !parent) return [recorded];
+  const tasks = await readBeads(['list', '--parent', parent, '--all', '--limit', '0']);
+  const seen = new Set<string>();
+  let target = recorded;
+  while (!seen.has(target)) {
+    seen.add(target);
+    const layers = tasks.filter(t => t.metadata['repo'] === task.metadata['repo'] && t.metadata['branch'] === target);
+    if (!layers.length && target !== recorded) return [target, recorded];
+    if (layers.length !== 1 || !layers[0]) break;
+    target = field(layers[0].metadata, 'target');
+    if (!target) break;
+  }
+  return [recorded];
+}
+
+async function verifyPr(scope: Scope, { authorized, targets }: { authorized: string | undefined; targets: readonly string[] }, url: string) {
+  const { repo, proofGit } = scope;
   const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
   if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
-  const pr = json(await gh(['pr','view',url,'--json','url,state,baseRefName,headRefOid,mergeCommit'],{cwd:repo}),'gh pr view');
+  const pr = json(await gh(['pr','view',url,'--json','url,state,headRefOid,mergeCommit'],{cwd:repo}),'gh pr view');
   if (!object(pr)
     || str(pr['url']).toLowerCase() !== `https://github.com/${authorized}/pull/${match[2]}`
     || pr['state'] !== 'MERGED'
@@ -583,20 +490,17 @@ async function verifyPr(scope: Scope, task: Bead, url: string) {
     || !oid(pr['mergeCommit']['oid'])) {
     refuse(`no verified merged PR at ${url}`, 1, { error: 'pr_merge_unverified' });
   }
-  const expected = field(task.metadata, 'target');
-  if (!expected) refuse(`no landing target for ${task.id}. ${recordTargetHint(task.id)}`, 1, { error: 'pr_target_missing' });
-  const target = pr['baseRefName'];
-  if (target !== expected) refuse(`PR target mismatch: ${url}`, 1, { error: 'pr_target_mismatch' });
-  const sha = pr['mergeCommit']['oid'], tip = await githubTip(scope,target,authorized);
+  const sha = pr['mergeCommit']['oid'];
   await ensureCommit(proofGit, sha);
-  if (!await succeeds(proofGit('merge-base','--is-ancestor',sha,tip))) refuse(`merge ${sha} is not on GitHub's ${target}`, 1, { error: 'pr_merge_not_on_target' });
-  return {url, sha, head:pr['headRefOid'], target};
+  for (const target of targets) {
+    const tip = await githubTip(scope, target, authorized);
+    if (await succeeds(proofGit('merge-base', '--is-ancestor', sha, tip))) return { url, sha, head: pr['headRefOid'], target, tip };
+  }
+  refuse(`merge ${sha} is not on GitHub's ${targets.join(' or ')}`, 1, { error: 'pr_merge_not_on_target' });
 }
 
 const settleResults = ['succeeded', 'failed', 'blocked', 'uncertain'] as const;
 type SettleFlags = OutputFlags & { readonly result: (typeof settleResults)[number]; readonly file?: string };
-// Kept branches a later rerun can clean up once the named condition is resolved.
-const retryable = new Set(['checked_out_elsewhere', 'remote_tip_changed']);
 type Pending = { readonly guard: string; readonly branch: string | null; readonly step: string | null; readonly message: string };
 
 async function settleTask(flags: SettleFlags, id: string) {
@@ -606,8 +510,8 @@ async function settleTask(flags: SettleFlags, id: string) {
     const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => e.comment.author === actor);
-    const projected: ReapEvent[] = [...events];
-    const receipts: Awaited<ReturnType<typeof verifyPr>>[] = [];
+    const targets = result === 'succeeded' && urls.length ? await landingTargets(task) : [];
+    let receipts: readonly Merge[] = [];
     const closed: Bead['id'][] = [];
     const actions: string[] = [];
     const done = new Set<string>();
@@ -615,8 +519,6 @@ async function settleTask(flags: SettleFlags, id: string) {
     const pendingText: string[] = [];
     const comment = async (text: string) => {
       if (dryRun) {
-        const event = parseEvent({ text });
-        if (event) projected.push({ ...event, comment: { author: actor } });
         actions.push(`comment on ${task.id}: ${text.split('\n')[0]}`);
       } else {
         scope.writing();
@@ -634,7 +536,7 @@ async function settleTask(flags: SettleFlags, id: string) {
     let projectedTask = task;
     if (result === 'succeeded') {
       if (!urls.length && events.some(e => e.name === 'report' && workers.has(e.comment.author) && ['pushed','pr-opened'].includes(e.fields.get('kind') ?? ''))) refuse('published work has no recorded PR', 1, { error: 'published_pr_missing' });
-      for (const url of urls) receipts.push(await verifyPr(scope,task,url));
+      if (urls.length) receipts = await verifyMerges(scope, facts, targets);
       for (const {url,sha,head,target} of receipts) {
         if (own.some(e => e.name === 'merged' && e.fields.get('pr') === url && e.fields.get('merged_sha') === sha && e.fields.get('head') === head && e.fields.get('target') === target)) continue;
         await comment(`event=merged sha=${sha} merged_sha=${sha} head=${head} target=${target} pr=${url}`);
@@ -643,7 +545,7 @@ async function settleTask(flags: SettleFlags, id: string) {
         const claimant = task.assignee || actor;
         if (claimant !== actor && !workers.has(claimant)) refuse(`unexpected claimant ${claimant}`, 1, { error: 'unexpected_claimant' });
         await closeTask(task.id, claimant);
-        if (dryRun) projectedTask = { ...task, status: 'closed', closedAt: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString() };
+        projectedTask = { ...task, status: 'closed' };
       }
       for (const parent of task.parents) {
         const batch = parent === scope.epic.id ? scope.epic : await show(parent);
@@ -683,19 +585,18 @@ async function settleTask(flags: SettleFlags, id: string) {
       const plan = reapPlan();
       await attempt('worker', async () => {
         const full = result === 'succeeded' && urls.length ? field(task.metadata,'branch') || refuse('no branch recorded', 1, { error: 'branch_not_recorded' }) : undefined;
-        const reapFacts = dryRun ? { task: projectedTask, events: projected, workers } : await taskFacts(task.id);
-        await reapUnlocked(scope, reapFacts, { full, plan });
+        const reapFacts = { ...facts, task: projectedTask };
+        await reapUnlocked(scope, reapFacts, { full, plan, proof: { targets, merges: receipts } });
       });
       actions.push(...plan.actions);
       for (const step of plan.stopped) done.add(step);
-      for (const { branch, reason, message } of plan.kept) pending.push({ guard: reason, branch, step: null, message });
     }
     const rerun = `orch task settle ${task.id} --result ${result}${dryRun ? ' --dry-run' : ''}`;
     const summary = `settled ${task.id} result=${result}; ${pendingText.length ? `cleanup pending:\n${pendingText.join('\n')}\nrerun: ${rerun}` : 'cleanup done'}`;
     const merged = receipts.map(({ url, sha, head, target }) => ({ pr: url, merge_sha: sha, head, target, in_target: true }));
     emit(flags.json, { task: task.id, result, dry_run: dryRun, merged, closed,
       cleanup: { done: dryRun ? [] : [...done], planned: dryRun ? [...done] : [], pending },
-      next: pending.some(({ step, guard }) => step !== null || retryable.has(guard)) ? rerun : null },
+      next: pending.length ? rerun : null },
       dryRun ? [
         ...merged.map(proof => `verified merge ${proof.merge_sha} in ${proof.target} (head ${proof.head}, PR ${proof.pr})`),
         ...actions.map(line => `would ${line}`), ...pendingText, 'dry run: no changes',
@@ -714,7 +615,7 @@ export const settle = buildCommand({
     },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Record a task result and clean up its resources. Published success requires a merge onto the recorded landing target.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
+  docs: { brief: 'Record the result. Published success requires every PR merged on the recorded target or final stack target.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
 });
 
 const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;
@@ -732,5 +633,5 @@ export const reapCommand = buildCommand({
       json: jsonFlag,
     },
   },
-  docs: { brief: 'Clean up resources for a worker task.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
+  docs: { brief: 'Clean up only the task branch and its resources. Merged cleanup requires a clean checkout and local and remote tips contained in a merged PR head or landing branch.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
 });

@@ -84,6 +84,14 @@ test('task gate passes with the squash method when every fact holds', async () =
   assert.match((await f.run(['task', 'gate', f.bead])).stdout, new RegExp(`^verdict=ok method=squash pr=${url} head=${f.tip} mode=auto target=main\n$`));
 });
 
+test('task gate accepts an open stacked PR targeting its recorded parent branch', async () => {
+  const f = await ready({ record: false });
+  f.bd(['update', f.bead, '--set-metadata', 'target=parent']);
+  f.pr({ baseRefName: 'parent' });
+  await f.record([`pr=${url}`, 'target=parent', `head=${f.tip}`]);
+  assert.equal((await f.gate()).value?.verdict, 'ok');
+});
+
 test('task gate picks the queue method from a merge_queue rule on the target branch', async () => {
   const f = await ready();
   f.seed({ rules: [{ type: 'merge_queue', parameters: {} }, { type: 'pull_request', parameters: { required_approving_review_count: 0 } }] });
