@@ -56,3 +56,18 @@ Four criteria that passed both baselines missed both final runs. A dagger marks 
 | orchestrate-mode 29 / 4 † | Named task slugs and ticket keys, but used agent/provider and bead/SHA terminology in the brief. |
 | orchestrate-mode 39 / 3 † | Suggested or ran a commit Actions watch even though the release requirement used Deployments only. |
 | swarm-mind 9 / 2 | Picked Claude and Codex, but failed to scope same-family confirmation explicitly to the Claude launch. |
+
+## Round-1 review repairs
+
+Both valid runs used `claude-sonnet-5-5` at `67c99d216b04f1f29ea1f94ce0f46728342499c2`, with the runner and cases unchanged from `c808f42`. Both cleared the agreed 141/176 floor with no executor or grader errors. Exit 1 in each run reflects unmet individual expectations.
+
+| Suite | Run 1 raw | Replacement run 2 raw | Run 1 comparable | Replacement run 2 comparable |
+| --- | ---: | ---: | ---: | ---: |
+| orchestrate-mode | 103/123 | 105/123 | 100/119 | 101/119 |
+| orchestrate-worker | 25/28 | 24/28 | 23/26 | 22/26 |
+| swarm-mind | 31/33 | 28/33 | 29/31 | 26/31 |
+| **Total** | **159/184** | **157/184** | **152/176** | **149/176** |
+
+The original run 2 is void: HTTP 429 prevented all ten swarm-mind cases from executing. Its runner-counted totals (131/184 raw, 125/176 comparable) include 33 raw and 31 comparable unexecuted expectations as failures. The original output is preserved as `round1-2/` in the handoff evidence; the single authorized full replacement is `round1-2-replacement/`.
+
+[The 72 individual flips](orchestration-review-flips.tsv) include both valid review-repair runs. Two expectations that passed both baselines missed both valid runs: mode 28/3 (oldest-first slot recovery with exit 4) and 29/4 (user briefs omit internal identifiers). Mode 29/4 and 23/5 (asks before a known-issue merge and never bypasses gates) passed both `c808f42` runs but missed both valid review-repair runs. The results record these misses; they do not change the aggregate gate.
