@@ -1,5 +1,5 @@
 import { activeEpics, comments, isBeadId, object, show } from './bd.ts';
-import type { BeadComment, BeadId } from './bd.ts';
+import type { Bead, BeadComment, BeadId } from './bd.ts';
 import { existsSync } from 'node:fs';
 import { CommandError } from './exec.ts';
 import type { TerminalId } from './hc.ts';
@@ -117,6 +117,10 @@ export type Session = NonNullable<Awaited<ReturnType<typeof owningSession>>>;
 export async function taskFacts(id: string) {
   if (!isBeadId(id)) throw new CommandError('invalid task ID', 2);
   const [task, events] = await Promise.all([show(id), history(id)]);
+  return { task, events, ...taskPullRequests(task, events) };
+}
+
+export function taskPullRequests(task: Bead, events: History) {
   const urls = new Set<string>();
   const raw: unknown = typeof task.metadata['prs'] === 'string' ? JSON.parse(task.metadata['prs']) : task.metadata['prs'] ?? [];
   if (!Array.isArray(raw)) throw new CommandError('invalid prs', 1, '', { error: 'invalid_pr_metadata' });
@@ -136,5 +140,5 @@ export async function taskFacts(id: string) {
     if (url) urls.add(url);
     if (prior) replaced.add(prior);
   }
-  return { task, events, workers, urls: [...urls].filter(url => !replaced.has(url)) };
+  return { workers, urls: [...urls].filter(url => !replaced.has(url)) };
 }

@@ -42,9 +42,51 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
   for (const entry of ['AGENT_BROWSER_NAMESPACE=w-ship', 'BEADS_ACTOR=w-ship', `ORCH_BEAD=${f.task}`, `BEADS_DIR=${join(f.dir, '.beads')}`]) assert.ok(child.argv.includes(entry), entry);
-  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*.*never poll the bead for them\\. \\$skill:orchestrate-worker \\$skill:verify ulw$`));
+  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*\\$skill:orchestrate-worker ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
+});
+
+test('worker start records the base branch as the landing target', async () => {
+  const f = setup(testContext());
+  await f.start(['--base', 'refs/heads/main']);
+  assert.equal(f.show(f.task).metadata.target, 'main');
+});
+
+async function assertWorkerSkills(harness: 'pi' | 'claude' | 'codex', expected: RegExp) {
+  const f = setup(testContext());
+  const markdown = '# Ship another\n## Acceptance\nDone\n## Design\nExample: $skill:verify\n## Required skills\n';
+  const override = harness === 'codex';
+  const file = f.input(`${markdown}${override ? 'original-skill' : 'check-work'}`);
+  const { bead } = JSON.parse((await f.run(['task', 'add', '--file', file])).stdout);
+  const definition = override ? ['--file', f.input(`${markdown}check-work`)] : [];
+  const { address } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--harness', harness, '--base', 'main', ...definition])).stdout);
+  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
+  assert.doesNotMatch(prompt, /verify|original-skill/);
+  assert.match(prompt, expected);
+  const task = JSON.parse((await f.run(['task', 'show', bead, '--json'])).stdout);
+  assert.deepEqual(task.metadata.required_skills, ['check-work']);
+}
+
+test('worker Pi bootstraps only explicit required skills', async () => {
+  await assertWorkerSkills('pi', /\$skill:orchestrate-worker \$skill:check-work ulw$/);
+});
+
+test('worker Claude bootstraps only explicit required skills', async () => {
+  await assertWorkerSkills('claude', /^\/check-work Load the orchestrate-worker skill/);
+});
+
+test('worker Codex bootstraps only explicit required skills', async () => {
+  await assertWorkerSkills('codex', /^\$check-work Load the orchestrate-worker skill/);
+});
+
+test('worker start can pin a commit and record a different landing branch', async () => {
+  const f = setup(testContext());
+  const base = f.git(f.repo, 'rev-parse', 'main');
+  await f.start(['--base', base, '--target', 'release/train']);
+  const { metadata } = f.show(f.task);
+  assert.equal(metadata.target, 'release/train');
+  assert.equal(metadata.base, `${base}@${base}`);
 });
 
 test('worker start copies the epic default onto a task once and keeps a task override', async () => {
@@ -88,10 +130,65 @@ test('worker start launches with --model and records the kind and model on the t
   assert.deepEqual([bead.metadata.agent_harness, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });
 
+test('worker start infers the landing branch using the longest configured remote name', async () => {
+  const f = setup(testContext());
+  f.git(f.repo, 'remote', 'add', 'upstream', '/unused');
+  f.git(f.repo, 'config', 'remote.upstream/team.url', '/unused');
+  f.git(f.repo, 'update-ref', 'refs/remotes/upstream/team/release/train', 'main');
+  await f.start(['--base', 'upstream/team/release/train']);
+  assert.equal(f.show(f.task).metadata.target, 'release/train');
+});
+
+test('worker start requires a target for a commit base', async () => {
+  const f = setup(testContext());
+  const sha = f.git(f.repo, 'rev-parse', 'main');
+  const out = await f.start(['--base', sha], {}, 2);
+  assert.match(out.stderr, /--target <branch> is required when --base does not name a branch/);
+  assert.equal(f.calls('run').length, 0);
+  const bead = f.show(f.task);
+  assert.deepEqual([bead.status, bead.assignee, bead.metadata.target], ['in_progress', 'w-ship', undefined]);
+});
+
+test('worker start refuses a remote HEAD alias as a landing target', async () => {
+  const f = setup(testContext());
+  for (const remote of ['origin', 'upstream/team']) {
+    f.git(f.repo, 'remote', 'add', remote, '/unused');
+    f.git(f.repo, 'update-ref', `refs/remotes/${remote}/main`, 'main');
+    f.git(f.repo, 'symbolic-ref', `refs/remotes/${remote}/HEAD`, `refs/remotes/${remote}/main`);
+    for (const ref of [remote, `${remote}/HEAD`, `remotes/${remote}/HEAD`, `refs/remotes/${remote}/HEAD`]) {
+      assert.match((await f.start(['--base', ref], {}, 2)).stderr, /--target <branch> is required/);
+    }
+  }
+});
+
+test('worker restart infers a target from the recorded pin without moving the checkout base', async () => {
+  const f = setup(testContext());
+  await f.start();
+  const pinned = f.show(f.task).metadata.base;
+  f.save();
+  f.bd(['update', f.task, '--unset-metadata', 'target']);
+  f.git(f.repo, 'commit', '--allow-empty', '-qm', 'advance source');
+  await f.run(['agent', 'start', 'worker', '--task', f.task]);
+  const metadata = f.show(f.task).metadata;
+  assert.deepEqual([metadata.target, metadata.base], ['main', pinned]);
+});
+
+test('worker restart with a deleted pinned branch asks for an explicit landing target', async () => {
+  const f = setup(testContext());
+  f.git(f.repo, 'branch', 'release');
+  await f.start(['--base', 'release']);
+  f.save();
+  f.bd(['update', f.task, '--unset-metadata', 'target']);
+  f.git(f.repo, 'branch', '-d', 'release');
+  const out = await f.run(['agent', 'start', 'worker', '--task', f.task], {}, 2);
+  assert.match(out.stderr, /--target <branch> is required when --base does not name a branch/);
+});
+
 test('worker rejects invalid launch inputs before claiming the task', async () => {
   const f = setup(testContext());
   assert.match((await f.start(['--harness', 'unknown'], {}, 2)).stderr, /unknown agent kind unknown/);
   assert.match((await f.start(['--model', ' '], {}, 2)).stderr, /invalid model/);
+  assert.match((await f.start(['--target', 'invalid..branch'], {}, 1)).stderr, /invalid_git_ref/);
   assert.equal(f.show(f.task).status, 'open');
   assert.equal(f.calls('run').length, 0);
 });
@@ -355,6 +452,30 @@ test('worker report JSON identifies the recorded comment and optional PR', async
   const [comment] = f.history(bead);
   assert.ok(comment);
   assert.deepEqual(JSON.parse(out.stdout), { bead, comment: comment.id, kind: 'done', head: 'abcdef1', pr: null });
+});
+
+test('report preserves role and invalid actor refusal precedence over invalid options', async () => {
+  const f = setup(testContext());
+  const out = JSON.parse((await f.start()).stdout);
+  const args = ['agent', 'report', '--kind', 'done', '--head', 'invalid', '--file', f.input('report')];
+  assert.match((await f.run(args, { HC_TERMINAL_ID: caller }, 1)).stderr, /^error=role_denied /);
+  for (const BEADS_ACTOR of ['invalid', undefined]) {
+    assert.match((await f.run(args, { HC_TERMINAL_ID: out.address, BEADS_ACTOR }, 2)).stderr, /invalid agent name/);
+  }
+});
+
+test('worker report reads its file before the in-lock assignment recheck', async () => {
+  const f = setup(testContext());
+  const { address, name } = JSON.parse((await f.start()).stdout);
+  f.interceptBd((args, next) => {
+    const out = next();
+    if (args[0] === 'list' && args.includes('--assignee')) f.bd(['close', f.task, '--actor', name]);
+    return out;
+  });
+  const out = await f.run(['agent', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', join(f.dir, 'missing')],
+    { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 2);
+  assert.match(out.stderr, /cannot read .*missing/);
+  assert.doesNotMatch(f.history(f.task).at(-1)?.text ?? '', /^event=report /);
 });
 
 test('worker report refuses an actor not assigned to the bead', async () => {

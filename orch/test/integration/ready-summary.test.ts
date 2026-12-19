@@ -50,9 +50,9 @@ for (const mode of ['default', 'live', 'all']) test(`status JSON renders the ${m
   assert.equal(out.status, 0, out.stderr);
   const live = mode === 'live' ? { live: 'gone' } : {};
   const expected = { epic: epic.id, notes: 1, tasks: [
-    { id: reported.id, key: 'submitted', status: 'in_progress', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr,
+    { id: reported.id, key: 'submitted', status: 'in_progress', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr, mode: null, prs: [],
       latest: 'report kind=ready-local', since: waiting.created_at, ...live },
-    { id: silent.id, key: null, status: 'open', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr: null,
+    { id: silent.id, key: null, status: 'open', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr: null, mode: null, prs: [],
       latest: 'dispatched agent=w-task terminal=t-gone result=working', since: dispatch.created_at, ...live },
   ], attention: [
     { task: reported.id, reason: 'report_waiting', comment: waiting.id },

@@ -18,6 +18,15 @@ test('task import selectively pulls one canonical ticket and refuses a claimed b
   const refused = await f.run(args); assert.equal(refused.status, 1); assert.equal(f.read('pulls'), '');
 });
 
+test('task import preserves recorded required skills and landing target when the tracker replaces local metadata', async () => {
+  const f = intakeFixture(testContext());
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","required_skills":["inspect-ticket"],"target":"release"}');
+  const { bead } = JSON.parse(f.ok(await f.run([...args, '--json'])));
+  assert.equal(bead, draft);
+  const task = JSON.parse(f.ok(await f.run(['task', 'show', bead, '--json'])));
+  assert.deepEqual([task.metadata.required_skills, task.metadata.target], [['inspect-ticket'], 'release']);
+});
+
 test('task import --mode stores the task override and refuses it for a blocker import', async () => {
   const f = intakeFixture(testContext());
   const id = f.ok(await f.run([...args, '--mode', 'watch'])).slice('bead='.length);

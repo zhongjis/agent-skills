@@ -9,10 +9,11 @@ import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
 import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { encode, effectiveStatus, fleet, uniqueAgent, type Terminal } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, unreadReport } from './events.ts';
-import { currentBead } from './launch.ts';
+import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReport } from './events.ts';
+import { workerAssignment } from './launch.ts';
+import { requiredSkillsOf } from './required-skills.ts';
 import { watch } from './watch.ts';
-import { dispatchModes, emit, jsonFlag, requiredFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
+import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -398,6 +399,7 @@ const attentionText = {
   open_question: 'open question',
   blocked: 'blocked',
   uncertain_effect: 'uncertain effect',
+  invalid_pr_metadata: 'invalid PR metadata; active PRs unavailable',
 } as const;
 
 type Attention = { readonly task: BeadId; readonly reason: keyof typeof attentionText; readonly comment: string | null };
@@ -430,15 +432,27 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
     const term = live && worker ? uniqueAgent(agents, worker, owner) : undefined;
     if (live) terminal = term?.address;
     const line = firstLine(latest?.text ?? '');
+    const recordedMode = task.metadata['mode'];
+    const mode = isDispatchMode(recordedMode) ? recordedMode : null;
+    const parsed = events.flatMap((comment) => {
+      const event = parseEvent(comment);
+      return event ? [{ ...event, comment }] : [];
+    });
+    let prs: readonly string[] = [];
+    if (index < tasks.length) {
+      try { prs = taskPullRequests(task, parsed).urls; }
+      catch (error) {
+        if (!(error instanceof SyntaxError || (error instanceof CommandError
+          && ['invalid_pr_metadata', 'invalid_pr_url'].includes(error.info.error ?? '')))) throw error;
+        if (options.attention && task.status !== 'closed') attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
+      }
+    }
     const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,
       terminal: terminal ?? null, pr: field(task.metadata, 'pr_url') || null,
+      mode, prs,
       latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
     const activity = live && worker ? await terminalState(term) : '';
     if (options.attention && task.status !== 'closed') {
-      const parsed = events.flatMap((comment) => {
-        const event = parseEvent(comment);
-        return event ? [{ ...event, comment: comment.id }] : [];
-      });
       const dispatch = parsed.findLast((event) => event.name === 'dispatched');
       const last = parsed.at(-1);
       const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });
@@ -461,12 +475,12 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
 type StatusView = Awaited<ReturnType<typeof statusView>>;
 
 function renderStatus({ rows, notes, attention, live }: StatusView): string {
-  let text = `| Task | Worker | Event | Result | Evidence | Since |${live ? ' Live |' : ''}\n`
-    + `| --- | --- | --- | --- | --- | --- |${live ? ' --- |' : ''}\n`;
+  let text = `| Task | Worker | Event | Result | Evidence | Since | Mode | Active PRs |${live ? ' Live |' : ''}\n`
+    + `| --- | --- | --- | --- | --- | --- | --- | --- |${live ? ' --- |' : ''}\n`;
   for (const { task, evidence } of rows) {
     const latest = (task.latest ?? '').replace(/ terminal=\S+/, '');
     const cells = [task.key ?? task.id, task.agent ?? '',
-      latest.split(' ', 1)[0] ?? '', task.status, [latest.replace(/^[^ ]+ ?/, ''), ...evidence].filter(Boolean).join(' '), task.since];
+      latest.split(' ', 1)[0] ?? '', task.status, [latest.replace(/^[^ ]+ ?/, ''), ...evidence].filter(Boolean).join(' '), task.since, task.mode ?? '', task.prs.join(' ')];
     if (task.live !== undefined) cells.push(task.live);
     text += `| ${cells.map((cell) => cell.replace(/[\r\n\t]/g, ' ').replaceAll('|', '&#124;')).join(' | ')} |\n`;
   }
@@ -677,24 +691,24 @@ async function orchestratorContext(): Promise<string> {
   }
 }
 
-async function workerContext(): Promise<string> {
+async function workerContext() {
   const actor = process.env['BEADS_ACTOR'] ?? '';
-  let assigned: BeadId | undefined;
-  if (actor) {
-    try {
-      assigned = await currentBead(actor);
-    } catch (error) {
-      if (!(error instanceof CommandError || error instanceof SyntaxError)) throw error;
-      if (error instanceof CommandError && error.info.error === 'ambiguous_assignment') throw error;
-      throw new CommandError(`worker assignment unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
-    }
-  }
-  const bead = assigned || process.env['ORCH_BEAD'];
-  if (!isBeadId(bead)) {
+  const assignment = await workerAssignment(actor).catch((error: unknown) => {
+    if (!(error instanceof CommandError || error instanceof SyntaxError)) throw error;
+    if (error instanceof CommandError && error.info.error === 'ambiguous_assignment') throw error;
+    throw new CommandError(`worker assignment unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
+  });
+  if (!assignment) {
     throw new CommandError(`no in_progress bead assigned to ${actor || 'an unset BEADS_ACTOR'} and no valid ORCH_BEAD`, 1, '', { error: 'worker_bead_unresolved', next: 'report a blocker; do not invent work' });
   }
-  const skill = await readFile(process.env['ORCH_WORKER_SKILL'] || join(skillsDir, 'orchestrate-worker/SKILL.md'), 'utf8');
+  const { bead, kind } = assignment;
   const shown = await show(bead);
+  if (kind === 'live' && (shown.status !== 'in_progress' || shown.assignee !== actor)) {
+    throw new CommandError('assignment changed during context lookup', 1, '', { error: 'not_assigned' });
+  }
+  const preface = kind === 'live'
+    ? `${await readFile(process.env['ORCH_WORKER_SKILL'] || join(skillsDir, 'orchestrate-worker/SKILL.md'), 'utf8')}\n\nassignment: live`
+    : 'assignment: fallback (read-only)\nAsk the orchestrator to restore the assignment before acting or writing.';
   const history = (await comments(bead)).toSorted((a, b) => byCommentCreation(a, b) || compareText(a.id, b.id));
   const named = (name: string) => history.filter(({ text }) => firstLine(text).split(' ')[0] === `event=${name}`);
   const mine = (comment: BeadComment) => firstLine(comment.text).split(' ').includes(`agent=${actor}`);
@@ -705,11 +719,12 @@ async function workerContext(): Promise<string> {
   const open = question === undefined ? [] : named('blocked').filter(({ text }) => eventField(firstLine(text), 'question') === question);
   const section = (title: string, rows: readonly BeadComment[]) => rows.length ? [`\n${title}`, ...rows.map(({ id, text }) => `[comment ${id}] ${text.replace(/\n+$/, '')}`)] : [];
   const dependencies = shown.deps.filter(({ type }) => type !== 'parent-child');
-  const task = [`${shown.id}: ${shown.title} [${shown.status}]`, ...(['worktree', 'branch', 'base'] as const).flatMap(key => typeof shown.metadata[key] === 'string' ? [`${key}: ${String(shown.metadata[key])}`] : []),
-    `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, `\nNOTES\n${shown.notes}`,
+  const skills = requiredSkillsOf(shown.metadata) ?? [];
+  const task = [`${shown.id}: ${shown.title} [${shown.status}]`, ...(['worktree', 'branch', 'base', 'target'] as const).flatMap(key => typeof shown.metadata[key] === 'string' ? [`${key}: ${String(shown.metadata[key])}`] : []),
+    `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, ...(skills.length ? [`\nREQUIRED SKILLS\n${skills.join('\n')}`] : []), `\nNOTES\n${shown.notes}`,
     ...(dependencies.length ? ['\nDEPENDENCIES AND LINKED INPUTS', ...dependencies.map(({ type, id, title, status }) => `${type} ${id}: ${title} [${status}]`)] : []),
     ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions)].join('\n');
-  return `${skill}\n\n${task.replace(/\n+$/, '')}\n`;
+  return { context: `${preface}\n\n${task.replace(/\n+$/, '')}\n`, assignment: kind };
 }
 
 function requireHc(): void {
@@ -720,9 +735,9 @@ async function agentContext({ json }: JsonFlags): Promise<void> {
   requireHc();
   // A worker acts on this text, so a failure refuses with the error envelope; the compaction hooks drop a non-zero result.
   try {
-    const text = await workerContext();
-    if (json) emit(true, { context: text });
-    else process.stdout.write(text);
+    const view = await workerContext();
+    if (json) emit(true, view);
+    else process.stdout.write(view.context);
   } catch (error) {
     if (error instanceof SyntaxError || (error instanceof Error && 'syscall' in error)) {
       throw new CommandError(`worker context unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
@@ -749,7 +764,7 @@ async function epicContext({ json }: JsonFlags): Promise<void> {
 export const agentContextCommand = buildCommand({
   func: agentContext,
   parameters: { flags: { json: jsonFlag } },
-  docs: { brief: 'Print the current assignment context for a worker or reviewer.', ...usageLine('[--json]') },
+  docs: { brief: 'Print a worker or reviewer’s live assignment, or a read-only launch fallback.', ...usageLine('[--json]') },
 });
 
 /** `orch doctor`: a root meta command. */
@@ -791,7 +806,7 @@ export const routes = buildRouteMap({
           all: { kind: 'boolean', default: false, brief: 'Show every active epic; do not specify an epic.' },
         },
       },
-      docs: { brief: 'Inspect epic progress and attention items.', ...usageLine(statusUsage) },
+      docs: { brief: 'Inspect epic progress, recorded task modes, active PRs and attention items.', ...usageLine(statusUsage) },
     }),
     watch: buildCommand({
       func: watch,

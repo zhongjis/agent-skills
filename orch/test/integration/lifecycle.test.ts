@@ -61,6 +61,7 @@ test('settle dry-run proves the merge and plans cleanup without closing or chang
 test('settle and reap use the authoritative slash-named landing branch', async () => {
   const ctx = testContext();
   const f = await setupSettlement(agentHarness(ctx)), target = 'release/train%2Fnext';
+  f.bd(['update', f.bead, '--set-metadata', `target=${target}`]);
   f.git(f.repo, 'switch', '-qc', target);
   f.git(f.repo, 'merge', '-q', '--squash', 'feature');
   f.git(f.repo, 'commit', '-qm', 'merge for the release train');
@@ -95,11 +96,20 @@ test('settle verifies the source, canonical PR and configured target before clos
   const f=await setupSettlement(agentHarness(ctx)); f.squash(); const args=['task','settle',f.bead,'--result','succeeded'];
   f.bd(['update',f.bead,'--set-metadata','prs=["https://github.com/other/target/pull/7"]']);
   assert.match((await f.run(args,{},1)).stderr,/not authorized/);
-  f.bd(['update',f.bead,'--unset-metadata','prs','--set-metadata','orch_definition={"landing":{"target":"release"}}']);
+  f.bd(['update',f.bead,'--unset-metadata','prs','--set-metadata','target=release']);
   assert.match((await f.run(args,{},1)).stderr,/target mismatch/);
   f.prState.url=url.replace('pull/7','pull/8'); f.host.save();
   assert.match((await f.run(args,{},1)).stderr,/no verified merged PR/);
   assert.equal(f.status(),'in_progress');
+});
+
+test('published settlement refuses without a recorded landing target', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  f.squash();
+  f.bd(['update', f.bead, '--unset-metadata', 'target']);
+  const out = await f.run(['task', 'settle', f.bead, '--result', 'succeeded'], {}, 1);
+  assert.match(out.stderr, /^error=pr_target_missing /);
+  assert.equal(f.status(), 'in_progress');
 });
 
 test('settle proves every active split PR, excludes replaced reports and ignores outsiders', async () =>{

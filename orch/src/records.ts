@@ -6,19 +6,18 @@ import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, u
 import { encode } from './activity.ts';
 import { hasReport, parseEvent } from './events.ts';
 import { withLocks } from './exec.ts';
-import { currentBead } from './launch.ts';
+import { requireAssignmentActor, requireLiveAssignment, withAssignmentLock } from './launch.ts';
 import { callerTerminal } from './hc.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 export async function followUp(title: string, body: string): Promise<BeadId> {
-  const terminal = hostTerminal();
-  if (!(await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: follow-up requires a dispatched agent');
+  const caller = await callerTerminal(hostTerminal());
+  if (!caller.isWorker || caller.labels['orch-consult']) throw new CommandError('role_denied: follow-up requires a dispatched agent');
   const actor = process.env['BEADS_ACTOR'];
   if (!actor) throw new CommandError('follow-up requires BEADS_ACTOR', 1, '', { error: 'missing_beads_actor' });
-  const id = await currentBead(actor, process.env['ORCH_BEAD']);
-  if (!isBeadId(id) || (await show(id)).assignee !== actor) throw new CommandError('follow-up requires an assigned bead', 1, '', { error: 'assigned_bead_required' });
-  return create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
-    deps: `discovered-from:${id}`, actor, body });
+  requireAssignmentActor(actor, caller.snapshot['name']);
+  return withAssignmentLock(await requireLiveAssignment(actor), ({ id }) => create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
+    deps: `discovered-from:${id}`, actor, body }));
 }
 
 type JsonFlags = { readonly json: boolean };

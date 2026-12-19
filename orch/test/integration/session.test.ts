@@ -445,12 +445,13 @@ test('worker context falls back to ORCH_BEAD and lists every re-instruction when
 test('worker context refuses with an error code when no bead resolves or the skill is unreadable', async () => {
   const ctx = testContext();
   const task = bead('launch-bead');
-  const f = sessionFixture(ctx, { beads: [task] });
+  const live = bead('live-bead', { assignee: 'w-live', status: 'in_progress' });
+  const f = sessionFixture(ctx, { beads: [task, live] });
   const none = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: undefined, HC_TERMINAL_ID: undefined });
   assert.equal(none.status, 1);
   assert.equal(none.stdout, '');
   assert.match(none.stderr, /^error=worker_bead_unresolved /);
-  const unreadable = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: task.id, ORCH_WORKER_SKILL: '/nonexistent/SKILL.md', HC_TERMINAL_ID: undefined });
+  const unreadable = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-live', ORCH_BEAD: task.id, ORCH_WORKER_SKILL: '/nonexistent/SKILL.md', HC_TERMINAL_ID: undefined });
   assert.equal(unreadable.status, 1);
   assert.match(unreadable.stderr, /^error=worker_context_unavailable /);
   const missing = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: 'no-such-bead', HC_TERMINAL_ID: undefined });

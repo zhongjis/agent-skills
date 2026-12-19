@@ -26,7 +26,7 @@ const hc: ToolFake = ([verb, terminal, flag], { env }) => {
   assert.equal(verb, 'get');
   assert.equal(flag, '--json');
   if (terminal === 't-orch') {
-    return output({ address: terminal, state: 'live', labels: mode === 'worker' ? { orch: 'controller' } : {}, status: { app: 'pi', state: 'working' }, parent: null });
+    return output({ address: terminal, name: mode === 'worker' ? 'w-assigned' : 'controller', state: 'live', labels: mode === 'worker' ? { orch: 'controller' } : {}, status: { app: 'pi', state: 'working' }, parent: null });
   }
   if (terminal === 't-peer') {
     return output({ address: terminal, state: 'live', labels: {}, status: { app: 'pi', state: mode === 'blocked' ? 'blocked' : 'working' }, parent: mode === 'child' ? 't-orch' : null });

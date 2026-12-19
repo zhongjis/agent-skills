@@ -1,10 +1,9 @@
-import { existsSync } from 'node:fs';
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
 import { activeEpics, addComment, beads, comments, field, isBeadId, object, show } from './bd.ts';
-import type { BeadId } from './bd.ts';
-import { CommandError, executable, home, run, exit, uncertain, usage } from './exec.ts';
+import type { Bead, BeadId } from './bd.ts';
+import { CommandError, executable, home, run, exit, uncertain, usage, withLocks } from './exec.ts';
 import type { ErrorInfo } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -27,8 +26,10 @@ export type { Family, Kind };
 
 export function refused(message: string, info?: ErrorInfo): never { throw new CommandError(message, exit.refused, '', info); }
 
+const assignedAgent = /^[wr]-[a-z0-9][a-z0-9_-]{0,29}$/;
+
 export function agentName(value: unknown): string {
-  return typeof value === 'string' && /^[wr]-[a-z0-9][a-z0-9_-]{0,29}$/.test(value) ? value
+  return typeof value === 'string' && assignedAgent.test(value) ? value
     : usage(`invalid agent name ${String(value)}: use w-<stem> or r-<stem>, [a-z0-9_-], at most 32 characters`);
 }
 
@@ -41,6 +42,40 @@ export async function currentBead(name: string, launchedFor?: string, signal?: A
   const [latest, other] = await beads(['list', '--assignee', name, '--status', 'in_progress', '--sort', 'updated', '--brief', '--limit', '2', '--json'], { signal });
   if (other) refused(`multiple assignments for ${name}`, { error: 'ambiguous_assignment' });
   return latest?.id ?? (isBeadId(launchedFor) ? launchedFor : undefined);
+}
+
+export async function workerAssignment(actor: string) {
+  const live = actor ? await currentBead(actor) : undefined;
+  const fallback = process.env['ORCH_BEAD'];
+  if (live) return { bead: live, kind: 'live' } as const;
+  if (isBeadId(fallback)) return { bead: fallback, kind: 'fallback' } as const;
+}
+
+export function requireAssignmentActor(actor: string, terminalName: unknown): void {
+  if (terminalName !== actor) assignmentRequired();
+}
+
+function assignmentRequired(): never {
+  refused('requires a unique live assignment matching the caller', { error: 'not_assigned' });
+}
+
+export type LiveAssignment = { readonly actor: string; readonly bead: BeadId };
+
+export async function requireLiveAssignment(actor: string): Promise<LiveAssignment> {
+  const assignment = await workerAssignment(actor).catch((error: unknown) => {
+    if (error instanceof CommandError && error.info.error === 'ambiguous_assignment') return assignmentRequired();
+    throw error;
+  });
+  if (assignment?.kind !== 'live') return assignmentRequired();
+  return { actor, bead: assignment.bead };
+}
+
+export function withAssignmentLock<T>({ actor, bead }: LiveAssignment, run: (task: Bead) => Promise<T>): Promise<T> {
+  return withLocks({ group: { kind: 'bead', id: bead } }, async () => {
+    const task = await show(bead);
+    if (task.status !== 'in_progress' || task.assignee !== actor) return assignmentRequired();
+    return run(task);
+  });
 }
 
 export function publicName(value: string): string {
@@ -142,37 +177,25 @@ export function recordedModelArgs(kind: string, metadata: Readonly<Record<string
   return id && recorded === kind ? [modelFlag(kind), id] : [];
 }
 
-export function designSkills(design: string): readonly string[] { return [...new Set(design.match(/\$skill:[a-zA-Z0-9_-]+/g))].sort(); }
-
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
 export function pointer(bead: BeadId, name: string): string {
   return `Load the orchestrate-worker skill, run orch agent context, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
-/** A design skill's SKILL.md where the reviewer's checkout or the user's skill folders hold it. */
-function skillFile(skill: string, cwd: string | undefined): string | undefined {
-  const roots = [...(cwd ? ['.agents/skills', '.github/skills', '.claude/skills'].map((dir) => resolve(cwd, dir)) : []),
-    ...['.agents/skills', '.copilot/skills', '.claude/skills'].map((dir) => resolve(home(), dir))];
-  return roots.map((root) => resolve(root, skill, 'SKILL.md')).find((file) => existsSync(file));
+/** Each harness's explicit skill invocation; agent-skills installs every skill for every harness. */
+export function skillCommand(kind: string, skill: string): string {
+  if (kind === 'pi') return `$skill:${skill}`;
+  return kind === 'codex' ? `$${skill}` : `/${skill}`;
 }
 
-/**
- * Per-kind first prompt (agent-quirks.md): Pi takes `$skill:` triggers and `ulw`. Reviewers invoke user-only design
- * skills the way the kind's user would: Claude and Copilot as `/skill` (Copilot runs one slash command per prompt);
- * other kinds read the skill file.
- */
-export function bootstrap(text: string, design: string, agent: { readonly kind: string; readonly name: string; readonly cwd?: string }): string {
-  const tokens = designSkills(design).map((s) => s.slice(7));
-  if (agent.kind === 'pi') return [text, '$skill:orchestrate-worker', ...tokens.map((s) => `$skill:${s}`), 'ulw'].join(' ');
-  if (!agent.name.startsWith('r-')) return text;
-  if (agent.kind === 'claude') return [...tokens.map((s) => `/${s}`), text].join(' ');
-  const [first, ...rest] = tokens;
-  const slash = agent.kind === 'copilot' && first !== undefined ? [`/${first}`] : [];
-  const read = (agent.kind === 'copilot' ? rest : tokens).map((s) => {
-    const file = skillFile(s, agent.cwd);
-    return file ? `Read ${file} and follow it for this review.` : `Load the ${s} skill and use it for this review.`;
-  });
-  return [...slash, text, ...read].join(' ');
+/** Whether a harness invokes skills with slash commands, which hc send text never runs. */
+export const slashSkills = (kind: string) => skillCommand(kind, '').startsWith('/');
+
+/** First prompt: the harness's native skill invocations, then the text; Pi also takes `ulw`. */
+export function bootstrap(text: string, skills: readonly string[], agent: { readonly kind: string }): string {
+  const { kind } = agent;
+  if (kind === 'pi') return [text, ...[...new Set(['orchestrate-worker', ...skills])].map((s) => skillCommand(kind, s)), 'ulw'].join(' ');
+  return [...skills.map((s) => skillCommand(kind, s)), text].join(' ');
 }
 
 function resumeArgs(kind: string, session: string): readonly string[] {

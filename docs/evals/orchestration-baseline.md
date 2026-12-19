@@ -23,7 +23,7 @@ Single run; per-expectation noise is high (see flaky marks), so treat difference
 
 ### orchestrate-mode / 1 default-fire-and-forget-single
 
-- Passes the bead to startup; Pi loads standing contract and design skill tokens before final ulw.
+- Passes the bead to startup; Pi loads the standing contract and required skill tokens before final ulw. The historical run checked tokens in design prose; the current eval checks the explicit `## Required skills` section.
 
 ### orchestrate-mode / 2 linked-worktree-uses-parent-source
 
