@@ -4,9 +4,10 @@ Start with the decision the eval must settle. Skip model calls for mechanical ed
 
 ## Model choice
 
-Default to **Haiku** in Claude Code and **`gpt-6-luna`** in Codex for both execution and grading. Select the model explicitly when the runner defaults to a more expensive one. Honor required models and existing acceptance baselines.
+Choose the executor and judge independently. For each role, use the least expensive model that can reliably answer the question. Honor required models and existing acceptance baselines. Briefly explain any higher-cost choice.
 
-Use the target model when the claim depends on its behavior, including whether it follows a rule without prompting. Escalate only the judge when grading needs deeper reasoning. If results remain ambiguous, rerun the disputed cases on a stronger model and report them separately.
+- **Executor.** Prefer Haiku in Claude Code or `gpt-6-luna` in Codex for routine checks. Use a representative target model for complex workflows or claims about model behavior. For production acceptance, run the production model.
+- **Judge.** Use deterministic checks wherever they settle the question. For subjective criteria, choose a capable judge and check its verdicts against human-graded examples before relying on its scores.
 
 ## Compare behavior
 
