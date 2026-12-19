@@ -1,6 +1,6 @@
 ---
 name: writing-for-agents
-description: Writing documents for agents. Use when creating or editing skills, agent/subagent definitions, or tool descriptions and prompt guidelines, or modifying AGENTS.md or CLAUDE.md.
+description: Writing documents for agents. Use when evaluating agent instructions, creating or editing skills, agent/subagent definitions, or tool descriptions and prompt guidelines, or modifying AGENTS.md or CLAUDE.md.
 metadata:
   credits:
     - skill: writing-for-agents
@@ -19,6 +19,8 @@ Read the reference for the document you're writing. Documents differ by who read
 | Mode / system prompt, agent or subagent definition | One harness, one role | Every turn for that role, or each spawn | [`agent-instructions.md`](references/agent-instructions.md) |
 | Skill | Every agent where it is installed | Description every turn; body on invocation | [`skill-mechanics.md`](references/skill-mechanics.md): frontmatter, invocation choice, router skills |
 | Tool description, prompt guideline, or tool-injected prompt block | Every agent with the tool active | Every turn while the tool is active | [`tool-descriptions.md`](references/tool-descriptions.md) |
+
+When designing or running behavioral evals for any document above, read [`references/eval.md`](references/eval.md).
 
 ## Context pointers
 
