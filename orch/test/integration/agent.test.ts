@@ -276,6 +276,15 @@ test('Claude worker clear types required skill commands before the instruction',
   assert.doesNotMatch(prompt, /check-work|SKILL\.md/);
 });
 
+test('clear refuses an untypeable skill command before /new or recording', async () => {
+  const f = setup(testContext(), 'w-agent', 'claude-code');
+  f.save({ ...f.term, screen: 'Previous response' });
+  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["review_checks"]']);
+  const out = await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Continue.')], { AGENT_CONTEXT: 'claude' }, 1);
+  assert.match(out.stderr, /unsupported_terminal_key/);
+  assert.deepEqual([f.calls('keys'), f.calls('send'), f.history(f.bead)], [[], [], []]);
+});
+
 test('Copilot clear refuses the unverified context flow before sending or typing skills', async () => {
   const f = setup(testContext(), 'r-agent', 'copilot');
   f.bd(['update', f.bead, '--set-metadata', 'required_skills=["review-work"]']);

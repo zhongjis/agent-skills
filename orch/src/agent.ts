@@ -17,8 +17,8 @@ import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts'
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
-import { requiredSkillsOf } from './required-skills.ts';
-import { agentName, publicName, roleOf, beadId, bootstrap, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, skillCommand, slashSkills, slot, stamp, typeCommand } from './launch.ts';
+import { recordedSkills } from './required-skills.ts';
+import { agentName, publicName, roleOf, beadId, bootstrap, keys, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, skillCommand, slashSkills, slot, stamp, typeCommand } from './launch.ts';
 import type { Launch, Role, Terminal } from './launch.ts';
 
 // orch agent status|screen|send|compact|interrupt|kill|revive <name> (docs/specs/orch-epic-and-entity-naming.md).
@@ -122,8 +122,10 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       emit(flags.json, result, flags.handoff ? `agent ${name}: handed off` : JSON.stringify(result));
     };
     const kind = kindOf(term);
-    const skills = requiredSkillsOf(current.metadata) ?? [];
+    const skills = recordedSkills(current.metadata);
     if (flags.clear || flags.handoff) {
+      // Refuse an untypeable skill command before /new or any record changes the agent.
+      if (flags.clear && slashSkills(kind)) for (const skill of skills) keys(skillCommand(kind, skill));
       const before = await contextScreen(term, flags.clear ? 'clear' : 'handoff');
       await slot(owner, name);
       if (flags.handoff) {
@@ -210,7 +212,7 @@ async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, text: 
   await launchGuards(l, owner);
   const row = await show(bead);
   const instruction = await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address}`, text);
-  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(`Load the orchestrate-worker skill. ${note(bead, term.name, instruction)}`, requiredSkillsOf(row.metadata) ?? [], l), args: recordedModelArgs('pi', row.metadata) });
+  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(`Load the orchestrate-worker skill. ${note(bead, term.name, instruction)}`, recordedSkills(row.metadata), l), args: recordedModelArgs('pi', row.metadata) });
   if (await confirm(address, l) !== 'working') uncertain(`restarted ${term.name} as ${address} after /new exited Pi, but no turn started`);
   await hc(['rm', term.address]).catch(() => uncertain(`delivery confirmed but could not remove ${term.address}`));
   return { address, instruction };

@@ -567,6 +567,18 @@ test('reviewer round resumes a finished reviewer with its recorded kind, model a
   assert.deepEqual(f.calls('run').at(-1)?.at(-1)?.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:check-review']);
 });
 
+test('reviewer round keeps axis-review for a task review recorded without required skills', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6'])).stdout);
+  f.bd(['update', first.review, '--unset-metadata', 'required_skills']);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: 'pi --session review-session' } });
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
+  await f.run(['agent', 'round', first.name, '--target', f.git(f.wt, 'rev-parse', 'HEAD')], f.env);
+  assert.deepEqual(f.calls('run').at(-1)?.at(-1)?.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:axis-review']);
+});
+
 test('reviewer round and close refuse a review bead that points at a worker checkout', async () => {
   const ctx = testContext();
   const f = setup(ctx);

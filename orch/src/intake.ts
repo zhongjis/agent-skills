@@ -176,10 +176,14 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   }
   if (expected !== undefined && after.id !== expected) throw new CommandError(`pull changed bead identity for ${expected}`, 13, '', { error: 'pull_identity_changed' });
   if (before) {
+    // A pull replaces local metadata; restore the recorded skills and landing target.
     const skills = requiredSkillsOf(before.metadata);
-    if (before.id === after.id && skills !== undefined && JSON.stringify(after.metadata['required_skills']) !== JSON.stringify(skills)) {
-      await update(after.id, { actor: context.actor, set: { required_skills: JSON.stringify(skills) } });
-    }
+    const target = field(before.metadata, 'target');
+    const restore = {
+      ...(skills !== undefined && JSON.stringify(after.metadata['required_skills']) !== JSON.stringify(skills) ? { required_skills: JSON.stringify(skills) } : {}),
+      ...(target && field(after.metadata, 'target') !== target ? { target } : {}),
+    };
+    if (before.id === after.id && Object.keys(restore).length) await update(after.id, { actor: context.actor, set: restore });
     await auditBodyChange(before, after, context.actor);
   }
   if (context.blocker) return { bead: after.id, created };

@@ -36,6 +36,11 @@ export function splitRequiredSkills(markdown: string): { readonly body: string; 
   return { body: body.join('\n'), skills: skills === undefined ? undefined : [...skills] };
 }
 
+/** Launch skills from a bead; a task review recorded before `required_skills` existed keeps its axis-review default. */
+export function recordedSkills(metadata: Readonly<Record<string, unknown>>): readonly string[] {
+  return requiredSkillsOf(metadata) ?? (typeof metadata['review_task'] === 'string' ? ['axis-review'] : []);
+}
+
 /** Beads metadata is untrusted; only validated names can become paths or slash commands. */
 export function requiredSkillsOf(metadata: Readonly<Record<string, unknown>>): readonly string[] | undefined {
   const skills = metadata['required_skills'];

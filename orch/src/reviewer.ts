@@ -18,7 +18,7 @@ import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { byCommentCreation, currentReports, parseEvent } from './events.ts';
 import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
-import { requiredSkillsOf, splitRequiredSkills } from './required-skills.ts';
+import { recordedSkills, splitRequiredSkills } from './required-skills.ts';
 
 // orch agent start reviewer, round, result and close (docs/specs/orch-agent-consolidation.md). Review beads are parentless with
 // `session=<caller>`; the reviewer works in its own detached checkout pinned at the reviewed head.
@@ -389,7 +389,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
       const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
       const l: Launch = { name: prev.name, cwd: prev.worktree, kind: relaunch?.kind ?? recordedKind, bead };
-      const prompt = bootstrap(`Load the orchestrate-worker skill. ${roundPointer(bead, prev.name)}`, requiredSkillsOf(prev.bead.metadata) ?? [], l);
+      const prompt = bootstrap(`Load the orchestrate-worker skill. ${roundPointer(bead, prev.name)}`, recordedSkills(prev.bead.metadata), l);
       let address: TerminalId | undefined;
       if (term?.state === 'live') {
         const instruction = await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
