@@ -84,10 +84,12 @@ test('task add replaces explicit required skills and preserves them when a redef
 
 test('task add rejects non-name required skills before defining a task', async () => {
   const f = intakeFixture(testContext());
-  f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Required skills\n../unsafe');
-  const result = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /^error=usage .*one bare skill name per line/);
+  for (const name of ['../unsafe', 'review_checks', 'Review']) {
+    f.write('task.md', `# Audit\n## Acceptance\nName owner\n## Required skills\n${name}`);
+    const result = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
+    assert.equal(result.status, 2, name);
+    assert.match(result.stderr, /^error=usage .*one bare skill name per line/);
+  }
   assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
 });
 

@@ -1,6 +1,7 @@
 import { usage } from './exec.ts';
 
-const skillName = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+// Agent Skills names: lowercase letters, digits and hyphens, so every slash command is typeable after /new.
+const skillName = /^[a-z0-9][a-z0-9-]*$/;
 
 /** Extract only the explicit Markdown section, leaving the surrounding prose intact. */
 export function splitRequiredSkills(markdown: string): { readonly body: string; readonly skills: readonly string[] | undefined } {
@@ -26,7 +27,7 @@ export function splitRequiredSkills(markdown: string): { readonly body: string; 
     if (active) {
       const name = line.trim();
       if (!name) continue;
-      if (!skillName.test(name)) usage('## Required skills needs one bare skill name per line (letters, digits, - and _; start with a letter or digit)');
+      if (!skillName.test(name)) usage('## Required skills needs one bare skill name per line (lowercase letters, digits and -; start with a letter or digit)');
       active.add(name);
     } else {
       fence = marker?.[1];
