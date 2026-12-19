@@ -283,11 +283,11 @@ test('reap refuses a retry when the upstream base no longer contains the merge',
   assert.ok(existsSync(f.wt) && f.upstream('feature'));
 });
 
-for (const present of [true, false]) test(`reap retains its old lease with checkout ${present ? 'present' : 'removed'}`, async () => {
+for (const present of [true, false]) test(`reap refuses an unmerged remote tip with checkout ${present ? 'present' : 'removed'}`, async () => {
   const ctx = testContext();
   const f = setup(ctx); const { after } = await interruptedLease(f);
   if (!present) f.git(f.repo, 'worktree', 'remove', f.wt);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /remote tip changed/);
+  assert.match((await f.run(f.args, {}, 1)).stderr, /^error=remote_tip_changed /);
   assert.equal(f.git(f.remote, 'rev-parse', 'feature'), after);
   assert.ok(f.local('feature'));
   assert.equal(f.calls('close', 'agent-browser').length, 0);

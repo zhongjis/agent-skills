@@ -320,6 +320,7 @@ test('settle removes a clean checkout behind a squash-merged PR head', async () 
   const f = await setupSettlement(agentHarness(testContext()));
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'review fix');
   f.prState.headRefOid = f.git(f.wt, 'rev-parse', 'HEAD');
+  f.git(f.wt, 'push', '-q', 'origin', 'feature');
   f.squash();
   f.git(f.wt, 'switch', '--detach', '-q', f.tip);
   f.git(f.wt, 'branch', '-f', 'feature', f.tip);

@@ -321,7 +321,8 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   if (!entry && (trees.some((tree) => tree.branch === ref) || ported || keepRemote)) {
     refuse('cleanup pending: missing worktree; cannot prove ownership of remaining ref', 1, { error: 'remaining_ref_unattributed' });
   }
-  if (!entry && !existsRef && removeRemote && await remoteTip()) {
+  const upstream = removeRemote ? await remoteTip() : '';
+  if (!entry && !existsRef && upstream) {
     refuse('cleanup pending: cannot attribute remote branch without its local ref', 1, { error: 'remote_ref_unattributed' });
   }
   const targets = mode.proof?.targets ?? await landingTargets(task);
@@ -332,7 +333,14 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   if (removeRemote) {
     const merges = mode.proof?.merges ?? await verifyMerges(scope, { task, urls }, targets);
     if (!merges.length) refuse('no verified merged PR', 1, { error: 'merge_unverified' });
-    if (localTip) await verifyTip(proofGit, localTip, merges);
+    if (localTip && !await containsTip(proofGit, localTip, merges)) {
+      refuse('branch tip is outside the merged heads and landing branches', 1, { error: 'branch_ahead_of_merge' });
+    }
+    if (upstream && upstream !== localTip) {
+      if (!oid(upstream)) refuse(`invalid remote tip: ${ref}`, 1, { error: 'remote_tip_invalid' });
+      await ensureCommit(proofGit, upstream);
+      if (!await containsTip(proofGit, upstream, merges)) refuse(`remote tip changed: ${ref}`, 1, { error: 'remote_tip_changed' });
+    }
   }
   if (!localTip) {
     stopped.add('branch');
@@ -355,8 +363,6 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
     }
   }
   const pinned = { name: branch, tip };
-  const upstream = removeRemote ? await remoteTip() : '';
-  if (upstream && upstream !== tip) refuse(`remote tip changed: ${ref}`, 1, { error: 'remote_tip_changed' });
   if ((await worktrees(repo)).some(tree => tree.branch === ref && tree.path !== root)) {
     refuse(`primary branch ${branch} checked out elsewhere`, 1, { error: 'checked_out_elsewhere' });
   }
@@ -365,7 +371,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
     if (dryRun) actions.push(`push deletion of origin/${branch}`);
     else {
       try {
-        await gitAt(repo, 'push', '--no-verify', `--force-with-lease=${ref}:${tip}`, 'origin', '--delete', ref);
+        await gitAt(repo, 'push', '--no-verify', `--force-with-lease=${ref}:${upstream}`, 'origin', '--delete', ref);
       } catch (error) {
         const after = await remoteTip().catch(() => undefined);
         if (after === undefined) {
@@ -433,15 +439,15 @@ export function recordTargetHint(id: Bead['id']): string {
   return `From the orchestrator, run bd update ${id} --set-metadata target=<approved-branch>, replacing <approved-branch> with the agreed landing branch.`;
 }
 
-async function verifyTip(git: ProofGit, tip: string, merges: readonly Merge[]) {
+async function containsTip(git: ProofGit, tip: string, merges: readonly Merge[]) {
   for (const merge of merges) {
-    if (await succeeds(git('merge-base', '--is-ancestor', tip, merge.tip))) return;
+    if (await succeeds(git('merge-base', '--is-ancestor', tip, merge.tip))) return true;
   }
   for (const { head } of merges) {
     await ensureCommit(git, head);
-    if (await succeeds(git('merge-base', '--is-ancestor', tip, head))) return;
+    if (await succeeds(git('merge-base', '--is-ancestor', tip, head))) return true;
   }
-  refuse('branch tip is outside the merged heads and landing branches', 1, { error: 'branch_ahead_of_merge' });
+  return false;
 }
 
 async function verifyMerges(scope: Scope, { task, urls }: Pick<Facts, 'task' | 'urls'>, targets: readonly string[]) {
@@ -627,5 +633,5 @@ export const reapCommand = buildCommand({
       json: jsonFlag,
     },
   },
-  docs: { brief: 'Clean up only the task branch and its resources. Merged cleanup requires a clean checkout and a tip contained in a merged PR head or landing branch.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
+  docs: { brief: 'Clean up only the task branch and its resources. Merged cleanup requires a clean checkout and local and remote tips contained in a merged PR head or landing branch.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
 });
