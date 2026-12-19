@@ -42,7 +42,7 @@ test('worker start claims, provisions the worktree, launches with identity and c
   assert.ok(child);
   assert.deepEqual([child.labels['orch'], child.labels['orch-context'], child.labels['space'], child.parent], [caller, 'orch:worker', 'space-a', caller]);
   for (const entry of ['AGENT_BROWSER_NAMESPACE=w-ship', 'BEADS_ACTOR=w-ship', `ORCH_BEAD=${f.task}`, `BEADS_DIR=${join(f.dir, '.beads')}`]) assert.ok(child.argv.includes(entry), entry);
-  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.*\\$skill:orchestrate-worker ulw$`));
+  assert.match(child.argv.at(-1) ?? '', new RegExp(`orch agent context.*expected ${f.task}.* ulw$`));
   assert.match(child.labels['orch.in'] ?? '', /^\d+:dispatched$/);
   assert.equal(f.history(f.task).at(-1)?.text, `event=dispatched agent=w-ship terminal=${out.address} worktree=${worktree} kind=pi result=working`);
 });
@@ -62,22 +62,22 @@ async function assertWorkerSkills(harness: 'pi' | 'claude' | 'codex', expected: 
   const definition = override ? ['--file', f.input(`${markdown}check-work`)] : [];
   const { address } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--harness', harness, '--base', 'main', ...definition])).stdout);
   const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /verify|original-skill/);
+  assert.doesNotMatch(prompt, /verify|original-skill|orchestrate-worker/);
   assert.match(prompt, expected);
   const task = JSON.parse((await f.run(['task', 'show', bead, '--json'])).stdout);
   assert.deepEqual(task.metadata.required_skills, ['check-work']);
 }
 
 test('worker Pi bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('pi', /\$skill:orchestrate-worker \$skill:check-work ulw$/);
+  await assertWorkerSkills('pi', /\$skill:check-work ulw$/);
 });
 
 test('worker Claude bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('claude', /^\/check-work Load the orchestrate-worker skill/);
+  await assertWorkerSkills('claude', /^\/check-work Run orch agent context/);
 });
 
 test('worker Codex bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('codex', /^\$check-work Load the orchestrate-worker skill/);
+  await assertWorkerSkills('codex', /^\$check-work Run orch agent context/);
 });
 
 test('worker start can pin a commit and record a different landing branch', async () => {
@@ -137,6 +137,33 @@ test('worker start infers the landing branch using the longest configured remote
   f.git(f.repo, 'update-ref', 'refs/remotes/upstream/team/release/train', 'main');
   await f.start(['--base', 'upstream/team/release/train']);
   assert.equal(f.show(f.task).metadata.target, 'release/train');
+});
+
+test('worker start requires a target for a tracking ref with no configured remote', async () => {
+  const f = setup(testContext());
+  f.git(f.repo, 'update-ref', 'refs/remotes/gone/main', 'main');
+  const out = await f.start(['--base', 'gone/main'], {}, 2);
+  assert.match(out.stderr, /--target <branch> is required because the remote could not be resolved/);
+  assert.equal(f.calls('run').length, 0);
+});
+
+test('worker start requires a target when the configured remote probe fails', async () => {
+  const f = setup(testContext());
+  f.git(f.repo, 'remote', 'add', 'upstream', '/unused');
+  f.git(f.repo, 'update-ref', 'refs/remotes/upstream/main', 'main');
+  const git = Bun.which('git');
+  assert.ok(git);
+  writeFileSync(join(f.bin, 'git'), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === 'remote') {
+  console.error('remote probe failed');
+  process.exit(9);
+}
+process.exit(Bun.spawnSync([${JSON.stringify(git)}, ...args], { stdout: 'inherit', stderr: 'inherit' }).exitCode);
+`, { mode: 0o755 });
+  const out = await f.start(['--base', 'upstream/main'], {}, 2);
+  assert.match(out.stderr, /^error=usage .*--target <branch> is required because the remote could not be resolved/);
+  assert.equal(f.calls('run').length, 0);
 });
 
 test('worker start requires a target for a commit base', async () => {
@@ -428,6 +455,29 @@ test('worker report writes to the newest assigned bead from a worker terminal on
   assert.equal((await f.run(args, env)).stdout.trim(), bead);
   assert.deepEqual(f.history(bead).map(({ author, text }) => [author, text]), [[name, 'event=report kind=ready-local head=abcdef1\n\nevidence\nsecond']]);
 });
+
+async function refusesDispatchPublication(kind: string, prFlags: readonly string[]) {
+  const f = setup(testContext());
+  f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
+  const { address, name } = JSON.parse((await f.start()).stdout);
+  const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', ...prFlags, '--file', f.input('proof'), '--json'],
+    { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 1);
+  assert.equal(JSON.parse(out.stderr).error.code, 'dispatch_publication_denied');
+  assert.ok(f.history(f.task).every(({ text }) => !text.startsWith('event=report ')));
+}
+
+const dispatchPr = ['--pr', 'https://github.com/example/repo/pull/1'] as const;
+test('dispatch refuses pushed reports without writing a comment', () => refusesDispatchPublication('pushed', []));
+test('dispatch refuses pr-opened reports without writing a comment', () => refusesDispatchPublication('pr-opened', dispatchPr));
+
+test('dispatch refuses PR-bearing local report kinds without writing a comment', async () => {
+  for (const kind of ['ready-local', 'blocked', 'done']) {
+    await refusesDispatchPublication(kind, dispatchPr);
+  }
+});
+
+test('dispatch refuses PR replacement reports without writing a comment', () =>
+  refusesDispatchPublication('done', [...dispatchPr, '--replaces', 'https://github.com/example/repo/pull/2']));
 
 test('worker report requires a supported kind before touching the bead', async () => {
   const f = setup(testContext());

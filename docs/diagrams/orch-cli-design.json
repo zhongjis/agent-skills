@@ -8,7 +8,7 @@
     "output": "docs/diagrams/orch-cli-design.html",
     "repository": {
       "url": "git@github.com:zhongjis/agent-skills.git",
-      "revision": "eedda20083844aa693495a500c55b66b1a894d64",
+      "revision": "e2e5faec67e97e9612670a0cd83cd9c84bcc5fdf",
       "link_mode": "local-only"
     }
   },
@@ -22,17 +22,12 @@
       "label": "orchestrate-mode",
       "sublabel": "Orchestrator terminal",
       "tag": "Picks order, harness and model",
-      "explanation": "The orchestrator terminal may run every verb. The skill decides the order of commands and which harness and model review or consult; orch only makes each building block safe.",
+      "explanation": "The mode maps each task event to a playbook. The caller chooses the workflow; orch reports facts and guards actions without scheduling steps.",
       "sources": [
         {
-          "path": "orch/AGENTS.md",
-          "line": 13,
-          "end_line": 15
-        },
-        {
-          "path": "orch/src/skill.md",
-          "line": 1,
-          "end_line": 3
+          "path": "skills/productivity/orchestrate-mode/SKILL.md",
+          "line": 17,
+          "end_line": 38
         }
       ],
       "pos": [
@@ -53,14 +48,14 @@
       "explanation": "Reviewer start joins the terminal's open epic or creates a review-only epic with orchestrator mode off. Consults create no epic or bead.",
       "sources": [
         {
-          "path": "orch/src/skill.md",
-          "line": 16,
-          "end_line": 16
+          "path": "skills/productivity/swarm-mind/SKILL.md",
+          "line": 6,
+          "end_line": 18
         },
         {
-          "path": "orch/src/skill.md",
-          "line": 45,
-          "end_line": 53
+          "path": "orch/src/session.ts",
+          "line": 288,
+          "end_line": 307
         }
       ],
       "pos": [
@@ -78,17 +73,22 @@
       "label": "Worker / reviewer terminals",
       "sublabel": "Labelled orch=<owner>",
       "tag": "Role-limited",
-      "explanation": "Dispatched terminals may run only agent report, task follow-up and read-only commands; any other verb is refused with role_denied (exit 1). Consultants have no assignment and use read-only commands only.",
+      "explanation": "Live context delivers one role contract with labelled assignment facts. Dispatched agents can write their own notepad, report or record a follow-up. A fallback assignment is read-only, and a dispatch task cannot report publication.",
       "sources": [
         {
-          "path": "orch/AGENTS.md",
-          "line": 24,
-          "end_line": 25
+          "path": "orch/src/session.ts",
+          "line": 694,
+          "end_line": 743
         },
         {
-          "path": "orch/src/skill.md",
-          "line": 77,
-          "end_line": 80
+          "path": "orch/src/worker.ts",
+          "line": 215,
+          "end_line": 266
+        },
+        {
+          "path": "orch/src/records.ts",
+          "line": 13,
+          "end_line": 22
         }
       ],
       "pos": [
@@ -109,19 +109,9 @@
       "explanation": "The CLI exposes epic, task and agent entities, gh for GitHub observation, and meta commands at the root. Each launch role has its own help and validation. Use --json for structured results and errors. Host and role guards run before mutations.",
       "sources": [
         {
-          "path": "orch/src/cli.ts",
-          "line": 23,
-          "end_line": 39
-        },
-        {
-          "path": "orch/AGENTS.md",
-          "line": 13,
-          "end_line": 14
-        },
-        {
           "path": "orch/src/skill.md",
-          "line": 11,
-          "end_line": 11
+          "line": 3,
+          "end_line": 14
         }
       ],
       "pos": [
@@ -143,8 +133,13 @@
       "sources": [
         {
           "path": "orch/src/skill.md",
-          "line": 13,
-          "end_line": 19
+          "line": 7,
+          "end_line": 7
+        },
+        {
+          "path": "orch/src/session.ts",
+          "line": 213,
+          "end_line": 235
         }
       ],
       "pos": [
@@ -162,12 +157,22 @@
       "label": "task",
       "sublabel": "import · add · show · ls · log · ack",
       "tag": "ask · answer · settle · follow-up · handoff",
-      "explanation": "Defines delivery work and optional mode overrides on task beads, and records what happens to that work: events, report acknowledgements (task ack), question holds and settlement. settle proves the merge against the authoritative GitHub tip; --dry-run prints the proof and cleanup plan without writing.",
+      "explanation": "Task evidence ties readiness to its PR, landing target and head. The gate reports mode and target; it does not authorize a merge. Settlement proves the merge before cleanup.",
       "sources": [
         {
           "path": "orch/src/skill.md",
-          "line": 21,
-          "end_line": 30
+          "line": 8,
+          "end_line": 8
+        },
+        {
+          "path": "orch/src/task-gate.ts",
+          "line": 89,
+          "end_line": 117
+        },
+        {
+          "path": "orch/src/settle.ts",
+          "line": 706,
+          "end_line": 718
         }
       ],
       "pos": [
@@ -188,14 +193,9 @@
       "explanation": "A worker claims a task bead, records its override or the epic default as the task mode, and works on its branch. Agent close preserves the claim and checkout. Only guarded task cleanup can remove delivery branches.",
       "sources": [
         {
-          "path": "orch/src/skill.md",
-          "line": 32,
-          "end_line": 36
-        },
-        {
-          "path": "orch/AGENTS.md",
-          "line": 22,
-          "end_line": 22
+          "path": "orch/src/worker.ts",
+          "line": 144,
+          "end_line": 205
         }
       ],
       "pos": [
@@ -216,9 +216,9 @@
       "explanation": "A reviewer checks a pinned range in a detached checkout. Each round creates a review bead. Read findings with agent result, then acknowledge handled reports with task ack.",
       "sources": [
         {
-          "path": "orch/src/skill.md",
-          "line": 38,
-          "end_line": 43
+          "path": "orch/src/reviewer.ts",
+          "line": 238,
+          "end_line": 269
         }
       ],
       "pos": [
@@ -236,17 +236,22 @@
       "label": "agent start council",
       "sublabel": "send · watch · result · close",
       "tag": "--harness --model · no bead",
-      "explanation": "An open question about a committed snapshot. Pins a detached checkout at caller HEAD, shares the active epic's working-agent cap without querying beads, and keeps numbered answer files after close.",
+      "explanation": "Pin a detached checkout without Beads. Save a private numbered question and keep its pointer current. Closing deletes questions and retains answers.",
       "sources": [
         {
-          "path": "orch/src/skill.md",
-          "line": 45,
-          "end_line": 53
+          "path": "orch/src/consult.ts",
+          "line": 125,
+          "end_line": 151
         },
         {
-          "path": "orch/AGENTS.md",
-          "line": 25,
-          "end_line": 25
+          "path": "orch/src/consult.ts",
+          "line": 239,
+          "end_line": 267
+        },
+        {
+          "path": "orch/src/consult.ts",
+          "line": 308,
+          "end_line": 324
         }
       ],
       "pos": [
@@ -267,9 +272,9 @@
       "explanation": "Use agent <action> <name> to select an owned agent. Send identifies the recorded comment or numbered council question. Watch checks current evidence before waiting. Result leaves reports pending.",
       "sources": [
         {
-          "path": "orch/src/skill.md",
-          "line": 55,
-          "end_line": 62
+          "path": "orch/src/agent.ts",
+          "line": 443,
+          "end_line": 488
         }
       ],
       "pos": [
@@ -291,8 +296,13 @@
       "sources": [
         {
           "path": "orch/src/skill.md",
-          "line": 64,
-          "end_line": 68
+          "line": 10,
+          "end_line": 10
+        },
+        {
+          "path": "skills/productivity/orchestrate-mode/playbooks/pull-request.md",
+          "line": 3,
+          "end_line": 14
         }
       ],
       "pos": [
@@ -378,8 +388,13 @@
       "sources": [
         {
           "path": "orch/AGENTS.md",
-          "line": 28,
-          "end_line": 28
+          "line": 32,
+          "end_line": 34
+        },
+        {
+          "path": "orch/src/consult.ts",
+          "line": 24,
+          "end_line": 32
         }
       ],
       "pos": [

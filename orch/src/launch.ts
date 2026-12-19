@@ -179,7 +179,7 @@ export function recordedModelArgs(kind: string, metadata: Readonly<Record<string
 
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
 export function pointer(bead: BeadId, name: string): string {
-  return `Load the orchestrate-worker skill, run orch agent context, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
+  return `Run orch agent context, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
 /** Each harness's explicit skill invocation; agent-skills installs every skill for every harness. */
@@ -194,7 +194,7 @@ export const slashSkills = (kind: string) => skillCommand(kind, '').startsWith('
 /** First prompt: the harness's native skill invocations, then the text; Pi also takes `ulw`. */
 export function bootstrap(text: string, skills: readonly string[], agent: { readonly kind: string }): string {
   const { kind } = agent;
-  if (kind === 'pi') return [text, ...[...new Set(['orchestrate-worker', ...skills])].map((s) => skillCommand(kind, s)), 'ulw'].join(' ');
+  if (kind === 'pi') return [text, ...[...new Set(skills)].map((s) => skillCommand(kind, s)), 'ulw'].join(' ');
   return [...skills.map((s) => skillCommand(kind, s)), text].join(' ');
 }
 

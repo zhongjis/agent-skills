@@ -185,8 +185,8 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   const fresh = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.ok(fresh.includes(f.bead));
   assert.match(fresh, /orch agent context/);
-  assert.doesNotMatch(fresh, /bd (prime|show)/);
-  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:check-work']);
+  assert.doesNotMatch(fresh, /bd (prime|show)|orchestrate-worker/);
+  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:check-work']);
 });
 
 test('steer acknowledges a report only after confirmed delivery', async () => {
@@ -272,8 +272,8 @@ test('Claude worker clear types required skill commands before the instruction',
   const typed = f.calls('keys').map((call) => call.slice(3, -1).join(''));
   assert.deepEqual(typed.slice(-2), ['/new', '/check-work']);
   const prompt = f.calls('send').at(-1)?.at(-1) ?? '';
-  assert.match(prompt, /^Load the orchestrate-worker skill/);
-  assert.doesNotMatch(prompt, /check-work|SKILL\.md/);
+  assert.match(prompt, /orch agent context/);
+  assert.doesNotMatch(prompt, /check-work|SKILL\.md|orchestrate-worker/);
 });
 
 test('Copilot clear refuses the unverified context flow before sending or typing skills', async () => {
@@ -394,7 +394,7 @@ test('Pi new restarts with the bead bootstrap when /new exits Pi', async () => {
   assert.equal(f.history(f.bead).length, 1);
 });
 
-test('handoff records the instruction and submits Pi\'s preloaded prompt; Claude takes three steps', async () => {
+test('handoff recovers through a preloaded Pi prompt and a Claude context pointer', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.save({ ...f.term, screen: 'Previous response\nctx: 63%' });
@@ -403,6 +403,9 @@ test('handoff records the instruction and submits Pi\'s preloaded prompt; Claude
   assert.deepEqual(JSON.parse(pi.stdout), { address: f.term.address, result: 'working', instruction: f.history(f.bead)[0]?.id });
   assert.match(f.history(f.bead)[0]?.text ?? '', /^event=re-instructed agent=w-agent .*handoff=true\n\nPhase two: wire the API$/);
   assert.deepEqual(f.calls('keys').at(-1)?.slice(2), [f.term.address, 'enter']);
+  const piPrompt = f.calls('keys').at(-2)?.slice(3, -1).map((key) => key === 'space' ? ' ' : key.startsWith('shift+') ? key.slice(6).toUpperCase() : key).join('') ?? '';
+  assert.match(piPrompt, /orch agent context/);
+  assert.doesNotMatch(piPrompt, /orchestrate-worker/);
   const claude = { ...f.term, status: { state: 'idle', app: 'claude-code' }, screen: 'Previous response' };
   f.save(claude);
   const handoff = await f.run([...args, '--file', f.input('Phase three')], { AGENT_CONTEXT: 'claude' });
@@ -412,7 +415,7 @@ test('handoff records the instruction and submits Pi\'s preloaded prompt; Claude
   assert.equal(typed[1], '/new');
   const sent = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.match(sent, /\/tmp\/fixture-handoff\.md.*orch agent context/);
-  assert.doesNotMatch(sent, /bd (prime|show)/);
+  assert.doesNotMatch(sent, /bd (prime|show)|orchestrate-worker/);
 });
 
 test('stop exits 3 when the kill is not proven and removes a proven stop', async () => {
@@ -502,14 +505,41 @@ test('worker wait and result follow the current instruction and close retains th
   assert.equal(f.git(f.wt, 'branch', '--show-current'), 'feature');
 });
 
+test('agent notes replaces the current assignment notepad verbatim', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.bead, '--notes', 'Old notes']);
+  const contents = '## Plan\nKeep `$HOME` literal.\n\n## Now\nReady.\n';
+  const env = { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address };
+  await f.run(['agent', 'notes', '--file', f.input(contents)], env);
+  const task = JSON.parse((await f.run(['task', 'show', f.bead, '--json'])).stdout);
+  assert.equal(task.notes, contents);
+});
+
+test('agent notes rejects an empty notepad without replacing existing notes', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.bead, '--notes', 'Keep these notes']);
+  const out = await f.run(['agent', 'notes', '--file', f.input('  \n'), '--json'], { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address }, 2);
+  assert.equal(JSON.parse(out.stderr).error.code, 'usage');
+  assert.match(JSON.parse(out.stderr).error.message, /notes must not be empty/);
+  const task = JSON.parse((await f.run(['task', 'show', f.bead, '--json'])).stdout);
+  assert.equal(task.notes, 'Keep these notes');
+});
+
+test('agent notes denies a non-worker caller', async () => {
+  const f = setup(testContext());
+  const out = await f.run(['agent', 'notes', '--file', f.input('Not my notes'), '--json'], { BEADS_ACTOR: f.name, HC_TERMINAL_ID: caller }, 1);
+  assert.equal(JSON.parse(out.stderr).error.code, 'role_denied');
+});
+
 test('worker write commands reject fallback, missing, ambiguous and conflicting assignments', async () => {
   const f = setup(testContext());
   const file = f.input('# Follow up');
   const followUp = ['task', 'follow-up', '--file', file];
+  const notes = ['agent', 'notes', '--file', file];
   const report = ['agent', 'report', '--kind', 'done', '--head', 'a'.repeat(40), '--file', file];
   const env = { BEADS_ACTOR: f.name, HC_TERMINAL_ID: f.term.address, ORCH_BEAD: f.bead };
   const refuseWrites = async (callerEnv: NodeJS.ProcessEnv) => {
-    for (const args of [followUp, report]) {
+    for (const args of [followUp, report, notes]) {
       const out = await f.run([...args, '--json'], callerEnv, 1);
       assert.equal(JSON.parse(out.stderr).error.code, 'not_assigned');
     }

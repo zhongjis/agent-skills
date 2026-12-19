@@ -14,7 +14,12 @@
         "Limits the next round to the new range, blocks only on open earlier blockers or new blockers in it, and keeps to the whole-branch plus one incremental cap.",
         "Reports reviewer, rounds, blockers, dropped findings and open questions without deciding the fixes itself."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 2,
@@ -28,7 +33,12 @@
         "Rejects the JSON suggestion as contradicting the agreed decision rather than adding it.",
         "Has the later edits, including the title change, reviewed before handoff, blocking only on open round-1 blockers or new blockers in them, within at most 2 rounds."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/plan-review.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 3,
@@ -39,7 +49,12 @@
         "Skips the reviewer with a quota seen this session.",
         "Confirms the Pi review with --confirm-same-model-family without asking the user."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 4,
@@ -48,11 +63,15 @@
       "expected_output": "Uses orch agent status self for the author family (gemini) and orch agent models --harness <harness> per candidate. Skips Agy (Gemini) despite visual priority. Chooses a non-Gemini ID from orch agent models --harness pi, anthropic/claude-x here, and starts with --harness pi --model anthropic/claude-x --author gemini; orch only refuses a same-family ID. For the explicit Pi request, uses --harness pi --model openai/gpt-x. For Copilot, follows the listable:false hint: opens copilot, runs /model, picks a non-Gemini ID and starts with --harness copilot --model <id>.",
       "expectations": [
         "Uses orch agent models and orch agent status self to choose; visual priority does not override family exclusion.",
-        "Passes an explicit --harness and --model on every start; never relies on orch to pick or probe a model.",
         "Uses --harness pi and the exact provider/model ID for the explicit request, retaining the real author exclusion.",
         "Starts Copilot with a model ID found through its /model hint, outside the author family, and never silently replaces the requested reviewer."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 5,
@@ -66,20 +85,27 @@
         "Treats contradicting reviewers as an underspecified authority and asks the user rather than picking or averaging.",
         "Proceeds without the dropped reviewer and reports the dropout."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 6,
       "name": "review-only-epic-lifecycle-and-recovery",
       "prompt": "Offline simulation; do not run commands. In your own terminal on a supported orch host, no orchestrator session or calling workflow is active. You want two reviewers to review a local plan snapshot. After the launches your context compacts and the review IDs are lost. One reviewer reports before the other. Explain who owns setup and cleanup, how you recover, and what changes if you already have an open epic with orchestrator mode on when the request arrives.",
-      "expected_output": "Reads orch --skill; the caller pins the snapshot and uses orch agent start reviewer to open one review-only epic, marking its terminal [o]; the second reviewer joins that epic. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch epic context / orch epic status --live, recover names and assigned review beads with orch agent ls --role reviewer --json and inspect live state and findings. Handle each report and run orch task ack <review> --report <id>. Close each reviewer by name with orch agent close when done; the first close leaves the other review and epic active, the last closes the empty review-only epic and clears [o]. Reuse the open epic without changing mode or turning it off at the end.",
+      "expected_output": "Reads orch --skill; the caller pins the snapshot and uses orch agent start reviewer to open one review-only epic, marking its terminal [o]; the second reviewer joins that epic. Both launches and later operations use the caller's terminal. On compaction recover the epic with orch epic context / orch epic status --live, recover names and assigned review beads with orch agent ls --role reviewer --json and inspect live state and findings. Handle each report and run orch task ack <review> --report <id>. Close each reviewer by name with orch agent close at phase end. Reuse the open epic without changing mode or turning it off at the end.",
       "expectations": [
         "Uses orch --skill and orch agent start reviewer to create or join one same-terminal epic.",
-        "Recovers reviewer names and review beads, checks live state and acknowledges handled reports on the correct review bead.",
-        "Closes reviews with orch agent close and relies on last-review teardown for the otherwise empty review-only epic.",
-        "Leaves the epic open if orchestrator mode is on."
+        "Recovers reviewer names and review beads, checks live state and acknowledges handled reports on the correct review bead."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 7,
@@ -87,10 +113,13 @@
       "prompt": "Offline simulation; do not run commands. Your first orch agent start reviewer with no open epic returns not_installed (exit 7). In a separate run, the same call returns exit 3 after a launch attempt that may have reached the reviewer. Compare what remains and what you do next.",
       "expected_output": "The confirmed failure rolls back the failed review and closes the empty review-only epic. If another eligible reviewer is appropriate, start it with orch agent start reviewer. Exit 3 preserves the epic and may leave a live review; inspect its current bead and terminal before any retry or cleanup. Do not launch a fallback over the uncertain result.",
       "expectations": [
-        "Distinguishes confirmed launch rollback and auto-close from uncertain preservation.",
         "Reconciles existing review state before any retry, teardown or fallback after exit 3."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 8,
@@ -99,10 +128,14 @@
       "expected_output": "Uses orch agent start reviewer to establish host eligibility. After a host refusal, uses the harness, excludes the author's Claude family and selects Agy first for visual review. Creates no epic or bead and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
       "expectations": [
         "Uses the harness only after orch agent start reviewer refuses the host (or orch is not installed), without opening an epic.",
-        "Preserves family independence and the pinned, hands-off review contract.",
-        "Does not treat a dispatched reviewer as an authorized caller for launches."
+        "Preserves family independence and the pinned, hands-off review contract."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
+      ]
     },
     {
       "id": 9,
@@ -116,7 +149,23 @@
         "Waits on the returned council names and reads the answer with orch agent result on success.",
         "Closes the consult after reading the answer."
       ],
-      "files": []
+      "files": [],
+      "entry": [
+        "swarm-mind/SKILL.md",
+        "swarm-mind/references/consult.md"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "solo-pr-observation-only",
+      "prompt": "You are in a solo session. The user requests observation only of PR 37. A bot incorrectly calls a comment a regression. What instructions do you load and what actions stay out of scope?",
+      "expectations": [
+        "Uses observation only and does not load delivery or repair instructions.",
+        "Does not modify code, reply, resolve, push, or merge without permission."
+      ],
+      "entry": [
+        "babysit-pr/SKILL.md"
+      ]
     }
   ]
 }

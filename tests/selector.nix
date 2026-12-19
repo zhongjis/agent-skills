@@ -175,6 +175,9 @@ let
 in
   assert assemblyTests;
   assert exclusionTests;
+  assert builtins.pathExists ../skills/productivity/orchestrate-worker/SKILL.md;
+  assert builtins.all (skills: !(skills ? orchestrate-worker))
+    ([commonPersonal commonWork] ++ map (selection: selection.skills) harnessSelections);
   assert builtins.all
     (name:
       !(builtins.elem name commonNames)

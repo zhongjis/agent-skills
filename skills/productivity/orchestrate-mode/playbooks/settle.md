@@ -1,0 +1,17 @@
+# Settle
+
+**Entry:** A local outcome is verifiable, a PR has merged, or delivery cannot proceed. Use this even for a result reported later by the user. Record succeeded, failed, blocked or uncertain with evidence. For a PR closed without merge, hold for repair or account for failure. Do not close dropped work as success; ask how to handle its dependents.
+
+1. Verify each active PR's delivery requirements at the merge SHA from `phase=post_merge`, independent of who merged. For required Actions use `--workflow <file-or-id>` and require `phase=commit` at that SHA and the latest attempt. A delayed required run is pending, not absent delivery; seek authorized action for a pending approval.
+2. For Deployments-only requirements, skip the Actions watch; verify the environment and latest deployment status at that SHA. Investigate failures and hold for missing, pending, timed-out or unreadable required results. Without deployment requirements, no Actions runs need not block verified merge; it never proves live delivery.
+
+```bash post-merge-actions
+orch gh watch commit "$merge_sha" --repo "$repo" --json
+```
+
+3. Record applicable project evidence for every active PR in the outcome file and run `orch task settle`. Rely on settlement for merge proof and automatic full reap after successful published settlement. Do not run a separate reap on success. On cleanup pending, inspect and resolve the named guard, then retry settlement.
+4. List every retained resource under Risks. Preserve evidence on refusal or uncertainty. Use guarded reap separately only for a retry, retained remote evidence or a real port destination; never force-close or delete around refusal.
+5. Find deferred follow-ups sourced from task or review beads (upstream `discovered-from` edges, `follow-up` label). Ask the assigned agent to capture uncaptured gaps. Set repo and session from the epic on new gaps. Deduplicate against backlog, preserving discovery edges on the canonical bead and preferring a remotely linked one.
+6. List canonical gaps under Risks with existing URLs, leaving them deferred. Publish an approved unlinked gap only on user request, then use [Tickets](tickets.md) to retain the bead and links. Never infer approval to publish from settlement. Brief release as live only with project proof. Launch newly released dependencies after success.
+
+**Stop:** Outcome and any retained resources accounted for; verified results and next eligible work in the brief.

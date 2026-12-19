@@ -72,6 +72,7 @@ const usageLines = [
   'orch task follow-up --file <path|-> [--json]',
   'orch task handoff --file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json]',
   'orch agent context [--json]',
+  'orch agent notes --file <path|-> [--json]',
   'orch agent report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]',
   'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json]',
   'orch agent ls [--role <worker|reviewer|council>] [--json]',

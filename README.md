@@ -6,7 +6,7 @@ Canonical, public-safe agent skills for Nix and non-Nix consumers.
 
 Authored and adapted skills live in root `skills/`; vendored common skills remain in `.agents/skills/`. Relative `.agents/skills/` symlinks project centrally excluded authored skills to local agents. Harness-specific physical skills use their agent folders. `skill-harnesses.nix` logically routes sparse root exceptions.
 
-[`skills/productivity/orchestrate-worker`](skills/productivity/orchestrate-worker/SKILL.md) is the standing contract that every worker or reviewer dispatched by `orchestrate-mode` or `swarm-mind` loads; `orch --skill` documents commands and agent-specific behavior on Herdr. `orchestrate-mode` turns delivery on or off for a terminal's session epic (`orch epic start` / `orch epic stop`); `swarm-mind` runs second opinions through `orch`: reviews join that epic or create a review-only epic, and open questions use bead-free consults (`orch agent start council`). [docs/orchestration.md](docs/orchestration.md) describes the whole flow.
+[`skills/productivity/orchestrate-worker`](skills/productivity/orchestrate-worker/SKILL.md) holds the role contracts delivered by `orch agent context` to dispatched workers and reviewers; it is not in the skill catalog. The `orch --skill` guide documents commands and agent-specific behavior on Herdr. `orchestrate-mode` turns delivery on or off for a terminal's session epic (`orch epic start` / `orch epic stop`); `swarm-mind` runs second opinions through `orch`: reviews join that epic or create a review-only epic, and open questions use bead-free consults (`orch agent start council`). [docs/orchestration.md](docs/orchestration.md) describes the whole flow.
 
 | Folder | Role | Skills |
 | --- | --- | ---: |

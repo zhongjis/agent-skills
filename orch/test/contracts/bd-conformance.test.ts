@@ -155,6 +155,7 @@ const scenarios: Readonly<Record<string, (run: Run) => Promise<void>>> = {
     await bd(edit);
     await bd(['update', id, '--actor', 'o-t', '--body-file', '-', '--allow-empty-description'], 'stdin body');
     await bd(['update', id, '--actor', 'o-t', '--design', 'inline design', '--notes', 'local edit']);
+    await bd(['update', id, '--actor', 'o-t', '--notes', 'replacement\nnotes', '--force']);
     await bd(['show', id, '--json']);
     await bd(['update', id, '--actor', 'o-t', '--status', 'closed']);
     await bd(['show', id, '--json']);

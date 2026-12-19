@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { normalize } from 'node:path';
 import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { startWorker, reportCommand } from './worker.ts';
+import { startWorker, reportCommand, notesCommand } from './worker.ts';
 import { startReviewer, roundCommand, findings, close as closeReview } from './reviewer.ts';
 import * as council from './consult.ts';
 import { agentContextCommand } from './session.ts';
@@ -139,8 +139,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       }
       term = after;
     }
-    const fresh = flags.clear || term.state === 'finished';
-    const message = (instruction: string) => fresh ? `Load the orchestrate-worker skill. ${note(bead, name, instruction)}` : note(bead, name, instruction);
+    const message = (instruction: string) => note(bead, name, instruction);
     if (term.state === 'finished') {
       const resumed = resumeOf(term);
       if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry agent send', { error: 'resume_program_changed' });
@@ -210,7 +209,7 @@ async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, text: 
   await launchGuards(l, owner);
   const row = await show(bead);
   const instruction = await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address}`, text);
-  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(`Load the orchestrate-worker skill. ${note(bead, term.name, instruction)}`, recordedSkills(row.metadata), l), args: recordedModelArgs('pi', row.metadata) });
+  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(note(bead, term.name, instruction), recordedSkills(row.metadata), l), args: recordedModelArgs('pi', row.metadata) });
   if (await confirm(address, l) !== 'working') uncertain(`restarted ${term.name} as ${address} after /new exited Pi, but no turn started`);
   await hc(['rm', term.address]).catch(() => uncertain(`delivery confirmed but could not remove ${term.address}`));
   return { address, instruction };
@@ -268,7 +267,7 @@ async function handoff(term: Terminal, owner: TerminalId, bead: BeadId, kind: st
     const cleared = await screen(written.address);
     await typeCommand(written.address, '/new');
     const fresh = await settle(written, cleared, newMarker.claude) ?? uncertain(`${term.name} exited after /new`);
-    await hc(['send', fresh.address, `Read the handoff document at ${document}, then load the orchestrate-worker skill. ${note(bead, term.name, instruction)}`]);
+    await hc(['send', fresh.address, `Read the handoff document at ${document}, then follow your assignment. ${note(bead, term.name, instruction)}`]);
     if (await confirm(fresh.address, { name: term.name, cwd: term.cwd, kind, bead }, fresh) !== 'working') uncertain('Claude handoff prompt did not start a turn');
   }
   return instruction;
@@ -451,6 +450,7 @@ export const routes = buildRouteMap({
     }),
     context: agentContextCommand,
     report: reportCommand,
+    notes: notesCommand,
     round: roundCommand,
     ls: buildCommand({
       func: listAgents,

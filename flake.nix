@@ -18,8 +18,19 @@
         pkgs.callPackage ./orch/nix/orch.nix {
           reviewDiff = ./skills/engineering/axis-review/scripts/review-diff.sh;
           modeSkillDir = ./skills/productivity/orchestrate-mode;
-          workerSkill = ./skills/productivity/orchestrate-worker/SKILL.md;
+          workerSkillDir = ./skills/productivity/orchestrate-worker;
         };
+      orchDevFor =
+        pkgs:
+        pkgs.writeShellScriptBin "orch" ''
+          root="''${ORCH_DEV_ROOT:?ORCH_DEV_ROOT unset; enter the repository through direnv}"
+          export ORCH_REVIEW_DIFF="''${ORCH_REVIEW_DIFF:-$root/skills/engineering/axis-review/scripts/review-diff.sh}"
+          export ORCH_MODE_SKILL_DIR="''${ORCH_MODE_SKILL_DIR:-$root/skills/productivity/orchestrate-mode}"
+          export ORCH_WORKER_SKILL_DIR="''${ORCH_WORKER_SKILL_DIR:-$root/skills/productivity/orchestrate-worker}"
+          # Fresh worktrees lack the gitignored node_modules; stdout stays clean for JSON callers.
+          [ -d "$root/orch/node_modules" ] || ${pkgs.bun}/bin/bun install --cwd "$root/orch" --frozen-lockfile >&2
+          exec ${pkgs.bun}/bin/bun "$root/orch/src/cli.ts" "$@"
+        '';
       packages = forAllSystems (
         system:
         let
@@ -53,16 +64,7 @@
         system:
         let
           pkgs = pkgsFor system;
-          # Dev-mode orch: runs the checkout's source, so skills resolve from the working tree.
-          orchDev = pkgs.writeShellScriptBin "orch" ''
-            root="''${ORCH_DEV_ROOT:?ORCH_DEV_ROOT unset; enter the repository through direnv}"
-            export ORCH_REVIEW_DIFF="''${ORCH_REVIEW_DIFF:-$root/skills/engineering/axis-review/scripts/review-diff.sh}"
-            export ORCH_MODE_SKILL_DIR="''${ORCH_MODE_SKILL_DIR:-$root/skills/productivity/orchestrate-mode}"
-            export ORCH_WORKER_SKILL="''${ORCH_WORKER_SKILL:-$root/skills/productivity/orchestrate-worker/SKILL.md}"
-            # Fresh worktrees lack the gitignored node_modules; stdout stays clean for JSON callers.
-            [ -d "$root/orch/node_modules" ] || ${pkgs.bun}/bin/bun install --cwd "$root/orch" --frozen-lockfile >&2
-            exec ${pkgs.bun}/bin/bun "$root/orch/src/cli.ts" "$@"
-          '';
+          orchDev = orchDevFor pkgs;
         in
         {
           default = pkgs.mkShell {
@@ -83,8 +85,14 @@
         let
           pkgs = pkgsFor system;
           orch = packages.${system}.orch;
+          orchDev = orchDevFor pkgs;
         in
         {
+          instruction-budget = pkgs.runCommand "orchestration-instruction-budget" { } ''
+            bash ${./tests}/instruction-budget-test.sh
+            bash ${./tests/instruction-budget.sh} ${./.} ${./tests/instruction-budgets.txt}
+            touch "$out"
+          '';
           orch =
             pkgs.runCommand "orch-check"
               {
@@ -115,6 +123,19 @@
                     patchShebangs skills/engineering/axis-review/scripts/review-diff.sh
                     cp -r ${./skills/productivity/babysit-pr} skills/productivity/babysit-pr
                     cp -r ${./skills/productivity/orchestrate-mode} skills/productivity/orchestrate-mode
+                    cp -r ${./skills/productivity/orchestrate-worker} skills/productivity/orchestrate-worker
+                    (
+                      export ORCH_DEV_ROOT="$PWD"
+                      export PATH="${pkgs.writeShellScriptBin "hc" "exit 0"}/bin:$PATH"
+                      for cli in ${orch}/bin/orch ${orchDev}/bin/orch; do
+                        "$cli" doctor --json > doctor.json
+                        worker=$(jq -er '.checks[] | select(.name == "ORCH_WORKER_SKILL_DIR" and .ok) | .path' doctor.json)
+                        mode=$(jq -er '.checks[] | select(.name == "ORCH_MODE_SKILL_DIR" and .ok) | .path' doctor.json)
+                        diff -r skills/productivity/orchestrate-worker/roles "$worker/roles"
+                        diff -r skills/productivity/orchestrate-worker/playbooks "$worker/playbooks"
+                        diff -r skills/productivity/orchestrate-mode/playbooks "$mode/playbooks"
+                      done
+                    )
                     cd orch
                     bun --bun node_modules/typescript/bin/tsc --noEmit -p .
                     bun run test

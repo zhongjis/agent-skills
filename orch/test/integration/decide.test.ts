@@ -15,7 +15,7 @@ test('task logs validate event names, fields, head, claims and long input before
   const invalidField = await f.run(['task', 'log', id, '--event', 'note', '--field', 'broken']);
   assert.equal(invalidField.status, 1);
   assert.match(invalidField.stderr, /^error=invalid_event_field .* next="orch task log \S+ --event note --field <key>=<value>/);
-  for (const fields of [['note', 'event=x'], ['note', 'x=a', 'x=b'], ['blocked', 'reason=needs-user'], ['ready'], ['ready', 'head=no'], ['claims', 'head=abcdef0', 'result=bad'], ['decided', 'by=user', 'q=Q', 'a=A']]) {
+  for (const fields of [['note', 'event=x'], ['note', 'x=a', 'x=b'], ['blocked', 'reason=needs-user'], ['ready'], ['ready', 'head=no'], ['ready', 'head=abcdef0'], ['claims', 'head=abcdef0', 'result=bad'], ['decided', 'by=user', 'q=Q', 'a=A']]) {
     assert.equal((await f.run(['task', 'log', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field])])).status, 1, fields.join(' '));
   }
   assert.match((await f.run(['task', 'log', id, '--event', 'decided', '--field', 'by=orchestrator', '--field', 'q=Q', '--field', 'a=A'])).stderr, /^error=invalid_event_name .* next="orch task answer \S+ --by orchestrator --file <path\|->"/);
@@ -25,10 +25,31 @@ test('task logs validate event names, fields, head, claims and long input before
   }
   const file = join(f.dir, 'body'); writeFileSync(file, 'Long\nbody');
   assert.equal(f.history(id).length, 0);
-  for (const fields of [['note'], ['queued'], ['blocked', 'reason=infra'], ['ready', 'head=abcdef0', 'fallback=local'], ['claims', 'head=abcdef0', 'result=clear']]) {
+  f.bd(['update', id, '--set-metadata', 'target=main', '--set-metadata', 'prs=["https://github.com/fixture/target/pull/7"]']);
+  for (const fields of [['note'], ['queued'], ['blocked', 'reason=infra'], ['ready', 'head=abcdef0', 'pr=https://github.com/fixture/target/pull/7', 'target=main', 'fallback=local'], ['claims', 'head=abcdef0', 'result=clear']]) {
     const out = await f.run(['task', 'log', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field]), '--file', file]); assert.equal(out.status, 0, out.stderr);
   }
   assert.ok(f.history(id).every((c) => c.author === actor && c.text.endsWith('Long\nbody')));
+});
+
+test('task log refuses a malformed readiness PR URL before writing', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Malformed PR');
+  const pr = 'https://example.test/fixture/target/pull/7';
+  f.bd(['update', task, '--set-metadata', 'target=main', '--set-metadata', `prs=${JSON.stringify([pr])}`]);
+  const out = await f.run(['task', 'log', task, '--event', 'ready', '--field', 'head=abcdef0', '--field', `pr=${pr}`, '--field', 'target=main', '--json']);
+  assert.equal(out.status, 1);
+  assert.equal(JSON.parse(out.stderr).error.code, 'ready_scope_missing');
+  assert.deepEqual(f.history(task), []);
+});
+
+test('task log refuses readiness without a target field before writing', async () => {
+  const f = decisionFixture(testContext()), task = f.create('Missing target field');
+  const pr = 'https://github.com/fixture/target/pull/7';
+  f.bd(['update', task, '--set-metadata', 'target=main', '--set-metadata', `prs=${JSON.stringify([pr])}`]);
+  const out = await f.run(['task', 'log', task, '--event', 'ready', '--field', 'head=abcdef0', '--field', `pr=${pr}`, '--json']);
+  assert.equal(out.status, 1);
+  assert.equal(JSON.parse(out.stderr).error.code, 'ready_scope_missing');
+  assert.deepEqual(f.history(task), []);
 });
 
 test('task questions refuse concurrent asks, stale answers, superseded answers and worker impostors', async () => {

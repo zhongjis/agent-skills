@@ -259,12 +259,12 @@ async function start(v: StartFlags): Promise<void> {
         scoped_epic: epic,
         ...(skills === undefined ? {} : { required_skills: skills }),
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
-        ...(task ? { review_task: task.id } : {}) } });
+        ...(task ? { review_task: task.id } : {}), ...(v.scope ? { review_scope: v.scope } : {}) } });
       await update(bead, { claim: true, actor: name });
       if (task) await bumpReviewRound(task, owner);
       const l: Launch = { name, cwd: worktree, kind: chosen.kind, bead };
       const prompt = bootstrap(
-        `Load the orchestrate-worker skill, run orch agent context, and review the bead it prints (expected ${bead}) per its design. `
+        `Run orch agent context, and review the bead it prints (expected ${bead}) per its design. `
         + `It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`,
         skills ?? [],
         l,
@@ -389,7 +389,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
       const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
       const l: Launch = { name: prev.name, cwd: prev.worktree, kind: relaunch?.kind ?? recordedKind, bead };
-      const prompt = bootstrap(`Load the orchestrate-worker skill. ${roundPointer(bead, prev.name)}`, recordedSkills(prev.bead.metadata), l);
+      const prompt = bootstrap(roundPointer(bead, prev.name), recordedSkills(prev.bead.metadata), l);
       let address: TerminalId | undefined;
       if (term?.state === 'live') {
         const instruction = await record(bead, owner, `event=re-instructed agent=${prev.name} terminal=${term.address} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
