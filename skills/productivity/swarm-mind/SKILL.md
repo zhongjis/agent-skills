@@ -5,7 +5,7 @@ description: Get and judge an independent second opinion on a code change, plan,
 
 # Swarm mind
 
-For code or a plan, read [Review loop](playbooks/review.md) and [Code](playbooks/code.md) or [Plan](playbooks/plan.md). For an open question, read [Consult](playbooks/consult.md). If installed, try `orch agent start reviewer` (or `council` for consults) to establish host eligibility, not doctor. Use your harness only if the CLI is absent or start refuses the host; do not open an epic for fallback. A calling workflow sets the reviewer count and disposes of findings.
+For reviews, read [Review loop](references/review-loop.md). For code, also read [Code review](references/code-review.md); for a spec, ticket breakdown or plan, read [Plan review](references/plan-review.md). For open questions, read [Consult](references/consult.md). Try `orch agent start reviewer` (or `council` for consults), not doctor, to establish eligibility. Use harness fallback only if `orch` is absent or start refuses the host. Open no fallback epic. A calling workflow sets the reviewer count and disposes of findings.
 
 ## Pick independent minds
 

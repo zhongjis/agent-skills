@@ -59,7 +59,7 @@ Four criteria that passed both baselines missed both final runs. A dagger marks 
 
 ## Final acceptance pair
 
-Both valid runs used `claude-sonnet-5-5` at `67c99d216b04f1f29ea1f94ce0f46728342499c2`, with the runner and cases unchanged from `c808f42`. Both cleared the agreed 141/176 floor with no executor or grader errors. Exit 1 in each run reflects unmet individual expectations. Run 1 and the replacement run 2 are the acceptance result for the final text. The owner waived a new eval pair for the round-2 review edits. The only instruction changes since `67c99d2` are those edits and the subsequent rebase alignment with part 1’s native skill invocation.
+Both valid runs used `claude-sonnet-5-5` at `67c99d216b04f1f29ea1f94ce0f46728342499c2`, with the runner and cases unchanged from `c808f42`. Both cleared the agreed 141/176 floor with no executor or grader errors. Exit 1 in each run reflects unmet individual expectations. Run 1 and the replacement run 2 are the acceptance result for the final text. The owner waived a new eval pair for the round-2 review edits. Later instruction edits aligned part 1’s native skill invocation and moved standalone methods to their skill entries and references. The orchestrator did not require a new pair for the layout change.
 
 | Suite | Run 1 raw | Replacement run 2 raw | Run 1 comparable | Replacement run 2 comparable |
 | --- | ---: | ---: | ---: | ---: |

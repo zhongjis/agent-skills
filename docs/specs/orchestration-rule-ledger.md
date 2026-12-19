@@ -68,8 +68,8 @@ Baseline: `a53b795f310b4399355bf177670328fef9274c24`. Locate old rules by skill 
 | Swarm: Code review | Axis method, whole branch then one incremental round, location, visual evidence | Code review |
 | Swarm: Plan review | Self-contained plan, section-level findings, specific plan gaps and runnable acceptance, verdict and version pin, review any later edit before handoff, two-round cap | Plan review |
 | Swarm: Consult, Run consults | Open question at committed snapshot, evidence-ranked answer without review verdict, recover current question, numbered follow-up, close retaining answers | Consult |
-| Babysit: Waiting, GitHub rate limits, Reviews | Choose observation surface, exact PR and head, one watcher with re-arm/ownership, rate limits, post-merge observation, bot timing/limits, verify BEHIND separately in T3 before calling ready, and infrastructure rerun triage | Observe |
-| Babysit: Reviews, Base branch and merging | Verify and fix valid findings, decline with reason, reply/resolve, rerun only supported cases, handle base movement/obsolete PRs, explicit merge authority and fresh readiness/release check | Solo repair |
+| Babysit: Waiting, GitHub rate limits, Reviews | Choose observation surface, exact PR and head, one watcher with re-arm/ownership, rate limits, post-merge observation, bot timing/limits, verify BEHIND before calling ready, and infrastructure rerun triage | `babysit-pr/SKILL.md` |
+| Babysit: Reviews, Base branch and merging | Verify and fix valid findings, decline with reason, reply/resolve, rerun only supported cases, handle base movement/obsolete PRs, explicit merge authority and fresh readiness/release check | `babysit-pr/references/repair.md` |
 | Land PR change; Atomic landing | Independently releasable stack vs one top landing, bases, CI and repair ownership, stable atomic updates, review budget, authorized production or destructive window | `land-pr-change` (unchanged policy) |
 
 ## Final eval retry: seven repeated misses
@@ -102,6 +102,6 @@ Numbers identify the original baseline case and one-based expectation index. Ret
 | Guide: all command sections; command examples in skills | Exact flags, usage and defaults; command-owned schemas; one exit table, factual maps and trust boundaries; shell long text handling | Leaf help and the neutral CLI guide |
 | Guide: Residual agent quirks | Child text untrusted; unwrapped panel answer must match question; handle harness-specific dialogs, compaction, background work, revive and checkout trust without overriding decisions | CLI guide for actionable host quirks; typed guards above own automatic behavior |
 | Mode launch and Worker bootstrap | Second skill load for the worker contract | Retired: context is the delivery path |
-| Supervise: T3 watch path | Running supervised delivery on T3 | Retired: host refusal; T3 remains supported by standalone PR observation |
+| Supervise: host-specific watch path | Selecting a host-specific watcher in workflow prose | Retired: `orch` owns host eligibility; standalone PR observation uses capability or the Python fallback |
 | Supervise: bot readiness; Events: Merged work | Head-alone readiness or manually duplicating merge proof | Retired: gate scopes readiness and settlement owns merge proof |
 | Cross-skill relative links and forwarding copies | Old reference paths or direct dependency on mode from a generic skill | Retired: refer to generic skill by name; link only within a skill |

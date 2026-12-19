@@ -153,8 +153,7 @@ See the [current command contract and migration map](orch-agent-consolidation.md
      - `orch gh status` reads a single snapshot without the watcher lock. `--json` prints one result. The pre-merge snapshot includes the exact head, all check buckets, threads, bot evidence, base, draft, approvals, review decision, mergeability, auto-merge and queue facts.
    - **Task-bead target resolution:** If `<pr-or-task>` is a bead ID, resolves its single active PR URL from attributed worker reports / `prs` metadata (exits 2 if 0 or >1 active PRs, listing them).
    - **Capability probe for standalone `babysit-pr`:**
-     - Preserve T3 Code `watch_pull_request` routing first.
-     - Elsewhere probe `orch gh watch --help` for `--until` and fall back to Python if unavailable. The orchestrator calls `orch gh watch --pr <url>` directly.
+     - Probe `orch gh watch pr --help` for `--until` and fall back to Python if unavailable. The orchestrator uses `orch gh watch pr` directly.
 
 8. **Merge and delivery:**
    - **Concurrent watching:** Run `orch session watch` for local agents/beads and one `orch gh watch --pr <pr> --until ready` per open PR (canonical lowercase URL; single watcher per PR; re-arm cleanly on restart using shared state/bot-window files).
@@ -242,7 +241,7 @@ Every slice leaves the CLI, playbooks, `flake.nix`, `orch/RULES.md`, and all tes
 - Implement §4.2 item 6 in `orch/src/settle.ts` (trusted active-PR resolution, repo/target validation, authoritative GitHub branch tip via `gh api repos/<authorized-repo>/git/ref/heads/<target>` + `git --no-replace-objects fetch`, outcome-gated 5-step idempotent settle, ~180-LOC `git branch -D` + expected-OID `reference-transaction` guard + `--force-with-lease` reap, `--keep-remote`/`--ported`/split-PR proof, and real v2 `reap/<sha256([owner,bead,root,name])>.json` drain/refusal).
 - Update `orch/src/cli.ts` (`gh watch` and `task gate`), `orch/src/session.ts` (`doctor` removes `ORCH_PR_WAIT` check), `flake.nix` (drop `yq-go` from `orchRuntimeInputs` and `export ORCH_PR_WAIT=...`), `orch/RULES.md`, `orch/AGENTS.md`.
 - Delete `orch/test/state/gates.test.ts`, `orch/test/integration/{github-pr,pr-v2}.test.ts`, `orch/test/fixtures/merge-tools.mjs`; update `orch/test/integration/{cli-help,lifecycle,session,watch}.test.ts` and `orch/test/fixtures/session.ts`; add `orch/test/integration/gh-wait.test.ts` and offline merge/release policy tests (`orch/test/integration/pr-policy.test.ts` validating exact real-`gh` argv allowlists).
-- Update `skills/productivity/babysit-pr/SKILL.md` (T3 `watch_pull_request` first; else positive capability probe `orch gh watch --help 2>/dev/null | grep -q -- '--until'` → `orch gh watch`, else Python `scripts/pr-wait`; keep Python `scripts/pr-wait` & `tests/check.py` intact).
+- Update `skills/productivity/babysit-pr/SKILL.md` (probe `orch gh watch pr --help 2>/dev/null | grep -q -- '--until'`, use that watcher if supported and Python `scripts/pr-wait` otherwise; keep `scripts/pr-wait` and `tests/check.py` intact).
 - Update the orchestration references and evals to use the shared snapshot, task gate and project-specific delivery instructions.
 
 **Slice 2 acceptance criteria (all runnable from uncommitted working tree without a human):**

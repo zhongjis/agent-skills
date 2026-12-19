@@ -17,8 +17,8 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/code.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -36,8 +36,8 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/plan.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/plan-review.md",
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -52,8 +52,8 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/code.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -69,8 +69,8 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/code.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -88,8 +88,8 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/code.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -104,7 +104,7 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -118,7 +118,7 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -133,8 +133,8 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/code.md",
-        "swarm-mind/playbooks/review.md"
+        "swarm-mind/references/code-review.md",
+        "swarm-mind/references/review-loop.md"
       ]
     },
     {
@@ -152,7 +152,7 @@
       "files": [],
       "entry": [
         "swarm-mind/SKILL.md",
-        "swarm-mind/playbooks/consult.md"
+        "swarm-mind/references/consult.md"
       ]
     },
     {
@@ -165,7 +165,7 @@
       ],
       "entry": [
         "babysit-pr/SKILL.md",
-        "babysit-pr/playbooks/observe.md"
+        "babysit-pr/SKILL.md"
       ]
     }
   ]
