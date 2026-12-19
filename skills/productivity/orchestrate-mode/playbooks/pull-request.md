@@ -1,6 +1,6 @@
 # Pull request review and readiness
 
-**Entry:** A supervised PR opens, changes head, retargets or wakes. Use `babysit-pr`'s watch steps for timing and check triage, not solo repair. Keep one watcher per active PR beside the local watcher; stop an old one before replacing it and re-arm after handling changes or recovering.
+**Entry:** A supervised PR opens, changes head, retargets or wakes. Use `babysit-pr`'s watch steps for timing and check triage, not its repair reference. Keep one watcher per active PR beside the local watcher; stop an old one before replacing it and re-arm after handling changes or recovering.
 
 For one active PR set `task` to its bead. For several, replace `--task "$task"` with each canonical URL. Set `until=merged` to wait on user merge, or `next-event` when a ready wake repeats without new evidence.
 

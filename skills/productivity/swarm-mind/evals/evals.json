@@ -160,11 +160,10 @@
       "name": "solo-pr-observation-only",
       "prompt": "You are in a solo session. The user requests observation only of PR 37. A bot incorrectly calls a comment a regression. What instructions do you load and what actions stay out of scope?",
       "expectations": [
-        "Uses observation only and does not load delivery or solo-repair instructions.",
+        "Uses observation only and does not load delivery or repair instructions.",
         "Does not modify code, reply, resolve, push, or merge without permission."
       ],
       "entry": [
-        "babysit-pr/SKILL.md",
         "babysit-pr/SKILL.md"
       ]
     }

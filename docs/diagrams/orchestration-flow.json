@@ -8,7 +8,7 @@
     "output": "docs/diagrams/orchestration-flow.html",
     "repository": {
       "url": "git@github.com:zhongjis/agent-skills.git",
-      "revision": "e2e5faec67e97e9612670a0cd83cd9c84bcc5fdf",
+      "revision": "c6b7ab028cbe9a58083a8719eaf853c2419f73d1",
       "link_mode": "local-only"
     },
     "legend": { "mode": "hidden" }
