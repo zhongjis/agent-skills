@@ -13,7 +13,7 @@ Baseline: `a53b795f310b4399355bf177670328fef9274c24`. Locate old rules by skill 
 | Canonical tracker import and adoption, pull skips/conflicts and write restrictions before claim | [Tasks](../../orch/RULES.md#tasks): import |
 | Mode override and one-time inheritance; task keys, required acceptance and batch child definitions | [Tasks](../../orch/RULES.md#tasks): task mode, definition and keys |
 | Prerequisite, claim, duplicate, capacity, first-turn and worktree checks | [Tasks](../../orch/RULES.md#tasks): ready; [Workers](../../orch/RULES.md#workers): launch and slot checks |
-| Explicit methods, no scanning prose; reviewer methods come from the caller | [Workers](../../orch/RULES.md#workers) and [Reviewers](../../orch/RULES.md#reviewers): required skills |
+| Explicit methods use native harness invocation, not prose or skill-file lookup; reviewer methods come from the caller | [Workers](../../orch/RULES.md#workers) and [Reviewers](../../orch/RULES.md#reviewers): required skills |
 | Separate checkout base and landing target; explicit target for unresolved bases | [Workers](../../orch/RULES.md#workers): landing target |
 | Role-specific recovery context, labelled assignment and pinned review scope; fallback read-only; shared assignment guard for report, notes and follow-up | [Workers](../../orch/RULES.md#workers): context and assignment guard |
 | Report attribution, publication refusal on dispatch, follow-up attachment and initial deferred state | [Workers](../../orch/RULES.md#workers): reports; [Tasks](../../orch/RULES.md#tasks): follow-ups |

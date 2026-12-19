@@ -12,7 +12,7 @@
 - `check-updates.sh` — exercises root `check-updates.sh` through a synthetic lock root with a fake Skills CLI.
 - `packs.sh` — exercises the root pack runner through synthetic fixtures and every repository manifest with a fake Skills CLI.
 - `skill-evals.py` — runs the three orchestration eval suites with each case's starting instructions and referenced skills; baseline in `docs/evals/orchestration-baseline.md`.
-- `instruction-budget.sh` verifies shipped instruction files against `instruction-budgets.txt`; `flake.nix` runs it in flake checks. `instruction-budget-test.sh` exercises missing files and an unterminated final row with a synthetic table.
+- `instruction-budget.sh` verifies shipped instruction files against `instruction-budgets.txt`. `instruction-budget-test.sh` exercises missing files and an unterminated final row with a synthetic table. The flake’s instruction-budget check runs both.
 
 ## Local Contracts
 

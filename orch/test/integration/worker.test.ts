@@ -73,11 +73,11 @@ test('worker Pi bootstraps only explicit required skills', async () => {
 });
 
 test('worker Claude bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('claude', /^\/check-work Load the orchestrate-worker skill/);
+  await assertWorkerSkills('claude', /^\/check-work Run orch agent context/);
 });
 
 test('worker Codex bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('codex', /^\$check-work Load the orchestrate-worker skill/);
+  await assertWorkerSkills('codex', /^\$check-work Run orch agent context/);
 });
 
 test('worker start can pin a commit and record a different landing branch', async () => {
