@@ -55,10 +55,6 @@ test('worker start records the base branch as the landing target', async () => {
 
 async function assertWorkerSkills(harness: 'pi' | 'claude' | 'codex', expected: RegExp) {
   const f = setup(testContext());
-  const directory = join(f.dir, 'home', '.agents', 'skills');
-  for (const name of ['verify', 'check-work']) {
-    await Bun.write(join(directory, name, 'SKILL.md'), `---\nname: ${name}\n---\n`);
-  }
   const markdown = '# Ship another\n## Acceptance\nDone\n## Design\nExample: $skill:verify\n## Required skills\n';
   const override = harness === 'codex';
   const file = f.input(`${markdown}${override ? 'original-skill' : 'check-work'}`);
@@ -77,11 +73,11 @@ test('worker Pi bootstraps only explicit required skills', async () => {
 });
 
 test('worker Claude bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('claude', /check-work\/SKILL\.md/);
+  await assertWorkerSkills('claude', /^\/check-work Load the orchestrate-worker skill/);
 });
 
 test('worker Codex bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('codex', /check-work\/SKILL\.md/);
+  await assertWorkerSkills('codex', /^\$check-work Load the orchestrate-worker skill/);
 });
 
 test('worker start can pin a commit and record a different landing branch', async () => {

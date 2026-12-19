@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
@@ -183,31 +182,20 @@ export function pointer(bead: BeadId, name: string): string {
   return `Load the orchestrate-worker skill, run orch agent context, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
-/** Locate an explicitly selected skill in the checkout or the user's skill folders. */
-function skillFile(skill: string, cwd: string): string | undefined {
-  const roots = [...['.agents/skills', '.github/skills', '.claude/skills'].map((dir) => resolve(cwd, dir)),
-    ...['.agents/skills', '.copilot/skills', '.claude/skills'].map((dir) => resolve(home(), dir))];
-  return roots.map((root) => resolve(root, skill, 'SKILL.md')).find((file) => existsSync(file));
+/** Each harness's explicit skill invocation; agent-skills installs every skill for every harness. */
+export function skillCommand(kind: string, skill: string): string {
+  if (kind === 'pi') return `$skill:${skill}`;
+  return kind === 'codex' ? `$${skill}` : `/${skill}`;
 }
 
-/** Plain prompt text: hc send cannot invoke slash commands. */
-export function bootstrapText(text: string, skills: readonly string[], agent: { readonly kind: string; readonly cwd: string }): string {
-  if (agent.kind === 'pi') return [text, ...[...new Set(['orchestrate-worker', ...skills])].map((s) => `$skill:${s}`), 'ulw'].join(' ');
-  const read = skills.map((name) => {
-    const file = skillFile(name, agent.cwd);
-    return file ? `Read ${file} and follow it for this assignment.` : `Load the ${name} skill for this assignment.`;
-  });
-  return [text, ...read].join(' ');
-}
+/** Whether a harness invokes skills with slash commands, which hc send text never runs. */
+export const slashSkills = (kind: string) => skillCommand(kind, '').startsWith('/');
 
-/** Launch argv can invoke user-only reviewer skills via Claude and Copilot slash commands. */
-export function bootstrap(text: string, skills: readonly string[], agent: { readonly kind: string; readonly name: string; readonly cwd: string }): string {
-  if (agent.name.startsWith('r-')) {
-    if (agent.kind === 'claude') return [...skills.map((s) => `/${s}`), text].join(' ');
-    const [first, ...rest] = skills;
-    if (agent.kind === 'copilot' && first !== undefined) return `/${first} ${bootstrapText(text, rest, agent)}`;
-  }
-  return bootstrapText(text, skills, agent);
+/** First prompt: the harness's native skill invocations, then the text; Pi also takes `ulw`. */
+export function bootstrap(text: string, skills: readonly string[], agent: { readonly kind: string }): string {
+  const { kind } = agent;
+  if (kind === 'pi') return [text, ...[...new Set(['orchestrate-worker', ...skills])].map((s) => skillCommand(kind, s)), 'ulw'].join(' ');
+  return [...skills.map((s) => skillCommand(kind, s)), text].join(' ');
 }
 
 function resumeArgs(kind: string, session: string): readonly string[] {

@@ -264,16 +264,16 @@ test('steer never answers a Copilot folder-trust dialog on a running agent', asy
   assert.equal(f.calls('keys').length, 0);
 });
 
-test('Claude worker clear sends required skill file instructions as plain text', async () => {
+test('Claude worker clear types required skill commands before the instruction', async () => {
   const f = setup(testContext(), 'w-agent', 'claude-code');
   f.save({ ...f.term, screen: 'Previous response' });
   f.bd(['update', f.bead, '--set-metadata', 'required_skills=["check-work"]']);
-  const skillFile = join(f.dir, 'home', '.agents', 'skills', 'check-work', 'SKILL.md');
-  await Bun.write(skillFile, '---\nname: check-work\n---\n');
   await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Continue with the latest change.')], { AGENT_CONTEXT: 'claude' });
+  const typed = f.calls('keys').map((call) => call.slice(3, -1).join(''));
+  assert.deepEqual(typed.slice(-2), ['/new', '/check-work']);
   const prompt = f.calls('send').at(-1)?.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /^\//);
-  assert.ok(prompt.includes(skillFile), prompt);
+  assert.match(prompt, /^Load the orchestrate-worker skill/);
+  assert.doesNotMatch(prompt, /check-work|SKILL\.md/);
 });
 
 test('Copilot clear refuses the unverified context flow before sending or typing skills', async () => {

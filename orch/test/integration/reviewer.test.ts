@@ -200,12 +200,6 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
 
 async function assertReviewerSkills(harness: 'claude' | 'codex', expected: RegExp) {
   const f = setup(testContext());
-  const directory = join(f.dir, 'home', '.agents', 'skills');
-  for (const name of ['task-only', 'prose-only', 'check-review']) {
-    const skill = join(directory, name);
-    mkdirSync(skill, { recursive: true });
-    writeFileSync(join(skill, 'SKILL.md'), `---\nname: ${name}\ndisable-model-invocation: true\n---\n`);
-  }
   f.bd(['update', f.task, '--set-metadata', 'required_skills=["task-only"]']);
   const file = f.input('Example: $skill:prose-only\n\n## Required skills\ncheck-review');
   const selection = harness === 'claude'
@@ -221,7 +215,7 @@ test('reviewer Claude bootstraps only explicit required skills', async () => {
 });
 
 test('reviewer Codex bootstraps only explicit required skills', async () => {
-  await assertReviewerSkills('codex', /\/home\/\.agents\/skills\/check-review\/SKILL\.md/);
+  await assertReviewerSkills('codex', /^\$check-review /);
 });
 
 test('task reviewer defaults to axis-review without inheriting task skills or prose', async () => {
