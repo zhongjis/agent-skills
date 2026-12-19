@@ -8,22 +8,15 @@ Authored and adapted skills live in root `skills/`; vendored common skills remai
 
 [`skills/productivity/orchestrate-worker`](skills/productivity/orchestrate-worker/SKILL.md) holds the role contracts delivered by `orch agent context` to dispatched workers and reviewers; it is not in the skill catalog. The `orch --skill` guide documents commands and agent-specific behavior on Herdr. `orchestrate-mode` turns delivery on or off for a terminal's session epic (`orch epic start` / `orch epic stop`); `swarm-mind` runs second opinions through `orch`: reviews join that epic or create a review-only epic, and open questions use bead-free consults (`orch agent start council`). [docs/orchestration.md](docs/orchestration.md) describes the whole flow.
 
-| Folder | Role | Skills |
-| --- | --- | ---: |
-| `skills/` | Authored/adapted (logical common unless routed) | 29 |
-| `.agents/skills/` | Vendored common plus project-local projections | 60 + 2 links |
-| `.claude/skills/` | Physical Claude Code | 0 |
-| `.pi/skills/` | Physical Pi | 0 |
+| Folder | Role |
+| --- | --- |
+| `skills/` | Authored/adapted (logical common unless routed) |
+| `.agents/skills/` | Vendored common plus project-local projections |
+| `.claude/skills/` | Physical Claude Code |
+| `.pi/skills/` | Physical Pi |
 
 Profile membership lives in `profiles.nix` at the repo root. Skills not listed there are `general`.
 Global selection exclusions live in `skill-selection.nix`; excluded authored skills remain available only through project-local projections.
-
-| Profile | Skills |
-| --- | --- |
-| `personal` | linear, lark-base, lark-doc, lark-drive, lark-shared, lark-wiki |
-| `work` | splunk |
-
-The source contains 86 unique leaves; `lib.skillsFor` exposes 82 for `personal` and 77 for `work`. Thirty-five root skills are logical common, and `find-skills`, `skill-maintainer`, and `flue-framework` are centrally excluded. Only `find-skills` and `skill-maintainer` are projected locally.
 
 Keep private, work-internal, secret, host, and credential material outside this public repository.
 

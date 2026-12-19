@@ -93,6 +93,10 @@
             bash ${./tests/instruction-budget.sh} ${./.} ${./tests/instruction-budgets.txt}
             touch "$out"
           '';
+          repo-layout = pkgs.runCommand "repo-layout" { nativeBuildInputs = [ pkgs.jq ]; } ''
+            bash ${./tests/repo-layout.sh} ${./.}
+            touch "$out"
+          '';
           orch =
             pkgs.runCommand "orch-check"
               {
