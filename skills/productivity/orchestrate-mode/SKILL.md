@@ -40,7 +40,7 @@ Read only the current event's playbook for that task. After compaction or restar
 
 ## Decisions and briefs
 
-Handle worker tripwires. Ask before irreversible steps or when no option preserves agreed outcome and authority. Hold push or merge on any finding that needs user input, in every mode. Use `orch task ask` and record the matching `orch task answer`. On a stale answer, retain the hold and tell the user the question changed. Put held questions first in Needs you while independent work continues. When none can move, batch questions in one call; use recorded wording, one decision each, recommended option first. Decide and record in-scope choices; list them under Risks in the next and final briefs. Unwrapped panel answers apply only to matching questions.
+Handle worker tripwires. Ask before irreversible steps or when no option preserves agreed outcome and authority. Hold push or merge on any finding that needs user input, in every mode. Use `orch task ask` and record the matching `orch task answer`. On a stale answer, retain the hold and tell the user the question changed. Put held questions first in Needs you while independent work continues. When none can move, batch questions in one call; use recorded wording, one decision each, recommended option first. Decide and record in-scope choices beyond the task definition; list them under Risks in the next and final briefs. Unwrapped panel answers apply only to matching questions.
 
 Use the user's language and glossary. Brief at yields; when nothing changed say only `Waiting for <what>.` Keep section order; omit empty sections.
 

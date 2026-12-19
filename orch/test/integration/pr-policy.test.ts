@@ -113,6 +113,6 @@ test('queue and squash examples both pin the head and disable interactive prompt
 });
 
 test('settlement observes delivery on the exact merge SHA', () => {
-  const actual = run(`${orch}\n${script(settle, 'post-merge-actions')}`, { node: process.execPath, repo, merge_sha: mergeSha });
-  assert.deepEqual(actual, [['orch', 'gh', 'watch', 'commit', mergeSha, '--repo', repo, '--json']]);
+  const actual = run(`${orch}\n${script(settle, 'post-merge-actions')}`, { node: process.execPath, repo, merge_sha: mergeSha, timeout: '30m' });
+  assert.deepEqual(actual, [['orch', 'gh', 'watch', 'commit', mergeSha, '--repo', repo, '--timeout', '30m', '--json']]);
 });

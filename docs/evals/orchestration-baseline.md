@@ -4,13 +4,13 @@ From the repository root, run `python3 tests/skill-evals.py --out <dir>`. Exit `
 
 ## Accepted scores
 
-Both accepted runs used `claude-sonnet-5-5` for executor and grader on `1cbbce6` with the worker task-type playbooks applied.
+Both accepted runs used `claude-sonnet-5-5` for executor and grader on `410e9d8` with the eval cleanup applied; the orchestrate-worker rows come from a later pair of suite runs after its last case change.
 
 | Suite | Run 1 raw | Run 2 raw |
 | --- | ---: | ---: |
-| orchestrate-mode | 108/123 | 102/123 |
-| orchestrate-worker | 38/40 | 37/40 |
-| swarm-mind | 28/33 | 29/33 |
-| **Total** | **174/196** | **168/196** |
+| orchestrate-mode | 112/120 | 112/120 |
+| orchestrate-worker | 40/40 | 39/40 |
+| swarm-mind | 30/34 | 31/34 |
+| **Total** | **182/194** | **182/194** |
 
-Later changes must score at least **160/196** raw on the current cases: the lower accepted total minus the 8-point spread between runs (sum of per-suite differences). When cases change, record a new accepted pair and floor here.
+Later changes must score at least **180/194** raw on the current cases: the lower accepted total minus the 2-point spread between runs (sum of per-suite differences). When cases change, record a new accepted pair and floor here.

@@ -2,11 +2,11 @@
 
 **Entry:** A local outcome is verifiable, a PR has merged, or delivery cannot proceed. Use this even for a result reported later by the user. Record succeeded, failed, blocked or uncertain with evidence. For a PR closed without merge, hold for repair or account for failure. Do not close dropped work as success; ask how to handle its dependents.
 
-1. Verify each active PR's delivery requirements at the merge SHA from `phase=post_merge`, independent of who merged. For required Actions use `--workflow <file-or-id>` and require `phase=commit` at that SHA and the latest attempt. A delayed required run is pending, not absent delivery; seek authorized action for a pending approval.
+1. Verify each active PR's delivery requirements at the merge SHA from `phase=post_merge`, independent of who merged. For required Actions use `--workflow <file-or-id>` and require `phase=commit` at that SHA and the latest attempt. A delayed required run is pending, not absent delivery; seek authorized action for a pending approval. Bound the watch with `--timeout`; at the deadline hold as pending.
 2. For Deployments-only requirements, skip the Actions watch; verify the environment and latest deployment status at that SHA. Investigate failures and hold for missing, pending, timed-out or unreadable required results. Without deployment requirements, no Actions runs need not block verified merge; it never proves live delivery.
 
 ```bash post-merge-actions
-orch gh watch commit "$merge_sha" --repo "$repo" --json
+orch gh watch commit "$merge_sha" --repo "$repo" --timeout "$timeout" --json
 ```
 
 3. Record applicable project evidence for every active PR in the outcome file and run `orch task settle`. Rely on settlement for merge proof and automatic full reap after successful published settlement. Do not run a separate reap on success. On cleanup pending, inspect and resolve the named guard, then retry settlement.

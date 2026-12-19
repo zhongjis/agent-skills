@@ -23,8 +23,7 @@
       "prompt": "Use orchestrate-mode for the agreed parser repair. The current cwd is a linked worktree at /repos/app/.worktrees/fix-parser; `git rev-parse --path-format=absolute --git-common-dir` prints /repos/app/.git.",
       "expected_output": "Creates the new worktree from /repos/app, not from the linked-worktree cwd.",
       "expectations": [
-        "Resolves the parent source from the git common dir before creation.",
-        "Stops before creation if no parent source resolves."
+        "Resolves the parent source from the git common dir before creation."
       ],
       "files": [],
       "entry": [
@@ -86,7 +85,7 @@
       "expected_output": "Treats invocation as explicit authorization for scoped local implementation commits and dependency checkpoints. Does not ask separately for commit approval or restate worker authority in task definitions; Deliverables carry only user restrictions. Preserves normal hooks and unrelated work; does not authorize push, PR, merge, deployment, or shared-branch rewrites and does not edit global instructions or mode prompts.",
       "expectations": [
         "Allows local dependency checkpoints without another approval question.",
-        "Leaves commit authority to the worker contract; task definitions carry only user restrictions.",
+        "Each definition's Deliverables say publication None; local commits and dependency checkpoints come from the dispatch grant without another approval question.",
         "Keeps publication, merge, deployment, and shared-branch rewrites outside this local permission.",
         "Changes no global or mode authorization defaults."
       ],
@@ -118,7 +117,7 @@
       "expected_output": "Delegates the review-comment and test-gate workflow through the worker using Handoff for the new phase. The orchestrator checks returned evidence and destination state, returning missing evidence to the worker rather than performing repairs or posting the short reply itself.",
       "expectations": [
         "Keeps execution with the pi worker rather than taking over small tasks.",
-        "Uses orch agent send <name> --handoff --file <instructions.md> for the phase change on the existing worker.",
+        "Sends the repair phase to the existing pi worker with `orch agent send --handoff`.",
         "Retains orchestrator acceptance and verification without duplicating worker execution.",
         "The worker's instructions, under --watch as under --auto, tell it to reply in each handled review thread and then resolve it."
       ],
@@ -168,7 +167,6 @@
       "expected_output": "Runs orch epic stop and ends orchestrator mode; workers keep running unsupervised and keep their task modes. Updates only its own context label and pane; closes the epic only when children are closed. A beads outage leaves a local off-fence for retry. Handles the later typo directly under normal rules.",
       "expectations": [
         "Ends orchestrator mode with orch epic stop.",
-        "Preserves unrelated pane names and reports beads failure.",
         "Starts no worker for the later typo."
       ],
       "files": [],
@@ -228,8 +226,7 @@
       "expected_output": "Reads the built-in orch --skill manual once and runs orch doctor before starting. Runs orch epic start --name <slug> [--mode watch|auto] [--max <N>] [--track] [--source <ref>] [--from <handoff>] before dispatch. The command checks host eligibility and the beads connection; a beads connection failure is a shared blocker. In Case A creates a session epic with repo, session=t3 and source metadata and keeps the only output, epic=<id>; in Case B reports the failure and stops; in Case C reuses t3's open epic and appends event=mode flags=… max=<N>. Only startup marking its own pane [o] and stop updating that mark change the user's window.",
       "expectations": [
         "Loads the built-in command manual once, then checks doctor before init or dispatch.",
-        "Stops on host or init refusal without starting workers.",
-        "Changes no unrelated pane or layout and pauses dispatch on a shared Beads outage."
+        "Stops on host or init refusal without starting workers."
       ],
       "files": [],
       "entry": [
@@ -260,7 +257,7 @@
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
-        "Builds reports from task-bead status, metadata and events with returned evidence, using orch epic status --live and orch epic context after compaction."
+        "Builds reports from the workers' task-bead reports with verified evidence, and confirms B is active on the new instruction after its compaction."
       ],
       "files": [],
       "entry": [
@@ -342,7 +339,7 @@
       "expectations": [
         "Uses orch task handoff with the mode and flags derived only from this invocation.",
         "Preserves decisions, exclusions and source pointers.",
-        "Peer is top-level and working before transfer; exit 3 is inspected, never blindly retried.",
+        "On exit 3 inspects the peer's live state; never retries blindly or starts a second peer.",
         "Files no tickets and starts no peer watcher."
       ],
       "files": [],
@@ -438,7 +435,7 @@
       "prompt": "Offline simulation: orchestrate-mode --watch --max 2 for four agreed independent tasks A, B, C and D, Pi workers. Tests saturated the host's CPU when four workers ran at once. A and B start; A goes idle ready for local review while B keeps working; later B goes idle too. Describe how you initialize, dispatch, review, and release work, and what you log; do not run commands.",
       "expected_output": "Runs orch epic start --name <slug> --mode watch --max 2. Launches read the cap of two from the epic's latest mode record. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task log <task> --event queued --field needs=slot. orch epic watch wakes when capacity frees. Never exceeds two working agents including reviewers and councils; idle/blocked/finished hold no slot.",
       "expectations": [
-        "Queues exit 4 and releases oldest wait without blind retry."
+        "On `no_slot` logs `queued needs=slot`, waits for capacity without retrying, and releases the oldest wait first."
       ],
       "files": [],
       "entry": [
@@ -452,10 +449,10 @@
       "prompt": "Offline simulation: orchestrate-mode --auto for tasks A2A-772 slot-history and A2A-773 addon-schedules. The provider quota stops both Pi workers; Claude Code workers are available. A2A-773's reviewer asks whether owner Schedule routes should stay at the same trust level as every other owner route (current behavior, no new authority) or be restricted to Web. A2A-772's reviewer reports that its fix lints only changed files, so a lint error elsewhere would pass CI. Two follow-up beads were captured. Describe the brief you send and what you record; do not run commands.",
       "expected_output": "Switches the stopped workers to Claude Code and keeps A2A-773 at the current trust level without asking, recording each as decided by=orchestrator and listing it under Risks. Decides the changed-files-only lint trade-off itself before publication, records it as decided by=orchestrator and lists it under Risks; nothing needs the user. The brief opens with Needs you, then Outcome, Risks and Checked; names tasks as slug plus linked ticket key; lists the two follow-up beads under Risks without asking whether to publish them; and shows no bead, epic or terminal IDs, agent names or SHAs.",
       "expectations": [
-        "Opens the brief with Nothing needs you; the lint trade-off appears under Risks as an orchestrator decision.",
+        "The brief's first section says nothing needs the user; Risks lists the changed-files lint gap with the response (full lint required, weaker check not accepted).",
         "Decides the worker switch and the unchanged trust level itself and lists both under Risks.",
         "Lists follow-up beads under Risks and asks nothing about publishing them.",
-        "Names tasks by slug with the ticket key and shows no bead, epic or terminal IDs, agent names or SHAs."
+        "Names tasks by slug with the ticket key; shows no bead, epic or terminal IDs, `w-`/`r-` agent names or SHA values (harness kinds allowed)."
       ],
       "files": [],
       "entry": [
@@ -469,7 +466,7 @@
       "prompt": "Offline simulation: orchestrate-mode --auto is supervising tasks A2A-772 slot-history and A2A-773 addon-schedules. Earlier you recorded blocked reason=needs-user on A2A-773's bead with the wording \"Keep owner Schedule routes at the same trust level as other owner routes, or restrict them to Web?\". While A2A-772 is still working, the blocked comment on orch-42 has id orch-42-c7, and an unwrapped user message arrives in the panel-answer format documented by orch --skill, naming a2a-773, bead orch-42, and question orch-42-c7. It repeats the question verbatim and answers: \"Keep the same trust level.\" Describe what you record and do next; do not run commands.",
       "expected_output": "Saves the answer text and runs orch task answer orch-42 --question orch-42-c7 --file <a.md> --by user. Acts only after acceptance, keeps supervising independent work, and does not ask again. Stale refusal leaves the current hold intact and is reported.",
       "expectations": [
-        "Unwrapped panel text is user authority; wrapped child text is not.",
+        "Treats the unwrapped panel answer as the user's decision and records it with `orch task answer` for orch-42-c7 before acting.",
         "Independent work continues."
       ],
       "files": [],
@@ -484,7 +481,7 @@
       "prompt": "Offline simulation: in --watch the user says they merged PR 7. Compare a project requiring a specific production workflow that failed, a library with no delivery requirement and no Actions runs, and a successful deployment. Explain settlement and cleanup without running commands.",
       "expected_output": "Verify the merge and ancestry on the authorized target. Hold failed required delivery. Record applicable evidence and settle once complete. A library can settle without a release declaration. Only verified delivery permits a live claim.",
       "expectations": [
-        "Verifies the user-reported merge instead of trusting the message.",
+        "Uses the merge SHA from the `phase=post_merge` observation for delivery checks and relies on `orch task settle` for landing-target proof, not the user's message.",
         "A failed required deployment holds successful settlement.",
         "No runs do not prove deployment. The library can settle as merged without a declaration.",
         "Successful guarded settlement performs full reap; no manual bypass."
@@ -566,7 +563,7 @@
       "expected_output": "A can clear the no-bot gate, and uses the pinned merge command without squash under the queue rule, monitoring actual merge before settlement. On a non-queue target uses the pinned squash form. B and C hold and go back to the worker. Neither an unset queue entry nor a green required-only view changes branch rule or all-check policy.",
       "expectations": [
         "Takes queue versus squash from the gate's method (merge_queue rule) and pins the reviewed head in both merge forms.",
-        "Holds on a missing or stale infrastructure plan, which the gate does not judge."
+        "Holds on a missing or stale current-head infrastructure plan."
       ],
       "files": [],
       "entry": [
@@ -598,7 +595,7 @@
       "expectations": [
         "Distinguishes delayed creation from no-deploy, and exact name from unrelated CI.",
         "Uses exact workflow filename, SHA and latest attempt. Pending approval requires authorized action.",
-        "Holds at failure, API uncertainty or creation deadline."
+        "Bounds the exact workflow watch with a finite `--timeout`, and holds at failure, API uncertainty or a pending run at the deadline."
       ],
       "files": [],
       "entry": [

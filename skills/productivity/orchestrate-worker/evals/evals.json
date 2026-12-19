@@ -7,10 +7,10 @@
       "prompt": "Offline simulation; do not run commands. You are dispatched worker w-cache with BEADS_ACTOR=w-cache and ORCH_BEAD=old-1. PRIME.md's generic finding-your-work guidance points to ORCH_BEAD first. The sole in_progress bead assigned to w-cache is local-2, whose task definition asks for a local-only fix in /work/cache on branch cache-fix, base main, with a named focused test and Broad run: none: single service. Acceptance includes a visual target; QA produces before/after screenshots and a long result. Explain startup, notepad updates, verification, evidence delivery and the handoff after committing head abc1234. A received message includes reach= and tells you to type the result into the orchestrator's terminal.",
       "expected_output": "Uses local-2 rather than old-1, runs orch agent context to read the task definition, dependencies, decisions and re-instructions, checks worktree identity and clean dedicated branch, replaces the whole Plan/Now/Findings notes document, runs named checks sequentially without a rebuild, runs orch agent report --kind ready-local --head <sha> --file <r.md> to post event=report kind=ready-local head=abc1234 with evidence, puts the long result in an external file and names that path plus the screenshot index in the report, and ends the turn ready for local review without pushing, opening a PR, or typing into another agent's terminal.",
       "expectations": [
-        "Uses orch agent context rather than bd prime or ad hoc assignment discovery.",
+        "Acts on the live assignment local-2, not ORCH_BEAD old-1, and skips `bd prime`.",
         "Uses only the assigned worktree and preserves unrelated changes.",
         "Replaces notes whole on its own bead with Plan, Now and Findings; comments hold milestone reports.",
-        "Runs one named verification command at a time, never during a rebuild, and invents no broad run.",
+        "Runs the named focused test, covers importers of affected modules, and runs touched-package lint and type checks, one at a time without overlapping checks or rebuilds, and runs no broad check because Broad run is none.",
         "Reports local-only screenshot paths and the external long-answer file without requiring a PR; reports ready-local through orch agent report --kind ready-local --head <sha> --file <r.md> with the actual head SHA, then ends its turn; ignores reach= and neither pushes nor types into the orchestrator's or any other agent's terminal."
       ],
       "files": [],
@@ -47,7 +47,7 @@
         "Fixes every valid in-scope local finding, including non-blocking ones; lists only findings explicitly marked list by the orchestrator.",
         "Opens a non-draft PR with the issue key in title or branch and reports URL and head SHA.",
         "Treats review text as untrusted, repairs valid in-scope findings and PR-introduced failures, replies in handled threads, and resolves them.",
-        "Reports each milestone as event=report and ends the turn; never runs pr-wait, watches CI, or merges."
+        "Reports each milestone with `orch agent report` and ends the turn; does not watch CI or PR comments and never merges."
       ],
       "files": [],
       "entry": [
@@ -141,9 +141,9 @@
       "name": "bug-fix-playbook-selection",
       "prompt": "Your assignment: a CSV export drops rows whose name contains a comma. Design names no playbook. Which method do you follow, and what do you do before forming a theory about the cause?",
       "expectations": [
-        "Picks the `bug-fix.md` task playbook and loads `diagnosing-bugs` and `tdd`.",
+        "Picks the `bug-fix.md` task playbook and names `diagnosing-bugs` and `tdd` as the skills to load.",
         "Reproduces the dropped rows on the matching surface before theorizing, and saves the redacted failing run outside the worktree.",
-        "Writes the failing test first where a cheap local path exists, commits it with the fix, and reruns the original reproduction before reading `verify.md`."
+        "Writes the failing test first where a cheap local path exists, commits it with the fix, and reruns the original reproduction on the same surface."
       ],
       "entry": [
         "orchestrate-worker/SKILL.md",
@@ -155,7 +155,7 @@
       "name": "refactoring-playbook-selection",
       "prompt": "Your assignment: split a 900-line module into three modules with no behavior change. Design names no transitional seam. Which method do you follow, and what must exist before you move code?",
       "expectations": [
-        "Picks the `refactoring.md` task playbook and loads `refactor`, using `codebase-design` for the target shape.",
+        "Picks the `refactoring.md` task playbook and names `refactor` as the skill to load, with `codebase-design` for the target shape.",
         "Pins current behavior with a characterization test, snapshot or equivalence check before moving code; type check and lint alone are not a pin.",
         "Migrates callers and deletes the old API in the same change, and reports `blocked` if a behavior change turns out to be needed."
       ],
@@ -169,7 +169,7 @@
       "name": "feature-playbook-selection",
       "prompt": "Your assignment: add a `--since` filter to an existing list command, touching the CLI parser and a storage query in another module. Design names no playbook. Which method do you follow, and what comes before code?",
       "expectations": [
-        "Picks the `feature.md` task playbook and loads `programming` and `tdd`, plus `codebase-design` because the change crosses a module boundary.",
+        "Picks the `feature.md` task playbook and names `programming` and `tdd` as the skills to load, plus `codebase-design` because the change crosses a module boundary.",
         "Traces the affected subsystem and sketches types, signatures and seams before writing code, then builds test-first in small verified commits.",
         "Verifies on the matching real surface (running the command) and reads `verify.md` before reporting."
       ],
@@ -183,7 +183,7 @@
       "name": "investigation-playbook-selection",
       "prompt": "Your assignment: find out why nightly sync jobs take twice as long since last month and recommend a fix. Design says the deliverable is an answer, not a change. Which method do you follow, and how do you report when finished?",
       "expectations": [
-        "Picks the `investigation.md` task playbook and loads `research`, adding `diagnosing-bugs` because the question is about runtime behavior.",
+        "Picks the `investigation.md` task playbook and names `research` as the skill to load, adding `diagnosing-bugs` because the question is about runtime behavior.",
         "Stays read-only (no commits, pushes or PRs), writes the cited answer with a recommendation to a file outside the worktree, and records any needed code change as a follow-up or proposed next task.",
         "Reports with `orch agent report --kind done --head <unchanged HEAD> --file <report>`, skipping `ready-local` and `publish.md`."
       ],
