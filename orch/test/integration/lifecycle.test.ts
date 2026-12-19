@@ -25,6 +25,35 @@ test('settle closes the worker-claimed task after a squash merge and cleans up w
   assert.equal(f.bd(['comments', f.bead, '--json']).match(/event=settled/g)?.length, 1);
 });
 
+test('settle verifies a stacked merge on the final target and rejects a merge on neither branch', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const parent = f.create('w-parent');
+  f.bd(['update', parent, '--set-metadata', 'branch=parent', '--set-metadata', 'target=main']);
+  f.bd(['update', f.bead, '--set-metadata', 'target=parent']);
+  f.git(f.repo, 'push', '-q', 'origin', 'main:parent');
+  f.prState.baseRefName = 'parent';
+  f.prState.state = 'MERGED';
+  f.host.save();
+  const args = ['task', 'settle', f.bead, '--result', 'succeeded'];
+  assert.match((await f.run(args, {}, 1)).stderr, /^error=pr_merge_not_on_target /);
+  assert.equal(f.status(), 'in_progress');
+  f.squash();
+  const result = JSON.parse((await f.run([...args, '--json'])).stdout);
+  assert.equal(result.merged[0].target, 'main');
+  assert.deepEqual(result.cleanup.pending, []);
+  assert.equal(f.status(), 'closed');
+  assert.ok(!existsSync(f.wt) && f.upstream('parent'));
+});
+
+test('settle accepts a merge on the recorded target despite a different PR base', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  f.prState.baseRefName = 'parent';
+  f.squash();
+  const args = ['task', 'settle', f.bead, '--result', 'succeeded'];
+  assert.match((await f.run(args)).stdout, /cleanup done/);
+  assert.equal(f.status(), 'closed');
+});
+
 test('settle dry-run proves the merge and plans cleanup without closing or changing resources', async () => {
   const f = await setupSettlement(agentHarness(testContext()));
   const merged = f.squash();
@@ -97,7 +126,8 @@ test('settle verifies the source, canonical PR and configured target before clos
   f.bd(['update',f.bead,'--set-metadata','prs=["https://github.com/other/target/pull/7"]']);
   assert.match((await f.run(args,{},1)).stderr,/not authorized/);
   f.bd(['update',f.bead,'--unset-metadata','prs','--set-metadata','target=release']);
-  assert.match((await f.run(args,{},1)).stderr,/target mismatch/);
+  f.git(f.repo, 'push', '-q', 'origin', 'HEAD^:refs/heads/release');
+  assert.match((await f.run(args,{},1)).stderr,/^error=pr_merge_not_on_target /);
   f.prState.url=url.replace('pull/7','pull/8'); f.host.save();
   assert.match((await f.run(args,{},1)).stderr,/no verified merged PR/);
   assert.equal(f.status(),'in_progress');
@@ -286,19 +316,18 @@ test('settle reconciles completed ref deletion after an interruption before the 
   assert.equal(f.history(f.bead).filter(e=>e.text.startsWith('event=reaped')).length,1);
 });
 
-test('settle JSON reports kept branches as pending without a rerun that cannot clean them', async () => {
+test('settle removes a clean checkout behind a squash-merged PR head', async () => {
   const f = await setupSettlement(agentHarness(testContext()));
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'review fix');
+  f.prState.headRefOid = f.git(f.wt, 'rev-parse', 'HEAD');
   f.squash();
-  f.git(f.wt, 'switch', '-qc', 'unmerged');
-  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'unmerged');
-  const tip = f.git(f.wt, 'rev-parse', 'HEAD');
+  f.git(f.wt, 'switch', '--detach', '-q', f.tip);
+  f.git(f.wt, 'branch', '-f', 'feature', f.tip);
   f.git(f.wt, 'switch', '-q', 'feature');
-  const { stdout } = await f.run(['task', 'settle', f.bead, '--result', 'succeeded', '--json']);
-  const result = JSON.parse(stdout);
-  assert.deepEqual(result.cleanup.pending, [{
-    guard: 'not_merged_head', branch: 'unmerged', step: null, message: `kept branch unmerged: tip ${tip} is no merged ready head`,
-  }]);
-  assert.equal(result.next, null);
+  const args = ['task', 'settle', f.bead, '--result', 'succeeded'];
+  assert.match((await f.run(args)).stdout, /cleanup done/);
+  assert.ok(!existsSync(f.wt) && !f.upstream('feature'));
+  assert.equal(f.git(f.repo, 'branch', '--list', 'feature'), '');
 });
 
 test('dirty merged work stays intact and cleanup resumes after the settled receipt', async () =>{

@@ -1,16 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
-import { caller } from '../fixtures/agent.ts';
 import { setup } from '../fixtures/worker-reap.ts';
 import { CommandError, run as execRun } from '../../src/exec.ts';
 import type { ToolFake, ToolResult } from '../../src/exec.ts';
-
-import { createHash, randomUUID } from 'node:crypto';
-import { realpathSync, statSync, symlinkSync } from 'node:fs';
-import { url } from '../fixtures/settle-github.ts';
 
 async function previewReap(keep: boolean) {
   const ctx = testContext();
@@ -18,10 +13,9 @@ async function previewReap(keep: boolean) {
   const child = Bun.spawn([process.execPath, '-e', 'setInterval(() => {}, 60_000)']);
   ctx.after(async () => { child.kill(); await child.exited; });
   f.tools.set('python3', () => ({ code: 0, stdout: `${child.pid}\n`, stderr: '' }));
-  const tip = f.git(f.repo, 'rev-parse', 'feature');
   if (!keep) {
     f.close();
-    f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
+    f.merged();
   }
   f.save(f.terminal(f.name, f.b));
   const snapshot = () => ({
@@ -58,16 +52,12 @@ test('worker reap dry-run previews keep-agent cleanup without mutations', () => 
 test('worker reap JSON records the deleted branches and stopped steps', async () => {
   const f = setup(testContext());
   f.close();
-  const tip = f.git(f.repo, 'rev-parse', 'feature');
-  f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
-  f.git(f.wt, 'switch', '-qc', 'unmerged');
-  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'unmerged');
-  f.git(f.wt, 'switch', '-q', 'feature');
+  f.merged();
   f.save(f.terminal(f.name, f.b));
   const { stdout } = await f.run([...f.args, '--json']);
   assert.deepEqual(JSON.parse(stdout), {
     task: f.b, dry_run: false, stopped: ['remote-branch', 'browser', 'worker', 'branch', 'worktree'],
-    deleted: ['origin/feature', 'feature'], kept: [{ branch: 'unmerged', reason: 'not_merged_head' }],
+    deleted: ['origin/feature', 'feature'], kept: [],
   });
   assert.match(f.history(f.b).at(-1)?.text ?? '', /^event=reaped stopped=remote-branch,browser,worker,branch,worktree$/);
 });
@@ -85,36 +75,42 @@ test('worker reap --full refuses before close and checks root/home, metadata/bra
  assert.equal(f.calls('close','agent-browser').length,0);assert.ok(existsSync(f.wt)&&f.local('feature')&&f.upstream('feature'));
 });
 
-test('merged full reap validates authoritative ready/merge ordering, cleanliness, remote tip and split sibling proof',async () =>{
-  const ctx = testContext();
- const f=setup(ctx),base=f.git(f.repo,'rev-parse','HEAD');
- f.git(f.wt,'switch','-qc','sibling');f.git(f.wt,'commit','--allow-empty','-qm','sibling');const sibling=f.git(f.wt,'rev-parse','HEAD');
- f.git(f.wt,'switch','-qc','kept');f.git(f.wt,'commit','--allow-empty','-qm','unmerged');f.git(f.wt,'switch','-q','feature');
- f.git(f.wt,'commit','--allow-empty','-qm','primary');const tip=f.git(f.wt,'rev-parse','HEAD');
- f.git(f.wt,'push','-q','origin','sibling','kept');f.close();f.set('merged_sha',base);
- // A merged base by itself cannot prove a squash-merged feature tip.
- await f.run(f.args,{},1);f.comment('event=ready head='+tip,'w-worker');f.comment(`event=merged merged_sha=${base}`);await f.run(f.args,{},1);
- f.comment('event=ready head='+sibling);f.comment('event=merged merged_sha='+base);f.comment('event=ready head='+tip);await f.run(f.args,{},1);
- f.comment('event=ready pr=https://example.invalid/project/pull/1');
- f.comment('event=merged merged_sha='+base);f.comment('event=ready head='+base); // post-merge ready cannot authorize a different tip.
- const dirty=join(f.wt,'untracked');writeFileSync(dirty,'dirty');await f.run(f.args,{},1);rmSync(dirty);await f.run(f.args,{},1); // origin still at base
- f.git(f.wt,'push','-q','origin','feature');
- f.save(f.terminal(f.name,f.b),f.terminal('r-topic',f.b,{state:'finished'}));
- writeFileSync(join(f.repo,'.git/hooks/pre-push'),'#!/bin/sh\nexit 1\n',{mode:0o755});
- const out=await f.run(f.args);assert.match(out.stdout,/kept branch kept/);assert.ok(!existsSync(f.wt));
- assert.ok(!f.local('feature')&&!f.upstream('feature')&&!f.local('sibling')&&!f.upstream('sibling'));
- assert.ok(f.local('kept')&&f.upstream('kept'));assert.equal(f.state().length,1);assert.match(f.history(f.b).at(-1)?.text??'',/sibling-branches/);
- await f.run(f.args); // closed task whose worktree and branch are already gone
+test('merged full reap validates cleanliness and removes only the task branch', async () => {
+  const f = setup(testContext());
+  f.git(f.wt, 'switch', '-qc', 'other');
+  f.git(f.wt, 'push', '-q', 'origin', 'other');
+  f.git(f.wt, 'switch', '-q', 'feature');
+  f.merged();
+  f.close();
+  const dirty = join(f.wt, 'untracked');
+  writeFileSync(dirty, 'dirty');
+  assert.match((await f.run(f.args, {}, 1)).stderr, /^error=uncommitted_work /);
+  rmSync(dirty);
+  f.save(f.terminal(f.name, f.b), f.terminal('r-topic', f.b, { state: 'finished' }));
+  writeFileSync(join(f.repo, '.git/hooks/pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  await f.run(f.args);
+  assert.ok(!existsSync(f.wt) && !f.local('feature') && !f.upstream('feature'));
+  assert.ok(f.local('other') && f.upstream('other'));
+  assert.equal(f.state().length, 1);
+  await f.run(f.args);
 });
 
-test('full reap checks legacy merge proof on the recorded landing branch, not the checkout base', async () => {
+test('full reap refuses commits outside both the merged head and the landing branch', async () => {
   const f = setup(testContext());
+  f.merged();
+  f.close();
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'unmerged');
+  assert.match((await f.run(f.args, {}, 1)).stderr, /^error=branch_ahead_of_merge /);
+  assert.ok(existsSync(f.wt) && f.local('feature') && f.upstream('feature'));
+});
+
+test('full reap accepts a tip contained only in the recorded landing branch', async () => {
+  const f = setup(testContext());
+  f.merged();
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'land on release');
-  const tip = f.git(f.wt, 'rev-parse', 'HEAD');
   f.git(f.wt, 'push', '-q', 'origin', 'feature', 'feature:release');
   f.close();
   f.set('target', 'release');
-  f.set('merged_sha', tip);
   await f.run(f.args);
   assert.ok(!f.local('feature') && !f.upstream('feature') && f.upstream('release'));
 });
@@ -126,38 +122,6 @@ test('full reap refuses to delete the recorded landing branch', async () => {
   const out = await f.run([...f.args, '--keep-remote'], {}, 1);
   assert.match(out.stderr, /^error=landing_branch_protected /);
   assert.ok(f.local('feature') && f.upstream('feature'));
-});
-
-test('full reap uses ordered legacy ready for a scoped merge without borrowing another PR head', async () => {
-  const ctx = testContext();
-  const f = setup(ctx), base = f.git(f.repo, 'rev-parse', 'HEAD');
-  writeFileSync(join(f.wt, 'feature.txt'), 'feature');
-  f.git(f.wt, 'add', 'feature.txt');
-  f.git(f.wt, 'commit', '-qm', 'feature');
-  const tip = f.git(f.wt, 'rev-parse', 'HEAD');
-  f.git(f.repo, 'merge', '-q', '--squash', 'feature');
-  f.git(f.repo, 'commit', '-qm', 'squash feature');
-  const sha = f.git(f.repo, 'rev-parse', 'HEAD');
-  f.git(f.repo, 'push', '-q', 'origin', 'main', 'feature');
-  f.close(); f.set('merged_sha', sha);
-
-  const merge = `event=merged pr=https://example.invalid/project/pull/1 merged_sha=${sha}`;
-  const ready = `event=ready head=${tip}`;
-  f.comment(`event=ready pr=https://example.invalid/project/pull/2 head=${tip}`);
-  f.comment(merge);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /no usable orchestrator merged head/);
-  f.comment(ready);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /no usable orchestrator merged head/);
-  f.comment(`event=ready pr=https://example.invalid/project/pull/3 head=${base}`);
-  f.comment(`event=merged pr=https://example.invalid/project/pull/3 merged_sha=${sha}`);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /branch has commits after the merged head/);
-  f.comment(merge);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /no usable orchestrator merged head/);
-
-  f.comment(ready);
-  f.comment(merge);
-  await f.run(f.args);
-  assert.ok(!existsSync(f.wt) && !f.local('feature') && !f.upstream('feature'));
 });
 
 const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -192,31 +156,6 @@ function interceptGit(
   writeFileSync(join(f.bin, 'git'), `#!${shell}\n${shellBody(realGitBin!)}\nexec ${quote(realGitBin!)} "$@"\n`, { mode: 0o755 });
   return () => { rmSync(join(f.bin, 'git')); };
 }
-
-for (const late of [false, true]) test(`reap keeps a proven sibling checked out ${late ? 'at branch deletion' : 'after planning'}`, async () => {
-  const ctx = testContext();
-  const f = setup(ctx), tip = f.git(f.wt, 'rev-parse', 'HEAD');
-  f.git(f.wt, 'switch', '-qc', 'sibling');
-  f.git(f.wt, 'switch', '-q', 'feature');
-  f.git(f.wt, 'push', '-q', 'origin', 'sibling');
-  f.close(); f.set('merged_sha', tip);
-  f.comment(`event=ready head=${tip}`); f.comment(`event=merged merged_sha=${tip}`);
-  const sibling = join(f.dir, 'other-worktree');
-  const trigger = late ? 'branch:-D:sibling' : 'ls-remote:*:refs/heads/sibling';
-  interceptGit(f, async (args, _opts, next) => {
-    const last = args.at(-1);
-    if ((late && args[0] === 'branch' && args[1] === '-D' && last === 'sibling')
-      || (!late && args[0] === 'ls-remote' && last === 'refs/heads/sibling')) {
-      const add = await passthroughGit(['-C', f.repo, 'worktree', 'add', sibling, 'sibling'], { cwd: f.repo, env: { ...process.env }, input: undefined, signal: undefined });
-      if (add.code !== 0) return add;
-    }
-    return next();
-  }, (realGit) => `for last do :; done\ncase "$1:$2:$last" in\n  ${trigger}) ${quote(realGit)} -C ${quote(f.repo)} worktree add ${quote(sibling)} sibling >/dev/null 2>&1 || exit $? ;;\nesac`);
-  const out = await f.run(f.args);
-  assert.match(out.stdout, /kept branch sibling: checked out elsewhere/);
-  assert.ok(f.local('sibling') && existsSync(sibling));
-  if (!late) assert.ok(f.upstream('sibling'));
-});
 
 test('reap never deletes a primary branch checked out elsewhere at deletion',async () =>{
   const ctx = testContext();
@@ -310,7 +249,7 @@ esac`;
 }
 
 async function interruptedLease(f: ReturnType<typeof setup>) {
- f.close(); const tip=f.git(f.repo,'rev-parse','feature'); f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
+ f.close(); f.merged();
  const before=f.git(f.repo,'rev-parse','feature');f.git(f.repo,'commit','--allow-empty','-qm','interloper');const after=f.git(f.repo,'rev-parse','main');
  const clear = interceptGit(f, async (args, opts, next) => {
    if (args[0] === 'push') {
@@ -331,78 +270,16 @@ fi`);
  return { before, after };
 }
 
-test('full reap uses the primary squash proof without ready when a sibling merged last', async () => {
-  const ctx = testContext();
-  const f = setup(ctx);
-  f.git(f.repo, 'switch', '-qc', 'release');
-  const commit = (file: string) => {
-    writeFileSync(join(f.wt, file), file);
-    f.git(f.wt, 'add', file);
-    f.git(f.wt, 'commit', '-qm', file);
-    return f.git(f.wt, 'rev-parse', 'HEAD');
-  };
-  const squash = (branch: string) => {
-    f.git(f.repo, 'merge', '-q', '--squash', branch);
-    f.git(f.repo, 'commit', '-qm', `squash ${branch}`);
-    return f.git(f.repo, 'rev-parse', 'HEAD');
-  };
-  f.git(f.wt, 'switch', '-qc', 'sibling');
-  const sibling = commit('sibling.txt');
-  f.git(f.wt, 'switch', '-qc', 'kept', 'main');
-  const kept = commit('kept.txt');
-  f.git(f.wt, 'switch', '-q', 'feature');
-  const tip = commit('feature.txt');
-  const primaryMerge = squash('feature'), siblingMerge = squash('sibling');
-  assert.notEqual(tip, primaryMerge);
-  f.git(f.repo, 'push', '-q', 'origin', 'feature', 'sibling', 'kept', 'release');
-  f.close(); f.set('merged_sha', primaryMerge);
-  const primary = 'pr=https://example.invalid/project/pull/1';
-  const merged = `event=merged ${primary} target=release merged_sha=${primaryMerge}`;
-  f.comment(`${merged} head=${tip}`, 'w-worker');
-  await f.run(f.args, {}, 1);
-  f.comment(`${merged} head=${tip.slice(0, 12)}`);
-  await f.run(f.args, {}, 1);
-  f.comment(`${merged} head=${f.git(f.repo, 'rev-parse', 'main')}`);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /branch has commits after the merged head/);
-  f.comment(`${merged.replace('target=release', 'target=main')} head=${tip}`);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /no verified merge on main/);
-  f.comment(`${merged} head=${tip}`);
-  f.comment(`event=ready pr=https://example.invalid/project/pull/2 head=${kept}`);
-  f.comment(`event=merged pr=https://example.invalid/project/pull/3 merged_sha=${siblingMerge} target=release`);
-  f.comment(`event=merged pr=https://example.invalid/project/pull/4 head=${sibling} merged_sha=${siblingMerge} target=release`);
-  f.set('merged_sha', siblingMerge);
-  const out = await f.run(f.args);
-  assert.match(out.stdout, /kept branch kept/);
-  assert.ok(!existsSync(f.wt) && !f.local('feature') && !f.upstream('feature'));
-  assert.ok(!f.local('sibling') && !f.upstream('sibling'));
-  assert.ok(f.local('kept') && f.upstream('kept'));
-});
-
-test('reap preserves a sibling checked out elsewhere before retry', async () => {
-  const ctx = testContext();
-  const f = setup(ctx), tip = f.git(f.wt, 'rev-parse', 'HEAD');
-  f.git(f.wt, 'switch', '-qc', 'sibling');
-  f.git(f.wt, 'switch', '-q', 'feature');
-  f.git(f.wt, 'push', '-q', 'origin', 'sibling');
-  f.close(); f.set('merged_sha', tip);
-  f.comment(`event=ready head=${tip}`); f.comment(`event=merged merged_sha=${tip}`);
-  breakReap(f);
-  await f.run(f.args, { REAP_BREAK: 'push' }, 1);
-  f.git(f.repo, 'worktree', 'add', join(f.dir, 'sibling-checkout'), 'sibling');
-  assert.match((await f.run(f.args)).stdout, /sibling: checked out elsewhere/);
-  assert.ok(f.local('sibling') && f.upstream('sibling'));
-});
-
 test('reap refuses a retry when the upstream base no longer contains the merge', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.git(f.repo, 'commit', '--allow-empty', '-qm', 'merge');
   f.git(f.repo, 'push', '-q', 'origin', 'main');
-  f.close(); f.set('merged_sha', f.git(f.repo, 'rev-parse', 'HEAD'));
+  f.close(); f.merged();
   breakReap(f);
   await f.run(f.args, { REAP_BREAK: 'push' }, 1);
   f.git(f.repo, 'push', '-qf', 'origin', 'HEAD^:refs/heads/main');
-  assert.match((await f.run(f.args, {}, 1)).stderr, /no verified merge on main/);
+  assert.match((await f.run(f.args, {}, 1)).stderr, /^error=pr_merge_not_on_target /);
   assert.ok(existsSync(f.wt) && f.upstream('feature'));
 });
 
@@ -422,15 +299,14 @@ test('reap refuses a changed local ref despite an already absent remote ref', as
   f.git(f.repo, 'worktree', 'remove', f.wt);
   f.git(f.remote, 'update-ref', '-d', 'refs/heads/feature');
   f.git(f.repo, 'update-ref', 'refs/heads/feature', after, before);
-  assert.match((await f.run(f.args, {}, 1)).stderr, /without a matching merged head/);
+  assert.match((await f.run(f.args, {}, 1)).stderr, /^error=branch_ahead_of_merge /);
   assert.equal(f.git(f.repo, 'rev-parse', 'feature'), after);
 });
 
 test('reap reports uncertainty when remote deletion succeeds but readback is unavailable', async () => {
   const ctx = testContext();
   const f = setup(ctx); f.close(); breakReap(f);
-  const tip = f.git(f.repo, 'rev-parse', 'feature');
-  f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
+  f.merged();
   await f.run(f.args, { REAP_BREAK: 'readback' }, 3);
   assert.equal(f.upstream('feature'), false);
   assert.ok(existsSync(f.wt) && f.local('feature'));
@@ -456,12 +332,12 @@ test('reap refuses a changed push destination on retry', async () => {
 test('reap refuses absence proved on a fetch mirror instead of the push repository', async () => {
   const ctx = testContext();
   const f = setup(ctx), source = f.git(f.repo,'config','remote.origin.url');
-  const mirror = join(f.dir,'mirror.git'), tip = f.git(f.repo,'rev-parse','feature');
+  const mirror = join(f.dir,'mirror.git');
   f.git(f.repo,'clone','-q','--bare','--single-branch','--branch','main',f.remote,mirror);
   f.git(f.repo,'commit','--allow-empty','-qm','remote feature advanced');
   const advanced = f.git(f.repo,'rev-parse','main');
   f.git(f.repo,'push','-q','origin','main:refs/heads/feature');
-  f.close(); f.set('merged_sha',tip);
+  f.close();
   const push = 'ssh://git@github.com/fixture/target.git';
   f.git(f.repo,'config',`url.${mirror}.insteadOf`,source);
   f.git(f.repo,'config',`url.${push}.pushInsteadOf`,source);
@@ -483,17 +359,6 @@ test('reap reconciles an already absent leased remote ref', async () => {
   assert.deepEqual(stopped?.sort(), ['branch', 'worktree']);
 });
 
-function v2Plan(f: ReturnType<typeof setup>) {
-  const dir=join(f.dir,'state','reap'); mkdirSync(dir,{recursive:true});
-  const root=realpathSync(f.wt), key=JSON.stringify([caller,f.b,root,f.name]);
-  const file=join(dir,`${createHash('sha256').update(key).digest('hex')}.json`);
-  const operation=randomUUID(), tip=f.git(f.wt,'rev-parse','HEAD');
-  writeFileSync(join(f.git(f.wt,'rev-parse','--absolute-git-dir'),'orch-reap-identity'),operation);
-  writeFileSync(file,JSON.stringify({repo:realpathSync(f.repo),branch:'feature',options:JSON.stringify(['feature',true,null]),operation,generation:1,remote:'origin',abandoned:false,
-    refs:[{name:'feature',tip,remote:null}],terminals:[],resources:[],composePending:false,worktreeRemoved:false}));
-  return file;
-}
-
 for (const stage of ['worktree', 'branch']) test(`reap refuses a replacement terminal after interruption at ${stage}`, async () => {
   const ctx = testContext();
   const f = setup(ctx); f.close(); breakReap(f);
@@ -513,8 +378,8 @@ test('reap retries and remains idempotent through an aliased removed worktree pa
   symlinkSync(f.dir, alias, 'dir');
   f.set('worktree', join(alias, 'checkout with spaces'));
   f.set('repo', join(alias, 'repo'));
-  const args = f.args, tip=f.git(f.repo,'rev-parse','feature');
-  f.comment(`event=merged head=${tip} merged_sha=${tip} target=main pr=${url}`);
+  const args = f.args;
+  f.merged();
   await f.run(args, { REAP_BREAK: 'branch' }, 3);
   await f.run(args); await f.run(args);
   assert.ok(!existsSync(f.wt) && !f.local('feature') && !f.upstream('feature'));
@@ -540,27 +405,6 @@ test('reap refuses new uncommitted work before retrying resource cleanup', async
   assert.ok(existsSync(join(f.wt, 'keep-me')) && f.local('feature'));
 });
 
-test('full reap refuses when a v2 reap journal is present and ignores unrelated malformed files', async () => {
-  const ctx = testContext();
-  const f = setup(ctx, { bind: false });
-  f.close();
-  // bd records whole seconds; make the legacy checkout unambiguously older than the close.
-  const birth = statSync(f.git(f.wt, 'rev-parse', '--absolute-git-dir')).birthtimeMs;
-  fixtureClosedAt(f, new Date((Math.floor(birth / 1000) + 1) * 1000).toISOString());
-  const file = v2Plan(f);
-  const args = [...f.args, '--keep-remote'];
-  assert.match((await f.run(args, {}, 1)).stderr, /^error=legacy_reap_journal message="v2 reap journal present: inspect .*\.json/);
-  assert.ok(existsSync(file) && existsSync(f.wt) && f.local('feature'));
-  rmSync(file);
-  writeFileSync(join(f.dir, 'state', 'reap', 'corrupt.json'), '{not-json');
-  writeFileSync(join(f.dir, 'state', 'reap', 'other.json'), JSON.stringify({ repo: realpathSync(f.repo), branch: 'feature' }));
-  assert.match((await f.run(args, {}, 1)).stderr, /another cleanup identity: inspect .*other\.json/);
-  assert.ok(existsSync(f.wt) && f.local('feature'));
-  rmSync(join(f.dir, 'state', 'reap', 'other.json'));
-  await f.run(args);
-  assert.ok(!existsSync(f.wt) && !f.local('feature') && f.upstream('feature'));
-});
-
 test('journal-free retry refuses a recreated checkout with the same Git admin path, branch and head',async () =>{
   const ctx = testContext();
   const f=setup(ctx); f.close(); breakReap(f); const args=[...f.args,'--keep-remote'];
@@ -572,45 +416,6 @@ test('journal-free retry refuses a recreated checkout with the same Git admin pa
   assert.match((await f.run(args,{},1)).stderr,/replacement worktree: checkout identity changed/);
   assert.ok(existsSync(f.wt) && f.local('feature') && f.upstream('feature'));
 });
-
-test('reap accepts a bound checkout when the filesystem reports zero birthtime', async () => {
-  const ctx = testContext();
-  const f = setup(ctx);
-  f.close();
-  const admin = f.git(f.wt, 'rev-parse', '--absolute-git-dir');
-  const shim = join(f.dir, 'no-birthtime.mjs');
-  writeFileSync(shim, `import fs from 'node:fs/promises';
-const realLstat = fs.lstat;
-fs.lstat = async (path, ...options) => {
-  const result = await realLstat(path, ...options);
-  if (path === ${JSON.stringify(admin)}) result.birthtimeMs = 0;
-  return result;
-};`);
-  await f.run([...f.args, '--keep-remote'], { BUN_OPTIONS: `--preload=${shim}` });
-  assert.ok(!existsSync(f.wt) && !f.local('feature') && f.upstream('feature'));
-});
-
-test('legacy reap refuses a checkout recreated in the same recorded second as close', async () => {
-  const ctx = testContext();
-  const f = setup(ctx, { bind: false });
-  f.close();
-  f.git(f.repo, 'worktree', 'remove', f.wt);
-  f.git(f.repo, 'worktree', 'add', f.wt, 'feature');
-  const birth = statSync(f.git(f.wt, 'rev-parse', '--absolute-git-dir')).birthtimeMs;
-  const closed = new Date(Math.floor(birth / 1000) * 1000).toISOString();
-  fixtureClosedAt(f, closed);
-  assert.match((await f.run([...f.args, '--keep-remote'], {}, 1)).stderr, /cannot prove checkout predates task close/);
-  assert.ok(existsSync(f.wt) && f.local('feature') && f.upstream('feature'));
-});
-
-function fixtureClosedAt(f: ReturnType<typeof setup>, closed: string) {
-  f.interceptBd(async (args, next) => {
-    const output = await next();
-    if (args[0] !== 'show' || args[1] !== f.b || output.code !== 0) return output;
-    const rows: readonly { readonly closed_at?: string }[] = JSON.parse(output.stdout);
-    return { ...output, stdout: JSON.stringify(rows.map(row => ({ ...row, closed_at: closed }))) };
-  });
-}
 
 test('missing checkout never authorizes keep-remote recovery',async () =>{
   const ctx = testContext();
