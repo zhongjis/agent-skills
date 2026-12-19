@@ -580,7 +580,7 @@ test('reviewer round keeps axis-review for a task review recorded without requir
   f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: 'pi --session review-session' } });
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   await f.run(['agent', 'round', first.name, '--target', f.git(f.wt, 'rev-parse', 'HEAD')], f.env);
-  assert.deepEqual(f.calls('run').at(-1)?.at(-1)?.match(/\$skill:[\w-]+/g), ['$skill:orchestrate-worker', '$skill:axis-review']);
+  assert.deepEqual(f.calls('run').at(-1)?.at(-1)?.match(/\$skill:[\w-]+/g), ['$skill:axis-review']);
 });
 
 test('reviewer round and close refuse a review bead that points at a worker checkout', async () => {
