@@ -34,13 +34,13 @@ Read only the current event's playbook for that task. After compaction or restar
 | Local wake, blocked report, re-instruction or pause | [Supervise](playbooks/supervise.md) |
 | Attention: `report_waiting`, `open_question`, `blocked`, `agent_idle_no_report`, `agent_gone_no_report`, `uncertain_effect`, `invalid_pr_metadata` | [Supervise](playbooks/supervise.md) |
 | `ready-local` for a PR | [Publish](playbooks/publish.md) |
-| PR opened, updated or watched | [Pull request](playbooks/pull-request.md) |
+| `pushed`, `pr-opened`, or PR watch wake | [Pull request](playbooks/pull-request.md) |
 | Reviewed and green `auto` PR | [Merge](playbooks/merge.md) |
-| Local result, merge, closed PR without merge, or `merged_unsettled` | [Settle](playbooks/settle.md) |
+| Local `done`, merge, closed PR without merge, or `merged_unsettled` | [Settle](playbooks/settle.md) |
 
 ## Decisions and briefs
 
-A worker's tripwire comes back to you. Ask only when no option preserves the agreed outcome and authority. Hold push or merge on any finding that needs user input, in every mode. Use `orch task ask` and record the matching `orch task answer`. On a stale answer, retain the hold and tell the user the question changed. Put held questions first in Needs you while independent work continues. When none can move, batch questions in one call; use recorded wording, one decision each, recommended option first. Record in-scope decisions yourself; list them under Risks in the next and final briefs. Unwrapped panel answers apply only to matching questions.
+Handle worker tripwires. Ask before irreversible steps or when no option preserves agreed outcome and authority. Hold push or merge on any finding that needs user input, in every mode. Use `orch task ask` and record the matching `orch task answer`. On a stale answer, retain the hold and tell the user the question changed. Put held questions first in Needs you while independent work continues. When none can move, batch questions in one call; use recorded wording, one decision each, recommended option first. Decide and record in-scope choices; list them under Risks in the next and final briefs. Unwrapped panel answers apply only to matching questions.
 
 Use the user's language and glossary. Brief at yields; when nothing changed say only `Waiting for <what>.` Keep section order; omit empty sections.
 

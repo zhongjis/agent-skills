@@ -565,7 +565,10 @@ test('reviewer round resumes a finished reviewer with its recorded kind, model a
   assert.ok(!f.state().some(({ address }) => address === first.address));
   const { reviewer, model_id, required_skills } = f.show(next.review).metadata;
   assert.deepEqual([reviewer, model_id, required_skills], ['pi', 'openai/gpt-6', ['check-review']]);
-  assert.deepEqual(f.calls('run').at(-1)?.at(-1)?.match(/\$skill:[\w-]+/g), ['$skill:check-review']);
+  const prompt = f.calls('run').at(-1)?.at(-1) ?? '';
+  assert.deepEqual(prompt.match(/\$skill:[\w-]+/g), ['$skill:check-review']);
+  assert.match(prompt, new RegExp(`Review bead ${next.review}.*orch agent context`));
+  assert.doesNotMatch(prompt, /orchestrate-worker/);
 });
 
 test('reviewer round keeps axis-review for a task review recorded without required skills', async () => {

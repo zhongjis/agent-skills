@@ -89,6 +89,7 @@
         in
         {
           instruction-budget = pkgs.runCommand "orchestration-instruction-budget" { } ''
+            bash ${./tests}/instruction-budget-test.sh
             bash ${./tests/instruction-budget.sh} ${./.} ${./tests/instruction-budgets.txt}
             touch "$out"
           '';

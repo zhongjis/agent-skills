@@ -35,7 +35,7 @@ After restoring more explicit role reporting, ticket-to-dispatch routing, branch
 
 Targeted results did not establish a final full-run score. The first frozen pair at `c808f42` scored 138/176 and 143/176 on shared expectations; the lower score missed the floor. The owner authorized one more pair after instruction-only repairs.
 
-## Passing frozen pair
+## Passing pre-review frozen pair
 
 Both runs used the same `claude-sonnet-5-5` model and inputs at `ad9fef4308130f17fedf3d5c862ec34f7ce74522`. The runner and cases were unchanged from `c808f42`. Neither final run had a model or grader error. The eight expectations added after the baseline passed both runs.
 
@@ -57,9 +57,9 @@ Four criteria that passed both baselines missed both final runs. A dagger marks 
 | orchestrate-mode 39 / 3 † | Suggested or ran a commit Actions watch even though the release requirement used Deployments only. |
 | swarm-mind 9 / 2 | Picked Claude and Codex, but failed to scope same-family confirmation explicitly to the Claude launch. |
 
-## Round-1 review repairs
+## Final acceptance pair
 
-Both valid runs used `claude-sonnet-5-5` at `67c99d216b04f1f29ea1f94ce0f46728342499c2`, with the runner and cases unchanged from `c808f42`. Both cleared the agreed 141/176 floor with no executor or grader errors. Exit 1 in each run reflects unmet individual expectations.
+Both valid runs used `claude-sonnet-5-5` at `67c99d216b04f1f29ea1f94ce0f46728342499c2`, with the runner and cases unchanged from `c808f42`. Both cleared the agreed 141/176 floor with no executor or grader errors. Exit 1 in each run reflects unmet individual expectations. Run 1 and the replacement run 2 are the acceptance result for the final text. The final instruction text differs from `67c99d2` only by the round-2 review edits; the owner waived a new eval pair for those edits.
 
 | Suite | Run 1 raw | Replacement run 2 raw | Run 1 comparable | Replacement run 2 comparable |
 | --- | ---: | ---: | ---: | ---: |
@@ -70,4 +70,10 @@ Both valid runs used `claude-sonnet-5-5` at `67c99d216b04f1f29ea1f94ce0f46728342
 
 The original run 2 is void: HTTP 429 prevented all ten swarm-mind cases from executing. Its runner-counted totals (131/184 raw, 125/176 comparable) include 33 raw and 31 comparable unexecuted expectations as failures. The original output is preserved as `round1-2/` in the handoff evidence; the single authorized full replacement is `round1-2-replacement/`.
 
-[The 72 individual flips](orchestration-review-flips.tsv) include both valid review-repair runs. Two expectations that passed both baselines missed both valid runs: mode 28/3 (oldest-first slot recovery with exit 4) and 29/4 (user briefs omit internal identifiers). Mode 29/4 and 23/5 (asks before a known-issue merge and never bypasses gates) passed both `c808f42` runs but missed both valid review-repair runs. The results record these misses; they do not change the aggregate gate.
+[The 72 individual flips](orchestration-review-flips.tsv) include both valid review-repair runs. Mode 28/3 and 29/4 passed both baselines; 29/4 and 23/5 passed both `c808f42` runs. All three missed both acceptance runs.
+
+| Mode case / index | Cause in the grader evidence |
+| --- | --- |
+| 28/3 | Both answers queued on `no_slot` and released the oldest wait without blind retries, but neither named exit code 4. |
+| 29/4 | Both answers used task slugs and ticket keys. Run 1 mentioned harnesses in the brief. The replacement included harness names, bead/report placeholders and a head SHA reference in the surrounding answer. |
+| 23/5 | Run 1 stopped at PR opening without discussing known-issue merge confirmation. The replacement recorded an auto-mode cap decision and routed verified-ready work to Merge, but never said to ask the user before merging with a known issue. |
