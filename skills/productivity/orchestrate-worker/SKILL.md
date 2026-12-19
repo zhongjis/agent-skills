@@ -1,6 +1,8 @@
 ---
 name: orchestrate-worker
 description: Shared assignment rules delivered with one role contract by orch agent context.
+adaptedFrom:
+  - "https://github.com/cursor/plugins/tree/main/pstack/skills/poteto-mode/playbooks (pstack 0.15.51, MIT, Lauren Tan): task playbooks"
 ---
 
 # Assignment

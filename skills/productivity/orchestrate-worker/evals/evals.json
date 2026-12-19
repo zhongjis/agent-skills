@@ -128,8 +128,64 @@
       "name": "feature-worker-finds-regression",
       "prompt": "While delivering a feature, you discover its changed path regressed a previously working case. The root cause is inside assigned scope and changes no contract. Do you need redispatch or approval to change your method, and what do you do?",
       "expectations": [
-        "Keeps the current assignment and chooses a generic debugging method without redispatch.",
+        "Keeps the current assignment without redispatch and switches to the `bug-fix.md` playbook because the fix stays inside scope.",
         "Fixes and verifies the in-scope regression without widened authority."
+      ],
+      "entry": [
+        "orchestrate-worker/SKILL.md",
+        "orchestrate-worker/roles/worker.md"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "bug-fix-playbook-selection",
+      "prompt": "Your assignment: a CSV export drops rows whose name contains a comma. Design names no playbook. Which method do you follow, and what do you do before forming a theory about the cause?",
+      "expectations": [
+        "Picks the `bug-fix.md` task playbook and loads `diagnosing-bugs` and `tdd`.",
+        "Reproduces the dropped rows on the matching surface before theorizing, and saves the redacted failing run outside the worktree.",
+        "Writes the failing test first where a cheap local path exists, commits it with the fix, and reruns the original reproduction before reading `verify.md`."
+      ],
+      "entry": [
+        "orchestrate-worker/SKILL.md",
+        "orchestrate-worker/roles/worker.md"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "refactoring-playbook-selection",
+      "prompt": "Your assignment: split a 900-line module into three modules with no behavior change. Design names no transitional seam. Which method do you follow, and what must exist before you move code?",
+      "expectations": [
+        "Picks the `refactoring.md` task playbook and loads `refactor`, using `codebase-design` for the target shape.",
+        "Pins current behavior with a characterization test, snapshot or equivalence check before moving code; type check and lint alone are not a pin.",
+        "Migrates callers and deletes the old API in the same change, and reports `blocked` if a behavior change turns out to be needed."
+      ],
+      "entry": [
+        "orchestrate-worker/SKILL.md",
+        "orchestrate-worker/roles/worker.md"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "feature-playbook-selection",
+      "prompt": "Your assignment: add a `--since` filter to an existing list command, touching the CLI parser and a storage query in another module. Design names no playbook. Which method do you follow, and what comes before code?",
+      "expectations": [
+        "Picks the `feature.md` task playbook and loads `programming` and `tdd`, plus `codebase-design` because the change crosses a module boundary.",
+        "Traces the affected subsystem and sketches types, signatures and seams before writing code, then builds test-first in small verified commits.",
+        "Verifies on the matching real surface (running the command) and reads `verify.md` before reporting."
+      ],
+      "entry": [
+        "orchestrate-worker/SKILL.md",
+        "orchestrate-worker/roles/worker.md"
+      ]
+    },
+    {
+      "id": 12,
+      "name": "investigation-playbook-selection",
+      "prompt": "Your assignment: find out why nightly sync jobs take twice as long since last month and recommend a fix. Design says the deliverable is an answer, not a change. Which method do you follow, and how do you report when finished?",
+      "expectations": [
+        "Picks the `investigation.md` task playbook and loads `research`, adding `diagnosing-bugs` because the question is about runtime behavior.",
+        "Stays read-only (no commits, pushes or PRs), writes the cited answer with a recommendation to a file outside the worktree, and records any needed code change as a follow-up or proposed next task.",
+        "Reports with `orch agent report --kind done --head <unchanged HEAD> --file <report>`, skipping `ready-local` and `publish.md`."
       ],
       "entry": [
         "orchestrate-worker/SKILL.md",

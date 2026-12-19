@@ -4,15 +4,13 @@ From the repository root, run `python3 tests/skill-evals.py --out <dir>`. Exit `
 
 ## Accepted scores
 
-Both accepted runs used `claude-sonnet-5-5` for executor and grader at `67c99d216b04f1f29ea1f94ce0f46728342499c2`.
+Both accepted runs used `claude-sonnet-5-5` for executor and grader on `1cbbce6` with the worker task-type playbooks applied.
 
-| Suite | Run 1 raw | Run 2 raw | Run 1 comparable | Run 2 comparable |
-| --- | ---: | ---: | ---: | ---: |
-| orchestrate-mode | 103/123 | 105/123 | 100/119 | 101/119 |
-| orchestrate-worker | 25/28 | 24/28 | 23/26 | 22/26 |
-| swarm-mind | 31/33 | 28/33 | 29/31 | 26/31 |
-| **Total** | **159/184** | **157/184** | **152/176** | **149/176** |
+| Suite | Run 1 raw | Run 2 raw |
+| --- | ---: | ---: |
+| orchestrate-mode | 108/123 | 102/123 |
+| orchestrate-worker | 38/40 | 37/40 |
+| swarm-mind | 28/33 | 29/33 |
+| **Total** | **174/196** | **168/196** |
 
-Comparable totals exclude criteria now covered by tool tests.
-
-Later changes must score at least **151/184** raw on the current cases: the lower accepted total minus the 6-point spread between runs. When cases change, record a new accepted pair and floor here.
+Later changes must score at least **160/196** raw on the current cases: the lower accepted total minus the 8-point spread between runs (sum of per-suite differences). When cases change, record a new accepted pair and floor here.
