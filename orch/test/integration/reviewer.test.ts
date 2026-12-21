@@ -773,6 +773,36 @@ test('reviewer close removes only its terminal and detached checkout, never the 
   assert.match(f.history(out.review).at(-1)?.text ?? '', /^event=reaped stopped=browser,reviewer,worktree$/);
 });
 
+test('a closed reviewer resumes its saved session in a recreated checkout on the next round', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6'])).stdout);
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, labels: { ...launched.labels, resume: 'pi --session review-session' } });
+  await f.run(['agent', 'close', first.name]);
+  assert.deepEqual([f.show(first.review).metadata.resume_kind, f.show(first.review).metadata.resume_session], ['pi', 'review-session']);
+  assert.ok(!existsSync(first.worktree));
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
+  const head = f.git(f.wt, 'rev-parse', 'HEAD');
+  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', head], f.env)).stdout);
+  assert.deepEqual(f.calls('run').at(-1)?.slice(-6, -1), ['pi', '--session', 'review-session', '--model', 'openai/gpt-6']);
+  assert.equal(f.git(first.worktree, 'rev-parse', 'HEAD'), head);
+  const bead = f.show(next.review);
+  assert.deepEqual([bead.status, bead.assignee, bead.metadata.review_from, bead.metadata.review_previous, bead.metadata.resume_session],
+    ['in_progress', first.name, first.head, first.review, undefined]);
+  assert.notEqual(f.show(bead.metadata.scoped_epic).status, 'closed');
+});
+
+test('a reviewer closed without a session label warns and its next round starts fresh', async () => {
+  const f = setup(testContext());
+  const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6'])).stdout);
+  assert.match((await f.run(['agent', 'close', first.name])).stderr, /has no resumable session/);
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
+  const out = await f.run(['agent', 'round', first.name, '--target', f.git(f.wt, 'rev-parse', 'HEAD')], f.env);
+  assert.match(out.stderr, /starting a fresh reviewer/);
+  assert.ok(!f.calls('run').at(-1)?.includes('--session'));
+});
+
 test('reviewer findings return all seven blockers across headings verbatim', async () => {
   const ctx = testContext();
   const f = setup(ctx);

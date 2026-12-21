@@ -461,14 +461,16 @@ test('revive removes a replacement missing its program and keeps the original te
   assert.deepEqual(f.state().map(({ address }) => address), [caller, f.term.address]);
 });
 
-test('revive never revives Codex', async () => {
+test('revive resumes Codex from its resume label and refuses a label for another harness', async () => {
   const ctx = testContext();
-  const f = setup(ctx);
-  for (const change of [{ status: { state: 'done', app: 'codex' }, labels: { ...f.term.labels, resume: 'pi --session x' } }, { labels: { ...f.term.labels, resume: 'codex resume xyz' } }]) {
-    f.save({ ...f.term, state: 'finished', ...change });
-    assert.match((await f.run(['agent', 'revive', f.term.address], noTerminal, 1)).stderr, /never revives Codex/);
-  }
+  const f = setup(ctx, 'w-agent', 'codex');
+  f.save({ ...f.term, state: 'finished', status: { state: 'done', app: 'codex' }, labels: { ...f.term.labels, resume: 'pi --session x' } });
+  assert.match((await f.run(['agent', 'revive', f.term.address], noTerminal, 1)).stderr, /resume_kind_mismatch/);
   assert.equal(f.calls('run').length, 0);
+  f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'codex --no-daemon resume 01a29800-e516-7b91-b542-ae094a9dec07' } });
+  const address = JSON.parse((await f.run(['agent', 'revive', f.term.address], noTerminal)).stdout).address;
+  assert.deepEqual(f.state().find((s) => s.address === address)?.argv.slice(-4), ['codex', '--no-daemon', 'resume', '01a29800-e516-7b91-b542-ae094a9dec07']);
+  assert.match(f.history(f.bead).at(-1)?.text ?? '', new RegExp(`^event=rebound agent=w-agent terminal=${address}$`));
 });
 
 test('a worker terminal may read but not mutate agents', async () => {
@@ -503,6 +505,26 @@ test('worker wait and result follow the current instruction and close retains th
   assert.deepEqual([gone.status, gone.result, gone.report], ['gone', 'available', comment]);
   assert.equal(JSON.parse((await f.run(wait)).stdout).report, comment);
   assert.equal(f.git(f.wt, 'branch', '--show-current'), 'feature');
+});
+
+test('a closed worker resumes its saved session in its checkout on the next send', async () => {
+  const f = setup(testContext());
+  f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session s-closed' } });
+  await f.run(['agent', 'close', f.name]);
+  const meta = JSON.parse(f.bd(['show', f.bead, '--json']))[0].metadata;
+  assert.deepEqual([meta.resume_kind, meta.resume_session], ['pi', 's-closed']);
+  assert.match((await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('continue')], {}, 2)).stderr, /is closed/);
+  const out = JSON.parse((await f.run(['agent', 'send', f.name, '--file', f.input('continue')])).stdout);
+  const replacement = f.state().find(({ address }) => address === out.address);
+  assert.deepEqual([replacement?.cwd, replacement?.argv.slice(-4, -1)], [f.wt, ['pi', '--session', 's-closed']]);
+  assert.match(f.history(f.bead).at(-1)?.text ?? '', new RegExp(`^event=rebound agent=${f.name} terminal=${out.address}$`));
+});
+
+test('a worker closed without a session label refuses to resume on send', async () => {
+  const f = setup(testContext());
+  assert.match((await f.run(['agent', 'close', f.name])).stderr, /has no resumable session/);
+  assert.match((await f.run(['agent', 'send', f.name, '--file', f.input('continue')], {}, 1)).stderr, /resume_session_missing/);
+  assert.equal(f.calls('run').length, 0);
 });
 
 test('agent notes replaces the current assignment notepad verbatim', async () => {

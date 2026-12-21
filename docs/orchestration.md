@@ -23,4 +23,4 @@ Blocking questions hold only the affected task. Briefs stay in **Needs you**, **
 
 ## Standalone second opinions
 
-[`swarm-mind`](../skills/productivity/swarm-mind/SKILL.md) distinguishes a code or plan review from an open question. A review uses a separate pinned checkout and one review bead per round. A council uses a detached checkout without a bead; later instructions point to the current private question. Closing the council deletes its question and keeps answers. The skill owns reviewer selection and judgment in both cases.
+[`swarm-mind`](../skills/productivity/swarm-mind/SKILL.md) distinguishes a code or plan review from an open question. A review uses a separate pinned checkout and one review bead per round. A council uses a detached checkout without a bead; later instructions point to the current private question. Closing the council deletes its question and keeps answers. Close saves every agent's harness session: `orch agent round` reopens a closed review in its recreated checkout, and `orch agent send` resumes a closed worker or council. The skill owns reviewer selection and judgment in both cases.

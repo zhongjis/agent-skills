@@ -276,7 +276,8 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   };
   if (entry) await verifyCheckout();
   for (const t of terms) {
-    const dispatched = trusted.findLast((e) => e.name === 'dispatched' && e.fields.get('agent') === t.name)?.fields.get('terminal');
+    // A resumed agent runs in a new terminal: `rebound` records it after dispatch.
+    const dispatched = trusted.findLast((e) => (e.name === 'dispatched' || e.name === 'rebound') && e.fields.get('agent') === t.name)?.fields.get('terminal');
     if (!entry
       || t.labels['orch'] !== owner
       || !inside(root, await realpath(t.cwd))

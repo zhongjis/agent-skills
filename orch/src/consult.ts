@@ -9,7 +9,7 @@ import { emit, jsonFlag, modelFamilyFlags, readTextFlag, requiredFlag, stringFla
 import { git, present, sourceCheckout } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { confirm, refused, requireAgyExclusive, slot } from './launch.ts';
+import { confirm, refused, requireAgyExclusive, savedSession, sessionOf, slot } from './launch.ts';
 import { isFamily, isKind } from './models.ts';
 import type { Family, Kind } from './models.ts';
 import { launchReviewer } from './reviewer.ts';
@@ -36,6 +36,8 @@ type Consult = {
   readonly checkout: string;
   readonly repo: string;
   readonly question: number;
+  readonly resume_kind?: Kind;
+  readonly resume_session?: string;
 };
 
 async function readConsult(dir: string): Promise<Consult | undefined> {
@@ -52,8 +54,10 @@ async function readConsult(dir: string): Promise<Consult | undefined> {
     || (excluded !== undefined && !isFamily(excluded)) || (sameFamily !== undefined && typeof sameFamily !== 'boolean')
     || typeof head !== 'string' || typeof checkout !== 'string' || typeof repo !== 'string'
     || typeof question !== 'number' || !Number.isSafeInteger(question) || question < 1) refused(`invalid consult state in ${dir}`, { error: 'invalid_consult_state' });
+  const saved = savedSession(row);
   return { kind, family, model, head, checkout, repo, question,
-    ...(excluded === undefined ? {} : { excluded }), ...(sameFamily === undefined ? {} : { sameFamily }) };
+    ...(excluded === undefined ? {} : { excluded }), ...(sameFamily === undefined ? {} : { sameFamily }),
+    ...(saved ? { resume_kind: saved.kind, resume_session: saved.session } : {}) };
 }
 
 async function saveConsult(dir: string, record: Consult): Promise<void> {
@@ -242,10 +246,13 @@ export async function ask({ file, json }: { readonly file: string; readonly json
   const brief = (await readTextFlag('question', undefined, file))?.trim() || usage('agent send requires a non-empty --file');
   await withLocks(consultLocks(owner, name), async () => {
     const term = await councilTerminal(name, owner);
-    if (!term || term.state !== 'live') stateRefusal(name, 'gone');
-    const status = await statusOf(term);
-    if (status !== 'idle') stateRefusal(name, status);
     const record = await readConsult(dir) ?? stateRefusal(name, 'gone');
+    // A closed or finished council resumes its harness session in a recreated checkout.
+    const resume = term?.state === 'live' ? undefined : (term && sessionOf(term)) || savedSession(record) || stateRefusal(name, 'gone');
+    if (term?.state === 'live') {
+      const status = await statusOf(term);
+      if (status !== 'idle') stateRefusal(name, status);
+    }
     if (!await answerExists(answerPath(dir, record.question))) stateRefusal(name, 'idle without an answer');
     await slot(owner, undefined, { max: await sessionMax(owner) });
     const next = { ...record, question: record.question + 1 };
@@ -255,6 +262,26 @@ export async function ask({ file, json }: { readonly file: string; readonly json
     await writeFile(question, brief, { mode: 0o600 });
     await saveConsult(dir, next);
     await rm(questionPath(dir, record.question), { force: true });
+    if (resume) {
+      const created = !await present(next.checkout);
+      try {
+        if (created) await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', next.checkout, next.head], { cwd: next.repo });
+        await launchReviewer({ name, cwd: next.checkout, kind: resume.kind, session: resume.session }, owner, {
+          role: 'council', prompt: frame(next, { answer, question }), model: next.model, max: await sessionMax(owner), question: next.question,
+        });
+      } catch (error) {
+        if (!(error instanceof CommandError) || error.code === exit.uncertain) throw error;
+        if ((await maybeTerminal(name))?.state === 'live') uncertain(`council ${name} is live after failure: ${error.message}`);
+        if (created) await removeCheckout(dir, next);
+        await rm(question, { force: true });
+        await saveConsult(dir, record);
+        throw error;
+      }
+      if (term) await hc(['rm', term.address]);
+      emit(json, { name, question: next.question, answer }, answer);
+      return;
+    }
+    if (!term) stateRefusal(name, 'gone');
     try {
       await hc(['label', term.address, `orch-consult=${next.question}`]);
       await hc(['send', term.address, frame(next, { answer, question })]);
@@ -312,7 +339,13 @@ export async function close({ json }: { readonly json: boolean }, name: string):
   await withLocks(consultLocks(owner, name), async () => {
     const term = await councilTerminal(name, owner);
     const record = await readConsult(dir) ?? refused(`no consult ${name} of ${owner}`, { error: 'consult_state_missing' });
-    if (term) await removeTerm(term);
+    if (term) {
+      const saved = sessionOf(term);
+      const { resume_kind: _kind, resume_session: _session, ...rest } = record;
+      await saveConsult(dir, saved ? { ...rest, resume_kind: saved.kind, resume_session: saved.session } : rest);
+      if (!saved) console.error(`warning: ${name} has no resumable session; it cannot be resumed after close`);
+      await removeTerm(term);
+    }
     await closeBrowser(name);
     await removeCheckout(dir, record);
     await rm(join(dir, 'questions'), { recursive: true, force: true });

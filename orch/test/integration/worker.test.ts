@@ -232,10 +232,10 @@ test('local landing requires a valid owner receipt and refuses standalone full r
   assert.match((await f.run(['task', 'reap', f.task, '--full', 'w-ship', '--keep-remote', '--dry-run'], {}, 1)).stderr, /orch task settle/);
 });
 
-test('unsupported local resume leaves the task unclaimed', async () => {
+test('an invalid local resume session leaves the task unclaimed', async () => {
   const f = setup(testContext());
-  const out = await f.start(['--delivery', 'local-squash', '--harness', 'codex', '--resume', 'unsupported'], {}, 1);
-  assert.match(out.stderr, /resume_unsupported/);
+  const out = await f.start(['--delivery', 'local-squash', '--harness', 'codex', '--resume', 'bad/session'], {}, 1);
+  assert.match(out.stderr, /resume_session_invalid/);
   assert.equal(f.show(f.task).status, 'open');
 });
 
@@ -423,7 +423,7 @@ test('a refused worker restart keeps the recorded author kind and model', async 
   const f = setup(testContext());
   await f.start(['--harness', 'copilot', '--model', 'gpt-6']);
   f.save();
-  assert.match((await f.start(['--harness', 'codex', '--model', 'claude-test', '--resume', 's1'], {}, 1)).stderr, /^error=resume_unsupported /);
+  assert.match((await f.start(['--harness', 'codex', '--model', 'claude-test', '--resume', 'bad/session'], {}, 1)).stderr, /^error=resume_session_invalid /);
   const bead = f.show(f.task);
   assert.deepEqual([bead.metadata.agent_harness, bead.metadata.model_id], ['copilot', 'gpt-6']);
 });

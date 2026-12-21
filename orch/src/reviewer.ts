@@ -16,7 +16,7 @@ import type { TerminalId } from './hc.ts';
 import { encode, fleet, maybeTerminal, namedAgent, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { byCommentCreation, currentReports, parseEvent } from './events.ts';
-import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
+import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, saveSession, savedSession, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 import { recordedSkills, splitRequiredSkills } from './required-skills.ts';
 
@@ -117,11 +117,11 @@ async function nextName(owner: TerminalId, slot: { readonly stem: string; readon
 }
 
 /** One launch path for every kind: the chosen model goes through the kind's model flag. */
-export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly role: 'reviewer' | 'council'; readonly prompt: string; readonly model: string; readonly max?: string | undefined; readonly assigned?: boolean }) {
+export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly role: 'reviewer' | 'council'; readonly prompt: string; readonly model: string; readonly max?: string | undefined; readonly assigned?: boolean; readonly question?: number }) {
   await launchGuards(l, owner, 'max' in input ? { max: input.max } : undefined);
   const { role } = input;
   const address = await launch(l, owner, {
-    ...(role === 'council' ? { labels: ['orch-consult=1', 'orch-role=council'] } : { context: 'orch:worker', labels: ['orch-role=reviewer'] }),
+    ...(role === 'council' ? { labels: [`orch-consult=${input.question ?? 1}`, 'orch-role=council'] } : { context: 'orch:worker', labels: ['orch-role=reviewer'] }),
     prompt: input.prompt, args: [modelFlag(l.kind), input.model],
   });
   const result = await confirm(address, l, undefined, { assigned: input.assigned === true && l.session === undefined });
@@ -289,12 +289,29 @@ async function start(v: StartFlags): Promise<void> {
 
 const roundPointer = (bead: BeadId, name: string, instruction?: string) => `Review bead ${bead} is your current bead for all reads, notes and reports; ignore any older ORCH_BEAD. Run orch agent context, then follow ${instruction ? `event=re-instructed comment ${instruction} for ${name}` : 'the pinned design on this bead'}. Follow it, report on that bead, then end your turn; never hc send to the orchestrator.`;
 
-async function currentReview(name: string, owner: TerminalId) {
+async function currentReview(name: string, owner: TerminalId, options?: { readonly reopen: boolean }) {
   if (!name.startsWith('r-')) usage('expected a reviewer name');
-  const id = await currentBead(name) ?? refused(`no active review for ${name}`, { error: 'review_not_found' });
+  const active = await currentBead(name);
+  if (!active && options?.reopen) return closedReview(name, owner);
+  const id = active ?? refused(`no active review for ${name}`, { error: 'review_not_found' });
   const r = await review(id, owner);
   if (r.name !== name || r.bead.assignee !== name) refused('review assignment changed', { error: 'review_assignment_changed' });
   return r;
+}
+
+const reaped = async (id: BeadId, owner: TerminalId) => (await comments(id)).some((comment) =>
+  comment.author === `o-${owner}` && parseEvent(comment)?.name === 'reaped');
+
+/** The latest round of a review closed by `orch agent close`, which a round reopens. */
+async function closedReview(name: string, owner: TerminalId): Promise<Review> {
+  const rows = (await readBeads(['list', '--assignee', name, '--status', 'closed', '--limit', '0', '--brief']))
+    .filter((b) => b.metadata['session'] === owner && b.metadata['review_head']);
+  const top = Math.max(...rows.map((b) => Number(b.metadata['round'] ?? 1)));
+  const latest = rows.filter((b) => Number(b.metadata['round'] ?? 1) === top);
+  if (latest.length > 1) refused(`multiple closed reviews for ${name} at round ${top}`, { error: 'ambiguous_review' });
+  const id = latest[0]?.id ?? refused(`no active review for ${name}`, { error: 'review_not_found' });
+  if (!await reaped(id, owner)) refused(`review ${id} is closed but was not closed by orch agent close`, { error: 'review_round_closed' });
+  return review(id, owner);
 }
 
 type RoundFlags = { readonly json: boolean; readonly confirmSameModelFamily: boolean; readonly target: string; readonly repin: boolean; readonly base?: string; readonly harness?: string; readonly model?: string; readonly author?: string };
@@ -306,17 +323,19 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
   if ((harness === undefined) !== (model === undefined)) usage('--harness and --model go together');
   const selection = harness !== undefined && model !== undefined ? selectModel({ harness, model }) : undefined;
   const owner = await requireOrchestrator();
-  const initial = await currentReview(subject, owner);
+  const initial = await currentReview(subject, owner, { reopen: true });
   const id = initial.bead.id;
-  const pinnedEpic = initial.bead.metadata['scoped_epic'];
-  const group = isBeadId(pinnedEpic) ? pinnedEpic : (await activeEpics(owner))[0]?.id;
+  const reopen = initial.bead.status === 'closed';
+  const pinned = initial.bead.metadata['scoped_epic'];
+  // A closed review's epic may have closed with it; a reopened round then joins the active epic or a new one.
+  const pinnedEpic = isBeadId(pinned) && (!reopen || (await show(pinned, 'optional'))?.status !== 'closed') ? pinned : undefined;
+  const group = pinnedEpic ?? (await activeEpics(owner))[0]?.id;
   const previousKind = initial.bead.metadata['reviewer'];
   await withLocks({ session: owner, ...(group ? { group: { kind: 'epic', id: group } } : {}),
     ...(previousKind === 'agy' || selection?.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const prev = await review(id, owner);
-    if (prev.name !== subject || prev.bead.assignee !== subject || await currentBead(subject) !== id) refused('review assignment changed', { error: 'review_assignment_changed' });
-    if (prev.bead.status === 'closed') refused('review round is already closed', { error: 'review_round_closed' });
-    const epic = isBeadId(pinnedEpic) ? pinnedEpic : undefined;
+    if (prev.name !== subject || prev.bead.assignee !== subject || await currentBead(subject) !== (reopen ? undefined : id)) refused('review assignment changed', { error: 'review_assignment_changed' });
+    if ((prev.bead.status === 'closed') !== reopen || (reopen && !await reaped(id, owner))) refused('review round is already closed', { error: 'review_round_closed' });
     const recordedModel = field(prev.bead.metadata, 'model_id');
     const recordedKind = str(prev.bead.metadata['reviewer']);
     const excluded = prev.bead.metadata['review_excluded'];
@@ -326,8 +345,11 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     if (selection && recordedModel && (selection.kind !== recordedKind || selection.model !== recordedModel)) {
       refused(`${prev.bead.id} records ${recordedKind} ${recordedModel}; a round keeps the reviewer's kind and model`, { error: 'review_model_recorded' });
     }
-    if (!await detachedCheckout(prev.repo, prev.worktree)) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
-    const head = await commit(prev.worktree, target);
+    // Close removes the checkout; a reopened round recreates it at the original path, where the harness session lives.
+    const missing = !await detachedCheckout(prev.repo, prev.worktree);
+    if (missing && !reopen) refused(`review checkout ${prev.worktree} is gone; start a new review`, { error: 'review_checkout_missing' });
+    const cwd = missing ? prev.repo : prev.worktree;
+    const head = await commit(cwd, target);
     const term = await namedAgent(prev.name, owner);
     if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
     let chosen: ReviewModel | undefined;
@@ -345,7 +367,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       if (!baseRef) refused(`${prev.bead.id} records no review base ref; pass --base <ref>`, { error: 'review_base_missing' });
       base = await reviewBase(prev.repo, await sourceRef(prev.repo, baseRef), head);
     } else {
-      try { await git(['--no-replace-objects', 'merge-base', '--is-ancestor', prev.head, head], { cwd: prev.worktree }); }
+      try { await git(['--no-replace-objects', 'merge-base', '--is-ancestor', prev.head, head], { cwd }); }
       catch (error) {
         if (error instanceof CommandError && error.code === 1) {
           refused(`not_ancestor: ${prev.head} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the full range`, { error: 'not_ancestor', next: `orch agent round ${prev.name} --target ${head} --repin` });
@@ -367,13 +389,16 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       ? `Review round ${n}: review the full range again. If the branch was rewritten, compare with git range-diff ${prev.head}...${head}.`
       : `Incremental review round ${n}: review only ${base}..${head}; earlier rounds covered up to ${prev.head}.`;
     const design = [lead, prev.brief, `Pinned range: ${base}..${head} in ${prev.worktree}.`, footer(head)].filter(Boolean).join('\n\n');
+    const { resume_kind: _kind, resume_session: _session, ...kept } = prev.bead.metadata;
+    const epic = pinnedEpic ?? (reopen ? await reviewEpicUnlocked(owner, { open: (await activeEpics(owner))[0], title: `Review ${prev.task || prev.head.slice(0, 12)}`, repo: prev.repo }, signal) : undefined);
     const bead = await createReview({
       ...(epic ? { epic } : {}),
       title: `Review ${prev.task || head.slice(0, 12)} round ${n}`,
       design,
       owner,
       metadata: {
-        ...prev.bead.metadata,
+        ...kept,
+        ...(epic ? { scoped_epic: epic } : {}),
         review_head: head,
         review_from: base,
         round: n,
@@ -383,8 +408,13 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       },
     });
     await update(bead, { claim: true, actor: prev.name });
+    let checkout: { readonly repo: string; readonly worktree: string } | undefined;
     try {
-      await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
+      if (missing) {
+        await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', prev.worktree, head], { cwd: prev.repo });
+        checkout = { repo: prev.repo, worktree: prev.worktree };
+        await detachedCheckout(prev.repo, prev.worktree);
+      } else await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
       await prepareDirenv(prev.repo, prev.worktree);
       if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
       const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
@@ -406,6 +436,12 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
           await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
           address = await launchReviewer({ ...l, session: resumed.session }, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
         }
+      } else if (relaunch) {
+        const saved = savedSession(prev.bead.metadata);
+        if (saved?.kind === relaunch.kind) {
+          await record(bead, owner, `event=re-instructed agent=${prev.name} session=${saved.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
+          address = await launchReviewer({ ...l, session: saved.session }, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
+        } else if (reopen) console.error(`warning: ${prev.name} saved no resumable session; starting a fresh reviewer`);
       }
       if (address === undefined && relaunch) address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
       if (address === undefined) uncertain(`no reviewer process for ${prev.name}`);
@@ -414,7 +450,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       console.log(JSON.stringify({ role: 'reviewer', review: bead, name: prev.name, address, head, from: base }));
     } catch (error) {
       if (error instanceof CommandError && error.code !== exit.uncertain) {
-        await rollbackReview({ error, owner, name: prev.name, bead, signal, ...(epic === undefined ? {} : { epic }) });
+        await rollbackReview({ error, owner, name: prev.name, bead, signal, ...(checkout === undefined ? {} : { checkout }), ...(epic === undefined ? {} : { epic }) });
       }
       throw error;
     }
@@ -492,7 +528,10 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
   if (dryRun && stopped.length) actions.push(`stop browser for ${r.name}`);
   for (const t of terms) {
     if (dryRun) actions.push(`stop and remove terminal ${t.name} (${t.address})`);
-    else await removeTerm(t);
+    else {
+      if (r.bead.status !== 'closed') await saveSession(r.bead.id, r.name, t);
+      await removeTerm(t);
+    }
     stopped.push('reviewer');
   }
   if (present) {

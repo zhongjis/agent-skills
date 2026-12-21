@@ -389,6 +389,34 @@ test('consult JSON describes the answer path through a start, wait, ask and clos
   assert.deepEqual(JSON.parse((await f.run(['close', name, '--json'])).stdout), { name, stopped: false, answers_kept: 2 });
 });
 
+test('a closed council resumes its saved Codex session in a recreated checkout for the next question', async () => {
+  const f = setup();
+  const { name, term, answer, head } = await f.start();
+  const id = '01a29806-3ebe-7861-b969-e0958b837f91';
+  writeFileSync(answer, 'First answer');
+  f.save(f.author, { ...term, status: { state: 'idle' }, labels: { ...term.labels, resume: `codex --no-daemon resume ${id}` } });
+  await f.run(['close', name]);
+  const saved = JSON.parse(readFileSync(join(dirname(answer), 'consult.json'), 'utf8'));
+  assert.deepEqual([saved.resume_kind, saved.resume_session], ['codex', id]);
+  assert.equal(existsSync(term.cwd), false);
+  const next = JSON.parse((await f.run(['send', name, '--file', f.input('What next?'), '--json'])).stdout);
+  assert.deepEqual([next.question, next.answer], [2, join(dirname(answer), 'answer-2.md')]);
+  const relaunched = f.state().find(entry => entry.name === name);
+  assert.ok(relaunched);
+  assert.deepEqual(relaunched.argv.slice(relaunched.argv.indexOf('codex'), relaunched.argv.indexOf('codex') + 4), ['codex', '--no-daemon', 'resume', id]);
+  assert.equal(relaunched.labels['orch-consult'], '2');
+  assert.equal(f.git(term.cwd, 'rev-parse', 'HEAD'), head);
+  assert.match(relaunched.argv.at(-1) ?? '', /question-2\.md/);
+});
+
+test('a council closed without a session label stays gone for follow-ups', async () => {
+  const f = setup();
+  const { name, answer } = await f.start();
+  writeFileSync(answer, 'First answer');
+  assert.match((await f.run(['close', name])).stderr, /has no resumable session/);
+  assert.match((await f.run(['send', name, '--file', f.input('What next?')], {}, 1)).stderr, /error=gone/);
+});
+
 test('consult close never removes a checkout on a branch', async () => {
   const f = setup();
   const { name, term } = await f.start();

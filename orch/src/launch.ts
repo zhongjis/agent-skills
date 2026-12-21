@@ -1,7 +1,7 @@
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
-import { activeEpics, addComment, beads, comments, field, isBeadId, object, show } from './bd.ts';
+import { activeEpics, addComment, beads, comments, field, isBeadId, object, show, update } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
 import { CommandError, executable, home, run, exit, uncertain, usage, withLocks } from './exec.ts';
 import type { ErrorInfo } from './exec.ts';
@@ -198,29 +198,62 @@ export function bootstrap(text: string, skills: readonly string[], agent: { read
   return [...skills.map((s) => skillCommand(kind, s)), text].join(' ');
 }
 
+const sessionId = /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/;
+
 export function resumeArgs(kind: string, session: string): readonly string[] {
   if (!session) return [];
+  if (!sessionId.test(session)) refused(`invalid resume session ${JSON.stringify(session)}`, { error: 'resume_session_invalid' });
   switch (kind) {
     case 'pi': return ['--session', session];
     case 'claude': return ['--resume', session];
     case 'agy': return [`--conversation=${session}`];
     case 'copilot': return [`--resume=${session}`];
+    case 'codex': return ['resume', session];
     default: return refused(`cannot resume a ${kind} agent`, { error: 'resume_unsupported' });
   }
 }
 
-/** The resumable session of a finished agent, from its `resume` label. Codex never resumes. */
+/** The resumable session of an agent, from its `resume` label; refuses a label for another harness. */
 export function resumeOf(term: Terminal) {
   const parts = argvParts(str(term.labels['resume']).trim().split(/\s+/));
   const program = parts.cmd[0] ?? '';
   const kind = program.split('/').at(-1) ?? '';
-  if (kind === 'codex' || kindOf(term) === 'codex') refused(`${term.name}: never revives Codex`, { error: 'resume_unsupported' });
-  const flags: Readonly<Record<string, string>> = { pi: '--session', claude: '--resume', agy: '--conversation', copilot: '--resume' };
+  const running = kindOf(term);
+  if (running && kind && running !== kind) refused(`${term.name}: resume label names ${kind}, not ${running}`, { error: 'resume_kind_mismatch' });
+  const flags: Readonly<Record<string, string>> = { pi: '--session', claude: '--resume', agy: '--conversation', copilot: '--resume', codex: 'resume' };
   const flag = flags[kind] ?? refused(`${term.name}: finished without a resumable session label`, { error: 'resume_session_missing' });
   const at = parts.cmd.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
   const session = at > 0 ? parts.cmd[at]?.slice(flag.length + 1) || parts.cmd[at + 1] : '';
-  if (!session || session.startsWith('-')) refused(`${term.name}: finished without a resumable session`, { error: 'resume_session_missing' });
+  if (!session || !sessionId.test(session)) refused(`${term.name}: finished without a resumable session`, { error: 'resume_session_missing' });
   return { kind, session, program, env: parts.env };
+}
+
+
+/** The agent's resumable session, or undefined when its label names none. */
+export function sessionOf(term: Terminal): { readonly kind: Kind; readonly session: string } | undefined {
+  try {
+    const { kind, session } = resumeOf(term);
+    return isKind(kind) ? { kind, session } : undefined;
+  } catch (error) {
+    if (error instanceof CommandError) return undefined;
+    throw error;
+  }
+}
+
+/** The session saved on a bead or consult record when its agent was closed. */
+export function savedSession(record: Readonly<Record<string, unknown>>): { readonly kind: Kind; readonly session: string } | undefined {
+  const kind = record['resume_kind'], session = record['resume_session'];
+  return isKind(kind) && typeof session === 'string' && sessionId.test(session) ? { kind, session } : undefined;
+}
+
+/** Saves the closing agent's session on its bead (or clears a stale one), and warns when nothing is resumable. */
+export async function saveSession(bead: BeadId, actor: string, term: Terminal): Promise<void> {
+  const saved = sessionOf(term);
+  if (saved) await update(bead, { actor, set: { resume_kind: saved.kind, resume_session: saved.session } });
+  else {
+    await update(bead, { actor, unset: ['resume_kind', 'resume_session'] });
+    console.error(`warning: ${term.name} has no resumable session; it cannot be resumed after close`);
+  }
 }
 
 export type Launch = {
