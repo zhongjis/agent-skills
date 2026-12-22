@@ -216,7 +216,7 @@ test('stopping with an open review keeps the reviews note until the last review,
 
   await f.runIn(f.repo, ['epic', 'stop']);
   assert.equal(label(), 'orch:orchestrator');
-  assert.match((await f.run(['epic', 'context'])).stdout, new RegExp(`swarm-mind[\\s\\S]*Active reviews: ${review} \\(${reviewer}, in_progress\\)`));
+  assert.match((await f.run(['epic', 'context'])).stdout, new RegExp(`Orchestrator mode OFF[\\s\\S]*Active reviews: ${review} \\(${reviewer}, in_progress\\)`));
 
   await f.run(['agent', 'close', reviewer]);
   assert.equal(label(), '');
@@ -454,7 +454,7 @@ test('mode-off compaction context restores open review IDs and no orchestrator n
   const out = await f.run(['epic', 'context']);
   assert.equal(out.status, 0, out.stderr);
   assert.match(out.stdout, /Active reviews: open-review \(r-active, in_progress\)/);
-  assert.match(out.stdout, /swarm-mind/);
+  assert.doesNotMatch(out.stdout, /SKILL\.md/);
   assert.doesNotMatch(out.stdout, /closed-review|Orchestrator mode ON/);
 });
 

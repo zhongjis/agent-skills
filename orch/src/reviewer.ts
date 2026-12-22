@@ -299,7 +299,7 @@ const reaped = async (id: BeadId, owner: TerminalId) => (await comments(id)).som
   comment.author === `o-${owner}` && parseEvent(comment)?.name === 'reaped');
 
 /** The latest round of a review closed by `orch agent close`, which a round reopens. */
-async function closedReview(name: string, owner: TerminalId): Promise<Review> {
+export async function closedReview(name: string, owner: TerminalId): Promise<Review> {
   const rows = (await readBeads(['list', '--assignee', name, '--status', 'closed', '--limit', '0', '--brief']))
     .filter((b) => b.metadata['session'] === owner && b.metadata['review_head']);
   const top = Math.max(...rows.map((b) => Number(b.metadata['round'] ?? 1)));
@@ -347,6 +347,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     const cwd = missing ? prev.repo : prev.worktree;
     const head = await commit(cwd, target);
     const term = await namedAgent(prev.name, owner);
+    if (reopen && term) refused(`close the conversation with orch agent close ${prev.name} before starting a round`, { error: 'review_conversation_open' });
     if (term && (term.labels['orch'] !== owner || !inside(prev.worktree, term.cwd))) refused(`${prev.name} belongs to another session or checkout`, { error: 'reviewer_identity_mismatch' });
     let chosen: ReviewModel | undefined;
     if (selection && !recordedModel) {

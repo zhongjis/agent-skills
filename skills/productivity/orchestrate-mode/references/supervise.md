@@ -2,7 +2,7 @@
 
 **Entry:** A supervised task starts, a local wake arrives, or the user changes or pauses work.
 
-1. Report the initial multi-task wave and queued prerequisites once before waiting. Keep one `orch epic watch` beside independent PR watches. If stopped in background, resume in foreground. Inspect the target and screen on wake. Use [Delivery](delivery.md) for engineering events and [Delegate](delegate.md#collect) for findings. Quiet wakes are check-ins; idle, done and hibernated do not prove success.
+1. Report the initial multi-task wave and queued prerequisites once before waiting. Keep one `orch epic watch` beside independent PR watches. If stopped in background, resume in foreground. Inspect the target and screen on wake. Use [Delivery](../scenarios/deliver.md) for engineering events and [Investigate](../scenarios/investigate.md#collect) for findings. Quiet wakes are check-ins; idle, done and hibernated do not prove success.
 2. Read the assigned actor's report with its head SHA and evidence via `orch agent result` or the exact comment in `orch task show`. Match the wake's bead and report. Verify evidence at the destination. Route by event.
 3. Acknowledge the handled report with `orch task ack <bead> --report <id>` or `orch agent send --ack` when steering. Re-arm the watcher.
 4. Answer routine questions from the task definition and record answers and context changes only in bead event comments. Resolve a blocked worker’s missing resource or decision yourself if within scope and authority; otherwise use the decision rule below.

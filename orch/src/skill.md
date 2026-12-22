@@ -1,12 +1,12 @@
 # orch: Herdr command map
 
-Use `orch <entity> <action> --help` for exact syntax. `orch doctor` reports tools and asset paths, not host eligibility. Starts require `hc` and a Herdr terminal, and refuse T3 Code. Bead-backed operations use the configured database; councils do not require it.
+Use `orch <entity> <action> --help` for syntax. `orch doctor` reports tools and asset paths, not host eligibility. Starts require `hc` and a Herdr terminal, and refuse T3 Code. Bead-backed operations use the configured database; councils do not require it.
 
 ## Entities
 
 - **Epic:** terminal-owned session. `orch epic status` shows task modes, active PRs and attention; `orch epic watch` returns local events with exact report IDs. `orch epic context` provides recovery facts. The epic default does not change started tasks.
 - **Task:** definition, dependencies, reports, PRs and outcome. Task files use a title and Description, Acceptance and Design sections; optional Targets. Target may differ from base. Workers require `--playbook feature|bug-fix|refactoring|investigation` or an absolute `.md` file. Restarts reuse saved text. Worker `--delivery local-squash` selects local proof. `task gate` reports facts, not authority. `task settle` verifies `landed` before local cleanup.
-- **Agent:** worker delivers a task, reviewer inspects a pinned range, council answers a numbered question at a pinned commit. `orch agent context` shows role and assignment; fallback is read-only. `orch agent send` resumes a saved worker conversation even on a closed bead, warning without reopening it. `orch agent status` accepts `self`. `orch agent models` lists installed model IDs or a discovery hint. `--author` specifies the comparison family or agent; `--confirm-same-model-family` accepts that match explicitly. Reads do not acknowledge reports. Council answers remain after close.
+- **Agent:** worker delivers a task, reviewer inspects a pinned range, council answers a numbered question at a pinned commit. `orch agent context` shows role and assignment; fallback is read-only. `orch agent send` resumes saved conversations for all roles. Inactive assignments stay read-only. Close the conversation before another review round. `orch agent status` accepts `self`. `orch agent models` lists installed model IDs or a discovery hint. `--author` specifies the comparison family or agent; `--confirm-same-model-family` accepts that match explicitly. Reads do not acknowledge reports. Council answers remain after close.
 - **GitHub:** `orch gh status` reads snapshots; `orch gh watch` observes PRs and exact-commit Actions. Use canonical URLs. PR readiness, merge and deployment are different results.
 
 ## Input, output and trust

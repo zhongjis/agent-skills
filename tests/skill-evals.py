@@ -10,13 +10,14 @@ import argparse, json, os, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SUITES = ["orchestrate-mode", "orch", "swarm-mind"]
+SUITES = ["orchestrate-mode", "orch"]
 SKILL_DIR = "skills/productivity"
 REFERENCED_SKILLS = (
     "skills/engineering/axis-review",
     "skills/engineering/programming",
     "skills/engineering/refactor",
     "skills/engineering/research",
+    "skills/engineering/retro",
     "skills/engineering/tdd",
     "skills/productivity/babysit-pr",
     "skills/productivity/land-pr-change",
@@ -132,7 +133,7 @@ def main():
             skill = src / path
             shutil.copytree(skill, Path(work) / skill.name, ignore=shutil.ignore_patterns("evals"))
         guide = (src / "orch/src/skill.md").read_text()
-        (Path(work) / "orch-skill.md").write_text(guide + f"\nSwarm mind: {work}/swarm-mind/SKILL.md\n")
+        (Path(work) / "orch-skill.md").write_text(guide)
         jobs, settings = [], auth_settings()
         for s in suites:
             (a.out / s).mkdir(parents=True, exist_ok=True)

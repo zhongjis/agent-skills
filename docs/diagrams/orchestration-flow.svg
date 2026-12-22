@@ -1324,7 +1324,7 @@ opened. The complete license is preserved in
         <text x="54" y="1468" class="t-muted" font-size="10" font-weight="600">04 / Release and settlement</text>
 
         <rect data-graph-role="structural-frame" data-composition-frame-kind="lane" data-composition-frame-id="lane-4" x="40" y="1892" width="1021" height="106" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="54" y="1914" class="t-muted" font-size="10" font-weight="600">05 / Swarm mind · standalone second opinions</text>
+        <text x="54" y="1914" class="t-muted" font-size="10" font-weight="600">05 / Independent plans, advice and reviews</text>
 
         <!-- Phase headers -->
 
@@ -1411,15 +1411,15 @@ opened. The complete license is preserved in
         <text x="406" y="147.9" class="t-frontend" font-size="7" text-anchor="middle">Tasks, scope, blocking order</text>
         </g>
 
-        <g id="node-session" data-node-id="session" data-node-label="Start orchestrator mode" tabindex="0" role="button" aria-label="Focus Start orchestrator mode, orch doctor → orch epic start, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch doctor → orch epic start" data-node-tag="One open epic per terminal" data-node-context="Orchestrate mode · one task’s PR path">
-          <title>Start orchestrator mode · orch doctor → orch epic start · Orchestrate mode · one task’s PR path · One open epic per terminal</title>
+        <g id="node-session" data-node-id="session" data-node-label="Prepare worker dispatch" tabindex="0" role="button" aria-label="Focus Prepare worker dispatch, orch doctor → orch epic start, Orchestrate mode · one task’s PR path" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch doctor → orch epic start" data-node-tag="One open epic per terminal" data-node-context="Orchestrate mode · one task’s PR path">
+          <title>Prepare worker dispatch · orch doctor → orch epic start · Orchestrate mode · one task’s PR path · One open epic per terminal</title>
           <rect x="330" y="190" width="152" height="68" rx="8" class="c-mask"/>
           <rect x="330" y="190" width="152" height="68" rx="8" class="c-database" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(336 196) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" x="406" y="223.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Start orchestrator mode</text>
+          <text data-node-label="" x="406" y="223.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Prepare worker dispatch</text>
           <text x="406" y="238.3" class="t-muted" font-size="8" text-anchor="middle">orch doctor → orch epic start</text>
         <text x="406" y="251.1" class="t-database" font-size="7" text-anchor="middle">One open epic per terminal</text>
         </g>
@@ -1617,8 +1617,8 @@ opened. The complete license is preserved in
         <text x="406" y="1645.2" class="t-database" font-size="7" text-anchor="middle">Cleanup: orch task reap</text>
         </g>
 
-        <g id="node-review_only" data-node-id="review_only" data-node-label="Start standalone review" tabindex="0" role="button" aria-label="Focus Start standalone review, orch agent start reviewer, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer" data-node-tag="Join or create session epic" data-node-context="Swarm mind · standalone second opinions">
-          <title>Start standalone review · orch agent start reviewer · Swarm mind · standalone second opinions · Join or create session epic</title>
+        <g id="node-review_only" data-node-id="review_only" data-node-label="Start standalone review" tabindex="0" role="button" aria-label="Focus Start standalone review, orch agent start reviewer, Independent plans, advice and reviews" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer" data-node-tag="Join or create session epic" data-node-context="Independent plans, advice and reviews">
+          <title>Start standalone review · orch agent start reviewer · Independent plans, advice and reviews · Join or create session epic</title>
           <rect x="54" y="1926" width="152" height="68" rx="8" class="c-mask"/>
           <rect x="54" y="1926" width="152" height="68" rx="8" class="c-database" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(60 1932) scale(0.6875)">
@@ -1630,19 +1630,19 @@ opened. The complete license is preserved in
         <text x="130" y="1987.1" class="t-database" font-size="7" text-anchor="middle">Join or create session epic</text>
         </g>
 
-        <g id="node-second_opinion" data-node-id="second_opinion" data-node-label="What needs a second opinion?" tabindex="0" role="button" aria-label="Focus What needs a second opinion?, Outside orchestrate-mode, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Outside orchestrate-mode" data-node-context="Swarm mind · standalone second opinions">
-          <title>What needs a second opinion? · Outside orchestrate-mode · Swarm mind · standalone second opinions</title>
+        <g id="node-second_opinion" data-node-id="second_opinion" data-node-label="What needs a second opinion?" tabindex="0" role="button" aria-label="Focus What needs a second opinion?, Choose by outcome, Independent plans, advice and reviews" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Choose by outcome" data-node-context="Independent plans, advice and reviews">
+          <title>What needs a second opinion? · Choose by outcome · Independent plans, advice and reviews</title>
           <rect x="312" y="1934" width="188" height="52" rx="8" class="c-mask"/>
           <rect x="312" y="1934" width="188" height="52" rx="8" class="c-frontend" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-0;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="decision" class="semantic-sigil s-frontend" transform="translate(318 1940) scale(0.6875)">
             <path d="M8 2.2 13.8 8 8 13.8 2.2 8Z"/>
           </g>
           <text data-node-label="" x="406" y="1965.7" class="t-primary" font-size="10.7" font-weight="600" text-anchor="middle">What needs a second opinion?</text>
-          <text x="406" y="1978" class="t-muted" font-size="8" text-anchor="middle">Outside orchestrate-mode</text>
+          <text x="406" y="1978" class="t-muted" font-size="8" text-anchor="middle">Choose by outcome</text>
         </g>
 
-        <g id="node-consult" data-node-id="consult" data-node-label="Ask a council" tabindex="0" role="button" aria-label="Focus Ask a council, orch agent start council, Swarm mind · standalone second opinions" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent start council" data-node-tag="Pinned checkout · bead-free" data-node-context="Swarm mind · standalone second opinions">
-          <title>Ask a council · orch agent start council · Swarm mind · standalone second opinions · Pinned checkout · bead-free</title>
+        <g id="node-consult" data-node-id="consult" data-node-label="Ask a council" tabindex="0" role="button" aria-label="Focus Ask a council, orch agent start council, Independent plans, advice and reviews" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent start council" data-node-tag="Pinned checkout · bead-free" data-node-context="Independent plans, advice and reviews">
+          <title>Ask a council · orch agent start council · Independent plans, advice and reviews · Pinned checkout · bead-free</title>
           <rect x="580.4" y="1926" width="124" height="68" rx="8" class="c-mask"/>
           <rect x="580.4" y="1926" width="124" height="68" rx="8" class="c-backend" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-2;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(586.4 1932) scale(0.6875)">

@@ -1,5 +1,4 @@
 import { runOrch } from './app.ts';
-import { swarm } from './playbook.ts';
 import skill from './skill.md' with { type: 'text' };
 
 async function runCli(args: readonly string[]): Promise<void> {
@@ -16,7 +15,7 @@ async function main(args: readonly string[]): Promise<void> {
     return;
   }
   if (noun === '--skill' && rest.length === 0) {
-    process.stdout.write(skill + '\nSwarm mind: ' + swarm + '/SKILL.md\n');
+    process.stdout.write(skill);
     return;
   }
   await runCli(args);

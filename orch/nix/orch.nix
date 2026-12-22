@@ -13,7 +13,6 @@
   coreutils,
   reviewDiff,
   modeSkillDir,
-  swarmSkillDir,
   node_modules ? callPackage ./node-modules.nix { },
 }:
 stdenvNoCC.mkDerivation {
@@ -62,7 +61,6 @@ stdenvNoCC.mkDerivation {
       --set ORCH_REVIEW_DIFF ${reviewDiff} \
       --set ORCH_MODE_SKILL_DIR ${modeSkillDir} \
       --set ORCH_ASSETS_DIR $out/share/orch \
-      --set ORCH_SWARM_SKILL_DIR ${swarmSkillDir} \
       --prefix PATH : ${
         lib.makeBinPath [
           git

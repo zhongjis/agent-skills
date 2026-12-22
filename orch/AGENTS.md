@@ -2,7 +2,7 @@
 
 ## Purpose
 
-- Standalone orchestration CLI: guarded building blocks for `orchestrate-mode` and `swarm-mind`. `docs/specs/orch-epic-and-entity-naming.md` owns the command contract (names and syntax); `docs/specs/orch-epic-modes.md` owns epic and task modes; `docs/specs/orch-agent-consolidation.md` keeps the history of role lifecycles and safety rules; `RULES.md` maps each legacy rule and behavior fix to its owner.
+- Standalone orchestration CLI: guarded building blocks for cross-harness work. [ADR 0004](../docs/adr/0004-orchestration-responsibilities.md) defines the boundary between recovery and workflow policy. `docs/specs/orch-epic-and-entity-naming.md` owns the command contract (names and syntax); `docs/specs/orch-epic-modes.md` owns epic and task modes; `docs/specs/orch-agent-consolidation.md` keeps the history of role lifecycles and safety rules; `RULES.md` maps each legacy rule and behavior fix to its owner.
 
 ## Ownership
 

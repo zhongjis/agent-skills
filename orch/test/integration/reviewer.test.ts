@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -389,7 +389,7 @@ test('reviewer start --target without an open epic opens a mode-off epic that cl
   assert.deepEqual([others, bead.metadata.scoped_epic, f.history(epic.id).at(-1)?.text], [[], epic.id, 'event=mode flags=--off max=none']);
   const label = () => f.state().find(({ address }) => address === caller)?.labels['orch-context'];
   assert.equal(label(), 'orch:orchestrator');
-  assert.match((await f.run(['epic', 'context'])).stdout, new RegExp(`swarm-mind[\\s\\S]*Active reviews: ${out.review} \\(${out.name}, in_progress\\)`));
+  assert.match((await f.run(['epic', 'context'])).stdout, new RegExp(`Orchestrator mode OFF[\\s\\S]*Active reviews: ${out.review} \\(${out.name}, in_progress\\)`));
   await f.run(['agent', 'close', out.name]);
   assert.deepEqual([f.show(epic.id).status, label()], ['closed', '']);
 });
@@ -747,6 +747,9 @@ test('a reviewer closed without a session label warns and its next round starts 
   const f = setup(testContext());
   const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6'])).stdout);
   assert.match((await f.run(['agent', 'close', first.name])).stderr, /has no resumable session/);
+  const ask = await f.run(['agent', 'send', first.name, '--file', f.input('Why?')], {}, 1);
+  assert.match(ask.stderr, /resume_session_missing/);
+  assert.ok(!existsSync(first.worktree));
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const out = await f.run(['agent', 'round', first.name, '--target', f.git(f.wt, 'rev-parse', 'HEAD')], f.env);
   assert.match(out.stderr, /starting a fresh reviewer/);
@@ -798,4 +801,50 @@ test('failed reviewer round rolls back round bead and closes an empty mode-off e
   const out = await f.run(['agent', 'round', first.name, '--target', first.head], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
   assert.match(out.stderr, /not_installed/);
   assert.equal(f.show(f.epic).status, 'closed');
+});
+
+test('a mode-off review survives compaction and closed questions without authorizing another round', async () => {
+  const f = modeOffSetup(testContext());
+  const first = JSON.parse((await f.startReview()).stdout);
+  const launched = f.state().find(t => t.address === first.address);
+  assert.ok(launched);
+  const context = (await f.run(['epic', 'context'])).stdout;
+  assert.ok(context.includes(first.review) && context.includes('orch task show'));
+  const record = JSON.parse((await f.run(['task', 'show', first.review, '--json'])).stdout);
+  assert.match(record.design, /Review the plan/);
+  assert.equal(record.metadata.review_head, first.head);
+  reportDone(f, first, 'Missing rollback.');
+  const resume = 'codex resume review-session';
+  f.save(f.worker, { ...launched, labels: { ...launched.labels, resume } });
+  await f.run(['agent', 'close', first.name]);
+  const ask = ['agent', 'send', first.name, '--file', f.input('Why did this block?')];
+  mkdirSync(first.worktree);
+  assert.match((await f.run(ask, {}, 1)).stderr, /worktree_mismatch/);
+  rmdirSync(first.worktree);
+  for (let n = 0; n < 2; n++) {
+    assert.match((await f.run(ask)).stderr, /without write authority/);
+    const term = f.state().find(t => t.name === first.name);
+    assert.ok(term && term.argv.includes('review-session'));
+    assert.equal(term.labels['orch-role'], 'reviewer');
+    const env = { BEADS_ACTOR: first.name, ORCH_BEAD: first.review, HC_TERMINAL_ID: term.address };
+    const fallback = (await f.run(['agent', 'context'], env)).stdout;
+    assert.match(fallback, /fallback .*read-only[\s\S]*Why did this block/);
+    assert.equal(f.show(first.review).status, 'closed');
+    assert.equal(f.show(f.epic).status, 'closed');
+    await f.run(ask);
+    assert.equal((await f.run(['agent', 'result', first.name])).stdout, 'Missing rollback.');
+    assert.match((await f.run(['agent', 'round', first.name, '--target', first.head], f.env, 1)).stderr, /review_conversation_open/);
+    f.save(f.worker, { ...term, state: 'finished', labels: { ...term.labels, resume } });
+    const moved = first.worktree + '-old';
+    renameSync(first.worktree, moved);
+    mkdirSync(first.worktree);
+    assert.match((await f.run(['agent', 'revive', term.address], {}, 1)).stderr, /worktree_mismatch/);
+    assert.match((await f.run(ask, {}, 1)).stderr, /worktree_mismatch/);
+    rmdirSync(first.worktree);
+    renameSync(moved, first.worktree);
+    await f.run(['agent', 'close', first.name]);
+    assert.equal(existsSync(first.worktree), false);
+  }
+  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', first.head], f.env)).stdout);
+  assert.equal(f.show(next.review).metadata.round, 2);
 });

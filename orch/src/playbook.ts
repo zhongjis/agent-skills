@@ -2,7 +2,6 @@ import { isAbsolute, join, resolve } from 'node:path';
 import { readInput, usage } from './exec.ts';
 
 export const assets = () => process.env['ORCH_ASSETS_DIR'] || resolve(import.meta.dirname, '..');
-export const swarm = process.env['ORCH_SWARM_SKILL_DIR'] || resolve(import.meta.dirname, '../../skills/productivity/swarm-mind');
 export const playbooks = ['feature', 'bug-fix', 'refactoring', 'investigation'];
 
 // Snapshot the text at dispatch. A resume must never open a path supplied by bead metadata.

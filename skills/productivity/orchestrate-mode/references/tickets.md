@@ -9,4 +9,4 @@
 5. For a published follow-up reuse the deferred local bead: write its canonical `external_ref`, import it as a blocker to recover that exact ID, and preserve label, discovery links and repo/session metadata. Keep it deferred without remote parent, assignee or blocking links.
 6. If pull fails, keep the ticket URL and retry by URL, never by creating a duplicate. Only later agreed work can undefer and reparent it for dispatch.
 
-**Stop:** All scoped tickets are imported or held with a precise reason. Take the imported wave to [Delegate](delegate.md) without splitting checkpoints into extra workers.
+**Stop:** All scoped tickets are imported or held with a precise reason. Take the imported wave to [Worker](worker.md) without splitting checkpoints into extra workers.

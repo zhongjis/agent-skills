@@ -1,6 +1,6 @@
 # Engineering delivery
 
-For an existing PR, go straight to its event below. Verify readiness and leave watch merges to the user. For new work use the requested endpoint and recorded task authority. Start with [Delegate](delegate.md) for shared startup, definitions and launch. Apply [Implementation](implementation.md) when defining code changes. Use [Tickets](tickets.md) for tracker intake. Tracking alone grants no publication.
+For an existing PR, go straight to its event below. Verify readiness and leave watch merges to the user. For new work use the requested endpoint and recorded task authority. Choose the endpoint below before [defining and launching workers](../references/worker.md). Apply [Implementation](../references/implementation.md) when defining code changes. Use [Tickets](../references/tickets.md) for tracker intake. Tracking alone grants no publication.
 
 | Requested result | New task mode and deliverable | Finish |
 | --- | --- | --- |
@@ -16,12 +16,12 @@ Respect explicit `--watch` or `--auto` within the agreed scope. A narrower deliv
 
 | Event | Action |
 | --- | --- |
-| Local wake, blocker, pause, repair or uncertain effect | [Supervise](supervise.md) |
-| `ready-local` for None or `done` | Verify the report and [settle](settle.md) without publishing. |
-| `ready-local` for PR or local squash | [Review before delivery](review-before-delivery.md). Release only the reviewed PR head. For local squash record `result=clear`, head, target and latest report ID. Skip PR draft, release, push and bot fallback. Follow [Local land](local-land.md). |
-| `pushed`, `pr-opened`, changed head, retarget or PR wake | [Pull request](pull-request.md). Refresh review and claims for changed evidence. |
-| Reviewed, ready auto PR | [Merge](merge.md) after a fresh gate. |
-| `landed`, merged, closed, `merged_unsettled` or `landed_unsettled` | [Settle](settle.md), including user landings. |
+| Local wake, blocker, pause, repair or uncertain effect | [Supervise](../references/supervise.md) |
+| `ready-local` for None or `done` | Verify the report and [settle](../references/settle.md) without publishing. |
+| `ready-local` for PR or local squash | [Review before delivery](../references/review-before-delivery.md). Release only the reviewed PR head. For local squash record `result=clear`, head, target and latest report ID. Skip PR draft, release, push and bot fallback. Follow [Local land](../references/local-land.md). |
+| `pushed`, `pr-opened`, changed head, retarget or PR wake | [Pull request](../references/pull-request.md). Refresh review and claims for changed evidence. |
+| Reviewed, ready auto PR | [Merge](../references/merge.md) after a fresh gate. |
+| `landed`, merged, closed, `merged_unsettled` or `landed_unsettled` | [Settle](../references/settle.md), including user landings. |
 
 Keep acceptance and supervision here. Commit to worker branches only when assigned. Launch dependents after verified prerequisite success. Pause running dependents on prerequisite release failure.
 

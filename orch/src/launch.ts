@@ -247,7 +247,7 @@ export async function saveSession(bead: BeadId, actor: string, term: Terminal): 
 
 export type Launch = {
   readonly name: string; readonly cwd: string; readonly kind: string; readonly bead?: BeadId;
-  readonly session?: string; readonly savedPath?: string; readonly program?: string;
+  readonly conversation?: boolean; readonly session?: string; readonly savedPath?: string; readonly program?: string;
 };
 
 /** True when any live agy process exists (Herdr fleet or outside Herdr); agy shares ~/.gemini/antigravity-cli. */
@@ -273,7 +273,7 @@ export async function launchGuards(l: Launch, owner: TerminalId, options?: { rea
   const reviewer = l.name.startsWith('r-');
   if (l.bead !== undefined) {
     const row = await show(l.bead, 'optional');
-    if (row?.assignee !== l.name || (reviewer && row.status !== 'in_progress')) {
+    if (row?.assignee !== l.name || (reviewer && row.status !== (l.conversation ? 'closed' : 'in_progress'))) {
       refused(`not_assigned: bead ${l.bead} is not assigned${reviewer ? ' in progress' : ''} to ${l.name}`);
     }
   }

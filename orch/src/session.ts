@@ -10,7 +10,7 @@ import { constants, existsSync } from 'node:fs';
 import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { encode, effectiveStatus, fleet, uniqueAgent, type Terminal } from './activity.ts';
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReport } from './events.ts';
-import { assets, playbooks, savedPlaybook, swarm } from './playbook.ts';
+import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { watch } from './watch.ts';
 import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
@@ -645,7 +645,7 @@ function renderContext(epic: BeadId, line: string, table?: string): string {
 }
 
 function renderReviews(epic: BeadId, reviews: readonly Bead[]): string {
-  return `Orchestrator mode OFF; reviews open (swarm-mind).\nRead ${join(swarm, 'SKILL.md')} and run orch --skill. Epic: ${epic}\n\n`
+  return `Orchestrator mode OFF; reviews open.\nRecover each brief, pinned head, notes and events with orch task show <review> --json. Read findings with orch agent result <name> --json. Epic: ${epic}\n\n`
     + `Active reviews: ${reviews.map(({ id, assignee, status }) => `${id} (${assignee || 'unassigned'}, ${status})`).join(', ')}\n`;
 }
 
@@ -757,7 +757,8 @@ async function workerContext() {
     `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, `\nNOTES\n${shown.notes}`,
     ...(previousNotes ? [`\nPREVIOUS REVIEW FINDINGS (${String(previous)})\n${previousNotes}`] : []),
     ...(dependencies.length ? ['\nDEPENDENCIES AND LINKED INPUTS', ...dependencies.map(({ type, id, title, status }) => `${type} ${id}: ${title} [${status}]`)] : []),
-    ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions)].join('\n');
+    ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions),
+    ...section('CONVERSATION', kind === 'fallback' ? named('conversation').filter(mine) : [])].join('\n');
   return { context: `${preface}\n\n${fields.join('\n')}\n\n${task.replace(/\n+$/, '')}\n`, assignment: kind };
 }
 

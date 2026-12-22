@@ -36,3 +36,18 @@ test('concurrent reviewer close and epic stop serialize cleanly on the session l
   assert.equal(f.show(f.epic).status, 'closed');
   assert.equal(f.state().find(({ address }) => address === caller)?.labels['orch-context'], '');
 }, { timeout: commandTimeout });
+
+test('a closed review accepts a conversation without reopening the review or epic in Beads', async () => {
+  const f = modeOffSetup(testContext(), { real: true });
+  const first = JSON.parse((await f.startReview()).stdout);
+  const term = f.state().find(t => t.address === first.address);
+  assert.ok(term);
+  f.save(f.worker, { ...term, labels: { ...term.labels, resume: 'codex resume review-session' } });
+  await f.run(['agent', 'close', first.name]);
+  await f.run(['agent', 'send', first.name, '--file', f.input('Why was this a blocker?')]);
+  const resumed = f.state().find(t => t.name === first.name);
+  assert.ok(resumed?.argv.includes('review-session'));
+  assert.equal(f.show(first.review).status, 'closed');
+  assert.equal(f.show(f.epic).status, 'closed');
+  await f.run(['agent', 'close', first.name]);
+}, { timeout: commandTimeout });

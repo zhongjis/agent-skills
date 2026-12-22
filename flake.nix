@@ -18,7 +18,6 @@
         pkgs.callPackage ./orch/nix/orch.nix {
           reviewDiff = ./skills/engineering/axis-review/scripts/review-diff.sh;
           modeSkillDir = ./skills/productivity/orchestrate-mode;
-          swarmSkillDir = ./skills/productivity/swarm-mind;
         };
       orchDevFor =
         pkgs:
@@ -27,7 +26,6 @@
           export ORCH_REVIEW_DIFF="''${ORCH_REVIEW_DIFF:-$root/skills/engineering/axis-review/scripts/review-diff.sh}"
           export ORCH_MODE_SKILL_DIR="''${ORCH_MODE_SKILL_DIR:-$root/skills/productivity/orchestrate-mode}"
           export ORCH_ASSETS_DIR="''${ORCH_ASSETS_DIR:-$root/orch}"
-          export ORCH_SWARM_SKILL_DIR="''${ORCH_SWARM_SKILL_DIR:-$root/skills/productivity/swarm-mind}"
           # Fresh worktrees lack the gitignored node_modules; stdout stays clean for JSON callers.
           [ -d "$root/orch/node_modules" ] || ${pkgs.bun}/bin/bun install --cwd "$root/orch" --frozen-lockfile >&2
           exec ${pkgs.bun}/bin/bun "$root/orch/src/cli.ts" "$@"
@@ -128,7 +126,6 @@
                     patchShebangs skills/engineering/axis-review/scripts/review-diff.sh
                     cp -r ${./skills/productivity/babysit-pr} skills/productivity/babysit-pr
                     cp -r ${./skills/productivity/orchestrate-mode} skills/productivity/orchestrate-mode
-                    cp -r ${./skills/productivity/swarm-mind} skills/productivity/swarm-mind
                     cp -r ${./orch/contracts} orch/contracts
                     cp -r ${./orch/references} orch/references
                     cp -r ${./orch/playbooks} orch/playbooks
@@ -141,9 +138,8 @@
                         mode=$(jq -er '.checks[] | select(.name == "ORCH_MODE_SKILL_DIR" and .ok) | .path' doctor.json)
                         diff -r orch/contracts "$worker/contracts"
                         diff -r orch/references "$worker/references"
-                        swarm=$("$cli" --skill | sed -n 's/^Swarm mind: //p')
-                        diff skills/productivity/swarm-mind/SKILL.md "$swarm"
                         diff -r orch/playbooks "$worker/playbooks"
+                        diff -r skills/productivity/orchestrate-mode/scenarios "$mode/scenarios"
                         diff -r skills/productivity/orchestrate-mode/references "$mode/references"
                       done
                     )

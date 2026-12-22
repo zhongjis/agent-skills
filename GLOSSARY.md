@@ -1,8 +1,35 @@
-# Beads-backed orchestration
+# Agent skills and orchestration
 
-Local orchestration connects agreed planning work to workers, reviews, and delivery. This vocabulary distinguishes the work record, its owners, and its history.
+This project defines how agents share methods, coordinate across harnesses and verify outcomes.
 
 ## Language
+
+### Collaboration
+
+**Harness**:
+The environment that hosts an agent and its conversation.
+_Avoid_: Model family when referring to the host.
+
+**Skill**:
+A reusable set of instructions for a capability or workflow.
+
+**Scenario**:
+A complete collaboration workflow for one requested outcome, including decisions, evidence and stopping conditions.
+_Avoid_: Playbook for the orchestrator’s workflow.
+
+**Reference**:
+Instructions for performing an operation within one or more **Scenarios**.
+_Avoid_: Scenario for a single operation.
+
+**Conversation recovery**:
+Continuation of a saved agent conversation under its existing authority. An inactive assignment stays inactive.
+_Avoid_: Reopening a task, starting another review round.
+
+**Review round**:
+An assessment of one pinned version by a **Reviewer**. A clarification about a previous verdict belongs to the existing conversation.
+_Avoid_: Follow-up question.
+
+### Work and authority
 
 **Ticket**:
 A planning item in an external planning source (remote tracker, Lark document, or spec) that is authoritative for the work it describes.
@@ -33,8 +60,8 @@ A user-invoked session instruction layer with shared authority and references fo
 _Avoid_: Task mode when referring to the instruction layer.
 
 **Orchestrator mode**:
-The delivery **Mode** for an **Orchestrator session**. It stays active across requests until ended.
-_Avoid_: Task mode when referring to whether delivery mode is active.
+The **Mode** for cross-harness coordination. It can span multiple requests before any **Session epic** exists.
+_Avoid_: Task mode when referring to whether coordination is active.
 
 **Task mode**:
 The authority recorded for a **Task bead**. `dispatch` stops after launch. `watch` adds supervision and leaves landing to the user. `auto` also lets the orchestrator land after the applicable gates clear.
@@ -49,11 +76,11 @@ A **Session epic** with **Orchestrator mode** off, opened for standalone review 
 _Avoid_: Parentless review when referring to the epic.
 
 **Council**:
-A lightweight second opinion on an open question at a pinned commit, without a **Session epic** or **Bead** of its own.
+An independent collaborator answering an open question or proposing a solution from a fixed snapshot, without a **Bead** of its own.
 _Avoid_: Review bead, review-only epic.
 
 **Orchestrator**:
-The agent that turns agreed tasks into beads, dispatches workers, and settles their results.
+The lead agent accountable for choosing a **Scenario**, coordinating collaborators and verifying the outcome.
 _Avoid_: Worker, peer when referring to the dispatching agent.
 
 **Invocation**:
@@ -77,7 +104,7 @@ An agent dispatched to deliver the outcome of an assigned bead.
 _Avoid_: Orchestrator when referring to a delivery agent.
 
 **Reviewer**:
-A worker assigned a review bead to assess a defined change range.
+An agent assigned a **Review bead** to assess a pinned plan or code change.
 _Avoid_: Repair worker when referring to the reviewing role.
 
 **Actor**:
@@ -101,8 +128,8 @@ A worker's result event containing its result or blocker and supporting evidence
 _Avoid_: Screen scrape, notification.
 
 **Brief**:
-A user-facing decision, material update or result. Lead with decisions that need the user.
-_Avoid_: Report, status table; brief for agent input, which is a task definition or handoff bead; bare brief for `swarm-mind`'s reviewer prompt, which is a reviewer brief.
+A user-facing decision, material update or result.
+_Avoid_: Report, status table; brief for agent input, which is a task definition or handoff bead; bare brief for a reviewer’s instructions.
 
 **Import**:
 The initial incorporation of agreed planning work into its local bead, reusing that bead when it already exists.
@@ -138,5 +165,5 @@ The bead's agreed outcome, acceptance criteria, decisions, context, boundaries, 
 _Avoid_: Brief, standing contract.
 
 **Role contract**:
-The fixed authority, tripwires and handoff obligations of a **Worker** or **Reviewer**, independent of the assignment's outcome.
+The fixed authority, tripwires and handoff obligations of a **Worker**, **Reviewer** or **Council**, independent of the assignment's outcome.
 _Avoid_: Task definition, shared standing contract.

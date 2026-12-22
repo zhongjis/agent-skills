@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 `/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Stay active across requests. On `--off`, stop an active epic with `orch epic stop` and exit mode. Running workers keep their task modes. Resume open reviews through swarm-mind. Claude `/clear` and Pi `/new` also end mode. Without agreed work or handoff, retain requested defaults, acknowledge and wait. Defer infrastructure until needed.
+Stay active across requests. On `--off`, stop an active epic with `orch epic stop` and exit mode. Running workers keep their task modes. Keep open reviews recoverable through their recorded briefs without reactivating mode. Claude `/clear` and Pi `/new` also end mode. Without agreed work or handoff, retain requested defaults, acknowledge and wait. Defer infrastructure until needed.
 
 ## Own the result
 
@@ -16,13 +16,21 @@ Handle small work directly. Use native subagents for quick tracing, lookups and 
 
 Only an explicit launch-only request ends after confirmed dispatch. Otherwise stay responsible until the requested result is verified or a real decision blocks progress. An answer or tested commit uses `watch` with deliverable `None`. Leave the commit on the worker branch. Publishing, squashing, deployment and shared rewrites require applicable authority. Never upgrade an existing task's recorded mode.
 
-## Choose the workflow
+## Choose the scenario
 
-- For independent opinions, read the installed `swarm-mind/SKILL.md` at the absolute path in `orch --skill`. Use reviewers for pinned artifacts and councils for open questions.
-- For investigations and comparisons, read [Delegate](references/delegate.md). For implementation, tickets, PRs, landing or release, read [Delivery](references/delivery.md). Both use the same worker launch rules.
-- Before launching a worker, select `--playbook feature|bug-fix|refactoring|investigation`. When none fits, [write a playbook](references/writing-playbooks.md) and pass its absolute path.
-- For worker events, pauses, recovery or steering, read [Supervise](references/supervise.md). After compaction recover active work from `orch epic context`, `orch --skill` and `orch epic status --live`.
-- For `--handoff`, preserve the caller’s prior mode, skip startup and [transfer ownership](references/handoff.md) to a peer.
+Read only the scenario matching the requested outcome. Reading a scenario alone never enables mode.
+
+- [Ask](scenarios/ask.md) for another perspective on an open question.
+- [Plan](scenarios/plan.md) for independent proposals before comparing solutions.
+- [Review](scenarios/review.md) for a verdict on existing code, plans or tickets.
+- [Investigate](scenarios/investigate.md) for substantial research, comparisons or evaluations.
+- [Deliver](scenarios/deliver.md) for implementation, tickets, PRs, landing or release.
+
+For each worker select `--playbook feature|bug-fix|refactoring|investigation`. If none fits, [write a playbook](references/writing-playbooks.md) and pass its absolute path.
+
+For questions after close, use `orch agent send`. For a [reviewer](references/reviewer.md), distinguish clarification from a new round.
+
+For worker events, pauses or steering, read [Supervise](references/supervise.md). After compaction recover active work from `orch epic context`, `orch --skill` and `orch epic status --live`. For `--handoff`, preserve the caller’s prior mode, skip startup and [transfer ownership](references/handoff.md) to a peer.
 
 ## Communication
 

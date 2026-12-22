@@ -3,7 +3,7 @@
 - **Version:** `v6` (Codex Round 6 `global-ljhs` confirmed the Round 5 `deploy_check` blocker resolved; final Slice 2 transport-rewrite fixture sentence tightened to remove the advertised-tip contradiction)
 - **Status:** Historical implementation plan. The [agent consolidation contract](orch-agent-consolidation.md) governs current commands, launch roles and model selection. Retain the safety and compatibility requirements below.
 - **Baseline commits:** `3b9229123935b051e2d8c127b2dd8fa3e8a13906` (`agent-skills`), `d1b057c080856baa7348c4f10c8f859c33882bba` (`nix-config` `herdr-app` consumer context)
-- **Companion docs:** [ADR 0001](../adr/0001-orch-thin-host-wrapper.md), [Orchestration Glossary](../../skills/productivity/orchestrate-mode/GLOSSARY.md)
+- **Companion docs:** [ADR 0001](../adr/0001-orch-thin-host-wrapper.md), [Orchestration Glossary](../../GLOSSARY.md)
 
 ---
 

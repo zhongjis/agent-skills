@@ -6,7 +6,7 @@ Canonical, public-safe agent skills for Nix and non-Nix consumers.
 
 Authored and adapted skills live in root `skills/`; vendored common skills remain in `.agents/skills/`. Relative `.agents/skills/` symlinks project centrally excluded authored skills to local agents. Harness-specific physical skills use their agent folders. `skill-harnesses.nix` logically routes sparse root exceptions.
 
-Use `/orchestrate-mode` to coordinate work across harnesses and `/swarm-mind` for independent opinions. The [orchestration guide](docs/orchestration.md) covers delegation, review and delivery. The CLI ships [role contracts](orch/contracts/), [worker playbooks](orch/playbooks/) and [shared references](orch/references/). Run `orch --skill` for the command guide and installed review skill path.
+Use `/orchestrate-mode` to ask for independent advice, plan, review, investigate or deliver work across harnesses. The [orchestration guide](docs/orchestration.md) covers delegation, review and delivery. The CLI ships [role contracts](orch/contracts/), [worker playbooks](orch/playbooks/) and [shared references](orch/references/). Run `orch --skill` for the command guide.
 
 | Folder | Role |
 | --- | --- |

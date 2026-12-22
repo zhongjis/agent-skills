@@ -8,13 +8,21 @@ Open the [interactive diagram](diagrams/orchestration-flow.html) to trace the su
 
 `/orchestrate-mode` activates cross-harness delegation for the conversation. With no task, it waits. Handle small changes directly and use native subagents for bounded exploration. Delegate tickets, evaluations and substantial investigations to workers. Start the terminal's epic when dispatching the first worker.
 
-Both [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md) and [swarm-mind](../skills/productivity/swarm-mind/SKILL.md) require explicit invocation. For independent judgment the orchestrator reads the swarm-mind file at the absolute path printed by `orch --skill`. This works across separate Nix store paths.
+Only explicit invocation enables [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md). Reading a scenario or reference leaves mode unchanged. See [ADR 0004](adr/0004-orchestration-responsibilities.md) and the [glossary](../GLOSSARY.md).
 
 ## What counts as finished
 
 Choose the endpoint from the request. For a question, check and combine the findings. For a local fix, return the tested worker commit. Only an explicit request to leave workers running ends after confirmed launch. The [evaluation](evals/orchestration-outcomes.md) explains the choice.
 
-[Delegate](../skills/productivity/orchestrate-mode/references/delegate.md) owns common startup, assignment and collection. [Delivery](../skills/productivity/orchestrate-mode/references/delivery.md) adds software-specific planning and release decisions inside the mode. Independent opinions use swarm-mind.
+Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the result you need.
+
+| Request | Scenario | Collaborator |
+| --- | --- | --- |
+| “What does another model think?” | Ask | Council |
+| “Design an alternative independently.” | Plan | Council working without the first draft |
+| “Check this plan or code.” | Review | Reviewer of a pinned version |
+| “Compare these three implementations.” | Investigate | Workers using comparable evidence |
+| “Fix it and open a PR.” | Deliver | Worker with a selected playbook |
 
 The CLI still defaults to dispatch when the mode flag is omitted. Start a new epic with `--mode watch` unless another default was requested. Without a GitHub origin, use a dispatch epic for local work and preserve supervision with explicit task modes. Stop for unsupported PR workflows or caps. Apply task overrides at add or import. Use `--mode dispatch` for launch only. Keep recorded modes on existing work.
 
@@ -41,10 +49,10 @@ A restart without `--playbook` reuses the saved text, even after the custom file
 
 Blocking questions hold only the affected task. Report decisions, meaningful changes and verified results. Handle routine wakes and repeated reports silently. Turning mode off ends delivery supervision, not running workers or already-open reviews.
 
-## Standalone second opinions
+## Recover conversations and work
 
-[`swarm-mind`](../skills/productivity/swarm-mind/SKILL.md) distinguishes a code or plan review from an open question. A review uses a separate pinned checkout and one review bead per round. A council uses a detached checkout without a bead; later instructions point to the current private question. Closing the council deletes its question and keeps answers. When the harness supplies a resume label, close saves the session. `orch agent round` reopens a closed review in its recreated checkout, and `orch agent send` resumes a closed worker or council. The skill owns reviewer selection and judgment in both cases.
+A council works on a detached snapshot without a bead. Close deletes the private question and retains the answers. A reviewer uses one bead per round. With mode off, `orch epic context` lists open reviews. Read each brief, range, notes and events with `orch task show <review> --json` and findings with `orch agent result <name> --json`. Leave delivery supervision off.
 
-## Resume a worker conversation
+When a harness supplies a usable session label, `orch agent close` saves the conversation. Use `orch agent send <name> --file <question>` for all three roles. An inactive worker or closed reviewer answers in the conversation only. Read it with `orch agent screen <name>`. A council returns its next answer through `orch agent result`. A missing session or ambiguous assignment prevents automatic recovery.
 
-Use `orch agent send` with the saved worker name. On an inactive bead, the command warns and resumes the conversation without changing task status or granting write authority. If settlement removed the checkout, the CLI restores an empty directory at the original worker path so the harness can find its conversation. It does not recreate the branch. Closing the agent removes the directory only if it is still the same empty directory. A missing resume label or ambiguous assignment prevents automatic recovery.
+If cleanup removed the checkout, a conversation can use an empty directory at the original worker or reviewer path. Closing removes only the same empty directory. No branch or write authority returns with it. Close a reviewer conversation before using `orch agent round <name> --target <head>` to recreate the checkout and assess a new version. For worker repairs, verify the assignment is active and still authorizes the change.
