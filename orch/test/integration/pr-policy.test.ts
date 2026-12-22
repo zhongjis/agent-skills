@@ -96,9 +96,9 @@ const orch = 'orch() { "$node" -p \'JSON.stringify(["orch", ...process.argv.slic
 
 test('orchestrator PR watch examples call orch gh watch directly', () => {
   for (const { id, args, until } of [
-    { id: 'pr-watch', args: ['--until', 'ready', '--json'] },
-    { id: 'pr-watch', args: ['--until', 'next-event', '--json'], until: 'next-event' },
-    { id: 'pr-watch', args: ['--until', 'merged', '--json'], until: 'merged' },
+    { id: 'pr-watch', args: ['--until', 'ready', '--timeout', '30m', '--json'] },
+    { id: 'pr-watch', args: ['--until', 'next-event', '--timeout', '30m', '--json'], until: 'next-event' },
+    { id: 'pr-watch', args: ['--until', 'merged', '--timeout', '30m', '--json'], until: 'merged' },
     { id: 'pr-snapshot', args: ['--json'] },
   ]) {
     const actual = run(`${orch}\n${script(pullRequest, id)}`, { node: process.execPath, task, until });

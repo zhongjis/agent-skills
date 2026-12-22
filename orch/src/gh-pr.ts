@@ -784,12 +784,15 @@ export class Watcher {
       this.emit(`fail:${head}:${name}:${check.link}`, line);
     }
     const gateGreen = gate.size > 0 && [...gate].every(name => passed(at(name)));
+    // A review bot can report through a check or status; its pending state must not hide green CI.
+    const ciNames = [...new Set([...gate, ...checks.ci])].filter(name => !watchBot(name));
+    const ciGreen = ciNames.length > 0 && ciNames.every(name => passed(at(name)));
     const allDone = gate.size > 0 && [...gate].every(name => at(name) !== 'pending') && [...checks.all.values()].every(row => row.bucket !== 'pending');
     // A push or retarget invalidates even an identical set of check names and buckets.
     const snapshot = JSON.stringify([head, pr.base, [...gate].sort(), [...checks.all.keys()].sort().map(name => [name, at(name)])]);
     const stable = snapshot === this.previous;
     this.previous = snapshot;
-    const started = await botStart(this.target, head, gateGreen);
+    const started = await botStart(this.target, head, gateGreen || ciGreen);
     const unresolved = this.activity(pr);
     const bots = this.bots(pr, checks);
     await this.baseMoved(pr);
@@ -813,20 +816,21 @@ export class Watcher {
     if (this.until === 'checks' || this.until === 'ready') {
       if (this.until === 'ready' && pr.mergeState === 'DIRTY') { this.say(dirty); return 1; }
       if (failures.length) { failures.forEach(line => this.say(line)); return 1; }
-      if (stable && gateGreen) {
+      if (stable && (gateGreen || ciGreen)) {
+        const waited = started === null ? 0 : Date.now() / 1000 - started;
+        const botsLate = (bots.waiting || !bots.reviewed) && waited >= BOT_WINDOW;
         const ready = this.until === 'ready' && allDone && bots.reviewed && !bots.waiting;
-        if (ready && unresolved.length) {
+        if (this.until === 'ready' && unresolved.length && (ciGreen || allDone || botsLate)) {
           this.say(`blocked by ${unresolved.length} unresolved threads on ${short}: ${unresolved.join(' ')}`);
           return 1;
         }
         if (ready && pr.mergeState === 'BEHIND') { this.say(behind); return 1; }
-        if (this.until === 'checks' || ready) {
+        if ((this.until === 'checks' && gateGreen) || ready) {
           if (allDone) this.reported.add(key);
           this.say(`${this.until} on ${short}: ${summary}${await this.behind(pr)}`);
           return 0;
         }
-        const waited = started === null ? 0 : Date.now() / 1000 - started;
-        if (bots.waiting && !unresolved.length && waited >= BOT_WINDOW) {
+        if (this.until === 'ready' && botsLate) {
           this.say(`bots silent on ${short} after ${Math.floor(waited / 60)}m: ${summary}`);
           return 3;
         }
