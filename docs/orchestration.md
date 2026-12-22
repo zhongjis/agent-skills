@@ -10,6 +10,14 @@ Open the [interactive diagram](diagrams/orchestration-flow.html) to trace the su
 
 Both [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md) and [swarm-mind](../skills/productivity/swarm-mind/SKILL.md) require explicit invocation. For independent judgment the orchestrator reads the swarm-mind file at the absolute path printed by `orch --skill`. This works across separate Nix store paths.
 
+## What counts as finished
+
+Choose the endpoint from the request. For a question, check and combine the findings. For a local fix, return the tested worker commit. Only an explicit request to leave workers running ends after confirmed launch. The [evaluation](evals/orchestration-outcomes.md) explains the choice.
+
+[Delegate](../skills/productivity/orchestrate-mode/references/delegate.md) owns common startup, assignment and collection. [Delivery](../skills/productivity/orchestrate-mode/references/delivery.md) adds software-specific planning and release decisions inside the mode. Independent opinions use swarm-mind.
+
+The CLI still defaults to dispatch when the mode flag is omitted. Start a new epic with `--mode watch` unless another default was requested. Without a GitHub origin, use a dispatch epic for local work and preserve supervision with explicit task modes. Stop for unsupported PR workflows or caps. Apply task overrides at add or import. Use `--mode dispatch` for launch only. Keep recorded modes on existing work.
+
 ## What agents read
 
 - The orchestrator consults [references](../skills/productivity/orchestrate-mode/references/) as work changes. Project instructions govern delivery.
@@ -28,10 +36,10 @@ A restart without `--playbook` reuses the saved text, even after the custom file
 
 1. **Define and dispatch.** Agree on outcomes and blocking order. The orchestrator imports agreed tickets or defines local task beads, with description, acceptance and design. Each worker gets a checkout base and an independently recorded landing target. For supervised work, Design names `PR`, `None`, or `Squash into local <target> after review`. A local-squash launch records `--delivery local-squash --target <branch>` and keeps both on resume. `--track` allows missing tickets to be created before import. A handoff moves ownership to one peer instead of making a worker.
 2. **Use the task's stop line.** `dispatch` launches and briefs without supervision; workers stay local. `watch` supervises delivery, but the user merges the PR or squashes locally. `auto` lets the supervisor do either after the applicable gates clear. A started task keeps its recorded mode even when the epic default changes.
-3. **Route the local report.** The worker verifies locally, reports the committed head as `ready-local` and yields. `None` settles with the branch retained. An investigation reports `done` at its unchanged head and goes straight to settle. Both landing paths first use [Publish](../skills/productivity/orchestrate-mode/references/publish.md) to review the pinned head and audit the worker’s claims. The supervisor owns review and the landing workflow; the worker never merges or squashes.
+3. **Route the local report.** The worker verifies locally, reports the committed head as `ready-local` and yields. `None` settles with the branch retained. For an investigation, read the artifact behind `done`, check the claims and settle verified findings. Return a synthesis with any gaps. Both landing paths first use [Review before delivery](../skills/productivity/orchestrate-mode/references/review-before-delivery.md) to review the pinned head and audit the worker’s claims. The supervisor owns review and the landing workflow; the worker never merges or squashes.
 4. **Land and settle.** For a PR, the supervisor releases publication before PR checks and any authorized merge. Workers handle authorized PR repairs and replies; PR watchers stay independent of local supervision. Settlement verifies the merge, and the project governs deployment proof at the merge SHA. For a local squash, [Local land](../skills/productivity/orchestrate-mode/references/local-land.md) uses the agreed clean source checkout already on the target and pins the reviewed worker head and target tip. The supervisor records the full squash receipt without pushing or using PR or bot steps. `landed` routes to guarded settlement, which verifies the exact nonempty squash and reaps local task resources.
 
-Blocking questions hold only the affected task. Briefs stay in **Needs you**, **Outcome**, **Risks** and **Checked** order. When all tasks settle the orchestrator reports `ALL WORK FINISHED`. Turning mode off ends delivery supervision, not running workers or already-open reviews.
+Blocking questions hold only the affected task. Report decisions, meaningful changes and verified results. Handle routine wakes and repeated reports silently. Turning mode off ends delivery supervision, not running workers or already-open reviews.
 
 ## Standalone second opinions
 
@@ -39,4 +47,4 @@ Blocking questions hold only the affected task. Briefs stay in **Needs you**, **
 
 ## Resume a worker conversation
 
-Use `orch agent send` with the saved worker name. On an inactive bead, the command warns and resumes the conversation without changing task status or granting write authority. If settlement removed the checkout, the session starts from the recorded repository. A missing resume label or ambiguous assignment prevents automatic recovery.
+Use `orch agent send` with the saved worker name. On an inactive bead, the command warns and resumes the conversation without changing task status or granting write authority. If settlement removed the checkout, the CLI restores an empty directory at the original worker path so the harness can find its conversation. It does not recreate the branch. Closing the agent removes the directory only if it is still the same empty directory. A missing resume label or ambiguous assignment prevents automatic recovery.

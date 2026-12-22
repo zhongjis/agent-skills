@@ -57,6 +57,10 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   assert.ok(!existsSync(worktree));
   const conversation = await f.run(['agent', 'send', name, '--file', f.input('Explain the fix.')]);
   assert.match(conversation.stderr, /is closed/);
+  assert.equal(f.state().find(t => t.name === name)?.cwd, worktree);
+  assert.ok(!existsSync(join(worktree, '.git')));
+  await f.run(['agent', 'close', name]);
+  assert.ok(!existsSync(worktree));
   assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
 });
 
@@ -104,11 +108,12 @@ test('offline v3 lifecycle covers local-only task delivery and a standalone revi
       f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
       await f.run(['epic', 'start', '--name', 'local']);
       const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
-      const { bead } = JSON.parse((await f.run(['task', 'add', '--file', taskFile])).stdout);
+      const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'watch', '--file', taskFile])).stdout);
       assert.ok(bead);
       const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'feature', '--base', 'main'])).stdout);
       const worker = f.state().find(term => term.address === address);
       assert.ok(worker);
+      assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].metadata.mode, 'watch');
       f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
       writeFileSync(join(worktree, 'local.txt'), 'done');
       f.git(worktree, 'add', 'local.txt');

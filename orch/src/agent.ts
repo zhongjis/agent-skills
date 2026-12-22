@@ -1,15 +1,16 @@
-import { realpath } from 'node:fs/promises';
+import { mkdir, realpath, rmdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { normalize } from 'node:path';
+import { join, normalize } from 'node:path';
 import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
+import { worktreeRoot } from './git-repo.ts';
 import { startWorker, reportCommand, notesCommand } from './worker.ts';
 import { startReviewer, roundCommand, findings, close as closeReview } from './reviewer.ts';
 import * as council from './consult.ts';
 import { agentContextCommand } from './session.ts';
 import { bounded, duration } from './watch.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { activeEpics, children, comments, field, show, metadataField, readBeads } from './bd.ts';
+import { activeEpics, children, comments, field, show, metadataField, readBeads, update } from './bd.ts';
 import { modelFlag, models } from './models.ts';
 import { hasReport, currentReports } from './events.ts';
 import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
@@ -137,18 +138,39 @@ async function send(flags: SendFlags, target: string): Promise<void> {
         ?? refused(`${name} saved no resumable session; restart it with orch agent start worker --task ${bead}`, { error: 'resume_session_missing' });
       if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry agent send', { error: 'resume_program_changed' });
       if (!term && (resumed.kind !== saved?.kind || resumed.session !== saved.session)) refused('saved session changed; retry agent send', { error: 'agent_state_changed' });
-      const checkout = term?.cwd || field(current.metadata, 'worktree');
-      const cwd = checkout && await realpath(checkout).catch((error: NodeJS.ErrnoException) => {
+      const project = field(current.metadata, 'worktree');
+      const checkout = term?.cwd || project;
+      if (!checkout) refused(`${bead} records no worktree`, { error: 'worktree_missing' });
+      const retained = await realpath(checkout).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT' || !inactive) throw error;
-        return realpath(field(current.metadata, 'repo'));
+        return undefined;
       });
-      if (!cwd) refused(`${bead} records no worktree`, { error: 'worktree_missing' });
+      // Pi and Claude resolve saved sessions by project. Restore only the original empty directory.
+      const cwd = retained ?? checkout;
+      let scratch = str(term?.labels['orch-conversation']);
+      if (!retained) {
+        const repo = field(current.metadata, 'repo');
+        if (!repo || cwd !== join(await worktreeRoot(repo), name)) refused('invalid conversation directory', { error: 'worktree_mismatch' });
+        await mkdir(cwd, { mode: 0o700 });
+        scratch = await directoryId(cwd);
+      }
       const l: Launch = { name, cwd, kind: resumed.kind, bead, session: resumed.session };
-      await launchGuards(l, owner);
-      const instruction = await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
-      const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${term ? roleOf(term) : 'worker'}`], prompt: bootstrap(message(instruction), l), args: recordedModelArgs(resumed.kind, current.metadata) });
+      const labels = [`orch-role=${term ? roleOf(term) : 'worker'}`];
+      if (scratch) labels.push(`orch-conversation=${scratch}`);
+      let instruction: string;
+      let address: TerminalId;
+      try {
+        await launchGuards(l, owner);
+        instruction = await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
+        address = await launch(l, owner, { context: 'orch:worker', labels, prompt: bootstrap(message(instruction), l), args: recordedModelArgs(resumed.kind, current.metadata) });
+      } catch (error) {
+        if (!retained && scratch && error instanceof CommandError && error.code !== 3) await removeConversationDir(cwd, scratch);
+        throw error;
+      }
       const result = await confirm(address, l);
       if (result !== 'working') uncertain(`revived ${name} as ${address} but its turn is ${result}; previous agent kept`);
+      // After a confirmed resume the new terminal owns the session until its next close.
+      if (!term) await update(bead, { actor: `o-${owner}`, ifAssignee: name, unset: ['resume_kind', 'resume_session'] });
       await record(bead, owner, `event=rebound agent=${name} terminal=${address}`);
       if (term) {
         try { await hc(['rm', term.address]); }
@@ -295,6 +317,19 @@ async function interrupt({ json }: { readonly json: boolean }, target: string): 
   emit(json, { agent: term.name, status: 'idle' }, `agent ${term.name}: interrupted`);
 }
 
+async function directoryId(path: string) {
+  const { dev, ino } = await stat(path, { bigint: true });
+  return `${dev}:${ino}`;
+}
+
+async function removeConversationDir(path: string, id: string) {
+  try {
+    if (await directoryId(path) === id) await rmdir(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`warning: retained conversation directory ${path}`);
+  }
+}
+
 async function kill({ json }: Output, term: Terminal): Promise<void> {
   const info = { error: 'uncertain', next: `orch agent status ${term.name}` };
   if (live(term)) {
@@ -306,6 +341,8 @@ async function kill({ json }: Output, term: Terminal): Promise<void> {
   try { await hc(['rm', term.address]); }
   catch (error) { if (!(error instanceof CommandError) || error.code !== 3) uncertain(`stop_unknown: hc rm ${term.address} failed`, info); }
   if (await maybeTerminal(term.address)) uncertain(`stop_unknown: ${term.address} still exists`, info);
+  const scratch = str(term.labels['orch-conversation']);
+  if (scratch) await removeConversationDir(term.cwd, scratch);
   emit(json, { agent: term.name, stopped: true }, `agent ${term.name}: stopped`);
 }
 
@@ -342,12 +379,12 @@ async function revive(target: string): Promise<void> {
     const name = agentName(old.name), cwd = await realpath(old.cwd), savedPath = value('PATH');
     // A reviewer moves to a new bead each round: revive for the current assignment, not the launch bead.
     const bead = await currentBead(name, launchedFor) ?? launchedFor;
-    const status = (await show(bead)).status;
+    const { status, metadata } = await show(bead);
     if (status !== 'in_progress') console.error(`warning: bead ${bead} is ${status}; resuming conversation only, without write authority`);
     await launchGuards({ name, cwd, kind: resumed.kind, bead, session: resumed.session, program: resumed.program, ...(savedPath === undefined ? {} : { savedPath }) }, owner);
     const resumeArgv = argvParts(str(old.labels['resume']).trim().split(/\s+/)).cmd;
     const flag = modelFlag(resumed.kind);
-    const model = resumeArgv.some((word) => word === flag || word.startsWith(`${flag}=`)) ? [] : recordedModelArgs(resumed.kind, (await show(bead)).metadata);
+    const model = resumeArgv.some((word) => word === flag || word.startsWith(`${flag}=`)) ? [] : recordedModelArgs(resumed.kind, metadata);
     const env = saved.map((entry) => entry.startsWith('ORCH_BEAD=') ? `ORCH_BEAD=${bead}` : entry);
     const next = await relaunch(old, { cwd, labels: savedLabels(old), argv: [...env, ...resumeArgv, ...model] });
     const replacement = await snapshot(next);

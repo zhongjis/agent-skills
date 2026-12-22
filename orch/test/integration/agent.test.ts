@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -517,6 +517,16 @@ test('a closed worker resumes its saved session in its checkout on the next send
   assert.match(f.history(f.bead).at(-1)?.text ?? '', new RegExp(`^event=rebound agent=${f.name} terminal=${out.address}$`));
 });
 
+test('killing a resumed worker does not restore its earlier close receipt', async () => {
+  const f = setup(testContext());
+  f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session old-session' } });
+  await f.run(['agent', 'close', f.name]);
+  const send = ['agent', 'send', f.name, '--file', f.input('continue')];
+  await f.run(send);
+  await f.run(['agent', 'kill', f.name]);
+  assert.match((await f.run(send, {}, 1)).stderr, /resume_session_missing/);
+});
+
 test('a worker closed without a session label refuses to resume on send', async () => {
   const f = setup(testContext());
   assert.match((await f.run(['agent', 'close', f.name])).stderr, /has no resumable session/);
@@ -627,12 +637,35 @@ for (const status of ['open', 'blocked', 'closed']) {
     f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session saved-conversation' } });
     await f.run(['agent', 'close', f.name]);
     f.bd(['update', f.bead, '--status', status]);
-    if (status === 'closed') f.bd(['update', f.bead, '--set-metadata', 'worktree=' + join(f.dir, 'reaped')]);
+    const project = join(f.dir, 'home', '.herdr', 'worktrees', 'repo', f.name);
+    if (status === 'closed') {
+      mkdirSync(join(project, '..'), { recursive: true });
+      f.bd(['update', f.bead, '--set-metadata', 'worktree=' + join(f.dir, 'unexpected')]);
+      const mismatch = await f.run(['agent', 'send', f.name, '--file', f.input('Explain')], {}, 1);
+      assert.match(mismatch.stderr, /worktree_mismatch/);
+      assert.equal(f.calls('run').length, 0);
+      f.bd(['update', f.bead, '--set-metadata', 'worktree=' + project]);
+    }
     const out = await f.run(['agent', 'send', f.name, '--file', f.input('Explain your findings')]);
     assert.match(out.stderr, new RegExp(`warning: bead ${f.bead} is ${status}`));
     const term = f.state().find(t => t.address === JSON.parse(out.stdout).address);
-    assert.equal(term?.cwd, status === 'closed' ? f.repo : f.wt);
+    assert.equal(term?.cwd, status === 'closed' ? project : f.wt);
+    assert.deepEqual(term?.argv.slice(-3, -1), ['--session', 'saved-conversation']);
     assert.match(term?.argv.at(-1) ?? '', /conversation only/);
+    if (status === 'closed') {
+      assert.ok(term);
+      f.save({ ...term, state: 'finished', labels: { ...term.labels, resume: 'pi --session saved-conversation' } });
+      const follow = await f.run(['agent', 'send', f.name, '--file', f.input('Explain again')]);
+      const next = f.state().find(t => t.address === JSON.parse(follow.stdout).address);
+      assert.ok(next);
+      assert.deepEqual(next.argv.slice(-3, -1), ['--session', 'saved-conversation']);
+      f.save({ ...next, state: 'finished', labels: { ...next.labels, resume: 'pi --session saved-conversation' } });
+      const revived = await f.run(['agent', 'revive', next.address], noTerminal);
+      assert.deepEqual(f.state().find(t => t.address === JSON.parse(revived.stdout).address)?.argv.slice(-2), ['--session', 'saved-conversation']);
+      assert.ok(existsSync(project));
+      await f.run(['agent', 'close', f.name]);
+      assert.ok(!existsSync(project));
+    }
     assert.equal(JSON.parse(f.bd(['show', f.bead, '--json']))[0].status, status);
   });
 }

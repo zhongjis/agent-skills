@@ -258,12 +258,19 @@ test('custom playbook survives file removal and a harness change', async () => {
   writeFileSync(file, '# Evaluate\nCompare both outputs.');
   const { name } = JSON.parse((await f.start(['--playbook', file, '--harness', 'codex'])).stdout);
   rmSync(file);
-  f.save();
+  const worker = f.state().find(term => term.name === name);
+  assert.ok(worker);
+  f.save({ ...worker, labels: { ...worker.labels, resume: 'codex resume old-session' } });
+  await f.run(['agent', 'close', name]);
+  assert.equal(f.show(f.task).metadata.resume_session, 'old-session');
   await f.run(['agent', 'start', 'worker', '--task', f.task, '--harness', 'claude']);
   const out = await f.run(['agent', 'context'], { BEADS_ACTOR: name });
   assert.match(out.stdout, /ASSIGNED PLAYBOOK \(custom\)\n# Evaluate\nCompare both outputs/);
   assert.match(out.stdout, /Verification: \/.*references\/verify.md/);
   assert.match(out.stdout, /Publication: \/.*references\/publish.md/);
+  await f.run(['agent', 'kill', name]);
+  const sent = await f.run(['agent', 'send', name, '--file', f.input('continue')], {}, 1);
+  assert.match(sent.stderr, /resume_session_missing/);
 });
 
 test('first dispatch validates the playbook before claiming or launching', async () => {

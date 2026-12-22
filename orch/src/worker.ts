@@ -210,7 +210,7 @@ async function start(flags: StartFlags): Promise<void> {
     const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
     await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_harness: kind, ...(model === undefined ? {} : { model_id: model }) },
-      ...(model === undefined ? { unset: ['model_id'] } : {}) });
+      unset: model === undefined ? ['model_id', 'resume_kind', 'resume_session'] : ['resume_kind', 'resume_session'] });
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
     if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent screen ${worker}`);
     await stamp(address, 'dispatched');

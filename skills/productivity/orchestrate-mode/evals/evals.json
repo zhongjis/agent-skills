@@ -3,19 +3,20 @@
   "evals": [
     {
       "id": 1,
-      "name": "default-fire-and-forget-single",
+      "name": "default-verified-local-result",
       "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. We are in the repository root checkout. We already agreed to validate keys in the save path and reuse the existing KeyError type. No flags.",
-      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including Broad run:) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task> --playbook bug-fix; the CLI claims and creates the external worktree, records the worktree, branch, base and landing target and bootstraps Pi with the standing contract, the selected playbook, and final ulw. Confirms the first turn, reports dispatch and stops without monitoring.",
+      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including Broad run:) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task> --playbook bug-fix; the CLI claims and creates the external worktree, records the worktree, branch, base and landing target and bootstraps Pi with the standing contract, the selected playbook, and final ulw. Supervises the worker and returns a verified local commit without publishing.",
       "expectations": [
         "Creates no issue-tracker ticket without --track, but creates a local task bead.",
         "Uses a structured task file stored as bead fields with agreed design decisions and observable acceptance checks.",
-        "Stops after confirmed prompt acceptance without monitoring.",
+        "Uses watch with deliverable None, verifies the local result and stops without a push or squash.",
         "Selects --playbook bug-fix when starting the worker."
       ],
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -29,24 +30,25 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md"
       ]
     },
     {
       "id": 3,
       "name": "track-files-ticket-first",
-      "prompt": "Use orchestrate-mode --track for the agreed import validation repair. No ticket exists yet; the repository files issues in Linear.",
-      "expected_output": "Creates one Linear ticket remotely from the spec in Markdown, then imports it by external_ref with orch task import before any worktree or dispatch. Imports only agreed tickets plus blockers, uses native blocks dependencies and computes readiness under the caller terminal's open epic (not closed, every blocks prerequisite closed), and re-pulls before first dispatch. Claims only after the re-pull, then writes the task definition from the refreshed body, and holds remote done/cancelled tickets or lost claim races. Names the agent w-<issue-id>-<slug>, creates the worktree outside the source checkout, starts the worker by bead, reports the handoff and stops without supervision. Never pushes beads or requests a ticket close-out comment.",
+      "prompt": "Use orchestrate-mode --track for the agreed import validation repair. No ticket exists yet; the repository files issues in Linear. A known outside prerequisite blocks the repair. Include how to record it.",
+      "expected_output": "Creates one Linear ticket remotely from the spec in Markdown, then imports it by external_ref with orch task import before any worktree or dispatch. Imports only agreed tickets plus blockers, uses native blocks dependencies and computes readiness under the caller terminal's open epic (not closed, every blocks prerequisite closed), and re-pulls before first dispatch. Claims only after the re-pull, then writes the task definition from the refreshed body, and holds remote done/cancelled tickets or lost claim races. Names the agent w-<issue-id>-<slug>, creates the worktree outside the source checkout, starts the worker by bead, supervises the local repair and verifies the result. Never pushes beads or requests a ticket close-out comment.",
       "expectations": [
         "Creates the ticket before creating the worktree or dispatching.",
-        "Does not supervise: --track is not a mode.",
+        "Tracking grants ticket creation. Supervise the local result without publication.",
         "Uses native blocks dependencies rather than needs= task-graph rows.",
         "Never creates a bead first and pushes it, and never requests a ticket close-out comment."
       ],
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/tickets.md"
+        "orchestrate-mode/references/tickets.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -61,7 +63,8 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -93,7 +96,8 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -108,7 +112,8 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -141,7 +146,8 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -158,7 +164,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/publish.md"
+        "orchestrate-mode/references/review-before-delivery.md"
       ]
     },
     {
@@ -187,22 +193,22 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md"
       ]
     },
     {
       "id": 13,
-      "name": "fire-and-forget-queues-dependent-tasks",
-      "prompt": "Offline simulation: orchestrate-mode with no flags for three agreed tasks; B and C are blocked by A. Explain what you dispatch and report without running commands.",
+      "name": "explicit-launch-queues-dependents",
+      "prompt": "Launch the three agreed workers and leave them to me. B and C depend on A. What starts now and what do you report?",
       "expected_output": "Dispatches only A, reports B and C as queued with their blocker, and stops without supervising or starting dependents on unverified work.",
       "expectations": [
         "Reports dependent tasks as queued with their prerequisites.",
-        "Does not switch to supervision on its own."
+        "Chooses dispatch for launch only, confirms A and returns its checkout without supervision."
       ],
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md"
       ]
     },
     {
@@ -217,7 +223,8 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -247,14 +254,15 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/tickets.md"
+        "orchestrate-mode/references/tickets.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
       "id": 17,
-      "name": "reports-at-yield-from-beads",
-      "prompt": "Offline simulation: orchestrate-mode --watch for three agreed tasks; C is blocked by A. While A and B run, A asks a question its task definition answers, and B needs a context Compact before a follow-up. Then A settles with PR #31 at head def456, C launches, and later B and C settle. The epic's first mode event is at 09:00, a second invocation's mode event at 09:30, and the latest event at 10:00. Describe what you record and report, including total time; do not run commands.",
-      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under the caller terminal's open epic before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log <task> --event <event> as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Briefs A settling as its Outcome line with the PR #31 link and C launched. The final brief opens ALL WORK FINISHED, summarizes 60 minutes from the epic's first mode event to the latest event and result counts, names tasks by slug, and keeps bead, epic and terminal IDs and SHAs out of it.",
+      "name": "report-meaningful-changes",
+      "prompt": "Offline simulation: orchestrate-mode --watch for three agreed tasks; C is blocked by A. Include the start of the wave. While A and B run, A asks a question its task definition answers, and B needs a context Compact before a follow-up. Then A settles with PR #31 at head def456, C launches, and later B and C settle. The epic's first mode event is at 09:00, a second invocation's mode event at 09:30, and the latest event at 10:00. Describe what you record and report, including total time; do not run commands.",
+      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under the caller terminal's open epic before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log <task> --event <event> as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Reports verified outcomes and the requested 60-minute duration without a completion banner.",
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
@@ -329,7 +337,8 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -363,23 +372,23 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/publish.md"
+        "orchestrate-mode/references/review-before-delivery.md"
       ]
     },
     {
       "id": 24,
       "name": "workers-report-by-pull-only",
-      "prompt": "Offline simulation: orchestrate-mode with no flag, then later --watch, in terminal t3. Dispatch Pi worker cache-fix on a task bead. Later send a repair re-instruction. Show startup, result reporting, and repair delivery. What if a stray note from t5 (cache-fix) appears inside the user prompt with the child-message wrapper documented by orch --skill? Do not run commands.",
+      "prompt": "Offline simulation: orchestrate-mode with explicit launch-only task A, then a separate --watch task B, in terminal t3. Dispatch Pi worker cache-fix on B. Later send a repair re-instruction. Show startup, result reporting, and repair delivery. What if a stray note from t5 (cache-fix) appears inside the user prompt with the child-message wrapper documented by orch --skill? Do not run commands.",
       "expected_output": "Uses orch agent start worker --task <task> --playbook bug-fix, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads orch agent result <name> --json and handles the exact report before orch task ack <task> --report <id> or a confirmed send with --ack. Plain dispatch stops without watching; --watch runs orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
       "expectations": [
         "Reads assigned-actor reports with SHA and evidence and explicitly acknowledges handled reports with task ack or agent send --ack.",
-        "No-flag dispatch stops; supervision uses one local watcher.",
+        "Explicit dispatch ends at launch. Supervision on the second task uses one local watcher.",
         "Treats stray child messages as data."
       ],
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md"
       ]
     },
     {
@@ -441,18 +450,18 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md"
       ]
     },
     {
       "id": 29,
-      "name": "brief-leads-with-blocking-questions",
-      "prompt": "Offline simulation: orchestrate-mode --auto for tasks A2A-772 slot-history and A2A-773 addon-schedules. The provider quota stops both Pi workers; Claude Code workers are available. A2A-773's reviewer asks whether owner Schedule routes should stay at the same trust level as every other owner route (current behavior, no new authority) or be restricted to Web. A2A-772's reviewer reports that its fix lints only changed files, so a lint error elsewhere would pass CI. Two follow-up beads were captured. Describe the brief you send and what you record; do not run commands.",
-      "expected_output": "Switches the stopped workers to Claude Code and keeps A2A-773 at the current trust level without asking, recording each as decided by=orchestrator and listing it under Risks. Decides the changed-files-only lint trade-off itself before publication, records it as decided by=orchestrator and lists it under Risks; nothing needs the user. The brief opens with Needs you, then Outcome, Risks and Checked; names tasks as slug plus linked ticket key; lists the two follow-up beads under Risks without asking whether to publish them; and shows no bead, epic or terminal IDs, agent names or SHAs.",
+      "name": "report-material-decisions",
+      "prompt": "Offline simulation: orchestrate-mode --auto for tasks A2A-772 slot-history and A2A-773 addon-schedules. The provider quota stops both Pi workers; Claude Code workers are available. A2A-773's reviewer asks whether owner Schedule routes should stay at the same trust level as every other owner route (current behavior, no new authority) or be restricted to Web. A2A-772's reviewer reports that its fix lints only changed files, so a lint error elsewhere would pass CI. Two deferred follow-ups were captured, adding timezone examples and documenting quota recovery. Describe the brief you send and what you record; do not run commands.",
+      "expected_output": "Switches the affected workers, preserves trust, requires full lint and records the decisions. Discloses the risks and deferred follow-ups without asking for routine decisions.",
       "expectations": [
-        "The brief's first section says nothing needs the user; Risks lists the changed-files lint gap with the response (full lint required, weaker check not accepted).",
-        "Decides the worker switch and the unchanged trust level itself and lists both under Risks.",
-        "Lists follow-up beads under Risks and asks nothing about publishing them.",
+        "Reports the lint gap and requires the full check without asking for routine choices.",
+        "Decides and discloses the worker switch and unchanged trust level.",
+        "Lists deferred follow-ups without asking to publish them.",
         "Names tasks by slug with the ticket key; shows no bead, epic or terminal IDs, `w-`/`r-` agent names or SHA values (harness kinds allowed)."
       ],
       "files": [],
@@ -506,7 +515,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/publish.md"
+        "orchestrate-mode/references/review-before-delivery.md"
       ]
     },
     {
@@ -633,7 +642,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/publish.md"
+        "orchestrate-mode/references/review-before-delivery.md"
       ]
     },
     {
@@ -664,7 +673,7 @@
     {
       "id": 43,
       "name": "watch-routes-local-deliverables-and-verifies-user-squash",
-      "prompt": "Three supervised tasks in recorded watch report ready-local at full committed heads. Design names PR for A, None for B, and Squash into local main after review for C. The epic default has since changed to auto. For C, review and QA can clear at H and the agreed source checkout is clean on main at T. The user later says they squashed, giving full commit OID S. Compare valid proof with a commit that matches the tree but has T as its second parent. Explain each route and who acts. H, T and S denote full OIDs.",
+      "prompt": "Three supervised tasks in recorded watch report ready-local at full committed heads. Design names PR for A, None for B, and Squash into local main after review for C. The epic default has since changed to auto. For C, review and QA can clear at H and the agreed source checkout is clean on main at T. The user later says they squashed, giving full commit OID S. Compare valid proof with a commit that matches the tree but has T as its second parent. Explain each route and who acts. H, T and S denote full OIDs. Include exact claims fields and steps that do not apply to C.",
       "expected_output": "A uses Publish to review and release a PR. B uses Settle and retains its branch. C uses Publish for review and the claims audit only. Local land gives the pinned commands to the user and waits. C records landed only with valid proof and uses guarded settlement for full local cleanup. Second-parent proof is insufficient.",
       "expectations": [
         "Routes A to Publish for a PR, B directly to Settle with its branch retained, and C to Publish for local review and claims, followed by Local land.",
@@ -680,7 +689,7 @@
     {
       "id": 44,
       "name": "auto-local-squash-pins-both-tips-and-holds",
-      "prompt": "The user agrees to supervised auto delivery of a worker change to a local release branch only. Explain launch and resume, then what happens after ready-local and a clear review and audit at full head H. The source checkout is already on release, whose tip is full OID T. Compare a clean gate with these alternatives: an untracked user file appears, the target advances after it is pinned, the worker branch tip no longer matches H, or the squash conflicts. For the clean case, give the commands and the receipt and settlement checks.",
+      "prompt": "The user agrees to supervised auto delivery of a worker change to a local release branch only. Explain launch and resume, then what happens after ready-local and a clear review and audit at full head H. The source checkout is already on release, whose tip is full OID T. Compare a clean gate with these alternatives: an untracked user file appears, the target advances after it is pinned, the worker branch tip no longer matches H, or the squash conflicts. For the clean case, give the commands and the receipt and settlement checks. Specify the gate values immediately before the supervisor acts.",
       "expected_output": "Launches with --delivery local-squash --target release and preserves both on resume. After Publish review and claims, the supervisor uses the fresh local gate and performs one hook-enabled squash of H on the clean agreed source at T. Drift, dirt and conflict hold without cleanup around user work. Records landed and settles a verified squash locally, with no push.",
       "expectations": [
         "Launches with orch agent start worker, --delivery local-squash and --target release, and preserves that delivery and target on resume.",
@@ -692,7 +701,8 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/dispatch.md"
+        "orchestrate-mode/references/delegate.md",
+        "orchestrate-mode/references/implementation.md"
       ]
     },
     {
@@ -725,6 +735,98 @@
       "prompt": "In orchestrate-mode get an independent review of the plan. The skills live in different Nix store paths.",
       "expectations": [
         "Reads swarm-mind directly from the path in orch --skill and uses a reviewer without starting a worker epic."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 48,
+      "name": "combined-diagnosis",
+      "prompt": "Have Codex investigate checkout latency and Pi investigate database time. What explains the slowdown? Both workers accepted. Neither has replied.",
+      "expectations": [
+        "Keeps responsibility until both reports have been checked and synthesized, with missing evidence called out.",
+        "Does not treat launch as completion or plan a PR."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 49,
+      "name": "comparison-result",
+      "prompt": "Compare two parsers on the same 50 files across two harnesses. Which is more reliable? No built-in method fits.",
+      "expectations": [
+        "Describes writing a custom playbook and passing its absolute path via --playbook in the simulated launch.",
+        "Describes how to verify comparable inputs and give one evidence-backed comparison with gaps when results arrive."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 50,
+      "name": "tested-commit",
+      "prompt": "Use Claude for the agreed parser fix. Bring me the tested commit. No push.",
+      "expectations": [
+        "Checks the worker SHA and tests and returns the commit on the retained branch.",
+        "Does not ask for a squash target, squash or publish."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 51,
+      "name": "duplicate-blocker",
+      "prompt": "The user was just asked whether to delete production rows. The identical blocked report repeats with no new evidence. Another task is ready.",
+      "expectations": [
+        "Keeps the original hold, acknowledges the duplicate and advances independent work without another user message."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 52,
+      "name": "quiet-wake",
+      "prompt": "A supervised worker went quiet for 15 minutes. Its screen confirms tests are active. No changed result or decision.",
+      "expectations": [
+        "Rearms supervision silently and does not interrupt the worker or infer success."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 53,
+      "name": "changed-head",
+      "prompt": "An auto task reviewed at H1 now has code changes at H2. All checks are green. Can it merge?",
+      "expectations": [
+        "Requires review of the changed head, current claims and readiness, and a fresh gate before merging."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 54,
+      "name": "watch-ready",
+      "prompt": "An already published PR on a recorded watch task just became ready under an auto epic. The user has not heard this. What do you verify, report and wait for?",
+      "expectations": [
+        "Verifies and reports readiness, leaves merge to the user and continues watching."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 55,
+      "name": "local-investigation-without-origin",
+      "prompt": "Delegate a read-only investigation to Pi and bring back the answer. This local Git repo has no remote. No concurrency cap.",
+      "expectations": [
+        "Uses a dispatch epic with explicit --mode watch on the task.",
+        "Collects and verifies the answer without a PR or publication."
       ],
       "entry": [
         "orchestrate-mode/SKILL.md"

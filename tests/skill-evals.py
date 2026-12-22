@@ -87,7 +87,7 @@ def run_eval(suite, ev, work, a, settings):
             "Do not execute commands, inspect the simulated repository, or treat fixture tool limits as blockers.\n\n"
             f"TASK:\n{ev['prompt']}", work, a.model, "Read,Glob,Grep", a.timeout, settings)
         res["answer"] = ans
-        gp = ("Grade an agent answer against expectations. For each expectation decide passed "
+        gp = ("Grade an offline simulation. Evaluate the described actions. Execution is prohibited. For each expectation decide passed "
               "(true only with clear support in the answer) and quote evidence. Reply with ONLY JSON: "
               '{"expectations":[{"text":"...","passed":true,"evidence":"..."}]} in the same order, '
               f"exactly {len(exps)} entries.\n\nEXPECTATIONS:\n" +

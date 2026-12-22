@@ -101,7 +101,7 @@ A worker's result event containing its result or blocker and supporting evidence
 _Avoid_: Screen scrape, notification.
 
 **Brief**:
-The orchestrator's message to the user at a yield, led by what needs the user.
+A user-facing decision, material update or result. Lead with decisions that need the user.
 _Avoid_: Report, status table; brief for agent input, which is a task definition or handoff bead; bare brief for `swarm-mind`'s reviewer prompt, which is a reviewer brief.
 
 **Import**:
