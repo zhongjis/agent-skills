@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { afterAll, test } from 'bun:test';
 import { fileURLToPath } from 'node:url';
@@ -427,6 +427,52 @@ test('default --until ready watch covers ready, unresolved threads, BEHIND, non-
     assert.equal(done.code, code, `${pattern}: ${done.stderr}\n${done.stdout}`);
     assert.match(done.stdout, pattern);
   }));
+}, 30_000);
+
+const openThread = [{ isResolved: false, path: 'src/main.ts', line: 9, comments: [comment('thread', 'fix this')] }];
+const botPending = { ...ready, comments: [codex('in_progress')] };
+const optionalPending = { required: ['unit'], pages: [[check(), check('optional', null)]] };
+const rabbitContext = { __typename: 'StatusContext', context: 'CodeRabbit', state: 'PENDING', createdAt: '2026-11-30T01:00:00Z', targetUrl: '' };
+const blocked = { code: 1, status: 'blocked', event: `${prUrl}#thread` };
+type ReadyExit = { readonly data: object; readonly expired: boolean; readonly code: number; readonly status: string; readonly event: string };
+async function assertReadyExit(ctx: Context, { data, expired, code, status, event }: ReadyExit) {
+  const f = fixture(ctx);
+  f.put(data);
+  if (expired) {
+    mkdirSync(dirname(f.timer()), { recursive: true });
+    const past = Math.floor(Date.now() / 1000) - 901;
+    writeFileSync(f.timer(), '');
+    utimesSync(f.timer(), past, past);
+  }
+  // The deadline turns an unbounded wait into exit 6.
+  const done = await f.start('orch', [prUrl, '--interval', '5', '--timeout', '15s', '--json']).done;
+  assert.equal(done.code, code, `${done.stderr}\n${done.stdout}`);
+  const result = JSON.parse(done.stdout);
+  assert.equal(result.status, status);
+  assert.ok(result.events.some((line: string) => line.includes(event)), done.stdout);
+}
+
+test('ready blocks on unresolved threads once CI is green while a review bot is pending', async () => {
+  const ctx = testContext();
+  const data = { ...botPending, threads: openThread };
+  await Promise.all([
+    data,
+    { ...data, pages: [[check(), check('CodeRabbit', null, 'coderabbitai')]] },
+    { ...data, pages: [[check(), rabbitContext]] },
+  ].map(data => assertReadyExit(ctx, { data, expired: false, ...blocked })));
+}, 30_000);
+
+test('ready caps the bot wait with unresolved threads or no bot, but waits for optional checks inside the window', async () => {
+  const ctx = testContext();
+  const waiting = fixture(ctx);
+  waiting.put({ ...botPending, ...optionalPending, threads: openThread });
+  const [inside] = await Promise.all([
+    waiting.start('orch', [prUrl, '--interval', '5', '--timeout', '5s', '--json']).done,
+    assertReadyExit(ctx, { data: { ...botPending, threads: openThread }, expired: true, ...blocked }),
+    assertReadyExit(ctx, { data: { ...botPending, ...optionalPending, threads: openThread }, expired: true, ...blocked }),
+    assertReadyExit(ctx, { data: { ...ready, comments: [] }, expired: true, code: 3, status: 'bot_timeout', event: 'no review bot yet' }),
+  ]);
+  assert.equal(inside.code, 6, `${inside.stderr}\n${inside.stdout}`);
 }, 30_000);
 
 const run = { id: 12, name: 'Production', status: 'completed', conclusion: 'success', run_attempt: 2,
