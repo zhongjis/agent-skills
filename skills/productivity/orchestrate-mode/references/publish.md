@@ -3,7 +3,7 @@
 **Entry:** A supervised `PR` or `Squash into local <target> after review` task reports a committed head as `ready-local`. Keep the worker idle during review and reviewers idle during repairs. Only the PR path uses a PR draft, publication release or bot fallback.
 
 1. Size the branch with the `axis-review` script at the recorded base and reported head. High is mandatory for migrations, auth or public API, or when the script rates it high. First round covers the whole branch including docs. Start via the `swarm-mind` code review and review loop references.
-2. Give the review ticket, decisions, pinned range, size/level, targets, screenshots and `axis-review` in required skills.
+2. Give the review ticket, decisions, pinned range, size/level, targets, screenshots and the instruction to use `axis-review` in the brief.
 3. Above about 1,000 lines or 40 files, review by owning module and add a cross-module reviewer for authority, data flow and contracts. Give each its scope, `--scope` label and limits. Merge findings before relaying. On repair round touched scopes plus cross-module, requiring completion from each.
 4. Retain the same eligible sessions, replacing only a disallowed model choice. Advance last-reviewed only at confirmed completion.
 5. Judge evidence with `swarm-mind`. Send the worker the sources and dispositions with reasons for dropped findings, not implementation directions. Fix all valid in-scope findings; nonblockers need no added review round, so inspect their repairs yourself if no round follows. In a PR, list only out-of-scope findings. Block on the skill's blockers, unmet acceptance and root-cause or changed-code fixes without new contracts, migration, auth or public API.

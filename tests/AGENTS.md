@@ -10,7 +10,7 @@
 - `packs.sh`, `check-updates.sh` — root runners through fake Skills CLIs; never a real remote install.
 - `repo-layout.sh` — skill leaf depth, no per-skill AGENTS.md or CLAUDE.md, `playbooks/` owners, `tdd` boundary, vendored provenance against `skills-lock.json`.
 - `instruction-budget.sh` + `instruction-budgets.txt`, `instruction-budget-test.sh` — shipped instruction file budgets.
-- `skill-evals.py` — orchestration eval suites; baseline in `docs/evals/orchestration-baseline.md`.
+- `skill-evals.py` — orchestration skill and worker contract eval suites; baseline in `docs/evals/orchestration-baseline.md`.
 
 ## Verification
 

@@ -2,7 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { copyFile, lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { agentName, beadId } from './launch.ts';
+import { agentName, beadId, saveSession } from './launch.ts';
 import { addComment, close, field, json, metadataField, object, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
 import { carriedInfo, CommandError, envelope, exit, gh, home, sha256, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
@@ -399,7 +399,10 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
     await clean(root, name, false);
     for (const t of terms) {
       if (dryRun) actions.push(`stop and remove terminal ${t.name} (${t.address})`);
-      else await removeTerm(t);
+      else {
+        if (t.name === name) await saveSession(bead, `o-${owner}`, t);
+        await removeTerm(t);
+      }
       stopped.add(t.name === name ? 'worker' : 'reviewer');
     }
     if ((await fleet()).some((t) => names.includes(t.name) && (!dryRun || !terms.some((term) => term.address === t.address)))) {

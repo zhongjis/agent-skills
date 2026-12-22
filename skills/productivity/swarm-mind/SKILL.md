@@ -1,5 +1,6 @@
 ---
 name: swarm-mind
+disable-model-invocation: true
 description: Get and judge an independent second opinion on a code change, plan, or open question.
 ---
 

@@ -180,13 +180,12 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   assert.ok(sent.includes(f.bead));
   assert.ok(!sent.includes('private second line') && !sent.includes('$skill:'));
   f.save({ ...f.term, screen: 'Previous response' });
-  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["check-work"]']);
   await f.run(['agent', 'send', f.name, '--file', f.input('fresh round'), '--clear'], { AGENT_CONTEXT: 'pi' });
   const fresh = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.ok(fresh.includes(f.bead));
   assert.match(fresh, /orch agent context/);
   assert.doesNotMatch(fresh, /bd (prime|show)|orchestrate-worker/);
-  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:check-work']);
+  assert.doesNotMatch(fresh, /\$skill:/);
 });
 
 test('steer acknowledges a report only after confirmed delivery', async () => {
@@ -264,21 +263,19 @@ test('steer never answers a Copilot folder-trust dialog on a running agent', asy
   assert.equal(f.calls('keys').length, 0);
 });
 
-test('Claude worker clear types required skill commands before the instruction', async () => {
+test('Claude worker clear sends the context pointer after /new', async () => {
   const f = setup(testContext(), 'w-agent', 'claude-code');
   f.save({ ...f.term, screen: 'Previous response' });
-  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["check-work"]']);
   await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Continue with the latest change.')], { AGENT_CONTEXT: 'claude' });
   const typed = f.calls('keys').map((call) => call.slice(3, -1).join(''));
-  assert.deepEqual(typed.slice(-2), ['/new', '/check-work']);
+  assert.deepEqual(typed, ['/new']);
   const prompt = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.match(prompt, /orch agent context/);
   assert.doesNotMatch(prompt, /check-work|SKILL\.md|orchestrate-worker/);
 });
 
-test('Copilot clear refuses the unverified context flow before sending or typing skills', async () => {
+test('Copilot clear refuses the unverified context flow before sending instructions', async () => {
   const f = setup(testContext(), 'r-agent', 'copilot');
-  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["review-work"]']);
   const out = await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Review the latest change.')], {}, 1);
   assert.match(out.stderr, /^error=context_flow_unverified /);
   assert.equal(f.calls('send').length, 0);
@@ -623,3 +620,19 @@ test('epic status follows the replacement agent and the oldest unacknowledged re
   assert.deepEqual([view.tasks[0].terminal, view.tasks[0].live], [f.term.address, 'idle']);
   assert.deepEqual(view.attention, [{ task: f.bead, reason: 'report_waiting', comment: first?.id }]);
 });
+
+for (const status of ['open', 'blocked', 'closed']) {
+  test(`resume a saved worker conversation when bead status is ${status} without changing its status`, async () => {
+    const f = setup(testContext());
+    f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session saved-conversation' } });
+    await f.run(['agent', 'close', f.name]);
+    f.bd(['update', f.bead, '--status', status]);
+    if (status === 'closed') f.bd(['update', f.bead, '--set-metadata', 'worktree=' + join(f.dir, 'reaped')]);
+    const out = await f.run(['agent', 'send', f.name, '--file', f.input('Explain your findings')]);
+    assert.match(out.stderr, new RegExp(`warning: bead ${f.bead} is ${status}`));
+    const term = f.state().find(t => t.address === JSON.parse(out.stdout).address);
+    assert.equal(term?.cwd, status === 'closed' ? f.repo : f.wt);
+    assert.match(term?.argv.at(-1) ?? '', /conversation only/);
+    assert.equal(JSON.parse(f.bd(['show', f.bead, '--json']))[0].status, status);
+  });
+}

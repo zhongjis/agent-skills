@@ -98,10 +98,14 @@ function workspace(ctx: Context) {
   writeFileSync(diff, 'review diff fixture\n', { mode: 0o755 });
   env['ORCH_REVIEW_DIFF'] = diff;
   const worker = join(dir, 'worker-contract');
-  mkdirSync(join(worker, 'roles'), { recursive: true });
-  writeFileSync(join(worker, 'SKILL.md'), 'ORCH_WORKER_SKILL_DIR fixture\n');
-  for (const role of ['worker', 'reviewer']) writeFileSync(join(worker, 'roles', `${role}.md`), `${role} contract\n`);
-  env['ORCH_WORKER_SKILL_DIR'] = worker;
+  mkdirSync(join(worker, 'contracts'), { recursive: true });
+  writeFileSync(join(worker, 'contracts/common.md'), 'ORCH_ASSETS_DIR fixture\n');
+  for (const role of ['worker', 'reviewer']) writeFileSync(join(worker, 'contracts', `${role}.md`), `${role} contract\n`);
+  for (const file of ['contracts/council', 'references/verify', 'references/publish', 'playbooks/bug-fix', 'playbooks/feature', 'playbooks/refactoring', 'playbooks/investigation']) {
+    mkdirSync(join(worker, file.split('/')[0]!), { recursive: true });
+    writeFileSync(join(worker, file + '.md'), file);
+  }
+  env['ORCH_ASSETS_DIR'] = worker;
   return { dir, env, bin, repo, git };
 }
 

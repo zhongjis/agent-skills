@@ -2,7 +2,7 @@
 
 From the repository root, run `python3 tests/skill-evals.py --out <dir>`. Exit `0` means every expectation passed; `1` means at least one was scored as failed; `2` means invalid invocation or missing case input. Inspect per-case errors before treating a failed score as a behavioral miss.
 
-## Accepted scores
+## Historical scores
 
 Both accepted runs used `claude-sonnet-5-5` for executor and grader on `410e9d8` with the eval cleanup applied; the orchestrate-worker rows come from a later pair of suite runs after its last case change.
 
@@ -13,4 +13,4 @@ Both accepted runs used `claude-sonnet-5-5` for executor and grader on `410e9d8`
 | swarm-mind | 30/34 | 31/34 |
 | **Total** | **182/194** | **182/194** |
 
-Later changes must score at least **180/194** raw on the current cases: the lower accepted total minus the 2-point spread between runs (sum of per-suite differences). When cases change, record a new accepted pair and floor here.
+The historical floor was **180/194**. The current suites include new delegation cases and run worker contracts as `--suite orch`. Establish a new accepted pair before comparing aggregate scores across versions.

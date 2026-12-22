@@ -7,4 +7,4 @@
 3. Write the failing test first when a cheap local test path exists (`tdd`). Commit it together with the fix so repository hooks stay green.
 4. Rerun the original reproduction on the same surface. An inconclusive or other-surface result is not a pass.
 
-**Stop:** Read `verify.md`. The report cites the failing and passing runs by path and quotes only their redacted key lines.
+**Stop:** Read `references/verify.md`. The report cites the failing and passing runs by path and quotes only their redacted key lines.

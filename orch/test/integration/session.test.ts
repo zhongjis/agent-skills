@@ -33,7 +33,7 @@ test('doctor works outside a terminal', async () => {
   const out = await f.run(['doctor'], { HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0);
   assert.match(out.stdout, /bd version 1\.3\.4/);
-  for (const name of ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL_DIR', 'ORCH_MODE_SKILL_DIR']) {
+  for (const name of ['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR']) {
     assert.ok(out.stdout.split('\n').includes(`${name}: ${f.env[name]}`));
   }
 });
@@ -41,18 +41,18 @@ test('doctor works outside a terminal', async () => {
 test('doctor names an unreadable helper path', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
-  const out = await f.run(['doctor'], { ORCH_WORKER_SKILL_DIR: join(f.dir, 'missing') });
+  const out = await f.run(['doctor'], { ORCH_ASSETS_DIR: join(f.dir, 'missing') });
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /^error=doctor_failed message="ORCH_WORKER_SKILL_DIR:/);
+  assert.match(out.stderr, /^error=doctor_failed message="ORCH_ASSETS_DIR:/);
 });
 
 test('doctor rejects a file in place of a skill directory', async () => {
   const f = sessionFixture(testContext());
   const file = join(f.dir, 'not-a-directory');
   writeFileSync(file, '');
-  const out = await f.run(['doctor'], { ORCH_WORKER_SKILL_DIR: file });
+  const out = await f.run(['doctor'], { ORCH_ASSETS_DIR: file });
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /^error=doctor_failed .*ORCH_WORKER_SKILL_DIR has an invalid path:/);
+  assert.match(out.stderr, /^error=doctor_failed .*ORCH_ASSETS_DIR has an invalid path:/);
 });
 
 test('doctor requires the skill entry file in a configured directory', async () => {
@@ -70,13 +70,13 @@ test('doctor and live agent context reject unavailable role files', async () => 
   const f = sessionFixture(testContext(), { beads: [worker, reviewer] });
   for (const [role, other, actor] of [['worker', 'reviewer', 'w-role'], ['reviewer', 'worker', 'r-role']] as const) {
     const root = join(f.dir, role);
-    mkdirSync(join(root, 'roles'), { recursive: true });
-    writeFileSync(join(root, 'SKILL.md'), 'bootstrap fixture');
-    writeFileSync(join(root, 'roles', `${other}.md`), 'other role fixture');
-    const env = { ORCH_WORKER_SKILL_DIR: root };
+    mkdirSync(join(root, 'contracts'), { recursive: true });
+    writeFileSync(join(root, 'contracts/common.md'), 'bootstrap fixture');
+    writeFileSync(join(root, 'contracts', `${other}.md`), 'other role fixture');
+    const env = { ORCH_ASSETS_DIR: root };
     const doctor = await f.run(['doctor'], env);
     assert.equal(doctor.status, 1);
-    assert.match(doctor.stderr, new RegExp(`^error=doctor_failed .*ORCH_WORKER_SKILL_DIR:.*roles/${role}\\.md`));
+    assert.match(doctor.stderr, new RegExp(`^error=doctor_failed .*ORCH_ASSETS_DIR:.*contracts/${role}\\.md`));
     const context = await f.run(['agent', 'context'], { ...env, BEADS_ACTOR: actor, HC_TERMINAL_ID: undefined });
     assert.equal(context.status, 1);
     assert.equal(context.stdout, '');
@@ -87,12 +87,12 @@ test('doctor and live agent context reject unavailable role files', async () => 
 test('doctor rejects a directory in place of a role file', async () => {
   const f = sessionFixture(testContext());
   const root = join(f.dir, 'not-a-role-file');
-  mkdirSync(join(root, 'roles', 'reviewer.md'), { recursive: true });
-  writeFileSync(join(root, 'SKILL.md'), 'bootstrap fixture');
-  writeFileSync(join(root, 'roles', 'worker.md'), 'worker fixture');
-  const out = await f.run(['doctor'], { ORCH_WORKER_SKILL_DIR: root });
+  mkdirSync(join(root, 'contracts', 'reviewer.md'), { recursive: true });
+  writeFileSync(join(root, 'contracts/common.md'), 'bootstrap fixture');
+  writeFileSync(join(root, 'contracts', 'worker.md'), 'worker fixture');
+  const out = await f.run(['doctor'], { ORCH_ASSETS_DIR: root });
   assert.equal(out.status, 1);
-  assert.match(out.stderr, /^error=doctor_failed .*ORCH_WORKER_SKILL_DIR:.*roles\/reviewer\.md is not a file/);
+  assert.match(out.stderr, /^error=doctor_failed .*ORCH_ASSETS_DIR:.*contracts\/reviewer\.md is not a file/);
 });
 
 test('doctor rejects a bd version below the minimum', async () => {
@@ -126,7 +126,7 @@ test('doctor JSON lists every successful check', async () => {
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(JSON.parse(out.stdout), { ok: true, checks: [
     { name: 'bd', version: '1.3.4', ok: true }, { name: 'hc', ok: true },
-    ...['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL_DIR', 'ORCH_MODE_SKILL_DIR'].map((name) => ({ name, path: f.env[name], ok: true })),
+    ...['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR'].map((name) => ({ name, path: f.env[name], ok: true })),
   ] });
 });
 
@@ -138,7 +138,7 @@ test('doctor JSON continues through missing tools and helpers', async () => {
   assert.deepEqual(JSON.parse(out.stdout), { ok: false, checks: [
     { name: 'bd', version: null, ok: false, message: 'bd not found on PATH' }, { name: 'hc', ok: true },
     { name: 'ORCH_REVIEW_DIFF', path: null, ok: false, message: 'ORCH_REVIEW_DIFF is not configured' },
-    { name: 'ORCH_WORKER_SKILL_DIR', path: f.env['ORCH_WORKER_SKILL_DIR'], ok: true },
+    { name: 'ORCH_ASSETS_DIR', path: f.env['ORCH_ASSETS_DIR'], ok: true },
     { name: 'ORCH_MODE_SKILL_DIR', path: null, ok: false, message: 'ORCH_MODE_SKILL_DIR is not configured' },
   ] });
   assert.deepEqual(JSON.parse(out.stderr), { error: { code: 'doctor_failed', exit: 1, message: 'bd not found on PATH', next: null, retry: false } });
@@ -479,7 +479,7 @@ test('worker context picks the newest active assignment and prints its inputs, d
   ] } });
   const out = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: old.id, HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
-  for (const expected of ['ORCH_WORKER_SKILL_DIR fixture', 'assigned-new:', 'keep the notepad', 'blocks prereq: Build the schema \\[closed\\]', 'discovered-from assigned-old: assigned-old',
+  for (const expected of ['ORCH_ASSETS_DIR fixture', 'assigned-new:', 'keep the notepad', 'blocks prereq: Build the schema \\[closed\\]', 'discovered-from assigned-old: assigned-old',
     'OPEN QUESTION\\n\\[comment 13\\][\\s\\S]*which flag', 'DECISIONS\\n\\[comment 12\\][\\s\\S]*use y', 'first instruction[\\s\\S]*second instruction']) assert.match(out.stdout, new RegExp(expected));
   assert.doesNotMatch(out.stdout, /previous run instruction|ignore|parent-child/);
 });
@@ -493,12 +493,12 @@ test('agent context delivers the shared bootstrap and exactly the assigned role 
   } });
   const f = sessionFixture(testContext(), { beads: [worker, reviewer, previous] });
   const root = join(f.dir, 'contracts');
-  mkdirSync(join(root, 'roles'), { recursive: true });
-  for (const [file, text] of [['SKILL.md', 'bootstrap-fixture'], ['roles/worker.md', 'worker-fixture'], ['roles/reviewer.md', 'reviewer-fixture']] as const) {
+  mkdirSync(join(root, 'contracts'), { recursive: true });
+  for (const [file, text] of [['contracts/common.md', 'bootstrap-fixture'], ['contracts/worker.md', 'worker-fixture'], ['contracts/reviewer.md', 'reviewer-fixture']] as const) {
     writeFileSync(join(root, file), text);
   }
   for (const [task, actor, role, other] of [[worker, 'w-role', 'worker', 'reviewer'], [reviewer, 'r-role', 'reviewer', 'worker']] as const) {
-    const out = await f.run(['agent', 'context'], { BEADS_ACTOR: actor, ORCH_WORKER_SKILL_DIR: root, HC_TERMINAL_ID: undefined });
+    const out = await f.run(['agent', 'context'], { BEADS_ACTOR: actor, ORCH_ASSETS_DIR: root, HC_TERMINAL_ID: undefined });
     assert.equal(out.status, 0, out.stderr);
     for (const line of ['bootstrap-fixture', `${role}-fixture`, `role: ${role}`, `actor: ${actor}`, `bead: ${task.id}`, 'task mode: watch', `checkout: /tmp/${role}`]) {
       assert.ok(out.stdout.split('\n').includes(line), line);
@@ -531,7 +531,7 @@ test('worker context refuses with an error code when no bead resolves or the ski
   assert.equal(none.status, 1);
   assert.equal(none.stdout, '');
   assert.match(none.stderr, /^error=worker_bead_unresolved /);
-  const unreadable = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-live', ORCH_BEAD: task.id, ORCH_WORKER_SKILL_DIR: '/nonexistent/SKILL.md', HC_TERMINAL_ID: undefined });
+  const unreadable = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-live', ORCH_BEAD: task.id, ORCH_ASSETS_DIR: '/nonexistent/SKILL.md', HC_TERMINAL_ID: undefined });
   assert.equal(unreadable.status, 1);
   assert.match(unreadable.stderr, /^error=worker_context_unavailable /);
   const missing = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: 'no-such-bead', HC_TERMINAL_ID: undefined });

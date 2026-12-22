@@ -1,6 +1,6 @@
 ---
 name: orchestrate-mode
-description: Dispatch agreed work and optionally supervise delivery.
+description: Coordinate independent work across harnesses and optionally supervise delivery.
 disable-model-invocation: true
 ---
 
@@ -8,11 +8,21 @@ disable-model-invocation: true
 
 `/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Keep agreed tasks and blocking order; with none, ask and stop. Invocation grants definitions, worktrees and launch. `--track` grants missing tickets, not a mode; alone it starts `dispatch`. Publication, deployment and shared rewrites need separate authority. Commit to worker branches only when assigned. Preserve window layout. Use built-in subagents only for reconnaissance or result checks.
+Activate for this conversation until turned off. Without agreed work or handoff, confirm activation and wait. Retain requested defaults for later delegation. Defer infrastructure until delegation. Preserve agreed outcomes and blocking order.
 
-For `--off`, run `orch epic stop`; resume open reviews through `swarm-mind`. Claude `/clear` and Pi `/new` also end mode. Running workers keep their task modes. For handoff, skip startup.
+## Choose who owns the work
 
-Load the built-in command manual once with `orch --skill`, then run `orch doctor` before startup or dispatch. Run `orch epic start` with a short slug, requested settings, agreed parent `--source` or received handoff `--from`. Keep epic and terminal. Stop dispatch if Beads or tools are unavailable. Ask before downgrading supervision. Follow refusal guidance.
+Handle small direct work here. Use native subagents for quick tracing, lookups and result checks. Delegate substantial outcomes such as tickets, evaluations and independent investigations to workers. Keep cross-harness delegation here. Own decisions and verify results.
+
+For independent judgment, read `swarm-mind/SKILL.md` directly at the absolute path printed by `orch --skill`. Use reviewers for code or plans and councils for open questions. These do not require a delivery epic.
+
+## Delegate
+
+Invocation grants definitions, worktrees and launch. `--track` grants missing tickets, not a mode; alone it starts `dispatch`. Publication, deployment and shared rewrites need separate authority. Commit to worker branches only when assigned. Preserve window layout.
+
+Handle `--off` first. Exit mode and run `orch epic stop` for an active epic. Resume open reviews through `swarm-mind`. Claude `/clear` and Pi `/new` also end mode. Running workers keep their task modes. For handoff, skip startup.
+
+For worker dispatch, load the built-in command manual once with `orch --skill`, then run `orch doctor` before startup or dispatch. Run `orch epic start` for the first worker wave with a short slug, requested settings, agreed parent `--source` or received handoff `--from`. Keep epic and terminal. Stop dispatch if Beads or tools are unavailable. Ask before downgrading supervision. Follow refusal guidance.
 
 | Recorded task mode | Stop line |
 | --- | --- |
@@ -24,19 +34,19 @@ Keep later tasks in the epic. Change its default only when asked; carry retained
 
 ## Route by event
 
-Read only the current event's playbook for that task. After compaction or restart read `orch epic context`, reload `orch --skill`, and run `orch epic status --live` before acting.
+Consult the relevant references for each task. When recovering an active epic, read `orch epic context`, reload `orch --skill`, and run `orch epic status --live` before acting.
 
 | Event | Read |
 | --- | --- |
-| User transfers work | [Handoff](playbooks/handoff.md) |
-| Ticket needs creation, import or refresh | [Tickets](playbooks/tickets.md) |
-| Agreed tasks ready to define or launch | [Dispatch](playbooks/dispatch.md) |
-| Local wake, blocked report, re-instruction or pause | [Supervise](playbooks/supervise.md) |
-| Attention: `report_waiting`, `open_question`, `blocked`, `agent_idle_no_report`, `agent_gone_no_report`, `uncertain_effect`, `invalid_pr_metadata` | [Supervise](playbooks/supervise.md) |
-| `ready-local`, Design `PR` or local squash | [Publish](playbooks/publish.md); after local review, [Local land](playbooks/local-land.md) |
-| `pushed`, `pr-opened`, or PR watch wake | [Pull request](playbooks/pull-request.md) |
-| Reviewed and green `auto` PR | [Merge](playbooks/merge.md) |
-| `ready-local` with deliverable `None`, `done`, `landed`, PR merge/closure, `merged_unsettled`, or `landed_unsettled` | [Settle](playbooks/settle.md) |
+| User transfers work | [Handoff](references/handoff.md) |
+| Ticket needs creation, import or refresh | [Tickets](references/tickets.md) |
+| Agreed tasks ready to define or launch | [Dispatch](references/dispatch.md) |
+| Local wake, blocked report, re-instruction or pause | [Supervise](references/supervise.md) |
+| Attention: `report_waiting`, `open_question`, `blocked`, `agent_idle_no_report`, `agent_gone_no_report`, `uncertain_effect`, `invalid_pr_metadata` | [Supervise](references/supervise.md) |
+| `ready-local`, Design `PR` or local squash | [Publish](references/publish.md); after local review, [Local land](references/local-land.md) |
+| `pushed`, `pr-opened`, or PR watch wake | [Pull request](references/pull-request.md) |
+| Reviewed and green `auto` PR | [Merge](references/merge.md) |
+| `ready-local` with deliverable `None`, `done`, `landed`, PR merge/closure, `merged_unsettled`, or `landed_unsettled` | [Settle](references/settle.md) |
 
 ## Decisions and briefs
 

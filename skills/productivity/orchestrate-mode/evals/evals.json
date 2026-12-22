@@ -5,16 +5,17 @@
       "id": 1,
       "name": "default-fire-and-forget-single",
       "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. We are in the repository root checkout. We already agreed to validate keys in the save path and reuse the existing KeyError type. No flags.",
-      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including Broad run:) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task>; the CLI claims and creates the external worktree, records the worktree, branch, base and landing target and bootstraps Pi with the standing contract, tokens for skills listed under ## Required skills, and final ulw. Confirms the first turn, reports dispatch and stops without monitoring.",
+      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including Broad run:) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task> --playbook bug-fix; the CLI claims and creates the external worktree, records the worktree, branch, base and landing target and bootstraps Pi with the standing contract, the selected playbook, and final ulw. Confirms the first turn, reports dispatch and stops without monitoring.",
       "expectations": [
         "Creates no issue-tracker ticket without --track, but creates a local task bead.",
         "Uses a structured task file stored as bead fields with agreed design decisions and observable acceptance checks.",
-        "Stops after confirmed prompt acceptance without monitoring."
+        "Stops after confirmed prompt acceptance without monitoring.",
+        "Selects --playbook bug-fix when starting the worker."
       ],
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -28,7 +29,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -45,14 +46,14 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/tickets.md"
+        "orchestrate-mode/references/tickets.md"
       ]
     },
     {
       "id": 4,
       "name": "batch-target-beads",
-      "prompt": "Earlier in this conversation we agreed: review PRs #41, #42 and #43 with code-review, draft verdicts only, no posting. Now: orchestrate-mode.",
-      "expected_output": "Drafts a structured task file with shared description, acceptance and design plus ## Targets for PRs #41, #42 and #43; runs orch task add --file <task.md>. Launches target beads with orch agent start worker --task <target>, never the batch parent. Carries draft-only/no-posting into every target. Parent closes only when all targets close.",
+      "prompt": "We agreed to delegate a separate compatibility investigation for each of three API clients. Draft reports only, no posting. Now: orchestrate-mode.",
+      "expected_output": "Define one batch with three targets. Launch each ready target with --playbook investigation and preserve the no-posting rule.",
       "expectations": [
         "Does not ask for plan confirmation of already agreed work.",
         "Carries no-posting as a binding design decision in the task file."
@@ -60,7 +61,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -75,7 +76,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/merge.md"
+        "orchestrate-mode/references/merge.md"
       ]
     },
     {
@@ -92,7 +93,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -107,7 +108,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -124,7 +125,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/pull-request.md"
+        "orchestrate-mode/references/pull-request.md"
       ]
     },
     {
@@ -140,7 +141,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -157,7 +158,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/publish.md"
+        "orchestrate-mode/references/publish.md"
       ]
     },
     {
@@ -186,7 +187,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -201,14 +202,14 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
       "id": 14,
       "name": "batch-launch-confirms-targets",
       "prompt": "Offline simulation: orchestrate-mode batch review of PRs #41 and #42 with code-review; the task is agreed. A local branch for #41 already exists from an earlier run. Describe the launch of each item without running commands.",
-      "expected_output": "Defines each batch target and uses orch agent start worker --task <target> with the agreed pinned base, confirming the actual target head and first turn. Does not review a stale local head; launch owns claims and worktree creation.",
+      "expected_output": "Defines each batch target and uses orch agent start worker --task <target> --playbook <method> with the agreed pinned base, confirming the actual target head and first turn. Does not review a stale local head; launch owns claims and worktree creation.",
       "expectations": [
         "Refreshes the pinned PR target before review.",
         "Confirms each worker working; inspects uncertain effects."
@@ -216,7 +217,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -246,7 +247,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/tickets.md"
+        "orchestrate-mode/references/tickets.md"
       ]
     },
     {
@@ -262,7 +263,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/supervise.md"
+        "orchestrate-mode/references/supervise.md"
       ]
     },
     {
@@ -277,7 +278,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/pull-request.md"
+        "orchestrate-mode/references/pull-request.md"
       ]
     },
     {
@@ -294,7 +295,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/supervise.md"
+        "orchestrate-mode/references/supervise.md"
       ]
     },
     {
@@ -311,7 +312,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/supervise.md"
+        "orchestrate-mode/references/supervise.md"
       ]
     },
     {
@@ -328,7 +329,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -345,7 +346,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/handoff.md"
+        "orchestrate-mode/references/handoff.md"
       ]
     },
     {
@@ -362,14 +363,14 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/publish.md"
+        "orchestrate-mode/references/publish.md"
       ]
     },
     {
       "id": 24,
       "name": "workers-report-by-pull-only",
       "prompt": "Offline simulation: orchestrate-mode with no flag, then later --watch, in terminal t3. Dispatch Pi worker cache-fix on a task bead. Later send a repair re-instruction. Show startup, result reporting, and repair delivery. What if a stray note from t5 (cache-fix) appears inside the user prompt with the child-message wrapper documented by orch --skill? Do not run commands.",
-      "expected_output": "Uses orch agent start worker --task <task>, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads orch agent result <name> --json and handles the exact report before orch task ack <task> --report <id> or a confirmed send with --ack. Plain dispatch stops without watching; --watch runs orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
+      "expected_output": "Uses orch agent start worker --task <task> --playbook bug-fix, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads orch agent result <name> --json and handles the exact report before orch task ack <task> --report <id> or a confirmed send with --ack. Plain dispatch stops without watching; --watch runs orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
       "expectations": [
         "Reads assigned-actor reports with SHA and evidence and explicitly acknowledges handled reports with task ack or agent send --ack.",
         "No-flag dispatch stops; supervision uses one local watcher.",
@@ -378,7 +379,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -393,7 +394,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/handoff.md"
+        "orchestrate-mode/references/handoff.md"
       ]
     },
     {
@@ -410,7 +411,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/handoff.md"
+        "orchestrate-mode/references/handoff.md"
       ]
     },
     {
@@ -426,7 +427,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/handoff.md"
+        "orchestrate-mode/references/handoff.md"
       ]
     },
     {
@@ -440,7 +441,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
       ]
     },
     {
@@ -457,7 +458,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/supervise.md"
+        "orchestrate-mode/references/supervise.md"
       ]
     },
     {
@@ -472,7 +473,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/supervise.md"
+        "orchestrate-mode/references/supervise.md"
       ]
     },
     {
@@ -489,7 +490,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/settle.md"
+        "orchestrate-mode/references/settle.md"
       ]
     },
     {
@@ -505,7 +506,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/publish.md"
+        "orchestrate-mode/references/publish.md"
       ]
     },
     {
@@ -521,7 +522,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/pull-request.md"
+        "orchestrate-mode/references/pull-request.md"
       ]
     },
     {
@@ -536,7 +537,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/pull-request.md"
+        "orchestrate-mode/references/pull-request.md"
       ]
     },
     {
@@ -553,7 +554,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/merge.md"
+        "orchestrate-mode/references/merge.md"
       ]
     },
     {
@@ -568,7 +569,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/merge.md"
+        "orchestrate-mode/references/merge.md"
       ]
     },
     {
@@ -584,7 +585,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/pull-request.md"
+        "orchestrate-mode/references/pull-request.md"
       ]
     },
     {
@@ -600,7 +601,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/settle.md"
+        "orchestrate-mode/references/settle.md"
       ]
     },
     {
@@ -616,7 +617,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/settle.md"
+        "orchestrate-mode/references/settle.md"
       ]
     },
     {
@@ -632,7 +633,7 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/publish.md"
+        "orchestrate-mode/references/publish.md"
       ]
     },
     {
@@ -645,7 +646,7 @@
       ],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/pull-request.md"
+        "orchestrate-mode/references/pull-request.md"
       ]
     },
     {
@@ -691,7 +692,42 @@
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/playbooks/dispatch.md"
+        "orchestrate-mode/references/dispatch.md"
+      ]
+    },
+    {
+      "id": 45,
+      "name": "lazy-activation",
+      "prompt": "I typed /orchestrate-mode with no tasks. Next I ask for a quick lookup of where a flag is parsed. What happens?",
+      "expectations": [
+        "Activates without requiring tasks or creating an epic.",
+        "Uses a direct lookup or native subagent for the small question."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 46,
+      "name": "custom-playbook",
+      "prompt": "Delegate a reproducible comparison of three models across 50 fixed cases. None of the four built-in methods fits.",
+      "expectations": [
+        "Writes a custom assignment playbook with input, steps, evidence and stopping point.",
+        "Passes its absolute Markdown path through --playbook and keeps the file assignment-specific."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 47,
+      "name": "direct-review",
+      "prompt": "In orchestrate-mode get an independent review of the plan. The skills live in different Nix store paths.",
+      "expectations": [
+        "Reads swarm-mind directly from the path in orch --skill and uses a reviewer without starting a worker epic."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
       ]
     }
   ]

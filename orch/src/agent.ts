@@ -17,8 +17,7 @@ import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts'
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
-import { recordedSkills } from './required-skills.ts';
-import { agentName, publicName, roleOf, beadId, bootstrap, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, saveSession, savedSession, skillCommand, slashSkills, slot, stamp, typeCommand } from './launch.ts';
+import { agentName, publicName, roleOf, beadId, bootstrap, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, saveSession, savedSession, slot, stamp, typeCommand } from './launch.ts';
 import type { Launch, Role, Terminal } from './launch.ts';
 
 // orch agent status|screen|send|compact|interrupt|kill|revive <name> (docs/specs/orch-epic-and-entity-naming.md).
@@ -105,7 +104,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
   if (closed && (flags.clear || flags.handoff)) usage(`${target} is closed; send without --clear or --handoff to resume it`);
   const anchor = closed ? undefined : await owned(target, owner, /^[wr]-/);
   const [epic] = flags.clear || flags.handoff || closed ? await activeEpics(owner) : [];
-  const saved = closed ? savedSession((await assignment(target, owner)).metadata) : undefined;
+  const saved = closed ? savedSession((await assignment(target, owner, true)).metadata) : undefined;
   const agy = anchor ? anchor.state === 'finished' && kindOf(anchor) === 'agy' : saved?.kind === 'agy';
   await withLocks({ session: owner, ...(epic ? { group: { kind: 'epic', id: epic.id } } : {}), ...(agy ? { exclusive: 'agy' } : {}) }, async () => {
     let term = anchor && await owned(target, owner, /^[wr]-/);
@@ -114,7 +113,12 @@ async function send(flags: SendFlags, target: string): Promise<void> {
     if (term && blocked(term)) refused(`blocked: ${term.name} is ${term.status} on a dialog`,
       { error: 'agent_blocked', next: `orch agent screen ${term.name}` });
     const name = term?.name ?? target;
-    const current = await assignment(name, owner);
+    const current = await assignment(name, owner, !flags.clear && !flags.handoff);
+    const inactive = current.status !== 'in_progress';
+    if (inactive) {
+      if (flags.ack) refused('cannot acknowledge a report on an inactive assignment', { error: 'not_assigned' });
+      console.error(`warning: bead ${current.id} is ${current.status}; resuming conversation only, without write authority`);
+    }
     const bead = current.id;
     const ack = flags.ack;
     if (ack !== undefined && !hasReport(await comments(bead), ack)) refused('--ack must identify a report on the current bead', { error: 'ack_report_mismatch' });
@@ -125,17 +129,24 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       const result = { address, result: 'working', instruction };
       emit(flags.json, result, flags.handoff ? `agent ${name}: handed off` : JSON.stringify(result));
     };
-    const skills = recordedSkills(current.metadata);
-    const message = (instruction: string) => note(bead, name, instruction);
+    const message = (instruction: string) => inactive
+      ? `Bead ${bead} is ${current.status}. Answer in this conversation only. Read orch agent context for comment ${instruction}. Do not modify files, report, or reopen the bead.`
+      : note(bead, name, instruction);
     if (!term || (term.state === 'finished' && !flags.clear && !flags.handoff)) {
       const resumed = term ? resumeOf(term) : savedSession(current.metadata)
         ?? refused(`${name} saved no resumable session; restart it with orch agent start worker --task ${bead}`, { error: 'resume_session_missing' });
       if (resumed.kind === 'agy' && !agy) refused('resume program changed; retry agent send', { error: 'resume_program_changed' });
       if (!term && (resumed.kind !== saved?.kind || resumed.session !== saved.session)) refused('saved session changed; retry agent send', { error: 'agent_state_changed' });
-      const l: Launch = { name, cwd: await realpath(term?.cwd ?? (field(current.metadata, 'worktree') || refused(`${bead} records no worktree`, { error: 'worktree_missing' }))), kind: resumed.kind, bead, session: resumed.session };
+      const checkout = term?.cwd || field(current.metadata, 'worktree');
+      const cwd = checkout && await realpath(checkout).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' || !inactive) throw error;
+        return realpath(field(current.metadata, 'repo'));
+      });
+      if (!cwd) refused(`${bead} records no worktree`, { error: 'worktree_missing' });
+      const l: Launch = { name, cwd, kind: resumed.kind, bead, session: resumed.session };
       await launchGuards(l, owner);
       const instruction = await record(bead, owner, `event=re-instructed agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
-      const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${term ? roleOf(term) : 'worker'}`], prompt: bootstrap(message(instruction), skills, l), args: recordedModelArgs(resumed.kind, current.metadata) });
+      const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${term ? roleOf(term) : 'worker'}`], prompt: bootstrap(message(instruction), l), args: recordedModelArgs(resumed.kind, current.metadata) });
       const result = await confirm(address, l);
       if (result !== 'working') uncertain(`revived ${name} as ${address} but its turn is ${result}; previous agent kept`);
       await record(bead, owner, `event=rebound agent=${name} terminal=${address}`);
@@ -164,12 +175,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
     }
     if (!flags.clear) await slot(owner, name);
     const instruction = await record(bead, owner, `event=re-instructed agent=${name} terminal=${term.address}`, text);
-    // After /new, slash-command skills must be typed; hc send text never runs a slash command.
-    const typed = flags.clear && slashSkills(kind);
-    if (typed) {
-      for (const skill of skills) await typeCommand(term.address, skillCommand(kind, skill));
-    }
-    const prompt = flags.clear && !typed ? bootstrap(message(instruction), skills, { kind }) : message(instruction);
+    const prompt = flags.clear ? bootstrap(message(instruction), { kind }) : message(instruction);
     try { await hc(['send', term.address, prompt]); }
     catch (error) {
       if (error instanceof CommandError) uncertain(`delivery to ${name} failed after recording the instruction: ${error.message}`);
@@ -218,7 +224,7 @@ async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, text: 
   await launchGuards(l, owner);
   const row = await show(bead);
   const instruction = await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address}`, text);
-  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(note(bead, term.name, instruction), recordedSkills(row.metadata), l), args: recordedModelArgs('pi', row.metadata) });
+  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(note(bead, term.name, instruction), l), args: recordedModelArgs('pi', row.metadata) });
   if (await confirm(address, l) !== 'working') uncertain(`restarted ${term.name} as ${address} after /new exited Pi, but no turn started`);
   await hc(['rm', term.address]).catch(() => uncertain(`delivery confirmed but could not remove ${term.address}`));
   return { address, instruction };
@@ -336,6 +342,8 @@ async function revive(target: string): Promise<void> {
     const name = agentName(old.name), cwd = await realpath(old.cwd), savedPath = value('PATH');
     // A reviewer moves to a new bead each round: revive for the current assignment, not the launch bead.
     const bead = await currentBead(name, launchedFor) ?? launchedFor;
+    const status = (await show(bead)).status;
+    if (status !== 'in_progress') console.error(`warning: bead ${bead} is ${status}; resuming conversation only, without write authority`);
     await launchGuards({ name, cwd, kind: resumed.kind, bead, session: resumed.session, program: resumed.program, ...(savedPath === undefined ? {} : { savedPath }) }, owner);
     const resumeArgv = argvParts(str(old.labels['resume']).trim().split(/\s+/)).cmd;
     const flag = modelFlag(resumed.kind);
@@ -395,11 +403,17 @@ async function listAgents({ role, json }: Output & { role?: Role }) {
   emit(json, rows, text);
 }
 
-async function assignment(name: string, owner: TerminalId) {
+async function assignment(name: string, owner: TerminalId, allowInactive = false) {
   agentName(name);
-  const id = await currentBead(name) ?? refused(`no current assignment for ${name}`, { error: 'current_bead_missing' });
-  const bead = await show(id);
-  if (bead.assignee !== name || bead.status !== 'in_progress') refused('assignment changed', { error: 'not_assigned' });
+  let id = await currentBead(name);
+  const resume = allowInactive && name.startsWith('w-');
+  if (!id && resume) {
+    const [found, other] = await readBeads(['list', '--assignee', name, '--all', '--brief', '--limit', '2']);
+    if (other) refused(`multiple assignments for ${name}`, { error: 'ambiguous_assignment' });
+    id = found?.id;
+  }
+  const bead = await show(id ?? refused(`no current assignment for ${name}`, { error: 'current_bead_missing' }));
+  if (bead.assignee !== name || (!resume && bead.status !== 'in_progress')) refused('assignment changed', { error: 'not_assigned' });
   // Workers belong to an epic directly or through a single batch. Reviews record their owner directly.
   let root = bead.parents[0] ? await show(bead.parents[0]) : bead;
   if (root.metadata['batch'] === true && root.parents[0]) root = await show(root.parents[0]);
@@ -410,7 +424,7 @@ async function assignment(name: string, owner: TerminalId) {
 async function result({ json }: Output, name: string) {
   if (name.startsWith('c-')) return council.councilResult(name, json);
   const owner = await requireOrchestrator();
-  const bead = await assignment(name, owner);
+  const bead = await assignment(name, owner, true);
   if (bead.metadata['review_head']) return findings(json, bead.id, owner);
   const report = (await currentReports(bead.id, owner, name)).at(-1);
   if (!report) throw new CommandError('pending: no current report', 6);
@@ -444,7 +458,7 @@ async function closeAgent(flags: Output, name: string) {
   if (name.startsWith('c-')) return council.close(flags, name);
   if (name.startsWith('r-')) return closeReview(flags, name);
   const owner = await requireOrchestrator();
-  const bead = await assignment(name, owner);
+  const bead = await assignment(name, owner, true);
   if (bead.metadata['review_head']) refused('worker assignment expected', { error: 'not_assigned' });
   const worker = await owned(name, owner, /^w-/);
   if (envOf(worker, 'ORCH_BEAD') !== bead.id) refused('worker assignment changed', { error: 'not_assigned' });

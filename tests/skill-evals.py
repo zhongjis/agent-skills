@@ -10,7 +10,7 @@ import argparse, json, os, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SUITES = ["orchestrate-mode", "orchestrate-worker", "swarm-mind"]
+SUITES = ["orchestrate-mode", "orch", "swarm-mind"]
 SKILL_DIR = "skills/productivity"
 REFERENCED_SKILLS = (
     "skills/engineering/axis-review",
@@ -126,14 +126,18 @@ def main():
                 for r in [json.loads(f.read_text())] if not all(e["passed"] for e in r["expectations"])}
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="skill-evals-") as work:
-        for path in (*[f"{SKILL_DIR}/{s}" for s in SUITES], *REFERENCED_SKILLS):
+        for folder in ("contracts", "playbooks", "references"):
+            shutil.copytree(src / "orch" / folder, Path(work) / "orch" / folder)
+        for path in (*[f"{SKILL_DIR}/{s}" for s in SUITES if s != "orch"], *REFERENCED_SKILLS):
             skill = src / path
             shutil.copytree(skill, Path(work) / skill.name, ignore=shutil.ignore_patterns("evals"))
-        shutil.copy(src / "orch/src/skill.md", Path(work) / "orch-skill.md")
+        guide = (src / "orch/src/skill.md").read_text()
+        (Path(work) / "orch-skill.md").write_text(guide + f"\nSwarm mind: {work}/swarm-mind/SKILL.md\n")
         jobs, settings = [], auth_settings()
         for s in suites:
             (a.out / s).mkdir(parents=True, exist_ok=True)
-            for ev in json.loads((src / SKILL_DIR / s / "evals/evals.json").read_text())["evals"]:
+            root = src / s if s == "orch" else src / SKILL_DIR / s
+            for ev in json.loads((root / "evals/evals.json").read_text())["evals"]:
                 if only is None or (s, ev["id"]) in only:
                     for entry in ev["entry"]:
                         if not (Path(work) / entry).is_file():

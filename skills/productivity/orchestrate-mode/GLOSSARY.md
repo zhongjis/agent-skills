@@ -29,7 +29,7 @@ One **Orchestrator**'s period of ownership grouped under a **Session epic**, spa
 _Avoid_: Run, invocation, or bare session when referring to the whole period.
 
 **Mode**:
-A user-invoked session instruction layer with shared authority and a table for choosing a **Playbook**.
+A user-invoked session instruction layer with shared authority and references for specific situations.
 _Avoid_: Task mode when referring to the instruction layer.
 
 **Orchestrator mode**:
@@ -41,7 +41,7 @@ The authority recorded for a **Task bead**. `dispatch` stops after launch. `watc
 _Avoid_: Epic default when referring to a started task's authority.
 
 **Playbook**:
-Instructions entered on a particular **Event** or decision, with a defined stopping point.
+A built-in or custom method selected by the orchestrator for a worker assignment, with a defined stopping point.
 _Avoid_: Scheduler, task mode.
 
 **Review-only epic**:

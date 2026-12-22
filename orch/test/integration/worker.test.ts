@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, appendFileSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, mkdirSync, appendFileSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -20,7 +20,7 @@ function setup(ctx: Context, key = 'ship', extra: readonly string[] = []) {
   const task = f.bd(['create', 'Ship it', '--silent', '--parent', f.epic, '--design', 'Use $skill:verify', '--metadata', JSON.stringify({ key }), ...extra]);
   const root = join(realpathSync(join(f.dir, 'home')), '.herdr', 'worktrees', 'repo');
   const show = (id: string) => JSON.parse(f.bd(['show', id, '--json']))[0];
-  const start = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => f.run(['agent', 'start', 'worker', '--task', task, ...(flags.includes('--base') ? [] : ['--base', 'main']), ...flags], env, status);
+  const start = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => f.run(['agent', 'start', 'worker', '--task', task, ...(flags.includes('--playbook') ? [] : ['--playbook', 'feature']), ...(flags.includes('--base') ? [] : ['--base', 'main']), ...flags], env, status);
   return { ...f, task, root, show, start, fast: fastClock(f.dir) };
 }
 
@@ -252,32 +252,31 @@ test('worker start records the base branch as the landing target', async () => {
   assert.equal(f.show(f.task).metadata.target, 'main');
 });
 
-async function assertWorkerSkills(harness: 'pi' | 'claude' | 'codex', expected: RegExp) {
+test('custom playbook survives file removal and a harness change', async () => {
   const f = setup(testContext());
-  const markdown = '# Ship another\n## Acceptance\nDone\n## Design\nExample: $skill:verify\n## Required skills\n';
-  const override = harness === 'codex';
-  const file = f.input(`${markdown}${override ? 'original-skill' : 'check-work'}`);
-  const { bead } = JSON.parse((await f.run(['task', 'add', '--file', file])).stdout);
-  const definition = override ? ['--file', f.input(`${markdown}check-work`)] : [];
-  const { address } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--harness', harness, '--base', 'main', ...definition])).stdout);
-  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /verify|original-skill|orchestrate-worker/);
-  assert.match(prompt, expected);
-  const task = JSON.parse((await f.run(['task', 'show', bead, '--json'])).stdout);
-  assert.deepEqual(task.metadata.required_skills, ['check-work']);
-}
-
-test('worker Pi bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('pi', /\$skill:check-work ulw$/);
+  const file = join(f.dir, 'custom.md');
+  writeFileSync(file, '# Evaluate\nCompare both outputs.');
+  const { name } = JSON.parse((await f.start(['--playbook', file, '--harness', 'codex'])).stdout);
+  rmSync(file);
+  f.save();
+  await f.run(['agent', 'start', 'worker', '--task', f.task, '--harness', 'claude']);
+  const out = await f.run(['agent', 'context'], { BEADS_ACTOR: name });
+  assert.match(out.stdout, /ASSIGNED PLAYBOOK \(custom\)\n# Evaluate\nCompare both outputs/);
+  assert.match(out.stdout, /Verification: \/.*references\/verify.md/);
+  assert.match(out.stdout, /Publication: \/.*references\/publish.md/);
 });
 
-test('worker Claude bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('claude', /^\/check-work Run orch agent context/);
+test('first dispatch validates the playbook before claiming or launching', async () => {
+  const f = setup(testContext());
+  const empty = join(f.dir, 'empty.md');
+  writeFileSync(empty, ' ');
+  for (const flags of [[], ['--playbook', 'verify'], ['--playbook', '../feature.md'], ['--playbook', empty]]) {
+    await f.run(['agent', 'start', 'worker', '--task', f.task, '--base', 'main', ...flags], {}, 2);
+    assert.equal(f.show(f.task).status, 'open');
+  }
+  assert.equal(f.calls('run').length, 0);
 });
 
-test('worker Codex bootstraps only explicit required skills', async () => {
-  await assertWorkerSkills('codex', /^\$check-work Run orch agent context/);
-});
 
 test('worker start can pin a commit and record a different landing branch', async () => {
   const f = setup(testContext());
@@ -293,7 +292,7 @@ test('worker start copies the epic default onto a task once and keeps a task ove
   const own = f.input('# Own mode\n\n## Acceptance\n- Done.\n');
   const { bead: override } = JSON.parse((await f.run(['task', 'add', '--file', own, '--mode', 'dispatch'])).stdout);
   await f.start();
-  await f.run(['agent', 'start', 'worker', '--task', override, '--base', 'main']);
+  await f.run(['agent', 'start', 'worker', '--task', override, '--playbook', 'feature', '--base', 'main']);
   f.bd(['comments', 'add', f.epic, 'event=mode flags=--auto max=none', '--actor', actor]);
   f.save();
   await f.start();
@@ -621,8 +620,8 @@ test('task ls --ready and worker start share batch child eligibility', async () 
   const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","blocked_reason":"needs-user"}']);
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), task);
   assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
-  assert.match((await f.run(['agent', 'start', 'worker', '--task', held, '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
-  const out = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', task, '--base', 'main'])).stdout);
+  assert.match((await f.run(['agent', 'start', 'worker', '--task', held, '--playbook', 'feature', '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
+  const out = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', task, '--playbook', 'feature', '--base', 'main'])).stdout);
   assert.equal(out.name, 'w-target-batch');
 });
 
@@ -740,7 +739,7 @@ test('worker report refuses an actor not assigned to the bead', async () => {
 
 test('missing --base leaves an undispatched task dispatchable and unclaimed', async () => {
   const f = setup(testContext());
-  const out = await f.run(['agent', 'start', 'worker', '--task', f.task], {}, 2);
+  const out = await f.run(['agent', 'start', 'worker', '--playbook', 'feature', '--task', f.task], {}, 2);
   assert.match(out.stderr, /--base/);
   assert.equal(f.show(f.task).status, 'open');
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), f.task);

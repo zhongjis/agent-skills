@@ -12,7 +12,6 @@ import type { TerminalId } from './hc.ts';
 import { listTasks, readyTasks } from './session.ts';
 import { eventField, byCommentCreation, parseEvent } from './events.ts';
 import { requireAgyExclusive } from './launch.ts';
-import { requiredSkillsOf, splitRequiredSkills } from './required-skills.ts';
 import { settle, reapCommand } from './settle.ts';
 import { encode } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
@@ -176,12 +175,12 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   }
   if (expected !== undefined && after.id !== expected) throw new CommandError(`pull changed bead identity for ${expected}`, 13, '', { error: 'pull_identity_changed' });
   if (before) {
-    // A pull replaces local metadata; restore the recorded skills and landing target.
-    const skills = requiredSkillsOf(before.metadata);
+    // A pull replaces local metadata; restore the recorded playbook and landing target.
+    const playbook = field(before.metadata, 'playbook');
     const target = field(before.metadata, 'target');
     const restore = {
       ...(before.metadata['delivery'] === 'local-squash' && after.metadata['delivery'] !== 'local-squash' ? { delivery: 'local-squash' } : {}),
-      ...(skills !== undefined && JSON.stringify(after.metadata['required_skills']) !== JSON.stringify(skills) ? { required_skills: JSON.stringify(skills) } : {}),
+      ...(playbook && after.metadata['playbook'] !== playbook ? { playbook } : {}),
       ...(target && field(after.metadata, 'target') !== target ? { target } : {}),
     };
     if (before.id === after.id && Object.keys(restore).length) await update(after.id, { actor: context.actor, set: restore });
@@ -270,9 +269,7 @@ export async function refreshBatchParentLocked(parent: Bead, epic: Bead, source:
   await attachToSession(refreshed, epic, context);
   const status = refreshed.status;
   const held = status === 'closed' || Boolean(refreshed.metadata['blocked_reason']);
-  const skills = requiredSkillsOf(parent.metadata);
   await update(parent.id, { actor, ifStatus: status, ifAssignee: refreshed.assignee, set: { batch: 'true', key,
-    ...(skills === undefined ? {} : { required_skills: JSON.stringify(skills) }),
     ...(status === 'closed' && !refreshed.metadata['blocked_reason'] ? { blocked_reason: 'remote-closed' } : {}),
     ...(held ? {} : { orch_batch_refreshed: input.ref }),
   } });
@@ -301,7 +298,6 @@ type Definition = {
   readonly design: string;
   readonly blockers: readonly BeadId[];
 };
-type TaskDefinition = Definition & { readonly requiredSkills: readonly string[] | undefined };
 
 function definition(row: JsonObject, base?: Definition): Definition {
   const localKey = textField(row, 'key');
@@ -342,7 +338,7 @@ type Placement = {
   readonly mode?: DispatchMode | undefined;
 };
 
-async function putTask(def: TaskDefinition, placement: Placement): Promise<BeadId> {
+async function putTask(def: Definition, placement: Placement): Promise<BeadId> {
   const dir = await mkdtemp(join(tmpdir(), 'orch-design-'));
   try {
     const file = join(dir, 'design');
@@ -353,10 +349,9 @@ async function putTask(def: TaskDefinition, placement: Placement): Promise<BeadI
   }
 }
 
-async function saveTask(def: TaskDefinition, { parent, actor, ref, batch, existing, mode }: Placement, file: string): Promise<BeadId> {
+async function saveTask(def: Definition, { parent, actor, ref, batch, existing, mode }: Placement, file: string): Promise<BeadId> {
   const own = mode === undefined ? {} : { mode };
-  const skills = def.requiredSkills;
-  const metadata = { key: def.key, ...own, ...(batch ? { batch: true } : {}), ...(skills === undefined ? {} : { required_skills: skills }) };
+  const metadata = { key: def.key, ...own, ...(batch ? { batch: true } : {}) };
   const fields = { actor, title: def.title, acceptance: def.acceptance, designFile: file, body: def.description };
   let id: BeadId;
   if (existing) {
@@ -364,8 +359,7 @@ async function saveTask(def: TaskDefinition, { parent, actor, ref, batch, existi
     if (existing.issueType !== 'task' || existing.status === 'closed') throw new CommandError(`cannot redefine ${existing.id}`, 1, '', { error: 'task_not_redefinable' });
     if ((existing.metadata['batch'] === true) !== Boolean(batch)) throw new CommandError(`cannot change batch role of ${existing.id}`, 1, '', { error: 'batch_role_conflict' });
     if (def.blockers.includes(existing.id)) throw new CommandError('a task cannot block itself', 1, '', { error: 'self_dependency' });
-    await update(existing.id, { ...fields, set: { key: def.key, ...own,
-      ...(skills === undefined ? {} : { required_skills: JSON.stringify(skills) }) }, ...(ref && !existing.ref ? { externalRef: ref } : {}) });
+    await update(existing.id, { ...fields, set: { key: def.key, ...own }, ...(ref && !existing.ref ? { externalRef: ref } : {}) });
     for (const previous of existing.parents) {
       if (previous !== parent) await dep.remove(existing.id, previous, { actor });
     }
@@ -382,8 +376,8 @@ async function saveTask(def: TaskDefinition, { parent, actor, ref, batch, existi
   return id;
 }
 
-async function addTask(row: JsonObject, requiredSkills: readonly string[] | undefined, mode?: DispatchMode): Promise<void> {
-  const base = { ...definition(row), requiredSkills };
+async function addTask(row: JsonObject, mode?: DispatchMode): Promise<void> {
+  const base = definition(row);
   const ref = textField(row, 'external_ref', '').trim();
   const adopt = textField(row, 'adopt', '');
   if (adopt && !isBeadId(adopt)) throw new CommandError('invalid adoption epic ID', 1, '', { error: 'invalid_adoption_epic' });
@@ -392,7 +386,7 @@ async function addTask(row: JsonObject, requiredSkills: readonly string[] | unde
   const targets = rawTargets.map((entry: unknown) => {
     if (!object(entry)) throw new CommandError('expected a target object', 1, '', { error: 'invalid_batch_target' });
     const target = definition(entry, base);
-    return { ...target, requiredSkills, blockers: [...new Set([...base.blockers, ...target.blockers])] };
+    return { ...target, blockers: [...new Set([...base.blockers, ...target.blockers])] };
   });
   if (new Set(targets.map((target) => target.key)).size !== targets.length) throw new CommandError('duplicate target key', 1, '', { error: 'duplicate_target_key' });
   const epic = await sessionId();
@@ -621,7 +615,7 @@ type HandoffFlags = ModeFlags<HandoffMode> & {
 const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections';
 
 async function addFromFile(values: { readonly json: boolean; readonly file: string; readonly key?: string; readonly mode?: DispatchMode }): Promise<void> {
-  const { body, skills } = splitRequiredSkills(await readInput(values.file));
+  const body = await readInput(values.file);
   const doc = sections(body);
   if (!doc.title) taskUsage(taskTitleUsage);
   await requireOrchestrator();
@@ -637,7 +631,7 @@ async function addFromFile(values: { readonly json: boolean; readonly file: stri
     return { key: slug(name), title: `${doc.title}: ${name}` };
   });
   await addTask({ title: doc.title, key: dispatchKey, description: doc.sections.get('description') ?? '',
-    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, skills, values.mode);
+    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, values.mode);
 }
 
 async function followUpFromFile(values: { readonly file: string; readonly json: boolean }): Promise<void> {
@@ -685,7 +679,7 @@ const importCommand = buildCommand({
 const addCommand = buildCommand({
   func: addFromFile,
   parameters: { flags: { json: jsonFlag,
-    file: requiredFlag('Read a task definition from a file or stdin (-); optional ## Required skills takes one bare skill name per line.', 'path|-'),
+    file: requiredFlag('Read a task definition from a file or stdin (-).', 'path|-'),
     key: stringFlag('Dispatch key for the task.', 'slug'), mode: taskMode } },
   docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine('--file <path|-> [--key <slug>] [--mode <dispatch|watch|auto>] [--json]') },
 });

@@ -12,6 +12,7 @@
 ## Local Contracts
 
 - Current user instructions take precedence over skill defaults. Preserve required safety and authorization checks.
+- Keep the user-invoked orchestration skills in `productivity/`. Use `references/` for conditional guidance. The orchestrator selects one worker playbook or writes an assignment-specific one. See `../orch/AGENTS.md` for runtime instructions.
 - Preserve each whole tree, including scripts, references, assets, licenses, fixtures, and test material.
 
 ## Verification

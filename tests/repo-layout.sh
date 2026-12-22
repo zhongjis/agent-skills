@@ -15,10 +15,7 @@ while IFS= read -r doc; do
 done < <(find skills -mindepth 3 \( -name AGENTS.md -o -name CLAUDE.md \) -not -path '*/evals/*')
 
 while IFS= read -r dir; do
-  case $dir in
-    skills/productivity/orchestrate-mode/playbooks | skills/productivity/orchestrate-worker/playbooks) ;;
-    *) bad "$dir: only orchestrate-mode and orchestrate-worker use playbooks/; link branch material from references/ with a read condition" ;;
-  esac
+  bad "$dir: use references/ for skill guidance; worker playbooks belong in orch/playbooks/"
 done < <(find skills -mindepth 3 -maxdepth 3 -type d -name playbooks)
 
 if grep -rqw programming skills/engineering/tdd; then

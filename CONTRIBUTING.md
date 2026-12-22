@@ -16,7 +16,7 @@ For Beads commands, put the host's `bd` on `PATH` before entering the shell. Its
 
 Inside the dev shell, `orch` runs this checkout's TypeScript source (`orch/src/cli.ts`) through Bun instead of the installed binary:
 
-- Skills resolve from the working tree (`skills/productivity/orchestrate-mode`, `orchestrate-worker`, and `axis-review/scripts/review-diff.sh`), so local skill edits apply immediately.
+- Skills resolve from the working tree (`skills/productivity/orchestrate-mode`, `skills/productivity/swarm-mind`, `orch/{contracts,playbooks,references}`, and `axis-review/scripts/review-diff.sh`), so local skill edits apply immediately.
 - `ORCH_DEV_ROOT` is the directory holding the loaded `.envrc`. Each worktree, including worker and reviewer worktrees that `orch` prepares, runs its own source.
 - The first run in a checkout without `orch/node_modules` runs `bun install --frozen-lockfile`.
 - Dev and installed `orch` share state under `$HOME/.local/state/orch`, so they see the same sessions and locks. Do not run a dev build with a changed state format against live sessions.

@@ -1,6 +1,6 @@
 # Review loop
 
-1. Read `orch --skill`. Pin the commit. For uncommitted work, commit a snapshot in a separate checkout and keep it local. Draft a read-only brief: intent, authority, range, scope, exclusions and result shape. Put method names in `## Required skills`. Keep all review commands in the same caller terminal.
+1. Read `orch --skill`. Pin the commit. For uncommitted work, commit a snapshot in a separate checkout and keep it local. Draft a read-only brief: intent, authority, range, scope, exclusions and result shape. Describe the review method in the brief. Keep all review commands in the same caller terminal.
 2. Start reviewers with `orch agent start reviewer`. For a standalone review supply the pinned target and any range base. For a task use `--task`, verify the checkout head against the report, and supply caller-selected scope and method. Keep the returned IDs. Follow the refusal's safe action; inspect uncertain launches before retrying.
 3. Wait for capacity instead of skipping older slot waits.
 4. Watch with the caller's active watcher or `orch epic watch --agent <name>`. Read `orch agent result <name> --json`; handle the exact report and acknowledge it on its review bead. A blocked report is incomplete; inspect the bead and agent and send needed clarification. Keep watching a pending review.
