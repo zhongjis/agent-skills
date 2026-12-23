@@ -31,7 +31,7 @@ export type MetaKey =
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
   | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
   | 'review_head' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
-  | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+  | 'previous_owners' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {
   readonly actor: string;
@@ -49,6 +49,7 @@ type Update = Fields & {
   readonly claim?: boolean;
   readonly assignee?: string;
   readonly labels?: string;
+  readonly ifRevision?: string;
   readonly ifStatus?: string;
   readonly ifAssignee?: string;
   readonly description?: string;
@@ -60,7 +61,7 @@ function flag(name: string, value: string | undefined): readonly string[] {
 }
 
 export function updateArgs(id: BeadId, change: Update): readonly string[] {
-  return ['update', id, ...flag('--if-status', change.ifStatus), ...flag('--if-assignee', change.ifAssignee),
+  return ['update', id, ...flag('--if-revision', change.ifRevision), ...flag('--if-status', change.ifStatus), ...flag('--if-assignee', change.ifAssignee),
     ...(change.claim ? ['--claim'] : []), '--actor', change.actor,
     ...flag('--status', change.status), ...flag('--assignee', change.assignee), ...flag('--set-labels', change.labels),
     ...flag('--title', change.title), ...flag('--description', change.description), ...flag('--acceptance', change.acceptance),
@@ -307,6 +308,36 @@ export async function show(id: BeadId, mode?: 'raw' | 'exists' | 'optional'): Pr
   }
   const [bead] = await readBeads(['show', id]).catch(missing);
   if (bead?.id !== id) throw new CommandError(`bd show did not return ${id}`, 1, '', { error: 'bd_invalid_output' });
+  return bead;
+}
+
+// Beads revisions are signed 64-bit integers. Never round them through a JS number.
+export async function revisionOf(id: BeadId) {
+  const rows: unknown = JSON.parse(await show(id, 'raw'), (key, value, context?: { source?: string }) =>
+    key === 'revision' && typeof value === 'number' ? context?.source : value);
+  const row: unknown = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+  if (!object(row) || row['id'] !== id || !/^-?\d+$/.test(field(row, 'revision'))) throw new CommandError('missing revision; use Beads 1.4.2 or newer', 1, '', { error: 'revision_missing' });
+  return field(row, 'revision');
+}
+
+export function previousOwners(epic: Bead): string[] {
+  const value = epic.metadata['previous_owners'];
+  if (value === undefined) return [];
+  if (typeof value !== 'string' || !value.split(',').every(isConversation)) {
+    throw new CommandError('invalid prior owners on ' + epic.id, 1, '', { error: 'invalid_owner_history' });
+  }
+  return value.split(',');
+}
+
+export function ownsReceipt(epic: Bead, author: string): boolean {
+  return author === `o-${epic.session}` || previousOwners(epic).some(owner => author === `o-${owner}`);
+}
+
+/** A review is parentless in Beads but belongs to the work epic pinned at launch. */
+export async function workRoot(bead: Bead): Promise<Bead> {
+  const scope = bead.metadata['scoped_epic'];
+  if (bead.metadata['review_head'] && isBeadId(scope) && bead.session && isConversation(bead.session)) return show(scope);
+  while (bead.parents[0]) bead = await show(bead.parents[0]);
   return bead;
 }
 

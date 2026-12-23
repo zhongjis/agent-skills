@@ -199,6 +199,7 @@ export function sha256(value: string): string {
 
 type LockScopes = {
   readonly session?: string;
+  readonly transferFrom?: string;
   readonly target?: { readonly repo: string; readonly branch: string };
   readonly group?: { readonly kind: 'epic' | 'bead'; readonly id: string };
   readonly repo?: string;
@@ -208,9 +209,10 @@ type LockScopes = {
 export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const { target, group, repo, exclusive } = scopes;
   const session = scopes.session ?? currentOwner();
+  const owners = [...new Set([session, scopes.transferFrom].filter((id): id is string => !!id))].sort();
   const names = [
     ...(target ? [`target-${sha256(JSON.stringify([target.repo, target.branch]))}`] : []),
-    ...(session ? [`epic-${sha256(`session:${session}`)}`] : []),
+    ...owners.map(id => `epic-${sha256(`session:${id}`)}`),
     ...(group ? [`${group.kind}-${sha256(group.id)}`] : []),
     ...(repo ? [`repo-${sha256(repo)}`] : []),
     ...(exclusive ? [`exclusive-${sha256(exclusive)}`] : []),

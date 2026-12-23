@@ -34,6 +34,10 @@ _Avoid_: Playbook for the orchestrator’s workflow.
 The lead agent accountable for choosing a **Scenario**, coordinating collaborators and verifying the outcome.
 _Avoid_: Worker, peer when referring to the dispatching agent.
 
+**Takeover**:
+A user-approved change of the **Conversation** responsible for an inactive **Work epic**. Existing **Task modes** and evidence stay with the work.
+_Avoid_: Conversation recovery, handoff of a side issue.
+
 **Worker**:
 An agent dispatched to deliver the outcome of an assigned bead.
 _Avoid_: Orchestrator when referring to a delivery agent.

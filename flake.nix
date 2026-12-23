@@ -3,8 +3,10 @@
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
+  inputs.llm-agents.url = "github:numtide/llm-agents.nix/7d5bc99b10c70416faeb2003124c8c4defaee5f2";
+
   outputs =
-    { nixpkgs, ... }:
+    { nixpkgs, llm-agents, ... }:
     let
       systems = [
         "x86_64-linux"
@@ -101,7 +103,7 @@
               {
                 nativeBuildInputs = with pkgs; [
                   bun
-                  beads
+                  llm-agents.packages.${system}.beads
                   ps
                   git
                   gh

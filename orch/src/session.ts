@@ -1,8 +1,9 @@
+import { takeover } from './takeover.ts';
 import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBinding, type Settings } from './conversation.ts';
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { isBeadId, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
+import { isBeadId, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
 import { CommandError, sha256, stateDir, executable, run, withLocks, inline, requireOrchestrator, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
@@ -14,7 +15,7 @@ import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, t
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { watch } from './watch.ts';
-import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
+import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -69,7 +70,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
 const workerRoleFiles = { worker: 'contracts/worker.md', reviewer: 'contracts/reviewer.md' } as const;
-const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json]';
+const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n> | --clear-max] [--track | --clear-track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -127,7 +128,26 @@ async function doctor({ json }: JsonFlags): Promise<void> {
   if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
 }
 
-type StartFlags = JsonFlags & Omit<ModeFlags<DispatchMode>, 'mode'> & { readonly mode?: DispatchMode; readonly related?: string; readonly from?: string; readonly source?: string };
+type Defaults = Omit<ModeFlags<DispatchMode>, 'mode'> & { readonly mode?: DispatchMode; readonly clearMax: boolean; readonly clearTrack: boolean };
+const defaultFlags = {
+  mode: { kind: 'enum', values: dispatchModes, optional: true, brief: 'Default for new tasks.' },
+  track: { kind: 'boolean', default: false, withNegated: false, brief: 'Enable ticket tracking.' },
+  clearTrack: { kind: 'boolean', default: false, withNegated: false, brief: 'Disable ticket tracking.' },
+  max: stringFlag('Maximum working agents with watch or auto.', 'n'),
+  clearMax: { kind: 'boolean', default: false, withNegated: false, brief: 'Remove the working-agent limit.' },
+} as const;
+
+function defaults(flags: Defaults, saved?: Settings | null): Settings {
+  if (flags.track && flags.clearTrack) usage('choose --track or --clear-track');
+  if (flags.max !== undefined && flags.clearMax) usage('choose --max or --clear-max');
+  const mode = flags.mode ?? saved?.mode ?? 'dispatch';
+  const max = flags.max ?? (flags.clearMax ? undefined : saved?.max);
+  if (mode === 'dispatch' && saved?.max && !flags.clearMax) usage('dispatch cannot preserve the active limit; pass --clear-max explicitly');
+  const track = !flags.clearTrack && (flags.track || saved?.track || false);
+  return { mode, track, ...(max === undefined ? {} : { max }) };
+}
+
+type StartFlags = JsonFlags & Defaults & { readonly related?: string; readonly from?: string; readonly source?: string };
 
 function startOptions(flags: StartFlags & Settings, slug: string) {
   const { from, source } = flags;
@@ -227,9 +247,7 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
   const [pinned] = await activeEpics(terminal);
   await withLocks({ session: terminal, ...(pinned ? { group: { kind: 'epic', id: pinned.id } } : {}) }, async (signal) => {
     const saved = (await bindingOf(terminal))?.settings;
-    const settings: Settings = !flags.mode && saved
-      ? { ...saved, ...(flags.max !== undefined ? { max: flags.max } : {}), track: saved.track || flags.track }
-      : { mode: flags.mode ?? 'dispatch', track: flags.track, ...(flags.max !== undefined ? { max: flags.max } : {}) };
+    const settings = defaults(flags, saved);
     const options = startOptions({ ...flags, ...settings }, slug);
     if (flags.related !== undefined) {
       if (!isBeadId(flags.related) || pinned || flags.from) usage('--related requires a new epic and one completed predecessor');
@@ -335,7 +353,7 @@ export async function closeEpicIfDoneUnlocked(terminal: TerminalId, epic: BeadId
     for (const { bead } of await epicTasks(epic)) {
       if (bead.status !== 'closed' || bead.metadata['cleanup_pending']) return false;
       if (bead.issueType === 'epic') continue;
-      const settled = (await comments(bead.id)).findLast(c => c.author === `o-${terminal}` && c.text.startsWith('event=settled '));
+      const settled = (await comments(bead.id)).findLast(c => ownsReceipt(session, c.author) && c.text.startsWith('event=settled '));
       if (!settled || eventField(firstLine(settled.text), 'result') !== 'succeeded') return false;
     }
     await closeHandoffs([epic]);
@@ -446,7 +464,8 @@ const attentionText = {
 type Attention = { readonly task: BeadId; readonly reason: keyof typeof attentionText; readonly comment: string | null };
 
 async function statusView(epic: BeadId, live: boolean, options: { readonly history?: readonly BeadComment[]; readonly attention: 'all' | 'landing' }) {
-  const owner = (await show(epic)).session;
+  const root = await show(epic);
+  const owner = root.session;
   const agents = live && owner ? await fleet(`orch=${owner}`) : [];
   const tasks = (await children(epic)).toSorted(byCreation);
   const notes = (options.history ?? await comments(epic)).filter(({ text }) => /^event=note( |$)/.test(text)).length;
@@ -495,7 +514,7 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
     const activity = live && worker ? await terminalState(term) : '';
     const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });
     // A successful settle closes the bead before recording settlement.
-    const landing = owner && parsed.findLast(({ name, comment }) => comment.author === `o-${owner}`
+    const landing = owner && parsed.findLast(({ name, comment }) => ownsReceipt(root, comment.author)
       && (name === 'landed' || name === 'settled'));
     if (landing && landing.name === 'landed') flag('landed_unsettled', landing.comment.id);
     if (options.attention === 'all' && task.status !== 'closed') {
@@ -843,12 +862,14 @@ function modeLine(settings: Settings | null) {
   return settings ? `event=mode flags=${encode(modeOf(settings) || 'none')} max=${settings.max ?? 'none'}` : 'event=mode flags=--off max=none';
 }
 
-async function changeMode(settings: Settings | null, json: boolean) {
+async function changeMode(flags: Defaults | null, json: boolean) {
   const owner = await requireOrchestrator();
-  if (!isConversation(owner)) throw new CommandError('mode requires a verified Claude, Codex or Pi conversation', 1, '', { error: 'identity_required' });
-  const line = modeLine(settings);
+  if (!isConversation(owner)) throw new CommandError('mode requires a harness conversation ID', 1, '', { error: 'identity_required' });
   await withLocks({ session: owner }, async signal => {
-    if (!await bindingOf(owner)) {
+    const binding = await bindingOf(owner);
+    const settings = flags ? defaults(flags, binding?.settings) : null;
+    const line = modeLine(settings);
+    if (!binding) {
       if (!settings || (await activeEpics(owner)).length) {
         throw new CommandError('missing conversation record for existing work; recover it before enabling mode', 1, '', { error: 'binding_missing' });
       }
@@ -879,8 +900,8 @@ export const modeRoutes = buildRouteMap({
   docs: { brief: 'Manage orchestration for this conversation.' },
   routes: {
     on: buildCommand({
-      func: ({ json, ...settings }: Settings & JsonFlags) => changeMode(settings, json),
-      parameters: { flags: { ...modeFlags(dispatchModes, 'dispatch', 'Default mode for new work.'), json: jsonFlag } },
+      func: ({ json, ...settings }: Defaults & JsonFlags) => changeMode(settings, json),
+      parameters: { flags: { ...defaultFlags, json: jsonFlag } },
       docs: { brief: 'Enable orchestration without creating an epic.' },
     }),
     off: buildCommand({
@@ -926,10 +947,15 @@ async function conversationContext(owner: TerminalId) {
 export const routes = buildRouteMap({
   docs: { brief: 'Start, inspect and stop the orchestration epic.' },
   routes: {
+    takeover,
     history: buildCommand({
       async func({ json }: JsonFlags) {
         const owner = await requireOrchestrator();
-        const rows = await beads(['list', '--type', 'epic', ...metadataField('session', owner), '--all', '--limit', '0', '--json']);
+        const rows = [...await beads(['list', '--type', 'epic', ...metadataField('session', owner), '--all', '--limit', '0', '--json'])];
+        if (isConversation(owner)) {
+          const past = await readBeads(['list', '--type', 'epic', '--has-metadata-key', 'previous_owners', '--all', '--limit', '0']);
+          rows.push(...past.filter(row => row.session !== owner && previousOwners(row).includes(owner)));
+        }
         emit(json, rows, rows.toSorted(byCreation).map(row => `${row.id} ${row.status} ${row.title}`).join('\n'));
       },
       parameters: { flags: { json: jsonFlag } },
@@ -940,8 +966,7 @@ export const routes = buildRouteMap({
       parameters: {
         flags: {
           name: requiredFlag('Name for the epic.', 'slug'),
-          ...modeFlags(dispatchModes, 'dispatch', 'dispatch (default): dispatch only; watch: supervise work until settlement; auto: supervise and authorize gated merging.'),
-          mode: { kind: 'enum', values: dispatchModes, optional: true, brief: 'Override the conversation default.' },
+          ...defaultFlags,
           related: stringFlag('Completed predecessor epic.', 'epic'),
           source: stringFlag('Planning reference recorded as the new epic\'s source.', 'ref'),
           from: stringFlag('Link an active handoff task.', 'handoff'),

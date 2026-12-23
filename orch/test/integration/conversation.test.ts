@@ -5,6 +5,8 @@ import { sessionFixture, terminal } from '../fixtures/session.ts';
 
 for (const [variable, command] of [
   ['CODEX_THREAD_ID', 'codex --no-daemon resume'],
+  ['ANTIGRAVITY_CONVERSATION_ID', 'agy --conversation='],
+  ['COPILOT_AGENT_SESSION_ID', 'copilot --resume='],
   ['PI_SESSION_ID', 'pi --session'],
   ['CLAUDE_CODE_SESSION_ID', 'claude --resume'],
 ] as const) test(`${variable} keeps settings across compaction and terminal replacement without sharing a live owner`, async () => {
@@ -16,7 +18,16 @@ for (const [variable, command] of [
   assert.equal(f.read().beads.length, 0);
   const next = { ...env, HC_TERMINAL_ID: 't-next' };
   assert.match((await f.run(status, next)).stderr, /conversation_in_use/);
+  const owner = JSON.parse(enabled.stdout).owner;
+  f.save({ ...f.read(), terminalLabels: { 'orch-owner': owner, resume: 'stale' } });
+  for (const args of [status, ['epic','start','--name','duplicate'], ['agent','start','worker','--task','x'], ['mode','off']]) {
+    assert.match((await f.run(args)).stderr, /identity_missing/);
+  }
+  assert.equal(f.read().beads.length, 0);
+  assert.equal((await f.run(status,env)).stdout, enabled.stdout);
   assert.match((await f.run(status, { [variable]: 'fork' })).stderr, /identity_mismatch/);
+  assert.match((await f.run(status, { ...env, PI_SESSION_ID: 'b', CODEX_THREAD_ID: 'c' })).stderr, /identity_ambiguous/);
+  assert.equal((await f.run(['mode','on','--mode','auto','--json'], env)).stdout, enabled.stdout);
   f.save({ ...f.read(), terminalStates: { [terminal]: 'finished' } });
   assert.equal((await f.run(status, next)).stdout, enabled.stdout);
   assert.match((await f.run(['epic','context'], next)).stdout, /--auto --max 2 --track/);
@@ -24,6 +35,12 @@ for (const [variable, command] of [
   assert.equal(opened.status, 0, opened.stderr);
   assert.equal(f.read().beads[0]?.metadata['session'], JSON.parse(enabled.stdout).owner);
   assert.match((await f.run(['epic','context'], next)).stdout, /--auto --max 2 --track/);
+  assert.equal((await f.run(['epic','start','--name','demo','--mode','watch'], next)).status, 0);
+  assert.deepEqual(JSON.parse((await f.run(status, next)).stdout).settings, {mode:'watch', max:'2', track:true});
+  assert.equal((await f.run(['mode','on','--mode','dispatch'], next)).status, 2);
+  assert.equal(JSON.parse((await f.run(status, next)).stdout).settings.max, '2');
+  assert.equal((await f.run(['mode','on','--clear-max','--clear-track'], next)).status, 0);
+  assert.deepEqual(JSON.parse((await f.run(status, next)).stdout).settings, {mode:'watch', track:false});
   assert.equal((await f.run(['epic','start','--name','demo','--mode','dispatch'], next)).status, 0);
   assert.deepEqual(JSON.parse((await f.run(status, next)).stdout).settings, { mode: 'dispatch', track: false });
   f.save({ ...f.read(), outage: true });
@@ -41,7 +58,7 @@ test('a fork gets no grants, and unsafe or invalid activation does not claim the
   assert.equal((await f.run(['mode','on','--mode','auto'], env)).status, 0);
   f.save({ ...f.read(), terminalLabels: { resume: 'pi --session b' } });
   assert.equal((await f.run(['mode','resume'], { PI_SESSION_ID:'b' })).stdout, '');
-  assert.match((await f.run(['mode','resume'], env)).stderr, /identity_mismatch/);
+  assert.match((await f.run(['mode','resume'], env)).stdout, /--auto/);
   f.save({ ...f.read(), terminalLabels: { resume: 'pi --session a', orch: 'parent' } });
   assert.match((await f.run(['mode','on'], env)).stderr, /role_denied/);
   assert.equal((await f.run(['mode','resume'], env)).stdout, '');

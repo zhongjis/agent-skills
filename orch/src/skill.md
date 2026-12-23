@@ -1,10 +1,10 @@
 # orch: Herdr command map
 
-Use command `--help`. `orch doctor` reports tools and asset paths, not host eligibility. Starts require `hc` and a Herdr terminal, and refuse T3 Code. Bead-backed operations use the configured database; councils do not require it.
+Use `--help`. `orch doctor` checks tools and assets. Starts require `hc` and a Herdr terminal, and refuse T3 Code. Councils need no Beads database.
 
 ## Entities
 
-- **Epic:** work group. `orch mode on|off|status` controls conversation settings. Completed epics close automatically. See `orch epic history`. `orch epic status` shows task modes, active PRs and attention; `orch epic watch` returns local events with exact report IDs. `orch epic context` provides recovery facts. Started tasks retain their modes.
+- **Epic:** work group. `orch mode on|off|status` controls conversation settings. Completed epics close automatically. `orch epic takeover` requires inactive work and explicit approval. See `orch epic history`. `orch epic status` shows task modes, active PRs and attention; `orch epic watch` returns local events with exact report IDs. `orch epic context` provides recovery facts. Started tasks retain their modes.
 - **Task:** definition, dependencies, reports, PRs and outcome. Task files use a title and Description, Acceptance and Design sections; optional Targets. Target may differ from base. Workers require `--playbook feature|bug-fix|refactoring|investigation` or an absolute `.md` file. Restarts reuse saved text. Add/import pin mode and `--delivery none|pr|local-squash` (`metadata.delivery`). `task gate` reports facts, not authority. `task settle` verifies `landed` before local cleanup.
 - **Agent:** worker delivers a task, reviewer inspects a pinned range, council answers a numbered question at a pinned commit. `orch agent context` shows role and assignment; fallback is read-only. `orch agent send` resumes saved conversations for all roles. Inactive assignments stay read-only. Close the conversation before another review round. `orch agent status` accepts `self`. `orch agent models` lists installed model IDs or a discovery hint. `--author` specifies the comparison family or agent; `--confirm-same-model-family` accepts that match explicitly. Reads do not acknowledge reports. Council answers remain after close.
 - **GitHub:** `orch gh status` reads snapshots; `orch gh watch` observes PRs and exact-commit Actions. Use canonical URLs. PR readiness, merge and deployment are different results.

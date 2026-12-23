@@ -2,6 +2,18 @@
   "skill_name": "orchestrate-mode",
   "evals": [
     {
+      "id": 72,
+      "name": "takeover-requires-inactivity-and-fresh-permission",
+      "prompt": "Another thread owns this epic. I approve taking over now. A worker is idle with an in-progress task. Later all agents finish, leaving unassigned tasks. What do you do at each point?",
+      "expectations": [
+        "Refuses takeover during active work, even with approval.",
+        "Previews the inactive work and requests fresh permission for the specific transfer.",
+        "Preserves task authority and uses the reviewed digest only after approval."
+      ],
+      "files": [],
+      "entry": ["orchestrate-mode/SKILL.md", "orchestrate-mode/references/takeover.md"]
+    },
+    {
       "id": 69,
       "name": "conversation-work-history",
       "prompt": "Offline simulation. Orchestration is on with watch and max 2. I requested an investigation and a fix together. The investigation just finished. Later, after both are settled, I ask for related follow-up work. Explain the epic and mode transitions.",

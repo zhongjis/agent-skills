@@ -24,6 +24,7 @@ test('a replacement terminal settles the original worker and starts linked work 
   const { address, name, worktree } = JSON.parse(await run('agent','start','worker','--task',bead,'--playbook','feature','--base','main'));
   const worker = f.state().find(row => row.address === address)!;
   assert.equal(worker.labels['orch'], owner);
+  assert.equal(worker.labels['orch-epic'], epic);
   assert.equal(worker.parent, caller);
   const head = f.git(worktree,'rev-parse','HEAD');
   await f.run(['agent','report','--kind','done','--head',head,'--file', f.input('Checked.')],

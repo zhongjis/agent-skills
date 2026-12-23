@@ -9,7 +9,7 @@ Disclose and reuse open work. Check `orch mode status` and `orch epic history`. 
 - **No GitHub origin:** `orch epic start --name <slug> --mode dispatch`. Epic watch/auto would fail. For findings and tested commits explicitly use `orch task add --mode watch --delivery none --file <file>` (or import with both flags). This preserves local supervision. Stop for unsupported PRs or caps.
 - **GitHub origin:** `orch epic start --name <slug> --mode watch` or omit mode to inherit saved settings.
 
-Pass requested settings, parent `--source` or handoff `--from`. Change defaults only on request, carrying retained settings. Use `--max` with watch or auto. Retry stale intake on a fresh epic only after proving no write. Tracking grants missing ticket creation only.
+Pass requested settings, parent `--source` or handoff `--from`. Change defaults only on request. Omission preserves settings. Use `--clear-track` or `--clear-max` for explicit removal. Use `--max` with watch or auto. Retry stale intake on a fresh epic only after proving no write. Tracking grants missing ticket creation only.
 
 Record both `--mode` and `--delivery none|pr|local-squash` at `orch task add` or `import` for each task. Match Design.
 

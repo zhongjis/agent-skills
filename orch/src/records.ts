@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { buildCommand } from '@stricli/core';
-import { addComment, comments, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
+import { addComment, comments, workRoot, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
 import type { BeadId } from './bd.ts';
 import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
@@ -67,12 +67,12 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     }
   } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   const decision = request.verb === 'answer' && request.question === undefined ? orchestratorDecision(request.by, body) : undefined;
-  let owner = await show(id);
-  while (owner.parents[0]) owner = await show(owner.parents[0]);
-  const group = { kind: 'epic', id: owner.id } as const;
+  const pinned = await workRoot(await show(id));
+  const group = { kind: 'epic', id: pinned.id } as const;
   await withLocks({ group, repo: await databaseLock() }, async () => {
     const current = await show(id);
-    if (field(owner.metadata, 'session') && field(owner.metadata, 'session') !== terminal) throw new CommandError('task must belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
+    const owner = await workRoot(current);
+    if (owner.id !== pinned.id || (owner.session && owner.session !== terminal)) throw new CommandError('task must belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
     switch (request.verb) {
       case 'log': {
         const { name } = request;

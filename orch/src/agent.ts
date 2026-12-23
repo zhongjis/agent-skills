@@ -11,7 +11,7 @@ import * as council from './consult.ts';
 import { agentContextCommand } from './session.ts';
 import { bounded, duration } from './watch.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { activeEpics, children, comments, field, show, metadataField, readBeads, update } from './bd.ts';
+import { activeEpics, workRoot, children, comments, field, show, metadataField, readBeads, update } from './bd.ts';
 import { modelFlag, models } from './models.ts';
 import { hasReport, currentReports } from './events.ts';
 import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
@@ -484,8 +484,7 @@ async function assignment(name: string, owner: TerminalId, allowInactive = false
   const bead = await show(id ?? refused(`no current assignment for ${name}`, { error: 'current_bead_missing' }));
   if (bead.assignee !== name || (!resume && bead.status !== 'in_progress')) refused('assignment changed', { error: 'not_assigned' });
   // Workers belong to an epic directly or through a single batch. Reviews record their owner directly.
-  let root = bead.parents[0] ? await show(bead.parents[0]) : bead;
-  if (root.metadata['batch'] === true && root.parents[0]) root = await show(root.parents[0]);
+  const root = await workRoot(bead);
   if (root.metadata['session'] !== owner) refused('assignment belongs to another session', { error: 'agent_owner_mismatch' });
   return bead;
 }

@@ -6,7 +6,7 @@ Open the [interactive diagram](diagrams/orchestration-flow.html) to trace the su
 
 ## Choose who owns the work
 
-`/orchestrate-mode` activates cross-harness delegation for the conversation. With no task, it waits. Handle small changes directly and use native subagents for bounded exploration. Delegate tickets, evaluations and substantial investigations to workers. Start the terminal's epic when dispatching the first worker.
+`/orchestrate-mode` activates cross-harness delegation for the conversation. With no task, it waits. Handle small changes directly and use native subagents for bounded exploration. Delegate tickets, evaluations and substantial investigations to workers. Start a work epic when dispatching the first worker.
 
 Only explicit invocation enables [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md). Reading a scenario or reference leaves mode unchanged. See [ADR 0004](adr/0004-orchestration-responsibilities.md) and the [glossary](../orch/GLOSSARY.md).
 
@@ -54,6 +54,8 @@ A restart without `--playbook` reuses the saved text, even after the custom file
 Blocking questions hold only the affected task. Report decisions, meaningful changes and verified results. Handle routine wakes and repeated reports silently. Turning mode off ends delivery supervision, not running workers or already-open reviews.
 
 ## Recover conversations and work
+
+Resume the same conversation to continue with its settings. To move an inactive work epic to another conversation, follow the [takeover procedure](../skills/productivity/orchestrate-mode/references/takeover.md). Active work cannot transfer. Existing assignments keep their recorded authority. A conversation can recover its previous work history even after a transfer.
 
 A council works on a detached snapshot without a bead. Close deletes the private question and retains the answers. A reviewer uses one bead per round. With mode off, `orch epic context` lists open reviews. Read each brief, range, notes and events with `orch task show <review> --json` and findings with `orch agent result <name> --json`. Leave delivery supervision off.
 

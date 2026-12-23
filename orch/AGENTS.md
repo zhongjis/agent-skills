@@ -16,9 +16,9 @@
 - Task intake owns mode and delivery metadata. Tracker refresh and recovery preserve both. Local-squash delivery never touches a remote. Only settlement, after an owner-authored `landed` receipt, fully reaps a local squash.
 - No step scheduler and no judgment requests: each command rebuilds what it needs from `bd`, `hc`, `git` and `gh`. For verified conversations, `src/conversation.ts` owns local bindings and mode. Legacy session files remain outage fallbacks and supply the council max.
 - `orch` reads no epic, max or source environment variables; use [ADR 0005](../docs/adr/0005-conversation-ownership.md) for ownership, recovery and legacy callers. `orch` keeps no model lists; the orchestrator chooses harness and model.
-- Never retry exit 3 (uncertain) automatically.
+- Never retry exit 3 (uncertain) automatically. Use the [takeover contract](../docs/specs/orch-conversation-epics.md#4-takeover) for transfers.
 - `gh status` and `gh watch` keep Python-compatible text errors.
-- Runtime: Bun, shipped as a `bun build --compile` binary. Outside the binary it needs `bd` (at least 1.3.4) and `hc` from the caller's `PATH`, `/bin/sh` for the reap `reference-transaction` hook (`src/settle.ts`), and `python3` for marked-process scanning (`src/resources.ts`) and uncommon HTML entity decoding (`src/gh-pr.ts`).
+- Runtime: Bun, shipped as a `bun build --compile` binary. Outside the binary it needs `bd` (at least 1.3.4, with 1.4.2 required for takeover) and `hc` from the caller's `PATH`, `/bin/sh` for the reap `reference-transaction` hook (`src/settle.ts`), and `python3` for marked-process scanning (`src/resources.ts`) and uncommon HTML entity decoding (`src/gh-pr.ts`).
 
 ## Work Guidance
 

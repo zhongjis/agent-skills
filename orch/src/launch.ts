@@ -2,7 +2,7 @@ import { addressOf, bindingOf, isConversation } from './conversation.ts';
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
-import { activeEpics, addComment, beads, comments, field, isBeadId, object, show, update } from './bd.ts';
+import { activeEpics, addComment, workRoot, beads, comments, field, isBeadId, object, show, update } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
 import { CommandError, executable, home, run, exit, uncertain, usage, withLocks } from './exec.ts';
 import type { ErrorInfo } from './exec.ts';
@@ -338,9 +338,11 @@ type LaunchOptions = {
 /** Launches a hidden child with the caller's ownership label and the requested context. */
 export async function launch(l: Launch, owner: TerminalId, { prompt, context, labels = [], args = [] }: LaunchOptions): Promise<TerminalId> {
   const parent = await snapshot(addressOf(owner));
+  const epic = l.bead && isConversation(owner) ? await workRoot(await show(l.bead)) : undefined;
+  if (epic && epic.session !== owner) refused('work epic changed owner', { error: 'agent_owner_mismatch' });
   const space = str(parent.labels['space'] || parent.labels['herdr.space']);
   return runTerminal(l.name, ['--name', l.name, '--cwd', l.cwd, '--parent', addressOf(owner), '--outlive-parent',
-    '--label', `orch=${owner}`, ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
+    '--label', `orch=${owner}`, ...(epic ? ['--label', `orch-epic=${epic.id}`] : []), ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
     ...labels.flatMap(label => ['--label', label]),
     '--', 'env', ...(l.bead === undefined ? ['-u', 'BEADS_ACTOR', '-u', 'ORCH_BEAD'] : []),
     `PATH=${process.env['PATH'] ?? ''}`, `AGENT_BROWSER_NAMESPACE=${l.name}`,
