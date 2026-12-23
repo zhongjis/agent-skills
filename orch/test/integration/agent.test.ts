@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -513,8 +513,25 @@ test('a closed worker resumes its saved session in its checkout on the next send
   assert.match((await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('continue')], {}, 2)).stderr, /is closed/);
   const out = JSON.parse((await f.run(['agent', 'send', f.name, '--file', f.input('continue')])).stdout);
   const replacement = f.state().find(({ address }) => address === out.address);
-  assert.deepEqual([replacement?.cwd, replacement?.argv.slice(-4, -1)], [f.wt, ['pi', '--session', 's-closed']]);
+  assert.deepEqual([replacement?.cwd, replacement?.argv.slice(-4, -1)], [realpathSync(f.wt), ['pi', '--session', 's-closed']]);
   assert.match(f.history(f.bead).at(-1)?.text ?? '', new RegExp(`^event=rebound agent=${f.name} terminal=${out.address}$`));
+});
+
+test('a closed worker refuses to resume in a replacement checkout', async () => {
+  const f = setup(testContext());
+  f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session s-closed' } });
+  await f.run(['agent', 'close', f.name]);
+  const recorded = '00000000-0000-4000-8000-000000000001';
+  f.bd(['update', f.bead, '--set-metadata', `checkout_identity=${recorded}`]);
+  const marker = join(f.git(f.wt, 'rev-parse', '--absolute-git-dir'), 'orch-checkout-identity');
+  const send = ['agent', 'send', f.name, '--file', f.input('Explain'), '--json'];
+  for (const content of [undefined, `${f.bead} 00000000-0000-4000-8000-000000000002`]) {
+    if (content) writeFileSync(marker, content);
+    assert.equal(JSON.parse((await f.run(send, {}, 1)).stderr).error.code, 'worktree_replaced');
+  }
+  assert.equal(f.calls('run').length, 0);
+  writeFileSync(marker, `${f.bead} ${recorded}`);
+  await f.run(send);
 });
 
 test('killing a resumed worker does not restore its earlier close receipt', async () => {
@@ -637,7 +654,7 @@ for (const status of ['open', 'blocked', 'closed']) {
     f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session saved-conversation' } });
     await f.run(['agent', 'close', f.name]);
     f.bd(['update', f.bead, '--status', status]);
-    const project = join(f.dir, 'home', '.herdr', 'worktrees', 'repo', f.name);
+    const project = join(realpathSync(f.dir), 'home', '.herdr', 'worktrees', 'repo', f.name);
     if (status === 'closed') {
       mkdirSync(join(project, '..'), { recursive: true });
       f.bd(['update', f.bead, '--set-metadata', 'worktree=' + join(f.dir, 'unexpected')]);
@@ -649,7 +666,7 @@ for (const status of ['open', 'blocked', 'closed']) {
     const out = await f.run(['agent', 'send', f.name, '--file', f.input('Explain your findings')]);
     assert.match(out.stderr, new RegExp(`warning: bead ${f.bead} is ${status}`));
     const term = f.state().find(t => t.address === JSON.parse(out.stdout).address);
-    assert.equal(term?.cwd, status === 'closed' ? project : f.wt);
+    assert.equal(term?.cwd, realpathSync(status === 'closed' ? project : f.wt));
     assert.deepEqual(term?.argv.slice(-3, -1), ['--session', 'saved-conversation']);
     assert.match(term?.argv.at(-1) ?? '', /conversation only/);
     if (status === 'closed') {

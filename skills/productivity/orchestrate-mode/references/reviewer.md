@@ -10,4 +10,4 @@ Use the same caller terminal throughout. For uncommitted work, commit only the s
 
 For an open review with mode off, read `orch epic context`, `orch task show <review> --json` and the reviewer result. Recover the brief, pinned range, round, prior findings and latest instructions. Leave mode off. Hold if the decision criteria are missing.
 
-For clarification after close, use `orch agent send <name> --file <question>` with the saved session. Read the conversation via `orch agent screen`. Close it before a new round. A clarification never changes the verdict.
+For clarification after close, use `orch agent send <name> --file <question>` with the saved session. Wait with `orch epic watch --agent <name>`, then read the answer via `orch agent screen`. Close it with `orch agent close` once answered. A clarification never changes the verdict.

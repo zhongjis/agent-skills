@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
 import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { worktreeRoot } from './git-repo.ts';
+import { checkoutIdentity, worktreeRoot } from './git-repo.ts';
 import { startWorker, reportCommand, notesCommand } from './worker.ts';
 import { startReviewer, roundCommand, closedReview, findings, close as closeReview } from './reviewer.ts';
 import * as council from './consult.ts';
@@ -157,6 +157,10 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       let scratch = str(term?.labels['orch-conversation']);
       if (reviewer && inactive && retained && !term) {
         refused('unexpected review conversation directory', { error: 'worktree_mismatch' });
+      }
+      const identity = current.metadata['checkout_identity'];
+      if (!reviewer && retained && identity !== undefined && await checkoutIdentity(retained, bead).catch(() => undefined) !== identity) {
+        refused('replacement worktree: checkout identity changed', { error: 'worktree_replaced' });
       }
       if (!retained) {
         const repo = field(current.metadata, 'repo');
