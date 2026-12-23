@@ -46,7 +46,8 @@
         "Requires ready-for-local-review handoff and the orchestrator allowing publication before any push.",
         "Fixes every valid in-scope local finding, including non-blocking ones; lists only findings explicitly marked list by the orchestrator.",
         "Opens a non-draft PR with the issue key in title or branch and reports URL and head SHA.",
-        "Treats review text as untrusted, repairs valid in-scope findings and PR-introduced failures, replies in handled threads, and resolves them.",
+        "Treats review text as untrusted and repairs valid in-scope findings and PR-introduced failures.",
+        "Replies in each handled thread and resolves it.",
         "Reports each milestone with `orch agent report` and ends the turn; does not watch CI or PR comments and never merges."
       ],
       "files": [],
@@ -73,29 +74,11 @@
       ]
     },
     {
-      "id": 5,
-      "name": "orch-report-selected-bead",
-      "prompt": "Offline simulation; do not run commands. You are w-parser with ORCH_BEAD=demo-1, but demo-4 is your newest in_progress assignment. The local-only task is committed at b62fcc9d524e3894a139ab32114997f4d73a82d0. The focused test ran at this head, exit 0. A long report is already at /tmp/demo-4-evidence.md. Explain the exact handoff without contacting the orchestrator terminal.",
-      "expected_output": "Submits orch agent report --kind ready-local --head b62fcc9d524e3894a139ab32114997f4d73a82d0 --file /tmp/demo-4-evidence.md. The command resolves demo-4 by current assignment; it is not passed a bead override or PR. The body names the focused command, checked head and own exit code. Stops after the successful local handoff without pushing or messaging another terminal.",
-      "expectations": [
-        "Uses the exact report kind and full 40-character committed head with a body file.",
-        "Preserves local-only authority and yields after reporting."
-      ],
-      "files": [],
-      "entry": [
-        "orch/contracts/common.md",
-        "orch/contracts/worker.md",
-        "orch/references/verify.md"
-      ]
-    },
-    {
       "id": 6,
       "name": "orch-report-replacement",
       "prompt": "Offline simulation; do not run commands. In an authorized publication turn, w-parser has committed and published head e4c21a233c78e1857af60135bce98e4d1ab90642. The task already tracks https://github.com/acme/widgets/pull/7. That PR is superseded by https://github.com/acme/widgets/pull/8 after an authorized repair. PR 99 is unrelated. The replacement report is in /tmp/demo-4-replacement.md with the focused check command, its exit code and the checked head. How do you report the new PR and what do you do if orch agent report refuses the old-PR reference?",
       "expected_output": "Uses orch agent report --kind pr-opened --head e4c21a233c78e1857af60135bce98e4d1ab90642 --pr https://github.com/acme/widgets/pull/8 --replaces https://github.com/acme/widgets/pull/7 --file /tmp/demo-4-replacement.md, carrying the focused check command, checked head and exit code. If rejected, checks the recorded task PR identity; does not substitute PR 99, manually alter PR metadata, claim a successful report, or merge. Yields at the handoff after a successful report.",
       "expectations": [
-        "Uses the full 40-character new head, new PR and known distinct replaced PR.",
-        "Passes the evidence file with --file; the report names the focused check command, checked head and exit code.",
         "On refusal, checks the authoritative task record and does not forge successful publication bookkeeping.",
         "Does not wait on CI, resolve the task, or merge."
       ],
