@@ -3,10 +3,12 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'bun:test';
 import { agentFixture, caller } from '../fixtures/agent.ts';
+import { github } from '../fixtures/settle-github.ts';
 import { testContext } from '../fixtures/context.ts';
 
 test('a replacement terminal settles the original worker and starts linked work without losing mode', async () => {
   const f = agentFixture(testContext());
+  github(f);
   f.bd(['close', f.epic]);
   const original = f.state()[0]!;
   const env = { CODEX_THREAD_ID: 'thread-a', HC_TERMINAL_ID: caller };
@@ -17,7 +19,8 @@ test('a replacement terminal settles the original worker and starts linked work 
   const { owner } = JSON.parse(await run('mode','on','--json'));
   const { epic } = JSON.parse(await run('epic','start','--name','original','--json'));
   assert.equal(f.metadata(epic)['session'], owner);
-  const { bead } = JSON.parse(await run('task','add','--mode','watch','--file', f.input('# Test work\n\n## Acceptance\nCheck it.')));
+  const { bead } = JSON.parse(await run('task','add','--mode','watch','--delivery','none','--file', f.input('# Test work\n\n## Acceptance\nCheck it.')));
+  await run('mode','on','--mode','auto');
   const { address, name, worktree } = JSON.parse(await run('agent','start','worker','--task',bead,'--playbook','feature','--base','main'));
   const worker = f.state().find(row => row.address === address)!;
   assert.equal(worker.labels['orch'], owner);
@@ -28,6 +31,8 @@ test('a replacement terminal settles the original worker and starts linked work 
   env.HC_TERMINAL_ID = 't-replacement';
   save({ ...host, state: 'finished' }, { ...host, address: env.HC_TERMINAL_ID }, { ...worker, status: { state:'idle', app:'pi' } });
   assert.match(await run('epic','context'), /test-work.*in_progress/);
+  const recovered = JSON.parse(await run('task','show',bead,'--json'));
+  assert.deepEqual([recovered.mode, recovered.metadata.delivery], ['watch', 'none']);
   const settle = ['task','settle',bead,'--result','succeeded'];
   const resumed = f.state();
   save(...resumed.map(row => row.address === address ? { ...row, labels: { orch: 'other' } } : row));
@@ -51,5 +56,8 @@ test('a replacement terminal settles the original worker and starts linked work 
   assert.match(await run('epic','context'), /No open epic/);
   const second = JSON.parse(await run('epic','start','--name','next','--related',epic,'--json')).epic;
   assert.notEqual(second, epic);
+  const next = JSON.parse(await run('task','add','--file', f.input('# Deliver fix\n\n## Acceptance\nShip it.')));
+  const delivery = JSON.parse(await run('task','show',next.bead,'--json'));
+  assert.deepEqual([delivery.mode, delivery.metadata.delivery], ['auto', 'pr']);
   assert.deepEqual(new Set(JSON.parse(await run('epic','history','--json')).map((row: {id:string}) => row.id)), new Set([epic, second]));
 });
