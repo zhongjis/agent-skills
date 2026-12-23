@@ -6,6 +6,8 @@
 
 ## Ownership
 
+- [GLOSSARY.md](GLOSSARY.md) defines skill authoring and distribution terms. See the [glossary map](../GLOSSARY-MAP.md) for related vocabulary.
+
 - Each direct child directory is a category grouping (`engineering/`, `tools/`, `productivity/`, `misc/`, `in-progress/`). Each skill's `SKILL.md` and files own that skill's behavior.
 - Root `skill-harnesses.nix` owns sparse logical harness routing; root `skill-selection.nix` owns global selection exclusions.
 

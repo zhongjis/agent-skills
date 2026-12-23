@@ -2,6 +2,8 @@
 
 Canonical, public-safe agent skills for Nix and non-Nix consumers.
 
+See the [glossary map](GLOSSARY-MAP.md) for skills and orchestration terminology.
+
 ## Layout
 
 Authored and adapted skills live in root `skills/`; vendored common skills remain in `.agents/skills/`. Relative `.agents/skills/` symlinks project centrally excluded authored skills to local agents. Harness-specific physical skills use their agent folders. `skill-harnesses.nix` logically routes sparse root exceptions.

@@ -8,7 +8,7 @@ Open the [interactive diagram](diagrams/orchestration-flow.html) to trace the su
 
 `/orchestrate-mode` activates cross-harness delegation for the conversation. With no task, it waits. Handle small changes directly and use native subagents for bounded exploration. Delegate tickets, evaluations and substantial investigations to workers. Start the terminal's epic when dispatching the first worker.
 
-Only explicit invocation enables [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md). Reading a scenario or reference leaves mode unchanged. See [ADR 0004](adr/0004-orchestration-responsibilities.md) and the [glossary](../GLOSSARY.md).
+Only explicit invocation enables [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md). Reading a scenario or reference leaves mode unchanged. See [ADR 0004](adr/0004-orchestration-responsibilities.md) and the [glossary](../orch/GLOSSARY.md).
 
 ## What counts as finished
 
