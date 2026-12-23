@@ -61,7 +61,22 @@ test('task add --mode stores the task override on the task and its targets for t
   const f = intakeFixture(testContext());
   f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Targets\n- eu');
   const { bead, targets } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--mode', 'auto'])));
-  for (const id of [bead, ...targets]) assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).mode, 'auto');
+  for (const id of [bead, ...targets]) {
+    const task = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
+    assert.deepEqual([task.mode, task.metadata.delivery], ['auto', 'pr']);
+  }
+});
+
+test('intake pins the default before launch and rejects incompatible or changed authority', async () => {
+  const f = intakeFixture(testContext());
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  const args = addArgs(f.env['INTAKE_FIXTURE']);
+  for (const [mode, delivery] of [['dispatch', 'pr'], ['dispatch', 'local-squash'], ['auto', 'none']] as const) {
+    assert.equal((await f.run([...args, '--mode', mode, '--delivery', delivery])).status, 2);
+  }
+  const { bead } = JSON.parse(f.ok(await f.run(args)));
+  assert.equal((await f.run([...args, '--mode', 'auto'])).status, 2);
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'audit', mode: 'dispatch', delivery: 'none' });
 });
 
 test('task show refuses a missing bead with the bead_not_found envelope', async () => {
@@ -85,7 +100,7 @@ for (const [title, key, override] of [
     f.write('task.md', `# ${title}\n## Acceptance\nWorks`);
     const value: unknown = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), ...override])));
     assert.ok(object(value) && typeof value['bead'] === 'string');
-    assert.deepEqual(f.show(value['bead'])['metadata'], { key });
+    assert.deepEqual(f.show(value['bead'])['metadata'], { key, mode: 'dispatch', delivery: 'none' });
   });
 }
 
@@ -94,7 +109,7 @@ test('task add normalizes a mixed-case dispatch key', async () => {
   const f = intakeFixture(ctx);
   f.write('task.md', '# Audit\n## Acceptance\nWorks');
   const { bead } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'A2A-911'])));
-  assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911' });
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911', mode: 'dispatch', delivery: 'none' });
 });
 
 test('task add rejects an invalid or oversized explicit key before creating a bead', async () => {

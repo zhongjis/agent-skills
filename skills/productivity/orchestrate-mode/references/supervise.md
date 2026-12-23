@@ -16,7 +16,7 @@
 
 ## Decisions
 
-Resolve routine choices yourself. Use authorized operator tools within scope before asking for help. Record decisions beyond the task definition with `orch task answer --by orchestrator` and disclose tradeoffs. List each deferred finding by subject without asking to publish it. Ask before irreversible steps or when no option preserves the agreed outcome and authority. Hold affected delivery in every mode. Record each question with `orch task ask`. Verify a duplicate against the pending question, acknowledge the report and keep the original hold. Continue independent tasks.
+Resolve in-scope choices with available operator tools. Record decisions beyond the definition with `orch task answer --by orchestrator` and disclose tradeoffs. List deferred findings without asking to publish. Ask only for missing authority, mandatory user approvals, unresolved loss risk or blockers requiring user input. Hold affected delivery in every mode. Record questions with `orch task ask`. Verify duplicates against pending questions, acknowledge reports and keep the original hold. Continue independent tasks.
 
 When none can move, batch new questions with recorded wording, one decision each and the recommended option first. Match unwrapped panel answers to exact questions and record `orch task answer`. On a stale answer, retain the hold and tell the user what changed.
 

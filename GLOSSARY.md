@@ -64,7 +64,7 @@ The **Mode** for cross-harness coordination. It can span multiple requests befor
 _Avoid_: Task mode when referring to whether coordination is active.
 
 **Task mode**:
-The authority recorded for a **Task bead**. `dispatch` stops after launch. `watch` adds supervision and leaves landing to the user. `auto` also lets the orchestrator land after the applicable gates clear.
+The authority recorded for a **Task bead**. `dispatch` stops after launch. `watch` supervises reviewed publication and CI for PR delivery. `auto` adds gated landing and required release operations through production verification. Narrower deliverables limit both modes.
 _Avoid_: Epic default when referring to a started task's authority.
 
 **Playbook**:

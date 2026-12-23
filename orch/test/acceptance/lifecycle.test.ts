@@ -68,7 +68,7 @@ test('supervised local squash settles and reaps without an origin', async () => 
   const f = agentFixture(testContext());
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   await f.run(['epic', 'start', '--name', 'local']);
-  const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'auto', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
+  const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'auto', '--delivery', 'local-squash', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
   const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'feature', '--base', 'main', '--delivery', 'local-squash'])).stdout);
   const worker = f.state().find(t => t.address === address);
   assert.ok(worker);
@@ -108,7 +108,7 @@ test('offline v3 lifecycle covers local-only task delivery and a standalone revi
       f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
       await f.run(['epic', 'start', '--name', 'local']);
       const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
-      const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'watch', '--file', taskFile])).stdout);
+      const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'watch', '--delivery', 'none', '--file', taskFile])).stdout);
       assert.ok(bead);
       const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'feature', '--base', 'main'])).stdout);
       const worker = f.state().find(term => term.address === address);

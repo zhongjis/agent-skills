@@ -567,7 +567,7 @@ async function settleTask(flags: SettleFlags, id: string) {
     const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => e.comment.author === actor);
-    if (task.metadata['delivery'] === 'local-squash') requireUnpublished(task, events);
+    if (task.metadata['delivery'] === 'local-squash' || task.metadata['delivery'] === 'none') requireUnpublished(task, events);
     const targets = result === 'succeeded' && urls.length ? await landingTargets(task) : [];
     let local: Awaited<ReturnType<typeof verifyLocal>> | undefined;
     let receipts: readonly Merge[] = [];
@@ -594,6 +594,7 @@ async function settleTask(flags: SettleFlags, id: string) {
     };
     let projectedTask = task;
     if (result === 'succeeded') {
+      if (!urls.length && task.metadata['delivery'] === 'pr') refuse('PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
       if (!urls.length && events.some(e => e.name === 'report' && workers.has(e.comment.author) && ['pushed','pr-opened'].includes(e.fields.get('kind') ?? ''))) refuse('published work has no recorded PR', 1, { error: 'published_pr_missing' });
       if (task.metadata['delivery'] === 'local-squash') local = await verifyLocal(scope, facts);
       else if (urls.length) receipts = await verifyMerges(scope, facts, targets);

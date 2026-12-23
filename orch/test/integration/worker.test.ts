@@ -90,6 +90,20 @@ test('dispatch refuses local squash delivery before claiming', async () => {
   assert.equal(f.show(f.task).status, 'open');
 });
 
+test('delivery guards reject publication for none and incomplete settlement for pr', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.task, '--set-metadata', 'delivery=none']);
+  assert.match((await f.start(['--delivery', 'local-squash'], {}, 1)).stderr, /local_binding_mismatch/);
+  const { address, name } = JSON.parse((await f.start()).stdout);
+  const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
+  const report = await f.run(['agent', 'report', '--kind', 'pushed', '--head', 'abcdef0', '--file', f.input('pushed')], env, 1);
+  assert.match(report.stderr, /local_publication_denied/);
+  assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stderr, /no_landing/);
+  f.bd(['update', f.task, '--set-metadata', 'delivery=pr']);
+  assert.match((await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1)).stderr, /published_pr_missing/);
+  assert.equal(f.show(f.task).status, 'in_progress');
+});
+
 test('local gate identifies a missing landing target', async () => {
   const f = await localLanding();
   f.bd(['update', f.task, '--unset-metadata', 'target']);

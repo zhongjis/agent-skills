@@ -29,7 +29,11 @@ test('task import preserves the recorded playbook and landing target when the tr
 
 test('task import --mode stores the task override and refuses it for a blocker import', async () => {
   const f = intakeFixture(testContext());
-  const id = f.ok(await f.run([...args, '--mode', 'watch'])).slice('bead='.length);
+  const id = f.ok(await f.run([...args, '--mode', 'watch', '--delivery', 'none'])).slice('bead='.length);
+  f.ok(await f.run(args));
+  assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).metadata.delivery, 'none');
+  assert.equal((await f.run([...args, '--delivery', 'pr'])).status, 2);
+  assert.equal((await f.run([...args, '--blocker', '--delivery', 'none'])).status, 2);
   assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).mode, 'watch');
   assert.equal((await f.run([...args, '--blocker', '--mode', 'auto'])).status, 2);
 });

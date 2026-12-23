@@ -63,6 +63,9 @@ async function liveAgentGuard(bead: Bead): Promise<void> {
 async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly playbook: string | undefined; readonly task: BeadId; readonly base: string | undefined; readonly delivery: string | undefined; readonly target: string | undefined; readonly name?: string; readonly repo: string; readonly mode: DispatchMode }): Promise<string> {
   const { owner, epic, task, name: requested, repo, mode } = input;
   const { bead, batch } = await sessionTask(task, epic);
+  if (input.delivery && bead.metadata['delivery'] && input.delivery !== bead.metadata['delivery']) {
+    refused('preserve the recorded delivery at launch', { error: 'local_binding_mismatch' });
+  }
   if (input.delivery || bead.metadata['delivery'] === 'local-squash') {
     const recorded = bead.metadata['mode'];
     if ((isDispatchMode(recorded) ? recorded : mode) === 'dispatch') {
@@ -250,8 +253,8 @@ async function report(v: ReportFlags): Promise<void> {
     if (t.metadata['mode'] === 'dispatch' && (v.kind === 'pushed' || v.pr !== undefined)) {
       refused('dispatch tasks cannot report publication', { error: 'dispatch_publication_denied' });
     }
-    if (t.metadata['delivery'] === 'local-squash' && (v.kind === 'pushed' || v.pr !== undefined)) {
-      refused('local squash tasks cannot report publication', { error: 'local_publication_denied' });
+    if ((t.metadata['delivery'] === 'local-squash' || t.metadata['delivery'] === 'none') && (v.kind === 'pushed' || v.pr !== undefined)) {
+      refused('local tasks cannot report publication', { error: 'local_publication_denied' });
     }
     if (t.metadata['delivery'] === 'local-squash' && v.head.length !== 40) {
       refused('local reports require a full 40-hex head', { error: 'local_head_invalid' });

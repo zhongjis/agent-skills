@@ -67,6 +67,7 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
   await locked(id, { dryRun: true, json: flags.json }, async (scope, facts) => {
     const { task, events, urls, workers } = facts;
     const local = task.metadata['delivery'] === 'local-squash';
+    if (task.metadata['delivery'] === 'none') refuse('no landing for --delivery none', 1, { error: 'no_landing' });
     if (local) requireUnpublished(task, events);
     if (!local && !urls.length) refuse(`${task.id} has no active PR`, 1, { error: 'no_active_pr' });
     if (flags.pr !== undefined && !urls.includes(flags.pr)) refuse(`${flags.pr} is not an active PR of ${task.id}; active: ${urls.join(', ')}`, 1, { error: 'pr_not_active' });

@@ -1,16 +1,16 @@
 # Engineering delivery
 
-For an existing PR, go straight to its event below. Verify readiness and leave watch merges to the user. For new work use the requested endpoint and recorded task authority. Choose the endpoint below before [defining and launching workers](../references/worker.md). Apply [Implementation](../references/implementation.md) when defining code changes. Use [Tickets](../references/tickets.md) for tracker intake. Tracking alone grants no publication.
+For existing PRs follow the event below. For new work select delivery before [launch](../references/worker.md). Use [Implementation](../references/implementation.md) for code changes and [Tickets](../references/tickets.md) for tracker intake. Tracking alone grants no publication.
 
 | Requested result | New task mode and deliverable | Finish |
 | --- | --- | --- |
 | Launch only | dispatch, None | Confirm launch and give paths. |
 | Tested commit | watch, None | Verify the exact head and checks. Retain the branch. |
-| Authorized PR | watch, PR | Report readiness. The user merges. |
-| Agreed local squash | watch, Squash into local <target> after review; no push | Give pinned commands. The user squashes. |
-| Authorized automatic landing | auto, PR or agreed local squash | Land only after the applicable gates clear. |
+| GitHub implementation under `--watch` or requested PR only | watch, pr | Report readiness. The user merges. |
+| Agreed local squash | watch or auto, local-squash | User lands in watch. Supervisor lands in auto. Never push. |
+| GitHub implementation under `--auto` | auto, pr | Publish after review, supervise CI, merge through gates and verify required release. |
 
-Respect explicit `--watch` or `--auto` within the agreed scope. A narrower deliverable always limits authority. Never infer publication from a request for local work. Apply current conversation holds. Recalled holds apply only if restated. After recovery, check each task's mode, destination and head independently of the epic default.
+Narrower requests win. Without delivery instructions or explicit mode, return a tested local commit. Apply current holds, recalled ones only if restated. Recover each task’s mode, delivery, destination and head independently of epic defaults. For legacy tasks check the original definition. Never infer permission from missing metadata.
 
 ## Follow the event for this task
 

@@ -4,7 +4,7 @@
 
 For `None`, check the evidence, run `orch task settle <task> --result succeeded --file <evidence>` and retain the branch. For `landed`, run `orch task settle <task> --result succeeded`. It verifies the exact nonempty squash tree, sole parent `T`, first-parent membership on the recorded target and worker tip `H`, then reaps locally. Hold on failed proof. Only PRs need release checks.
 
-1. Verify each active PR's delivery requirements at the merge SHA from `phase=post_merge`, independent of who merged. For required Actions use `--workflow <file-or-id>` and require `phase=commit` at that SHA and the latest attempt. A delayed required run is pending, not absent delivery; seek authorized action for a pending approval. Bound the watch with `--timeout`; at the deadline hold as pending.
+1. In auto, perform required in-scope release steps under project gates. In watch, wait for user-operated steps. Verify each active PR's delivery requirements at the merge SHA from `phase=post_merge`, independent of who merged. For required Actions use `--workflow <file-or-id>` and require `phase=commit` at that SHA and the latest attempt. A delayed required run is pending, not absent delivery; handle pending approvals within delegated authority. Bound the watch with `--timeout`; at the deadline hold as pending.
 2. For Deployments-only requirements, skip the Actions watch; verify the environment and latest deployment status at that SHA. Investigate failures and hold for missing, pending, timed-out or unreadable required results. Without deployment requirements, no Actions runs need not block verified merge; it never proves live delivery.
 
 ```bash post-merge-actions

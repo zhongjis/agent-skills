@@ -12,9 +12,15 @@ Stay active across requests. On `--off`, stop an active epic with `orch epic sto
 
 ## Own the result
 
-Handle small work directly. Use native subagents for quick tracing, lookups and result checks. Delegate substantial independent outcomes across harnesses. Keep cross-harness delegation here. Verify evidence and combine findings into one answer.
+Handle small work directly. Use native subagents for quick checks. Delegate substantial independent outcomes across harnesses only here. Verify and combine evidence.
 
-Only an explicit launch-only request ends after confirmed dispatch. Otherwise stay responsible until the requested result is verified or a real decision blocks progress. An answer or tested commit uses `watch` with deliverable `None`. Leave the commit on the worker branch. Publishing, squashing, deployment and shared rewrites require applicable authority. Never upgrade an existing task's recorded mode.
+Mode grants authority within scope. Respect narrower endpoints, explicit holds and project gates. Never upgrade recorded tasks. Shared history rewrites require explicit permission.
+
+- `dispatch` only for explicit launch-only requests. Workers stay local.
+- `watch` supervises reviewed push, PR creation, CI and repairs. The user lands and operates releases. Verify delivery.
+- `auto` also grants gated landing and required release operations through production verification. Perform all granted steps, including in-scope configuration, permissions, migrations and deployments, without asking again.
+
+Own the result until verified or blocked. Answers and tested commits use `watch` with `None`. Retain local branches.
 
 ## Choose the scenario
 
@@ -34,6 +40,6 @@ For worker events, pauses or steering, read [Supervise](references/supervise.md)
 
 ## Communication
 
-Lead with new user decisions. Report material blockers, meaningful milestones, ready handoffs and verified outcomes in the user's language. Handle quiet wakes, duplicate blockers and routine operations silently. Follow [Supervise](references/supervise.md#decisions) for user decisions. Keep unresolved decisions on hold and advance independent work. Ask again only when the decision changes or the user requests status.
+Lead with decisions. Report blockers, milestones, handoffs and verified outcomes in the user’s language. Handle routine wakes silently. Follow [Supervise](references/supervise.md#decisions). Hold unresolved decisions and advance independent work. Ask again only for changed decisions or requested status.
 
-Answer ordinary questions directly. For multi-ticket work or requested status, group outcomes, risks and checks by task. Recheck named agents, PRs and releases live before reporting status. Keep operational IDs in Beads unless needed for action.
+Answer directly. Group multi-ticket outcomes, risks and checks by task. Recheck named agents, PRs and releases live before reporting status. Keep operational IDs in Beads unless needed.
