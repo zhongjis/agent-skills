@@ -84,7 +84,7 @@ When the user requests a durable behavior change, record it here or in the relev
 
 - Retro fixes to this repo, `nix-config`, `nix-config-private` and `pi-config` are made on `main` and left uncommitted until the user accepts landing them; then land them with the `land-env-change` skill.
 
-- For orchestration changes, read [ADR 0004](docs/adr/0004-orchestration-responsibilities.md) and [the glossary](GLOSSARY.md).
+- For orchestration changes, read [ADR 0004](docs/adr/0004-orchestration-responsibilities.md), [ADR 0005](docs/adr/0005-conversation-ownership.md) and [the glossary](GLOSSARY.md).
 
 ## Skill catalog
 

@@ -24,7 +24,11 @@ Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the r
 | “Compare these three implementations.” | Investigate | Workers using comparable evidence |
 | “Fix it and open a PR.” | Deliver | Worker with a selected playbook |
 
-The CLI still defaults to dispatch when the mode flag is omitted. Start a new epic with `--mode watch` unless another default was requested. Without a GitHub origin, use a dispatch epic for local work and preserve supervision with explicit task modes. Stop for unsupported PR workflows or caps. Pin mode and `--delivery none|pr|local-squash` at task add or import. Use `--mode dispatch` for launch only. Keep recorded modes on existing work.
+[Conversation mode](adr/0005-conversation-ownership.md) persists independently of tracked work. Use `orch mode on --mode watch` for supervised work, `orch mode status` to inspect settings and `orch mode off` to disable coordination. A new epic inherits saved settings. Legacy terminals default to dispatch.
+
+Record agreed phases before settlement. Once all tasks and reviews are closed and required cleanup succeeds, the conversation epic closes. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
+
+Start a new epic with `--mode watch` unless another default was requested. Without a GitHub origin, use a dispatch epic for local work and preserve supervision with explicit task modes. Stop for unsupported PR workflows or caps. Pin mode and `--delivery none|pr|local-squash` at task add or import. Use `--mode dispatch` for launch only. Keep recorded modes on existing work.
 
 ## What agents read
 

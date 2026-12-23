@@ -1,3 +1,4 @@
+import { addressOf } from './conversation.ts';
 import { maybeTerminal, namedAgent, snapshot } from './activity.ts';
 import type { Bead } from './bd.ts';
 import { field } from './bd.ts';
@@ -59,7 +60,7 @@ async function reviewModel({ kind, model }: { readonly kind: Kind; readonly mode
     refused(`--author ${author} conflicts with ${task.id}'s recorded model ${recorded} (family ${taskFamily})`, { error: 'author_family_conflict' });
   }
   const subject = role === 'reviewer' || author !== undefined ? 'author' : 'caller';
-  const excluded = taskFamily ?? explicit ?? input.excluded ?? (task && await taskWorkerFamily(task, owner)) ?? await familyOf(await snapshot(owner), { bead: undefined });
+  const excluded = taskFamily ?? explicit ?? input.excluded ?? (task && await taskWorkerFamily(task, owner)) ?? await familyOf(await snapshot(addressOf(owner)), { bead: undefined });
   if (!excluded) refused(`cannot read the ${subject} family`, { error: 'model_family_unknown', next: 'Pass --author <agent|family>.' });
   const family = familyOfModel(model);
   const sameFamily = family === excluded;

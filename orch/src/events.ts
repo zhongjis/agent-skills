@@ -1,3 +1,5 @@
+import { modeOf } from './flags.ts';
+import { bindingOf, isConversation } from './conversation.ts';
 import { activeEpics, comments, isBeadId, object, show } from './bd.ts';
 import type { Bead, BeadComment, BeadId } from './bd.ts';
 import { existsSync } from 'node:fs';
@@ -99,6 +101,12 @@ export async function owningSession(owner: TerminalId) {
   if (existsSync(offFence(owner))) return;
   const actor = `o-${owner}`;
   const candidates = await activeEpics(owner);
+  if (isConversation(owner)) {
+    const settings = (await bindingOf(owner))?.settings;
+    const [epic] = candidates;
+    if (!settings || !epic) return;
+    return { epic, owner, actor, flags: modeOf(settings) || 'none', max: Number(settings.max ?? Infinity) };
+  }
   const active = (await Promise.all(candidates.map(async (epic) => {
     if (epic.status !== 'open') return;
     const mode = (await history(epic.id)).findLast((event) => event.name === 'mode' && event.comment.author === actor);

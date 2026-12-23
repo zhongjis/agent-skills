@@ -1,3 +1,4 @@
+import { callerId, currentOwner, addressOf } from './conversation.ts';
 import { mkdir, realpath, rmdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
@@ -29,8 +30,8 @@ type SendFlags = { readonly json: boolean; readonly file: string; readonly clear
 async function readable(target: string) {
   publicName(target);
   if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
-  const caller = process.env['HC_TERMINAL_ID'];
-  const owner = isTerminalId(caller) && !(await callerTerminal(caller)).isWorker ? caller : undefined;
+  const caller = callerId();
+  const owner = isTerminalId(caller) && !(await callerTerminal(addressOf(caller))).isWorker ? caller : undefined;
   return namedAgent(target, owner);
 }
 
@@ -47,7 +48,7 @@ async function statusOfAgent({ json }: Output, target: string): Promise<void> {
   const self = target === 'self';
   const term = self ? await snapshot(hostTerminal()) : await readable(target);
   if (!term) {
-    const owner = hostTerminal();
+    const owner = currentOwner() ?? hostTerminal();
     const assigned = target.startsWith('c-') ? undefined : await assignment(target, owner);
     const evidence = assigned ? await reportState(assigned, target, owner) : await council.identity(target);
     const role = !assigned ? 'council' : assigned.metadata['review_head'] ? 'reviewer' : 'worker';
@@ -374,8 +375,8 @@ async function kill({ json }: Output, term: Terminal): Promise<void> {
 async function revive(target: string): Promise<void> {
   if (target === 'self') refused('self is only accepted by agent status', { error: 'self_requires_status' });
   if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
-  const caller = process.env['HC_TERMINAL_ID'];
-  if (isTerminalId(caller) && (await callerTerminal(caller)).isWorker) refused('role_denied: a worker or reviewer cannot revive agents');
+  const caller = callerId();
+  if (isTerminalId(caller) && (await callerTerminal(addressOf(caller))).isWorker) refused('role_denied: a worker or reviewer cannot revive agents');
   const anchor = (/^[wrc]-/.test(target) ? await namedAgent(publicName(target), isTerminalId(caller) ? caller : undefined) : await maybeTerminal(target))
     ?? refused('finished agent not found', { error: 'agent_not_found' });
   if (anchor.name.startsWith('c-')) refused(`council ${anchor.name} cannot be revived`, { error: 'consultant_cannot_revive' });
@@ -433,7 +434,7 @@ async function agentActivity(term: Terminal) {
 }
 
 async function listAgents({ role, json }: Output & { role?: Role }) {
-  const owner = hostTerminal();
+  const owner = currentOwner() ?? hostTerminal();
   const rows: { name: string; role: Role; status: string; address: string | null; head?: string; bead?: string; answer?: string; question?: number; same_family?: boolean | 'unknown' }[] = [];
   const terminals = (await fleet(`orch=${owner}`)).filter(t => t.labels['orch'] === owner);
   if (!role || role === 'council') rows.push(...await council.councilList(owner, terminals));

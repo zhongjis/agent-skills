@@ -6,6 +6,7 @@ import { buildCommand } from '@stricli/core';
 import { emit, jsonFlag, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { modelFlag } from './models.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
+import { currentOwner } from './conversation.ts';
 import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from './session.ts';
 import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
@@ -497,7 +498,7 @@ export function closeReviewUnlocked(input: ReviewClose, signal: AbortSignal) {
 
 /** The planned close of the review's epic, for an open epic whose orchestrator mode is off. */
 async function plannedEpicClose(epic: unknown): Promise<readonly string[]> {
-  if (!isBeadId(epic) || (await show(epic)).status === 'closed' || await orchestratorModeOn(epic)) return [];
+  if (!isBeadId(epic) || (await show(epic)).status === 'closed' || (!currentOwner() && await orchestratorModeOn(epic))) return [];
   return [`close epic ${epic} once no other review or open task remains`];
 }
 

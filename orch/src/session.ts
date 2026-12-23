@@ -1,3 +1,4 @@
+import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBinding, type Settings } from './conversation.ts';
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
@@ -68,7 +69,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
 const workerRoleFiles = { worker: 'contracts/worker.md', reviewer: 'contracts/reviewer.md' } as const;
-const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--json]';
+const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -126,13 +127,13 @@ async function doctor({ json }: JsonFlags): Promise<void> {
   if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
 }
 
-type StartFlags = JsonFlags & ModeFlags<DispatchMode> & { readonly from?: string; readonly source?: string };
+type StartFlags = JsonFlags & Omit<ModeFlags<DispatchMode>, 'mode'> & { readonly mode?: DispatchMode; readonly related?: string; readonly from?: string; readonly source?: string };
 
-function startOptions(flags: StartFlags, slug: string) {
+function startOptions(flags: StartFlags & Settings, slug: string) {
   const { from, source } = flags;
-  const mode = modeOf(flags);
+  modeOf(flags);
   if (!slug || slug.startsWith('-') || (from !== undefined && !isBeadId(from))) usage(`usage: orch epic start ${startUsage}`);
-  return { slug, mode: mode || 'none', max: flags.max ?? 'none', from,
+  return { slug, from,
     source: source === undefined ? '' : inline('source', source, 'pass one short planning reference') };
 }
 
@@ -147,7 +148,7 @@ async function pingBeads(): Promise<void> {
 
 async function setContextLabel(terminal: TerminalId, label: string, signal: AbortSignal): Promise<void> {
   try {
-    await hc(['label', terminal, `orch-context=${label}`]);
+    await hc(['label', addressOf(terminal), `orch-context=${label}`]);
   } catch (error) {
     signal.throwIfAborted();
     if (!(error instanceof CommandError)) throw error;
@@ -191,7 +192,7 @@ function findPaneTitle(value: unknown, pane: string): string | undefined {
 async function markPane(terminal: TerminalId, slug: string | undefined): Promise<void> {
   if (!executable('herdr-app')) return;
   try {
-    const pane = findPane(await run('herdr-app', ['ls']), terminal);
+    const pane = findPane(await run('herdr-app', ['ls']), addressOf(terminal));
     if (!pane) return;
     const document = json(await hc(['connect'], { input: '{"jsonrpc":"2.0","id":1,"method":"doc.get","params":{"name":"herdr-app"}}\n' }), 'hc connect');
     const result = object(document) ? document['result'] : undefined;
@@ -219,12 +220,22 @@ function handoffActor(bead: Bead): string | undefined {
 }
 
 async function start(flags: StartFlags, slug: string): Promise<void> {
-  const options = startOptions(flags, slug);
+  if (!slug || slug.startsWith('-')) usage(`usage: orch epic start ${startUsage}`);
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   await pingBeads();
   const [pinned] = await activeEpics(terminal);
   await withLocks({ session: terminal, ...(pinned ? { group: { kind: 'epic', id: pinned.id } } : {}) }, async (signal) => {
+    const saved = (await bindingOf(terminal))?.settings;
+    const settings: Settings = !flags.mode && saved
+      ? { ...saved, ...(flags.max !== undefined ? { max: flags.max } : {}), track: saved.track || flags.track }
+      : { mode: flags.mode ?? 'dispatch', track: flags.track, ...(flags.max !== undefined ? { max: flags.max } : {}) };
+    const options = startOptions({ ...flags, ...settings }, slug);
+    if (flags.related !== undefined) {
+      if (!isBeadId(flags.related) || pinned || flags.from) usage('--related requires a new epic and one completed predecessor');
+      const prior = await show(flags.related);
+      if (prior.status !== 'closed' || prior.issueType !== 'epic' || prior.session !== terminal) usage('expected a closed epic of this conversation');
+    }
     if (options.from) {
       const handoff = await show(options.from, 'optional');
       if (!handoff || handoff.status !== 'in_progress' || !handoffActor(handoff)) {
@@ -234,7 +245,7 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
     const [existing] = await activeEpics(terminal);
     if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before start; retry', 1, '', { error: 'session_epic_changed' });
     const repo = await repoRoot();
-    if (supervises(flags.mode)) {
+    if (supervises(settings.mode)) {
       const source = (existing && field(existing.metadata, 'repo')) || repo;
       const origins = await sourceOrigins(source);
       if (!githubRepoOf(origins)) {
@@ -243,10 +254,12 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
     }
     const epic = existing?.id ?? await create({ type: 'epic', actor, title: options.slug, metadata: { repo, session: terminal, source: options.source } });
     if (options.from) await dep.add(epic, options.from, { actor, type: 'discovered-from' });
-    const mode = `event=mode flags=${encode(options.mode)} max=${options.max}`;
+    if (isBeadId(flags.related)) await dep.add(epic, flags.related, { actor, type: 'discovered-from' });
+    const mode = modeLine(settings);
     await addComment(epic, actor, mode);
     signal.throwIfAborted();
-    await saveActiveSession(terminal, { epic, mode }, signal);
+    if (isConversation(terminal)) await saveBinding(terminal, { terminal: addressOf(terminal), settings });
+    else await saveActiveSession(terminal, { epic, mode }, signal);
     signal.throwIfAborted();
     await rm(offFence(terminal), { force: true });
     await setContextLabel(terminal, 'orch:orchestrator', signal);
@@ -281,11 +294,13 @@ async function clearSession(terminal: TerminalId, signal: AbortSignal, reviews?:
 
 /** Open review beads pinned to the epic (`scoped_epic` is their internal pin). */
 function openReviews(epic: BeadId) {
-  return readBeads(['list', '--status', 'open,in_progress,blocked', '--limit', '0', ...metadataField('scoped_epic', epic)]);
+  return readBeads(['list', '--status', 'open,in_progress,blocked,deferred', '--limit', '0', ...metadataField('scoped_epic', epic)]);
 }
 
 /** Orchestrator mode is on while the epic's latest mode record is not `--off`. */
 export async function orchestratorModeOn(epic: BeadId): Promise<boolean> {
+  const owner = currentOwner();
+  if (owner) return !!(await bindingOf(owner))?.settings;
   return isActiveMode(latestMode(await comments(epic)));
 }
 
@@ -300,7 +315,7 @@ export async function reviewEpicUnlocked(terminal: TerminalId, input: { readonly
   let epic = open?.id;
   if (epic === undefined) {
     epic = await create({ type: 'epic', actor, title, metadata: { repo: input.repo, session: terminal, source: '' } });
-    await addComment(epic, actor, 'event=mode flags=--off max=none');
+    await addComment(epic, actor, modeLine((await bindingOf(terminal))?.settings ?? null));
     await rm(offFence(terminal), { force: true });
   }
   await setContextLabel(terminal, 'orch:orchestrator', signal);
@@ -315,6 +330,22 @@ export async function reviewEpicUnlocked(terminal: TerminalId, input: { readonly
 export async function closeEpicIfDoneUnlocked(terminal: TerminalId, epic: BeadId, signal: AbortSignal): Promise<boolean> {
   const session = await show(epic);
   if (session.metadata['session'] !== terminal || session.status === 'closed') return false;
+  if (isConversation(terminal)) {
+    if ((await openReviews(epic)).length) return false;
+    for (const { bead } of await epicTasks(epic)) {
+      if (bead.status !== 'closed' || bead.metadata['cleanup_pending']) return false;
+      if (bead.issueType === 'epic') continue;
+      const settled = (await comments(bead.id)).findLast(c => c.author === `o-${terminal}` && c.text.startsWith('event=settled '));
+      if (!settled || eventField(firstLine(settled.text), 'result') !== 'succeeded') return false;
+    }
+    await closeHandoffs([epic]);
+    await close(epic, { actor: `o-${terminal}` });
+    if (!await orchestratorModeOn(epic)) {
+      await setContextLabel(terminal, '', signal);
+      await markPane(terminal, undefined);
+    }
+    return true;
+  }
   if (await orchestratorModeOn(epic) || (await openReviews(epic)).length) return false;
   await setContextLabel(terminal, '', signal);
   await markPane(terminal, undefined);
@@ -325,6 +356,7 @@ export async function closeEpicIfDoneUnlocked(terminal: TerminalId, epic: BeadId
 }
 
 async function stop({ json }: JsonFlags): Promise<void> {
+  if (currentOwner()) return changeMode(null, json);
   const terminal = await requireOrchestrator();
   const actor = `o-${terminal}`;
   const known = await activeEpics(terminal).catch((error: unknown) => {
@@ -388,7 +420,7 @@ function byCreation(a: Bead, b: Bead): number {
 
 async function sessionEpic(explicit?: BeadId): Promise<BeadId | undefined> {
   if (explicit) return explicit;
-  const terminal = process.env['HC_TERMINAL_ID'];
+  const terminal = callerId();
   if (isTerminalId(terminal)) return (await activeEpics(terminal))[0]?.id;
 }
 
@@ -598,7 +630,7 @@ async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undef
     for (const epic of (await activeEpics()).toSorted(byCreation)) {
       if (!epic.session || existsSync(offFence(epic.session))) continue;
       const history = await comments(epic.id);
-      if (!isActiveMode(latestMode(history))) continue;
+      if (isConversation(epic.session) ? !(await bindingOf(epic.session))?.settings : !isActiveMode(latestMode(history))) continue;
       views.push(await statusView(epic.id, false, { history, attention: 'all' }));
     }
     emit(json, json ? views.map(statusJson) : undefined,
@@ -663,6 +695,8 @@ async function invalidateInactiveSession(terminal: TerminalId, epic?: BeadId): P
 }
 
 async function orchestratorContext(): Promise<string> {
+  const owner = currentOwner();
+  if (owner) return conversationContext(owner);
   const address = process.env['HC_TERMINAL_ID'];
   const terminal = isTerminalId(address) ? address : undefined;
   if (terminal && existsSync(offFence(terminal))) return '';
@@ -805,15 +839,110 @@ export const agentContextCommand = buildCommand({
 /** `orch doctor`: a root meta command. */
 export const doctorCommand = buildCommand({ func: doctor, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'Check required tools and helper paths.', ...usageLine('[--json]') } });
 
+function modeLine(settings: Settings | null) {
+  return settings ? `event=mode flags=${encode(modeOf(settings) || 'none')} max=${settings.max ?? 'none'}` : 'event=mode flags=--off max=none';
+}
+
+async function changeMode(settings: Settings | null, json: boolean) {
+  const owner = await requireOrchestrator();
+  if (!isConversation(owner)) throw new CommandError('mode requires a verified Claude, Codex or Pi conversation', 1, '', { error: 'identity_required' });
+  const line = modeLine(settings);
+  await withLocks({ session: owner }, async signal => {
+    if (!await bindingOf(owner)) {
+      if (!settings || (await activeEpics(owner)).length) {
+        throw new CommandError('missing conversation record for existing work; recover it before enabling mode', 1, '', { error: 'binding_missing' });
+      }
+      if ((await activeEpics(addressOf(owner))).length) {
+        throw new CommandError('finish terminal-owned work before enabling conversation mode', 1, '', { error: 'legacy_work_open' });
+      }
+    }
+    await saveBinding(owner, { terminal: addressOf(owner), settings });
+    await hc(['label', addressOf(owner), 'orch-owner=' + owner]);
+    let reviews = false;
+    try {
+      const [epic] = await activeEpics(owner);
+      if (epic) {
+        await addComment(epic.id, `o-${owner}`, line);
+        reviews = (await openReviews(epic.id)).length > 0;
+      }
+    } catch (error) {
+      signal.throwIfAborted();
+      console.error('warning: mode saved locally; Beads display unavailable:', (error as Error).message);
+    }
+    await setContextLabel(owner, settings || reviews ? 'orch:orchestrator' : '', signal);
+    await markPane(owner, settings || reviews ? 'conversation' : undefined);
+    emit(json, { owner, settings }, line);
+  });
+}
+
+export const modeRoutes = buildRouteMap({
+  docs: { brief: 'Manage orchestration for this conversation.' },
+  routes: {
+    on: buildCommand({
+      func: ({ json, ...settings }: Settings & JsonFlags) => changeMode(settings, json),
+      parameters: { flags: { ...modeFlags(dispatchModes, 'dispatch', 'Default mode for new work.'), json: jsonFlag } },
+      docs: { brief: 'Enable orchestration without creating an epic.' },
+    }),
+    off: buildCommand({
+      func: ({ json }: JsonFlags) => changeMode(null, json),
+      parameters: { flags: { json: jsonFlag } },
+      docs: { brief: 'Disable coordination without changing existing assignments.' },
+    }),
+    resume: buildCommand({
+      async func() {
+        const owner = currentOwner();
+        if (owner) process.stdout.write(await conversationContext(owner));
+      },
+      parameters: {},
+      docs: { brief: 'Restore an existing harness conversation without starting work.' },
+    }),
+    status: buildCommand({
+      async func({ json }: JsonFlags) {
+        const owner = await requireOrchestrator();
+        const settings = (await bindingOf(owner))?.settings ?? null;
+        emit(json, { owner, settings }, isConversation(owner) ? modeLine(settings) : 'No conversation binding.');
+      },
+      parameters: { flags: { json: jsonFlag } },
+      docs: { brief: 'Show local conversation settings.' },
+    }),
+  },
+});
+
+async function conversationContext(owner: TerminalId) {
+  const settings = (await bindingOf(owner))?.settings;
+  const header = settings ? `Orchestrator mode ON (orchestrate-mode). ${modeLine(settings)}\nRead ${join(process.env['ORCH_MODE_SKILL_DIR'] || join(skillsDir, 'orchestrate-mode'), 'SKILL.md')} and run orch --skill.\n` : '';
+  try {
+    const [epic] = await activeEpics(owner);
+    if (!epic) return header ? header + 'No open epic. Start one when work needs tracking.\n' : '';
+    if (settings) return renderContext(epic.id, modeLine(settings), await contextTable(epic.id, await comments(epic.id)));
+    const reviews = await openReviews(epic.id);
+    return reviews.length ? renderReviews(epic.id, reviews) : '';
+  } catch (error) {
+    if (!(error instanceof CommandError)) throw error;
+    return header ? header + 'Work state unavailable. Restore Beads before acting.\n' : '';
+  }
+}
+
 export const routes = buildRouteMap({
   docs: { brief: 'Start, inspect and stop the orchestration epic.' },
   routes: {
+    history: buildCommand({
+      async func({ json }: JsonFlags) {
+        const owner = await requireOrchestrator();
+        const rows = await beads(['list', '--type', 'epic', ...metadataField('session', owner), '--all', '--limit', '0', '--json']);
+        emit(json, rows, rows.toSorted(byCreation).map(row => `${row.id} ${row.status} ${row.title}`).join('\n'));
+      },
+      parameters: { flags: { json: jsonFlag } },
+      docs: { brief: 'List current and completed epics of the caller.' },
+    }),
     start: buildCommand({
       func: (flags: StartFlags & { name: string }) => start(flags, flags.name),
       parameters: {
         flags: {
           name: requiredFlag('Name for the epic.', 'slug'),
           ...modeFlags(dispatchModes, 'dispatch', 'dispatch (default): dispatch only; watch: supervise work until settlement; auto: supervise and authorize gated merging.'),
+          mode: { kind: 'enum', values: dispatchModes, optional: true, brief: 'Override the conversation default.' },
+          related: stringFlag('Completed predecessor epic.', 'epic'),
           source: stringFlag('Planning reference recorded as the new epic\'s source.', 'ref'),
           from: stringFlag('Link an active handoff task.', 'handoff'),
           json: jsonFlag,

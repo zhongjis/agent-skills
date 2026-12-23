@@ -48,11 +48,11 @@ A local child of a batch ticket's task bead, defining the work for one target in
 _Avoid_: Duplicate ticket, batch task.
 
 **Session epic**:
-The root bead grouping tasks and reviews for one caller terminal.
+The root bead grouping tasks and reviews for one body of work. A conversation can own one open epic and many completed epics. Legacy ownership uses a terminal ID.
 _Avoid_: Run, remote planning parent.
 
 **Orchestrator session**:
-One **Orchestrator**'s period of ownership grouped under a **Session epic**, spanning agent turns across compaction and restart.
+One **Orchestrator**'s period of coordination across requests, compaction, terminal replacement and successive **Session epics**.
 _Avoid_: Run, invocation, or bare session when referring to the whole period.
 
 **Mode**:
@@ -60,7 +60,7 @@ A user-invoked session instruction layer with shared authority and references fo
 _Avoid_: Task mode when referring to the instruction layer.
 
 **Orchestrator mode**:
-The **Mode** for cross-harness coordination. It can span multiple requests before any **Session epic** exists.
+The **Mode** for cross-harness coordination. It can remain active before, between and after **Session epics**.
 _Avoid_: Task mode when referring to whether coordination is active.
 
 **Task mode**:

@@ -52,7 +52,12 @@ test('CLI help refuses an unknown noun or verb as a usage error', async () => {
 });
 
 const usageLines = [
-  'orch epic start --name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--json]',
+  'orch mode on [--mode dispatch|watch|auto] [--track] [--max n] [--json]',
+  'orch mode resume',
+  'orch mode off [--json]',
+  'orch mode status [--json]',
+  'orch epic history [--json]',
+  'orch epic start --name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json]',
   'orch epic stop [--json]',
   'orch epic status [<epic>] [--live | --summary | --all] [--json]',
   'orch epic watch [--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]',

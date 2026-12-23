@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { test } from 'bun:test';
+import { testContext } from '../fixtures/context.ts';
+import { sessionFixture, terminal } from '../fixtures/session.ts';
+
+for (const [variable, command] of [
+  ['CODEX_THREAD_ID', 'codex --no-daemon resume'],
+  ['PI_SESSION_ID', 'pi --session'],
+  ['CLAUDE_CODE_SESSION_ID', 'claude --resume'],
+] as const) test(`${variable} keeps settings across compaction and terminal replacement without sharing a live owner`, async () => {
+  const f = sessionFixture(testContext(), { terminalLabels: { resume: command + ' first' } });
+  const env = { [variable]: 'first' };
+  const status = ['mode','status','--json'];
+  const enabled = await f.run(['mode','on','--mode','auto','--max','2','--track','--json'], env);
+  assert.equal(enabled.status, 0, enabled.stderr);
+  assert.equal(f.read().beads.length, 0);
+  const next = { ...env, HC_TERMINAL_ID: 't-next' };
+  assert.match((await f.run(status, next)).stderr, /conversation_in_use/);
+  assert.match((await f.run(status, { [variable]: 'fork' })).stderr, /identity_mismatch/);
+  f.save({ ...f.read(), terminalStates: { [terminal]: 'finished' } });
+  assert.equal((await f.run(status, next)).stdout, enabled.stdout);
+  assert.match((await f.run(['epic','context'], next)).stdout, /--auto --max 2 --track/);
+  const opened = await f.run(['epic','start','--name','demo'], next);
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.equal(f.read().beads[0]?.metadata['session'], JSON.parse(enabled.stdout).owner);
+  assert.match((await f.run(['epic','context'], next)).stdout, /--auto --max 2 --track/);
+  assert.equal((await f.run(['epic','start','--name','demo','--mode','dispatch'], next)).status, 0);
+  assert.deepEqual(JSON.parse((await f.run(status, next)).stdout).settings, { mode: 'dispatch', track: false });
+  f.save({ ...f.read(), outage: true });
+  assert.equal((await f.run(['mode','off'], next)).status, 0);
+  assert.equal(JSON.parse((await f.run(status, next)).stdout).settings, null);
+  f.save({ ...f.read(), outage: false });
+  assert.equal((await f.run(['epic','context'], next)).stdout, '');
+});
+
+test('a fork gets no grants, and unsafe or invalid activation does not claim the host', async () => {
+  const f = sessionFixture(testContext(), { terminalLabels: { resume: 'pi --session a' } });
+  const env = { PI_SESSION_ID: 'a' };
+  assert.equal((await f.run(['mode','on','--max','0'], env)).status, 2);
+  assert.equal((await f.run(['mode','resume'], env)).stdout, '');
+  assert.equal((await f.run(['mode','on','--mode','auto'], env)).status, 0);
+  f.save({ ...f.read(), terminalLabels: { resume: 'pi --session b' } });
+  assert.equal((await f.run(['mode','resume'], { PI_SESSION_ID:'b' })).stdout, '');
+  assert.match((await f.run(['mode','resume'], env)).stderr, /identity_mismatch/);
+  f.save({ ...f.read(), terminalLabels: { resume: 'pi --session a', orch: 'parent' } });
+  assert.match((await f.run(['mode','on'], env)).stderr, /role_denied/);
+  assert.equal((await f.run(['mode','resume'], env)).stdout, '');
+});
+
+test('legacy work keeps its owner when a verified caller asks to enable conversation mode', async () => {
+  const f = sessionFixture(testContext(), { terminalLabels: { resume: 'pi --session a' } });
+  await f.run(['epic','start','--name','legacy']);
+  const before = f.read();
+  assert.match((await f.run(['mode','on'], { PI_SESSION_ID:'a' })).stderr, /legacy_work_open/);
+  assert.deepEqual(f.read(), before);
+});

@@ -13,8 +13,8 @@
 - Skills own workflow policy and project skills own delivery policy. `orch` reports facts, including Actions outcomes, without interpreting deployment policy, and holds on uncertain evidence.
 - `orch` never merges or posts comments. It pushes only to delete a settled task's own merged branch, and only guarded `task reap` or settlement removes delivery branches.
 - Task intake owns mode and delivery metadata. Tracker refresh and recovery preserve both. Local-squash delivery never touches a remote. Only settlement, after an owner-authored `landed` receipt, fully reaps a local squash.
-- No step scheduler and no judgment requests: each command rebuilds what it needs from `bd`, `hc`, `git` and `gh`. The local session file under `$HOME/.local/state/orch/sessions/` is only a beads-outage fallback and the council max.
-- `orch` reads no epic, max or source environment variables; the caller's epic comes from `HC_TERMINAL_ID`. `orch` keeps no model lists; the orchestrator chooses harness and model.
+- No step scheduler and no judgment requests: each command rebuilds what it needs from `bd`, `hc`, `git` and `gh`. For verified conversations, `src/conversation.ts` owns local bindings and mode. Legacy session files remain outage fallbacks and supply the council max.
+- `orch` reads no epic, max or source environment variables; use [ADR 0005](../docs/adr/0005-conversation-ownership.md) for ownership, recovery and legacy callers. `orch` keeps no model lists; the orchestrator chooses harness and model.
 - Never retry exit 3 (uncertain) automatically.
 - `gh status` and `gh watch` keep Python-compatible text errors.
 - Runtime: Bun, shipped as a `bun build --compile` binary. Outside the binary it needs `bd` (at least 1.3.4) and `hc` from the caller's `PATH`, `/bin/sh` for the reap `reference-transaction` hook (`src/settle.ts`), and `python3` for marked-process scanning (`src/resources.ts`) and uncommon HTML entity decoding (`src/gh-pr.ts`).

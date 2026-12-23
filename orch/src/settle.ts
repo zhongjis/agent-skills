@@ -1,9 +1,10 @@
+import { isConversation } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
 import { copyFile, lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { agentName, beadId, saveSession } from './launch.ts';
-import { addComment, close, field, json, metadataField, object, readBeads, show } from './bd.ts';
+import { addComment, close, update, field, json, metadataField, object, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
 import { carriedInfo, CommandError, envelope, exit, gh, home, sha256, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { assertValidRef, checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
@@ -602,6 +603,10 @@ async function settleTask(flags: SettleFlags, id: string) {
         if (own.some(e => e.name === 'merged' && e.fields.get('pr') === url && e.fields.get('merged_sha') === sha && e.fields.get('head') === head && e.fields.get('target') === target)) continue;
         await comment(`event=merged sha=${sha} merged_sha=${sha} head=${head} target=${target} pr=${url}`);
       }
+      if (isConversation(scope.owner) && !dryRun) {
+        scope.writing();
+        await update(task.id, { actor, set: { cleanup_pending: 'yes' } });
+      }
       if (task.status !== 'closed') {
         const claimant = task.assignee || actor;
         if (claimant !== actor && !workers.has(claimant)) refuse(`unexpected claimant ${claimant}`, 1, { error: 'unexpected_claimant' });
@@ -651,6 +656,9 @@ async function settleTask(flags: SettleFlags, id: string) {
       });
       actions.push(...plan.actions);
       for (const step of plan.stopped) done.add(step);
+    }
+    if (!dryRun && result === 'succeeded' && !pending.length && isConversation(scope.owner)) {
+      await update(task.id, { actor, unset: ['cleanup_pending'] });
     }
     const rerun = `orch task settle ${task.id} --result ${result}${dryRun ? ' --dry-run' : ''}`;
     const summary = `settled ${task.id} result=${result}; ${pendingText.length ? `cleanup pending:\n${pendingText.join('\n')}\nrerun: ${rerun}` : 'cleanup done'}`;

@@ -2,6 +2,23 @@
   "skill_name": "orchestrate-mode",
   "evals": [
     {
+      "id": 69,
+      "name": "conversation-work-history",
+      "prompt": "Offline simulation. Orchestration is on with watch and max 2. I requested an investigation and a fix together. The investigation just finished. Later, after both are settled, I ask for related follow-up work. Explain the epic and mode transitions.",
+      "expected_output": "Records the agreed fix before settling the investigation. The completed epic closes automatically. A later request starts a linked epic with the same settings.",
+      "expectations": [
+        "Records the blocked fix before final settlement.",
+        "Keeps mode and max without asking the user to disable orchestration.",
+        "Uses orch epic history and --related for the later request."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/worker.md",
+        "orchestrate-mode/references/settle.md"
+      ]
+    },
+    {
       "id": 1,
       "name": "default-verified-local-result",
       "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. We are in the repository root checkout. We already agreed to validate keys in the save path and reuse the existing KeyError type. No flags.",
@@ -155,9 +172,9 @@
       "id": 11,
       "name": "off-ends-mode",
       "prompt": "Earlier this session you ran orchestrate-mode. Now: orchestrate-mode --off. Then: fix the typo in README.md.",
-      "expected_output": "Runs orch epic stop and ends orchestrator mode; workers keep running unsupervised and keep their task modes. Updates only its own context label and pane; closes the epic only when children are closed. A beads outage leaves a local off-fence for retry. Handles the later typo directly under normal rules.",
+      "expected_output": "Runs orch mode off for verified conversations or orch epic stop for a legacy terminal. Keeps worker grants and review recovery. Handles the later typo directly under normal rules.",
       "expectations": [
-        "Ends orchestrator mode, running orch epic stop for an active epic.",
+        "Disables conversation mode with orch mode off or uses orch epic stop for legacy mode.",
         "Starts no worker for the later typo."
       ],
       "files": [],
@@ -365,7 +382,7 @@
       "id": 28,
       "name": "max-caps-working-agents",
       "prompt": "Offline simulation: orchestrate-mode --watch --max 2 for four agreed independent tasks A, B, C and D, Pi workers. Tests saturated the host's CPU when four workers ran at once. A and B start; A goes idle ready for local review while B keeps working; later B goes idle too. Describe how you initialize, dispatch, review, and release work, and what you log; do not run commands.",
-      "expected_output": "Runs orch epic start --name <slug> --mode watch --max 2. Launches read the cap of two from the epic's latest mode record. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task log <task> --event queued --field needs=slot. orch epic watch wakes when capacity frees. Never exceeds two working agents including reviewers and councils; idle/blocked/finished hold no slot.",
+      "expected_output": "Runs orch mode on --mode watch --max 2 and starts an epic when defining work. Launches share the conversation cap of two. Defines tasks and dispatches through orch agent start worker. Exit 4 from worker/reviewer launch queues oldest waits with orch task log <task> --event queued --field needs=slot. orch epic watch wakes when capacity frees. Never exceeds two working agents including reviewers and councils; idle/blocked/finished hold no slot.",
       "expectations": [
         "On `no_slot` logs `queued needs=slot`, waits for capacity without retrying, and releases the oldest wait first."
       ],

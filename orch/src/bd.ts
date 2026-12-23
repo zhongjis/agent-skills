@@ -1,3 +1,4 @@
+import { callerId, currentOwner, isConversation } from './conversation.ts';
 import { mkdtemp, rm, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +31,7 @@ export type MetaKey =
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
   | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
   | 'review_head' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
-  | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+  | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {
   readonly actor: string;
@@ -141,8 +142,10 @@ export function children(epic: BeadId, options?: RunOptions): Promise<readonly B
   return beads(['list', '--parent', epic, '--brief', '--all', '--limit', '0', '--json'], options);
 }
 
-export function activeEpics(session?: TerminalId): Promise<readonly Bead[]> {
-  return beads(['list', '--type', 'epic', ...(session === undefined ? ['--has-metadata-key', 'session'] : metadataField('session', session)), '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
+export async function activeEpics(session?: TerminalId): Promise<readonly Bead[]> {
+  const rows = await beads(['list', '--type', 'epic', ...(session === undefined ? ['--has-metadata-key', 'session'] : metadataField('session', session)), '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
+  if (session && isConversation(session) && rows.length > 1) throw new CommandError('multiple open conversation epics; resolve ownership before continuing', 1, '', { error: 'multiple_active_epics' });
+  return rows;
 }
 
 /** Returns the new comment's ID. */
@@ -372,11 +375,12 @@ export async function caller(): Promise<{ readonly terminal: TerminalId; readonl
     throw error;
   });
   if (isWorker) throw new CommandError('orch cannot run from a worker or reviewer terminal', 1, '', { error: 'role_denied' });
-  return { terminal, actor, snapshot };
+  const owner = currentOwner() ?? terminal;
+  return { terminal: owner, actor: currentOwner() ? `o-${owner}` as const : actor, snapshot };
 }
 
 export async function sessionId(): Promise<BeadId> {
-  const terminal = process.env['HC_TERMINAL_ID'];
+  const terminal = callerId();
   const active = isTerminalId(terminal) ? (await activeEpics(terminal))[0]?.id : undefined;
   if (!active) throw new CommandError('no open epic for this terminal; run orch epic start', 1, '', { error: 'session_epic_required' });
   return active;
@@ -384,6 +388,9 @@ export async function sessionId(): Promise<BeadId> {
 
 export async function openEpic(id: BeadId, terminal: TerminalId): Promise<Bead> {
   const epic = await show(id);
+  if (isConversation(terminal) && epic.session === terminal && epic.status === 'closed') {
+    throw new CommandError('epic closed before intake; check history before starting new work', 13, '', { error: 'session_epic_changed', next: 'orch epic history' });
+  }
   if (epic.issueType !== 'epic' || epic.status !== 'open') throw new CommandError(`session epic ${id} must be an open epic`, 1, '', { error: 'session_epic_not_open' });
   if (epic.metadata['session'] !== terminal) throw new CommandError(`epic ${id} is not owned by calling terminal ${terminal}`, 1, '', { error: 'session_epic_not_owned' });
   return epic;
@@ -414,6 +421,7 @@ export async function inspectParents(bead: Bead, context: { readonly epic: BeadI
     const session = parent.metadata['session'];
     if (parent.issueType !== 'epic' || !isTerminalId(session)) continue;
     previousSessions.push(parentId);
+    if (parent.status !== 'closed' && isConversation(session)) throw new CommandError('cannot adopt work from another open conversation', 1, '', { error: 'active_conversation' });
     if (parent.status !== 'open') continue;
     let state = 'finished';
     try {
