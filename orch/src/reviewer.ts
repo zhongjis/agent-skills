@@ -11,7 +11,7 @@ import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from 
 import { activeEpics, workRoot, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
 import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { assertValidRef, git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
+import { assertValidRef, git, present, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { encode, fleet, maybeTerminal, namedAgent, str } from './activity.ts';
@@ -192,7 +192,14 @@ async function rollbackReview(input: {
     }
   }
   if (checkout) await git(['worktree', 'remove', '--force', '--', checkout.worktree], { cwd: checkout.repo });
-  if (bead && isConversation(owner)) await record(bead, owner, 'event=reaped stopped=rollback');
+  if (bead && isConversation(owner)) {
+    const path = field((await show(bead)).metadata, 'worktree');
+    if (!path || await present(path)) {
+      console.error(`warning: review cleanup unconfirmed for ${bead}; inspect its checkout before transfer`);
+      return;
+    }
+    await record(bead, owner, 'event=reaped stopped=rollback');
+  }
   if (epic) await closeEpicIfDoneUnlocked(owner, epic, signal);
 }
 
