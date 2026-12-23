@@ -20,7 +20,7 @@ for (const [variable, command] of [
   assert.match((await f.run(status, next)).stderr, /conversation_in_use/);
   const owner = JSON.parse(enabled.stdout).owner;
   f.save({ ...f.read(), terminalLabels: { 'orch-owner': owner, resume: 'stale' } });
-  for (const args of [status, ['epic','start','--name','duplicate'], ['agent','start','worker','--task','x'], ['mode','off']]) {
+  for (const args of [status, ['epic','watch','--once'], ['epic','start','--name','duplicate'], ['agent','start','worker','--task','x'], ['mode','off']]) {
     assert.match((await f.run(args)).stderr, /identity_missing/);
   }
   assert.equal(f.read().beads.length, 0);
@@ -70,4 +70,19 @@ test('legacy work keeps its owner when a verified caller asks to enable conversa
   const before = f.read();
   assert.match((await f.run(['mode','on'], { PI_SESSION_ID:'a' })).stderr, /legacy_work_open/);
   assert.deepEqual(f.read(), before);
+});
+
+test('a deliberate switch frees the previous terminal without dropping its mode', async () => {
+  const f = sessionFixture(testContext());
+  const first = { PI_SESSION_ID: 'original' };
+  const enabled = await f.run(['mode','on','--mode','auto','--json'], first);
+  const owner = JSON.parse(enabled.stdout).owner;
+  f.save({ ...f.read(), terminalLabels: { 'orch-owner': owner } });
+  const switched = await f.run(['mode','resume'], { PI_SESSION_ID: 'fresh' });
+  assert.equal(switched.status, 0, switched.stderr);
+  assert.equal(switched.stdout, '');
+  f.save({ ...f.read(), terminalLabels: {} });
+  const restored = await f.run(['mode','resume'], { ...first, HC_TERMINAL_ID: 'replacement' });
+  assert.equal(restored.status, 0, restored.stderr);
+  assert.match(restored.stdout, /--auto/);
 });

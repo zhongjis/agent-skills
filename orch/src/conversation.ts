@@ -6,7 +6,7 @@ import { callerTerminal, hc, isTerminalId, type TerminalId } from './hc.ts';
 import { type DispatchMode, isDispatchMode, modeOf } from './flags.ts';
 
 export type Settings = { mode: DispatchMode; track: boolean; max?: string };
-type Binding = { terminal: TerminalId; settings: Settings | null };
+type Binding = { terminal: TerminalId | null; settings: Settings | null };
 const current = new AsyncLocalStorage<{ owner: TerminalId; terminal: TerminalId; creating: boolean }>();
 export const currentOwner = () => current.getStore()?.owner;
 export const callerId = () => currentOwner() ?? process.env['HC_TERMINAL_ID'];
@@ -52,7 +52,7 @@ export async function bindingOf(owner: TerminalId): Promise<Binding | undefined>
   }
   const value = JSON.parse(raw);
   const s = value?.settings;
-  if (!isTerminalId(value?.terminal) || (s !== null && (!isDispatchMode(s?.mode) || typeof s.track !== 'boolean'
+  if ((value?.terminal !== null && !isTerminalId(value?.terminal)) || (s !== null && (!isDispatchMode(s?.mode) || typeof s.track !== 'boolean'
     || (s.max !== undefined && typeof s.max !== 'string')))) throw new CommandError('invalid conversation record', 1, '', { error: 'invalid_conversation' });
   if (s) modeOf(s);
   return value;
@@ -96,7 +96,6 @@ export async function inConversation<T>(args: readonly string[], run: () => Prom
   if (!isTerminalId(terminal) || !['mode','agent','epic','task'].includes(args[0] ?? '')
     || args.includes('--help') || args.includes('-h') || args[1] === 'models' || process.env['T3_MCP_URL'] || !executable('hc')) return run();
   if (args[0] === 'agent' && args[1] === 'status' && args[2] === 'self') return run();
-  if (args[0] === 'epic' && args[1] === 'watch' && !Object.values(sources).some(key => process.env[key])) return run();
   const caller = await callerTerminal(terminal);
   if (caller.isWorker) return run();
   const owner = identity();
@@ -110,25 +109,30 @@ export async function inConversation<T>(args: readonly string[], run: () => Prom
   if (route && route !== owner && !resume) {
     throw new CommandError('terminal is serving another conversation; resume this conversation first', 1, '', { error: 'identity_mismatch' });
   }
-  if (!await bindingOf(owner)) {
-    if (route === owner) throw new CommandError('restore the missing conversation record before continuing', 1, '', { error: 'binding_missing' });
-    if (!enabling) {
-      if (resume && route) await hc(['label', terminal, 'orch-owner=', 'orch-context=']);
-      return run();
-    }
-    return current.run({ terminal, owner, creating: true }, run);
-  }
-  await withLocks({ session: owner }, async () => {
+  const previous = resume && isTerminalId(route) && isConversation(route) && route !== owner ? route : undefined;
+  const existing = await bindingOf(owner);
+  if (!existing && route === owner) throw new CommandError('restore the missing conversation record before continuing', 1, '', { error: 'binding_missing' });
+  if (!existing && !previous) return enabling ? current.run({ terminal, owner, creating: true }, run) : run();
+  await withLocks({ session: owner, ...(previous ? { transferFrom: previous } : {}) }, async () => {
     const record = await bindingOf(owner);
-    if (!record) throw new CommandError('conversation record disappeared', 1, '', { error: 'binding_missing' });
-    if (record.terminal === terminal && caller.labels['orch-owner'] === owner) return;
-    if (record.terminal !== terminal && await stillHosted(record.terminal, owner)) {
+    if (!!record !== !!existing) throw new CommandError('conversation binding changed; retry', 1, '', { error: 'binding_changed' });
+    if (record?.terminal === terminal && route === owner) return;
+    if (record?.terminal && record.terminal !== terminal && await stillHosted(record.terminal, owner)) {
       throw new CommandError(`conversation already bound to ${record.terminal}`, 1, '', { error: 'conversation_in_use' });
     }
     const fresh = await callerTerminal(terminal);
     if (fresh.isWorker || fresh.labels['orch-owner'] !== route) throw new CommandError('caller identity changed', 1, '', { error: 'caller_changed' });
+    // A harness switch releases the old route without disabling its settings.
+    if (previous) {
+      const old = await bindingOf(previous);
+      if (old?.terminal === terminal) await saveBinding(previous, { ...old, terminal: null });
+    }
+    if (!record) {
+      await hc(['label', terminal, 'orch-owner=', 'orch-context=']);
+      return;
+    }
     if (record.terminal !== terminal) await saveBinding(owner, { terminal, settings: record.settings });
     await hc(['label', terminal, 'orch-owner=' + owner, 'orch-context=' + (record.settings ? 'orch:orchestrator' : '')]);
   });
-  return current.run({ terminal, owner, creating: false }, run);
+  return existing ? current.run({ terminal, owner, creating: false }, run) : run();
 }

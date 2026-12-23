@@ -1,5 +1,5 @@
 import { buildCommand } from '@stricli/core';
-import { fleet, refuse } from './activity.ts';
+import { effectiveStatus, fleet, refuse } from './activity.ts';
 import { activeEpics, comments, isBeadId, metadataField, revisionOf, update, ownsReceipt, previousOwners, readBeads, show, type Bead, type BeadId } from './bd.ts';
 import { bindingOf, isConversation } from './conversation.ts';
 import { CommandError, requireOrchestrator, sha256, usage, withLocks } from './exec.ts';
@@ -29,6 +29,11 @@ async function inactiveWork(epic: Bead) {
     if (row.status === 'closed') {
       if (row.issueType === 'epic') continue;
       const review = reviews.includes(row);
+      // Earlier rounds keep the same checkout until the final round is reaped.
+      if (review && row.metadata['review_agent'] && row.metadata['worktree'] && reviews.some(next => next.metadata['review_previous'] === row.id
+        && next.metadata['worktree'] === row.metadata['worktree']
+        && next.metadata['review_agent'] === row.metadata['review_agent']
+        && Number(next.metadata['round']) === Number(row.metadata['round']) + 1)) continue;
       const pattern = review ? /^event=reaped\b/ : /^event=settled result=succeeded(?:\s|$)/;
       if (!(await comments(row.id)).some(c => ownsReceipt(epic, c.author) && pattern.test(c.text))) {
         held(`${row.id} lacks completion evidence`);
@@ -56,8 +61,12 @@ async function inspect(id: BeadId, source: TerminalId, destination: TerminalId) 
     if (term.labels['orch-epic'] === id || (term.labels['orch'] === source && !term.name.startsWith('c-'))) {
       held(`close attached agent ${term.name} first`);
     }
-    if (term.state === 'live' && (term.address === sourceBinding.terminal || term.labels['orch-owner'] === source)) {
-      if (sourceBinding.settings || !['idle','done'].includes(term.status) || Number(term.labels['bg'] ?? '0') !== 0) held('source still supervising or busy');
+    const switched = term.address === target.terminal && term.labels['orch-owner'] === destination;
+    if (term.state === 'live' && !switched && (term.address === sourceBinding.terminal || term.labels['orch-owner'] === source)) {
+      const activity = await effectiveStatus(term);
+      if (sourceBinding.settings || !['idle','done'].includes(activity.status) || Number(term.labels['bg'] ?? '0') !== 0) {
+        held('source still supervising or busy');
+      }
     }
   }
   const tasks = work.map(row => ({ id: row.id, title: row.title, status: row.status, mode: row.metadata['mode'] ?? null,

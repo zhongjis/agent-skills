@@ -38,7 +38,10 @@ test('only an approved inactive epic transfers, preserving task authority and pr
   await blocked(approved);
   f.bd(['update',task,'--status','open','--title','Changed plan']);
   await blocked(approved);
-  const review = f.bd(['create','Review','--silent','--metadata',JSON.stringify({scoped_epic:epic})]);
+  const shared = {scoped_epic: epic, session:source, review_agent:'r-shared', worktree:f.wt};
+  const first = f.bd(['create','First round','--silent','--metadata',JSON.stringify({...shared,round:1})]);
+  f.bd(['close',first]);
+  const review = f.bd(['create','Review','--silent','--metadata',JSON.stringify({...shared,round:2,review_previous:first})]);
   await blocked();
   f.bd(['close',review]);
   f.bd(['comments','add',review,'event=reaped stopped=none','--actor','o-'+source]);
@@ -53,4 +56,19 @@ test('only an approved inactive epic transfers, preserving task authority and pr
   const note = ['task','log',task,'--event','note','--file',f.input('After transfer')];
   assert.match((await f.run(note,a,1)).stderr,/task_not_in_session/);
   await f.run(note,b);
+});
+
+test('a fresh conversation can take over inactive work on its own reused terminal', async () => {
+  const f = agentFixture(testContext());
+  f.bd(['close', f.epic]);
+  const old = { PI_SESSION_ID: 'old' }, fresh = { PI_SESSION_ID: 'new' };
+  await f.run(['mode','on'], old);
+  const { epic } = JSON.parse((await f.runIn(f.repo,['epic','start','--name','old','--json'],old)).stdout);
+  await f.runIn(f.repo,['task','add','--file',f.input('# Later\n\n## Acceptance\nLocal only.')],old);
+  await f.run(['mode','resume'],fresh);
+  const { owner } = JSON.parse((await f.run(['mode','on','--json'],fresh)).stdout);
+  const take = ['epic','takeover',epic,'--json'];
+  const preview = JSON.parse((await f.run(take,fresh)).stdout);
+  await f.run([...take,'--approve',preview.approval],fresh);
+  assert.equal(f.metadata(epic)['session'],owner);
 });

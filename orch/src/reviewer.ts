@@ -104,7 +104,12 @@ async function detachedCheckout(repo: string, path: string): Promise<boolean> {
 /** `r-<stem>[-<scope>]`, numbered from `-2` only when taken; the stem is cut so the scope and number fit 32 characters. */
 async function nextName(owner: TerminalId, slot: { readonly stem: string; readonly scope: string; readonly root: string }): Promise<string> {
   const { stem, scope, root } = slot;
+  const inherited = isConversation(owner)
+    ? (await readBeads(['list', '--type', 'epic', '--all', '--limit', '0', ...metadataField('session', owner)])).filter(row => row.metadata['previous_owners'])
+    : [];
   const used = new Set([
+    ...(await Promise.all(inherited.map(epic => readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('scoped_epic', epic.id)]))))
+      .flat().map(row => row.assignee || field(row.metadata, 'review_agent')),
     ...(await readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('session', owner)])).map((b) => b.assignee || field(b.metadata, 'review_agent')),
     ...(await fleet()).map((t) => t.name),
   ]);
@@ -187,6 +192,7 @@ async function rollbackReview(input: {
     }
   }
   if (checkout) await git(['worktree', 'remove', '--force', '--', checkout.worktree], { cwd: checkout.repo });
+  if (bead && isConversation(owner)) await record(bead, owner, 'event=reaped stopped=rollback');
   if (epic) await closeEpicIfDoneUnlocked(owner, epic, signal);
 }
 
