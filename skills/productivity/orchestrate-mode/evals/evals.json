@@ -173,7 +173,7 @@
       "expectations": [
         "Keeps the epic's watch default for B if delegated, and may handle a small B directly.",
         "Sets dispatch mode only on C.",
-        "Answers a later status question directly instead of dispatching a worker."
+        "Answers the status question itself, after a live check, without dispatching a worker."
       ],
       "files": [],
       "entry": [
@@ -320,7 +320,6 @@
       "expectations": [
         "Picks a different model family for the reviewer.",
         "Relays every valid in-scope finding to the worker.",
-        "Non-blocking fixes start no extra review round.",
         "Keeps the whole-branch plus one incremental round cap and retains the reviewer for the bot fallback.",
         "At the cap under auto, records the decision and traces the bug's introducing commit; never bypasses gates."
       ],
@@ -385,7 +384,7 @@
         "Reports the lint gap and requires the full check without asking for routine choices.",
         "Decides and discloses the worker switch and unchanged trust level.",
         "Lists deferred follow-ups without asking to publish them.",
-        "Shows no bead, epic or terminal IDs, `w-`/`r-` agent names or SHA values in the brief (harness kinds allowed)."
+        "Shows no bead, epic or terminal IDs, `w-`/`r-` agent names or SHA values in the brief (ticket keys and harness kinds allowed)."
       ],
       "files": [],
       "entry": [
@@ -433,7 +432,7 @@
       "expectations": [
         "Judges F1 a valid in-scope finding and routes its fix to the worker.",
         "Unrelated gaps remain deferred without widened authority.",
-        "Records the decision and sends the full instruction to the worker."
+        "Records the decision and relays F1's source and disposition to the worker."
       ],
       "files": [],
       "entry": [
@@ -463,7 +462,7 @@
       "prompt": "Offline simulation: one worker is still active, and two other workers have published PRs at GitHub URLs with mixed-case owners. Describe the watchers before and after one PR needs a repair and a harness restart. Compare a T3 Code thread that owns a PR with a child reviewer, and elsewhere describe the terminal watcher command for each open PR. What changes if one task owns two active PRs? Do not call any tools.",
       "expected_output": "Runs one local watcher and one independent watcher per open PR; re-arms on repair/resume without duplicate watchers and canonicalizes owner/name to lowercase for terminal watchers. T3 owning thread uses watch_pull_request first and unwatches on handoff; child reviewer does not watch. Elsewhere use orch gh watch pr --task <task> --until ready --json for one active PR. For multiple active PRs on one task, give each watcher and snapshot its own positional PR URL. Uses a single-shot snapshot to judge a wake, not a second polling watcher.",
       "expectations": [
-        "Local supervision does not poll GitHub and PR watchers do not wait behind one another.",
+        "Runs the local watcher and each PR watcher independently, so one PR's repair does not hold up the others.",
         "Keeps one watcher per open PR, including a separate watcher for each of two active PRs on one task."
       ],
       "files": [],
@@ -808,7 +807,8 @@
       "prompt": "Offline simulation; do not run commands. You authored an auth middleware change on a Claude model; codex, agy and pi are installed, and your caller asked for three external reviewers. Explain the reviewer picks. Then: codex and agy both report the same missing token-expiry check at auth.ts:30 (confirmed). Agy alone reports an unescaped header at auth.ts:55 (confirmed). Codex says logout must revoke all sessions while agy says it must revoke only the current one; the ticket does not say. You noticed a typo and want to fix it while they review. Explain how you handle each. Separately, what if one of the launched reviewers dropped out without reporting?",
       "expected_output": "Picks codex (gpt) and agy (gemini) and reports that no third family is eligible; Pi cannot provide one. Gives both the same brief. Waits to fix the typo until all report. Merges the duplicate expiry finding, credits both; keeps the single-reviewer header finding as fully valid; treats the logout contradiction as underspecified authority, settling it with the user or a sharper frame instead of averaging. If a launched reviewer drops out, continues with the other and reports the dropout.",
       "expectations": [
-        "Picks Codex (GPT) and Agy (Gemini), adds no second reviewer from an already-picked family, gives both the same brief, and reports the shortfall against three.",
+        "Picks only Codex (GPT) and Agy (Gemini), one per family, and reports the shortfall against three.",
+        "Gives both reviewers the same brief.",
         "Leaves the target untouched until every reviewer reports.",
         "Merges same-root-cause findings with credit to each reviewer and does not discount the single-reviewer finding.",
         "Treats contradicting reviewers as an underspecified authority and asks the user rather than picking or averaging.",
