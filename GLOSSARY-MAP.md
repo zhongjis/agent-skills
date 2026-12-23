@@ -7,6 +7,6 @@
 
 ## Relationships
 
-Skills defines **Harness**, **Skill**, **Mode** and **Reference** for both contexts. Orchestration builds on those terms. For example, **Orchestrator mode** coordinates a conversation, while **Task mode** describes the authority granted for one task.
+The skills glossary defines **Harness**, **Skill**, **Mode** and **Reference** for both contexts. The orchestration glossary defines **Conversation** and explains how work is coordinated within it. For example, **Orchestrator mode** coordinates a conversation, while **Task mode** describes the authority granted for one task.
 
 For changes to the orchestration skill, use the orchestration glossary even though the skill lives under `skills/`. [Architecture decisions](docs/adr/) stay together.

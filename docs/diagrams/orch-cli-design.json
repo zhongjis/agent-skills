@@ -129,7 +129,7 @@
       "label": "epic",
       "sublabel": "start · stop · status · watch · context",
       "tag": "context · doctor",
-      "explanation": "Owns the terminal's session epic, orchestrator on/off state, default task mode and working-agent cap. Both delivery and review use the [o] pane mark and orch-context label. watch wakes on agents and on unacknowledged bead reports.",
+      "explanation": "Tracks work epics. Conversation settings govern orchestration, the default task mode and the working-agent cap. Both delivery and review use the [o] pane mark and orch-context label. watch wakes on agents and on unacknowledged bead reports.",
       "sources": [
         {
           "path": "orch/src/skill.md",

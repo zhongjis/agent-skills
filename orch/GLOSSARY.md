@@ -7,7 +7,7 @@ Agents coordinate work across harnesses and verify agreed outcomes. The [skills 
 ### Coordination
 
 **Conversation**:
-A continuing exchange between a user and an agent in a **Harness**. A conversation can resume in a different terminal.
+A continuing exchange with an agent in a **Harness**. A conversation can resume in a different terminal.
 
 **Conversation recovery**:
 Continuation of a saved **Conversation** under its existing authority. An inactive assignment stays inactive.
@@ -55,7 +55,7 @@ A built-in or custom method selected by the orchestrator for a worker assignment
 _Avoid_: Scheduler, task mode.
 
 **Task mode**:
-The authority granted for a **Task bead** at intake. Dispatch covers launch, watch adds supervision and auto adds gated landing and release verification, subject to the agreed **Design deliverable**.
+The authority granted for a **Task bead** at intake, limited by the agreed **Design deliverable** and project gates. `dispatch` covers launch, `watch` adds supervised review, publication and CI repairs, and `auto` adds gated landing and required release operations through production verification.
 _Avoid_: Epic default when referring to an existing task’s authority.
 
 **Actor**:
@@ -77,7 +77,7 @@ A local work record with its own identity, definition, ownership, state, and his
 _Avoid_: Ticket when referring to the local record.
 
 **Work epic**:
-A root **Bead** grouping tasks and reviews for one agreed outcome. A **Conversation** can own one open work epic and many completed ones.
+A root **Bead** grouping tasks and reviews for one or more outcomes, including work added while earlier tasks remain open. A **Conversation** can own one open work epic and many completed ones.
 _Avoid_: Session epic, run, remote planning parent.
 
 **Task bead**:

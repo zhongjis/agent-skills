@@ -1,6 +1,6 @@
 # Settle
 
-Record all agreed later phases as blocked children before final settlement. Conversation epics close automatically after tasks, reviews and cleanup finish. Parentless follow-ups remain separate.
+Record all agreed later phases as blocked children before final settlement. Conversation-owned work epics close automatically after tasks, reviews and cleanup finish. Parentless follow-ups remain separate.
 
 **Entry:** Verify local outcomes, merged or closed PRs and failed delivery. Use this even for a result reported later by the user. Hold unmerged closures for repair or record failure. Do not close dropped work as success; ask how to handle its dependents.
 

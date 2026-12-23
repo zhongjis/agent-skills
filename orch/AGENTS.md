@@ -7,7 +7,6 @@
 ## Ownership
 
 - [GLOSSARY.md](GLOSSARY.md) defines orchestration, work records and delivery terms. See the [glossary map](../GLOSSARY-MAP.md) for related vocabulary.
-
 - This tree owns the CLI, external-tool adapters, tests and its Nix derivations (`nix/orch.nix` compiled binary, `nix/node-modules.nix` + `nix/hashes.json` fixed-output deps). The root flake wires them into `packages`/`checks`, and its dev shell provides a dev-mode `orch` that runs `src/cli.ts` from the checkout named by `ORCH_DEV_ROOT` (see `CONTRIBUTING.md`); `nix-config` owns the herdr-app consumers; the skills own delegation and supervision. This tree ships `contracts/` for role rules, `playbooks/` for worker assignments and `references/` for verification and authorized publication. `evals/` exercises these instructions through `tests/skill-evals.py`.
 
 ## Local Contracts

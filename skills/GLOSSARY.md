@@ -34,7 +34,7 @@ A **Skill** imported as a complete unit with its upstream instructions intact.
 _Avoid_: Adapted skill when the project preserves the source unchanged.
 
 **Profile**:
-A grouping of **Skills** by intended audience or use, such as general, personal or work.
+A selection of **Skills** for personal or work use. Both profiles include general skills.
 
 **Skill projection**:
 A copy or link that makes a **Skill** available to a particular **Harness** or project.
