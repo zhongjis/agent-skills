@@ -1,5 +1,7 @@
 # 0002: Deliver role contracts and choose playbooks by event
 
+[ADR 0003](0003-orch-assignment-playbooks.md) supersedes the skill layout and method selection described here.
+
 This amends [ADR 0001](0001-orch-thin-host-wrapper.md) without reversing the thin-wrapper decision. The former instructions mixed delivery order, work methods, role authority and CLI mechanics. Narrow each document to one owner:
 
 1. `orch agent context` delivers the shared bootstrap and one role contract with the live assignment. The launcher does not separately invoke the contract as a skill. Keep the text in the skill tree pinned by the package, not embedded in the binary. This assumes every dispatched worker or reviewer has `orch`.

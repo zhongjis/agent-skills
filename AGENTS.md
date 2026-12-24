@@ -84,6 +84,8 @@ When the user requests a durable behavior change, record it here or in the relev
 
 - Retro fixes to this repo, `nix-config`, `nix-config-private` and `pi-config` are made on `main` and left uncommitted until the user accepts landing them; then land them with the `land-env-change` skill.
 
+- For orchestration changes, read [ADR 0004](docs/adr/0004-orchestration-responsibilities.md) and [the glossary](GLOSSARY.md).
+
 ## Skill catalog
 
 - **Whole-dir/source fidelity**: preserve complete skill directories and instructional content; only repository-owned provenance metadata may differ; reject unsuitable sources rather than rewriting them
@@ -93,7 +95,7 @@ When the user requests a durable behavior change, record it here or in the relev
 
 - `lib/AGENTS.md` — Nix selection API (`lib.skillsFor`)
 - `packs/AGENTS.md` — bootstrap pack manifests and the root `packs.sh` runner contracts
-- `orch/AGENTS.md` — standalone `orch` CLI (Bun + Stricli), built-in tool guide, compatibility tests, and its Nix derivations (`orch/nix/`)
+- `orch/AGENTS.md` — standalone `orch` CLI (Bun + Stricli), agent contracts, assignment playbooks, built-in tool guide, compatibility tests, and its Nix derivations (`orch/nix/`)
 - `tests/AGENTS.md` — repository checks, instruction budgets and skill evals
 - `skills/AGENTS.md` — authored/adapted skill ownership and whole-tree contracts
-- Root-owned files: `README.md`, `CONTRIBUTING.md` (dev environment and `orch` dev mode), `LICENSE` (MIT), `flake.nix`, `.envrc`, `skill-selection.nix`, `packs.sh`, `check-updates.sh` (read-only update check), `.gitignore`, `docs/specs/` (design specs, one Markdown file per spec), `docs/orchestration.md` (human-facing overview of the orchestration flow; update it when `orchestrate-mode`, `swarm-mind`, `orchestrate-worker` or the `orch` surface changes the flow), `docs/evals/orchestration-baseline.md`, `docs/adr/`, `docs/diagrams/` (Archify diagrams: rendered HTML beside its JSON source, plus an SVG export when a doc embeds it), and any other root-level project documentation or runner.
+- Root-owned files: `GLOSSARY.md` (shared vocabulary), `README.md`, `CONTRIBUTING.md` (dev environment and `orch` dev mode), `LICENSE` (MIT), `flake.nix`, `.envrc`, `skill-selection.nix`, `packs.sh`, `check-updates.sh` (read-only update check), `.gitignore`, `docs/specs/` (design specs, one Markdown file per spec), `docs/orchestration.md` (human-facing overview of the orchestration flow; update it when `orchestrate-mode`, the worker contracts or the `orch` surface changes the flow), `docs/evals/` (orchestration baseline and outcome comparisons), `docs/adr/`, `docs/diagrams/` (Archify diagrams: rendered HTML beside its JSON source, plus an SVG export when a doc embeds it), and any other root-level project documentation or runner.

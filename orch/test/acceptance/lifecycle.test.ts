@@ -18,10 +18,12 @@ test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR 
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull' && args[2] === 'DEMO-9') console.log('{"stats":{"skipped":0}}');
 else process.stdout.write(bd(...args));`);
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), bead);
-  const { address, branch, name, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--base', 'main'])).stdout);
+  const { address, branch, name, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'bug-fix', '--base', 'main'])).stdout);
   const worker = f.state().find(term => term.address === address);
   assert.ok(worker);
-  f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
+  const context = await f.run(['agent', 'context'], { HC_TERMINAL_ID: address, ORCH_BEAD: bead, BEADS_ACTOR: name });
+  assert.match(context.stdout, /ASSIGNED PLAYBOOK \(bug-fix\)\n# Bug fix/);
+  f.save({ ...worker, labels: { ...worker.labels, resume: 'pi --session shipped' }, status: { state: 'idle', app: 'pi' } });
   writeFileSync(join(worktree, 'fix.txt'), 'fixed');
   f.git(worktree, 'add', 'fix.txt'); f.git(worktree, 'commit', '-qm', 'fix');
   const head = f.git(worktree, 'rev-parse', 'HEAD');
@@ -53,14 +55,21 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded'])).stdout, /cleanup done/);
   assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
   assert.ok(!existsSync(worktree));
+  const conversation = await f.run(['agent', 'send', name, '--file', f.input('Explain the fix.')]);
+  assert.match(conversation.stderr, /is closed/);
+  assert.equal(f.state().find(t => t.name === name)?.cwd, worktree);
+  assert.ok(!existsSync(join(worktree, '.git')));
+  await f.run(['agent', 'close', name]);
+  assert.ok(!existsSync(worktree));
+  assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
 });
 
 test('supervised local squash settles and reaps without an origin', async () => {
   const f = agentFixture(testContext());
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   await f.run(['epic', 'start', '--name', 'local']);
-  const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'auto', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
-  const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--base', 'main', '--delivery', 'local-squash'])).stdout);
+  const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'auto', '--delivery', 'local-squash', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
+  const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'feature', '--base', 'main', '--delivery', 'local-squash'])).stdout);
   const worker = f.state().find(t => t.address === address);
   assert.ok(worker);
   f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
@@ -99,11 +108,12 @@ test('offline v3 lifecycle covers local-only task delivery and a standalone revi
       f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
       await f.run(['epic', 'start', '--name', 'local']);
       const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
-      const { bead } = JSON.parse((await f.run(['task', 'add', '--file', taskFile])).stdout);
+      const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'watch', '--delivery', 'none', '--file', taskFile])).stdout);
       assert.ok(bead);
-      const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--base', 'main'])).stdout);
+      const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'feature', '--base', 'main'])).stdout);
       const worker = f.state().find(term => term.address === address);
       assert.ok(worker);
+      assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].metadata.mode, 'watch');
       f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
       writeFileSync(join(worktree, 'local.txt'), 'done');
       f.git(worktree, 'add', 'local.txt');

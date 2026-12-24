@@ -1,5 +1,7 @@
 # 0001: Keep `orch` a Thin Host & Agent-Quirks Wrapper
 
+[ADR 0003](0003-orch-assignment-playbooks.md) supersedes the skill layout and method selection described here.
+
 `orch` exists to hide `hc`, `herdr-app`, coding-agent, worktree, and `bd` mechanics behind a small, reliable CLI — not to police workflow policy, parse GitHub Actions YAML, or scrape Markdown prose. We slim `orch` into a single-layer TypeScript CLI shipping its own `orch --skill` manual, replace `orch pr ready|released` with a TypeScript `orch gh watch pr` translated from `babysit-pr/scripts/pr-wait`, and keep workflow judgment in three non-overlapping skills (`orchestrate-mode`, `swarm-mind`, `orchestrate-worker`).
 
 [ADR 0002](0002-role-contracts-and-event-playbooks.md) amends the instruction layout and landing-target contract while retaining this boundary.

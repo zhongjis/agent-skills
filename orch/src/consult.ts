@@ -1,5 +1,6 @@
 import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { assets } from './playbook.ts';
 import { buildCommand } from '@stricli/core';
 import { effectiveStatus, encode, fleet, maybeTerminal, namedAgent, screenActivity } from './activity.ts';
 import type { Terminal } from './activity.ts';
@@ -83,8 +84,10 @@ async function councilTerminal(name: string, owner: TerminalId, signal?: AbortSi
   return term;
 }
 
-const frame = (record: Consult, paths: { readonly answer: string; readonly question: string }) =>
-  `Consult on pinned commit ${record.head} in ${record.checkout}. Uncommitted caller work is not visible. Change no tracked files and post nothing. Use only read-only orch commands. Read the current question from ${JSON.stringify(paths.question)} (including after compaction). Write the whole answer to ${paths.answer}, then end your turn.`;
+async function frame(record: Consult, paths: { readonly answer: string; readonly question: string }) {
+  const contract = await readFile(join(assets(), 'contracts/council.md'), 'utf8');
+  return `Consult on pinned commit ${record.head} in ${record.checkout}. ${contract.trim()} Read the current question from ${JSON.stringify(paths.question)} (including after compaction). Write the whole answer to ${paths.answer}, then end your turn.`;
+}
 
 /** The active epic's max from the local session file: councils need no Beads service. */
 async function sessionMax(owner: TerminalId): Promise<string | undefined> {
@@ -140,7 +143,7 @@ async function start(flags: StartFlags): Promise<void> {
     try {
       await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', checkout, head], { cwd: repo });
       const launched = await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
-        role: 'council', prompt: frame(record, { answer, question }), model: chosen.model, max,
+        role: 'council', prompt: await frame(record, { answer, question }), model: chosen.model, max,
       });
       address = launched;
     } catch (error) {
@@ -267,7 +270,7 @@ export async function ask({ file, json }: { readonly file: string; readonly json
       try {
         if (created) await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', next.checkout, next.head], { cwd: next.repo });
         await launchReviewer({ name, cwd: next.checkout, kind: resume.kind, session: resume.session }, owner, {
-          role: 'council', prompt: frame(next, { answer, question }), model: next.model, max: await sessionMax(owner), question: next.question,
+          role: 'council', prompt: await frame(next, { answer, question }), model: next.model, max: await sessionMax(owner), question: next.question,
         });
       } catch (error) {
         if (!(error instanceof CommandError) || error.code === exit.uncertain) throw error;
@@ -284,7 +287,7 @@ export async function ask({ file, json }: { readonly file: string; readonly json
     if (!term) stateRefusal(name, 'gone');
     try {
       await hc(['label', term.address, `orch-consult=${next.question}`]);
-      await hc(['send', term.address, frame(next, { answer, question })]);
+      await hc(['send', term.address, await frame(next, { answer, question })]);
     } catch (error) {
       if (error instanceof CommandError) uncertain(`delivery to ${name} not confirmed: ${error.message}`);
       throw error;

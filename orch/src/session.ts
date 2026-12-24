@@ -10,8 +10,8 @@ import { constants, existsSync } from 'node:fs';
 import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { encode, effectiveStatus, fleet, uniqueAgent, type Terminal } from './activity.ts';
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReport } from './events.ts';
+import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
-import { requiredSkillsOf } from './required-skills.ts';
 import { watch } from './watch.ts';
 import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
@@ -66,8 +66,8 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
   return rm(activePath(terminal), { force: true });
 }
 
-const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_WORKER_SKILL_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
-const workerRoleFiles = { worker: 'roles/worker.md', reviewer: 'roles/reviewer.md' } as const;
+const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
+const workerRoleFiles = { worker: 'contracts/worker.md', reviewer: 'contracts/reviewer.md' } as const;
 const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n>] [--track] [--source <ref>] [--from <handoff>] [--json]';
 
 type JsonFlags = { readonly json: boolean };
@@ -101,7 +101,7 @@ async function doctor({ json }: JsonFlags): Promise<void> {
       const file = await stat(path);
       if (skillDir ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`, 1, '', { error: 'invalid_helper_path' });
       if (skillDir) {
-        const assets = name === 'ORCH_WORKER_SKILL_DIR' ? ['SKILL.md', ...Object.values(workerRoleFiles)] : ['SKILL.md'];
+        const assets = name === 'ORCH_ASSETS_DIR' ? ['contracts/common.md', ...Object.values(workerRoleFiles), 'contracts/council.md', 'references/verify.md', 'references/publish.md', ...playbooks.map(name => 'playbooks/' + name + '.md')] : ['SKILL.md'];
         for (const asset of assets) {
           const file = join(path, asset);
           if (!(await stat(file)).isFile()) throw new CommandError(`${file} is not a file`, 1, '', { error: 'invalid_helper_path' });
@@ -641,11 +641,11 @@ function renderContext(epic: BeadId, line: string, table?: string): string {
     + `Read ${join(root, 'SKILL.md')} and run orch --skill. Epic: ${epic}\n\n`
     + (table === undefined
       ? 'Warning: bd is unavailable; showing locally saved mode only. Restore bd and run orch epic context before acting.\n'
-      : `Use this live session table and the mode's event table, not the compaction summary.\n\n${table}`);
+      : `Use this live session table and the mode's workflow references, not the compaction summary.\n\n${table}`);
 }
 
 function renderReviews(epic: BeadId, reviews: readonly Bead[]): string {
-  return `Orchestrator mode OFF; reviews open (swarm-mind).\nRead the swarm-mind skill and run orch --skill. Epic: ${epic}\n\n`
+  return `Orchestrator mode OFF; reviews open.\nRecover each brief, pinned head, notes and events with orch task show <review> --json. Read findings with orch agent result <name> --json. Epic: ${epic}\n\n`
     + `Active reviews: ${reviews.map(({ id, assignee, status }) => `${id} (${assignee || 'unassigned'}, ${status})`).join(', ')}\n`;
 }
 
@@ -720,10 +720,10 @@ async function workerContext() {
     throw new CommandError('assignment changed during context lookup', 1, '', { error: 'not_assigned' });
   }
   const role = (kind === 'live' ? actor : shown.assignee || actor).startsWith('r-') ? 'reviewer' : 'worker';
-  const root = process.env['ORCH_WORKER_SKILL_DIR'] || join(skillsDir, 'orchestrate-worker');
+  const root = assets();
   const preface = kind === 'live'
-    ? `${(await readFile(join(root, 'SKILL.md'), 'utf8')).trimEnd()}\n\n${(await readFile(join(root, workerRoleFiles[role]), 'utf8')).trimEnd()}\n\ncontract root: ${root}\nassignment: live`
-    : 'assignment: fallback (read-only)\nAsk the orchestrator to restore the assignment before acting or writing.';
+    ? `${(await readFile(join(root, 'contracts/common.md'), 'utf8')).trimEnd()}\n\n${(await readFile(join(root, workerRoleFiles[role]), 'utf8')).trimEnd()}\n\ncontract root: ${root}\nassignment: live`
+    : 'assignment: fallback (read-only)\nAnswer questions in the conversation only. Ask the orchestrator to restore the assignment before acting or writing.';
   const reviewTask = shown.metadata['review_task'];
   const taskMode = role === 'reviewer' && isBeadId(reviewTask)
     ? (await show(reviewTask, 'optional'))?.metadata['mode'] : shown.metadata['mode'];
@@ -746,12 +746,19 @@ async function workerContext() {
   const open = question === undefined ? [] : named('blocked').filter(({ text }) => eventField(firstLine(text), 'question') === question);
   const section = (title: string, rows: readonly BeadComment[]) => rows.length ? [`\n${title}`, ...rows.map(({ id, text }) => `[comment ${id}] ${text.replace(/\n+$/, '')}`)] : [];
   const dependencies = shown.deps.filter(({ type }) => type !== 'parent-child');
-  const skills = requiredSkillsOf(shown.metadata) ?? [];
+  const playbook = shown.metadata['playbook'];
+  if (role === 'worker' && kind === 'live') {
+    fields.push(`Verification: ${join(root, 'references/verify.md')}`, `Publication: ${join(root, 'references/publish.md')}`);
+    if (playbook !== undefined) {
+      fields.push('\n' + savedPlaybook(playbook));
+    }
+  }
   const task = [`${shown.id}: ${shown.title} [${shown.status}]`, ...(['worktree', 'branch', 'base', 'target'] as const).flatMap(key => typeof shown.metadata[key] === 'string' ? [`${key}: ${String(shown.metadata[key])}`] : []),
-    `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, ...(skills.length ? [`\nREQUIRED SKILLS\n${skills.join('\n')}`] : []), `\nNOTES\n${shown.notes}`,
+    `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, `\nNOTES\n${shown.notes}`,
     ...(previousNotes ? [`\nPREVIOUS REVIEW FINDINGS (${String(previous)})\n${previousNotes}`] : []),
     ...(dependencies.length ? ['\nDEPENDENCIES AND LINKED INPUTS', ...dependencies.map(({ type, id, title, status }) => `${type} ${id}: ${title} [${status}]`)] : []),
-    ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions)].join('\n');
+    ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions),
+    ...section('CONVERSATION', kind === 'fallback' ? named('conversation').filter(mine) : [])].join('\n');
   return { context: `${preface}\n\n${fields.join('\n')}\n\n${task.replace(/\n+$/, '')}\n`, assignment: kind };
 }
 

@@ -13,7 +13,6 @@
   coreutils,
   reviewDiff,
   modeSkillDir,
-  workerSkillDir,
   node_modules ? callPackage ./node-modules.nix { },
 }:
 stdenvNoCC.mkDerivation {
@@ -27,6 +26,9 @@ stdenvNoCC.mkDerivation {
       ../bun.lock
       ../tsconfig.json
       ../src
+      ../contracts
+      ../playbooks
+      ../references
     ];
   };
 
@@ -53,10 +55,12 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm755 orch $out/libexec/orch
+    mkdir -p $out/share/orch
+    cp -r contracts playbooks references $out/share/orch/
     makeBinaryWrapper $out/libexec/orch $out/bin/orch \
       --set ORCH_REVIEW_DIFF ${reviewDiff} \
       --set ORCH_MODE_SKILL_DIR ${modeSkillDir} \
-      --set ORCH_WORKER_SKILL_DIR ${workerSkillDir} \
+      --set ORCH_ASSETS_DIR $out/share/orch \
       --prefix PATH : ${
         lib.makeBinPath [
           git

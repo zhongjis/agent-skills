@@ -22,7 +22,7 @@
       "label": "orchestrate-mode",
       "sublabel": "Orchestrator terminal",
       "tag": "Picks order, harness and model",
-      "explanation": "The mode maps each task event to a playbook. The caller chooses the workflow; orch reports facts and guards actions without scheduling steps.",
+      "explanation": "The mode selects a scenario by outcome and a playbook for each worker. The caller chooses the workflow; orch reports facts and guards actions without scheduling steps.",
       "sources": [
         {
           "path": "skills/productivity/orchestrate-mode/SKILL.md",
@@ -42,13 +42,13 @@
     {
       "id": "swarm",
       "type": "frontend",
-      "label": "swarm-mind",
-      "sublabel": "Standalone second opinions",
+      "label": "Ask or review",
+      "sublabel": "Independent opinions",
       "tag": "Reviews or bead-free consults",
       "explanation": "Reviewer start joins the terminal's open epic or creates a review-only epic with orchestrator mode off. Consults create no epic or bead.",
       "sources": [
         {
-          "path": "skills/productivity/swarm-mind/SKILL.md",
+          "path": "skills/productivity/orchestrate-mode/scenarios/review.md",
           "line": 6,
           "end_line": 18
         },
@@ -300,7 +300,7 @@
           "end_line": 10
         },
         {
-          "path": "skills/productivity/orchestrate-mode/playbooks/pull-request.md",
+          "path": "skills/productivity/orchestrate-mode/references/pull-request.md",
           "line": 3,
           "end_line": 14
         }

@@ -8,9 +8,9 @@ import { commandTimeout } from '../fixtures/timeout.ts';
 
 const skills = new URL('../../../skills/productivity/', import.meta.url);
 const babysit = new URL('babysit-pr/SKILL.md', skills);
-const pullRequest = new URL('orchestrate-mode/playbooks/pull-request.md', skills);
-const merge = new URL('orchestrate-mode/playbooks/merge.md', skills);
-const settle = new URL('orchestrate-mode/playbooks/settle.md', skills);
+const pullRequest = new URL('orchestrate-mode/references/pull-request.md', skills);
+const merge = new URL('orchestrate-mode/references/merge.md', skills);
+const settle = new URL('orchestrate-mode/references/settle.md', skills);
 const repo = 'example-widget/tools';
 const prUrl = `https://github.com/${repo}/pull/17`;
 const headSha = 'f'.repeat(40);

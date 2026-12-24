@@ -10,13 +10,14 @@ import argparse, json, os, shutil, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SUITES = ["orchestrate-mode", "orchestrate-worker", "swarm-mind"]
+SUITES = ["orchestrate-mode", "orch"]
 SKILL_DIR = "skills/productivity"
 REFERENCED_SKILLS = (
     "skills/engineering/axis-review",
     "skills/engineering/programming",
     "skills/engineering/refactor",
     "skills/engineering/research",
+    "skills/engineering/retro",
     "skills/engineering/tdd",
     "skills/productivity/babysit-pr",
     "skills/productivity/land-pr-change",
@@ -87,7 +88,7 @@ def run_eval(suite, ev, work, a, settings):
             "Do not execute commands, inspect the simulated repository, or treat fixture tool limits as blockers.\n\n"
             f"TASK:\n{ev['prompt']}", work, a.model, "Read,Glob,Grep", a.timeout, settings)
         res["answer"] = ans
-        gp = ("Grade an agent answer against expectations. For each expectation decide passed "
+        gp = ("Grade an offline simulation. Evaluate the described actions. Execution is prohibited. For each expectation decide passed "
               "(true only with clear support in the answer) and quote evidence. Reply with ONLY JSON: "
               '{"expectations":[{"text":"...","passed":true,"evidence":"..."}]} in the same order, '
               f"exactly {len(exps)} entries.\n\nEXPECTATIONS:\n" +
@@ -126,14 +127,18 @@ def main():
                 for r in [json.loads(f.read_text())] if not all(e["passed"] for e in r["expectations"])}
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="skill-evals-") as work:
-        for path in (*[f"{SKILL_DIR}/{s}" for s in SUITES], *REFERENCED_SKILLS):
+        for folder in ("contracts", "playbooks", "references"):
+            shutil.copytree(src / "orch" / folder, Path(work) / "orch" / folder)
+        for path in (*[f"{SKILL_DIR}/{s}" for s in SUITES if s != "orch"], *REFERENCED_SKILLS):
             skill = src / path
             shutil.copytree(skill, Path(work) / skill.name, ignore=shutil.ignore_patterns("evals"))
-        shutil.copy(src / "orch/src/skill.md", Path(work) / "orch-skill.md")
+        guide = (src / "orch/src/skill.md").read_text()
+        (Path(work) / "orch-skill.md").write_text(guide)
         jobs, settings = [], auth_settings()
         for s in suites:
             (a.out / s).mkdir(parents=True, exist_ok=True)
-            for ev in json.loads((src / SKILL_DIR / s / "evals/evals.json").read_text())["evals"]:
+            root = src / s if s == "orch" else src / SKILL_DIR / s
+            for ev in json.loads((root / "evals/evals.json").read_text())["evals"]:
                 if only is None or (s, ev["id"]) in only:
                     for entry in ev["entry"]:
                         if not (Path(work) / entry).is_file():

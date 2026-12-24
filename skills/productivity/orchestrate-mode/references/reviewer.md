@@ -1,0 +1,13 @@
+# Operate reviewers
+
+Use the same caller terminal throughout. For uncommitted work, commit only the scoped snapshot in a separate checkout and keep it local.
+
+1. Start reviewers with `orch agent start reviewer`. For a standalone review supply the pinned target and any range base. For a task use `--task`, verify the checkout head against the report, and supply caller-selected scope and method. Keep the returned IDs. Follow the refusal's safe action; inspect uncertain launches before retrying.
+2. Wait for capacity instead of skipping older slot waits.
+3. Watch with the caller's active watcher or `orch epic watch --agent <name>`. Read `orch agent result <name> --json`; handle the exact report and acknowledge it on its review bead. A blocked report is incomplete; inspect the bead and agent and send needed clarification. Keep watching a pending review.
+4. Use `orch agent round` for the next head within the cap. Keep the same eligible reviewer and scope; advance the reviewed head only after a done report. For a rewritten head, repin the full range; retain the round count. If a replacement model is needed, apply [selection](selection.md) again.
+5. Recover names and beads with `orch agent ls --role reviewer --json` after compaction. Use the current round and evidence, not a summary. Close each reviewer with `orch agent close` only at phase end. Leave the owning epic's mode alone; do not close the epic by hand.
+
+For an open review with mode off, read `orch epic context`, `orch task show <review> --json` and the reviewer result. Recover the brief, pinned range, round, prior findings and latest instructions. Leave mode off. Hold if the decision criteria are missing.
+
+For clarification after close, use `orch agent send <name> --file <question>` with the saved session. Wait with `orch epic watch --agent <name>`, then read the answer via `orch agent screen`. Close it with `orch agent close` once answered. A clarification never changes the verdict.

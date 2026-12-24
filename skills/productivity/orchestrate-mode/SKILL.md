@@ -1,6 +1,6 @@
 ---
 name: orchestrate-mode
-description: Dispatch agreed work and optionally supervise delivery.
+description: Coordinate work across harnesses and return the requested result.
 disable-model-invocation: true
 ---
 
@@ -8,54 +8,38 @@ disable-model-invocation: true
 
 `/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Keep agreed tasks and blocking order; with none, ask and stop. Invocation grants definitions, worktrees and launch. `--track` grants missing tickets, not a mode; alone it starts `dispatch`. Publication, deployment and shared rewrites need separate authority. Commit to worker branches only when assigned. Preserve window layout. Use built-in subagents only for reconnaissance or result checks.
+Stay active across requests. On `--off`, stop an active epic with `orch epic stop` and exit mode. Running workers keep their task modes. Keep open reviews recoverable through their recorded briefs without reactivating mode. Claude `/clear` and Pi `/new` also end mode. Without agreed work or handoff, retain requested defaults, acknowledge and wait. Defer infrastructure until needed.
 
-For `--off`, run `orch epic stop`; resume open reviews through `swarm-mind`. Claude `/clear` and Pi `/new` also end mode. Running workers keep their task modes. For handoff, skip startup.
+## Own the result
 
-Load the built-in command manual once with `orch --skill`, then run `orch doctor` before startup or dispatch. Run `orch epic start` with a short slug, requested settings, agreed parent `--source` or received handoff `--from`. Keep epic and terminal. Stop dispatch if Beads or tools are unavailable. Ask before downgrading supervision. Follow refusal guidance.
+Handle small work directly. Use native subagents for quick checks. Delegate substantial independent outcomes across harnesses only here. Verify and combine evidence.
 
-| Recorded task mode | Stop line |
-| --- | --- |
-| `dispatch` (default) | Brief after launch; no supervision or publication. |
-| `watch` | Supervise delivery. The user merges or squashes. |
-| `auto` | Land within verified gates. Recalled holds apply only if restated in this conversation. |
+Mode grants authority within scope. Respect narrower endpoints, explicit holds and project gates. Never upgrade recorded tasks. Shared history rewrites require explicit permission.
 
-Keep later tasks in the epic. Change its default only when asked; carry retained settings. Use recorded task modes, not the latest epic default.
+- `dispatch` only for explicit launch-only requests. Workers stay local.
+- `watch` supervises reviewed push, PR creation, CI and repairs. The user lands and operates releases. Verify delivery.
+- `auto` also grants gated landing and required release operations through production verification. Perform all granted steps, including in-scope configuration, permissions, migrations and deployments, without asking again.
 
-## Route by event
+Own the result until verified or blocked. Answers and tested commits use `watch` with `None`. Retain local branches.
 
-Read only the current event's playbook for that task. After compaction or restart read `orch epic context`, reload `orch --skill`, and run `orch epic status --live` before acting.
+## Choose the scenario
 
-| Event | Read |
-| --- | --- |
-| User transfers work | [Handoff](playbooks/handoff.md) |
-| Ticket needs creation, import or refresh | [Tickets](playbooks/tickets.md) |
-| Agreed tasks ready to define or launch | [Dispatch](playbooks/dispatch.md) |
-| Local wake, blocked report, re-instruction or pause | [Supervise](playbooks/supervise.md) |
-| Attention: `report_waiting`, `open_question`, `blocked`, `agent_idle_no_report`, `agent_gone_no_report`, `uncertain_effect`, `invalid_pr_metadata` | [Supervise](playbooks/supervise.md) |
-| `ready-local`, Design `PR` or local squash | [Publish](playbooks/publish.md); after local review, [Local land](playbooks/local-land.md) |
-| `pushed`, `pr-opened`, or PR watch wake | [Pull request](playbooks/pull-request.md) |
-| Reviewed and green `auto` PR | [Merge](playbooks/merge.md) |
-| `ready-local` with deliverable `None`, `done`, `landed`, PR merge/closure, `merged_unsettled`, or `landed_unsettled` | [Settle](playbooks/settle.md) |
+Read only the scenario matching the requested outcome. Reading a scenario alone never enables mode.
 
-## Decisions and briefs
+- [Ask](scenarios/ask.md) for another perspective on an open question.
+- [Plan](scenarios/plan.md) for independent proposals before comparing solutions.
+- [Review](scenarios/review.md) for a verdict on existing code, plans or tickets.
+- [Investigate](scenarios/investigate.md) for substantial research, comparisons or evaluations.
+- [Deliver](scenarios/deliver.md) for implementation, tickets, PRs, landing or release.
 
-Handle worker tripwires. Ask before irreversible steps or when no option preserves agreed outcome and authority. Hold delivery on any finding that needs user input, in every mode. Use `orch task ask` and record the matching `orch task answer`. On a stale answer, retain the hold and tell the user the question changed. Put held questions first in Needs you while independent work continues. When none can move, batch questions in one call; use recorded wording, one decision each, recommended option first. Decide and record in-scope choices beyond the task definition; list them under Risks in the next and final briefs. Unwrapped panel answers apply only to matching questions.
+For each worker select `--playbook feature|bug-fix|refactoring|investigation`. If none fits, [write a playbook](references/writing-playbooks.md) and pass its absolute path.
 
-Use the user's language and glossary. Brief at yields; when nothing changed say only `Waiting for <what>.` Keep section order; omit empty sections.
+For questions after close, use `orch agent send`. For a [reviewer](references/reviewer.md), distinguish clarification from a new round.
 
-1. **Needs you:** blocking decisions and user-only actions; otherwise «Nothing needs you» and what the next brief waits for. Omit that line at finish.
-2. **Outcome:** one line per task: user-visible change, linked PR if any, and whether live.
-3. **Risks:** one line per trade-off, known limit, decision (including worker switches and kept policy), follow-up or retained worktree. State consequence and response. For any PR-count change give the reason and `PRs: agreed ~10, now 14` using actual counts.
-4. **Checked:** one line naming checks behind the outcome.
+For worker events, pauses or steering, read [Supervise](references/supervise.md). After compaction recover active work from `orch epic context`, `orch --skill` and `orch epic status --live`. For `--handoff`, preserve the caller’s prior mode, skip startup and [transfer ownership](references/handoff.md) to a peer.
 
-Use task slugs with linked ticket keys. Keep identifiers and logs in `orch epic status` except pinned user commands. Record routine progress, answers, retries and context changes only in bead events.
+## Communication
 
-| Yield | Brief detail |
-| --- | --- |
-| Dispatch wave, before waiting | Started and queued tasks with prerequisites. Without supervision this is final; include worktree paths. |
-| Handoff | Peer tab, transferred tasks and where the peer reports. Final for those tasks. |
-| Shared blocker | Affected tasks and one action under Needs you, as `! <command>` when available. |
-| Supervised settlement | Outcome, Risks and dependents launched. |
-| All tasks settled | Print `ALL WORK FINISHED`, the `orch epic status --summary` line, then the final brief. Stop the turn, still in orchestrator mode. |
-| User asks status | Recheck each named agent, PR and release live in the same turn. State no unverified agent or deployment status. Append `orch epic status --live` to the brief. |
+Lead with decisions. Report blockers, milestones, handoffs and verified outcomes in the user’s language. Handle routine wakes silently. Follow [Supervise](references/supervise.md#decisions). Hold unresolved decisions and advance independent work. Ask again only for changed decisions or requested status.
+
+Answer directly. Group multi-ticket outcomes, risks and checks by task. Recheck named agents, PRs and releases live before reporting status. Keep operational IDs in Beads unless needed.

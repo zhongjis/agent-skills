@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -180,13 +180,12 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   assert.ok(sent.includes(f.bead));
   assert.ok(!sent.includes('private second line') && !sent.includes('$skill:'));
   f.save({ ...f.term, screen: 'Previous response' });
-  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["check-work"]']);
   await f.run(['agent', 'send', f.name, '--file', f.input('fresh round'), '--clear'], { AGENT_CONTEXT: 'pi' });
   const fresh = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.ok(fresh.includes(f.bead));
   assert.match(fresh, /orch agent context/);
   assert.doesNotMatch(fresh, /bd (prime|show)|orchestrate-worker/);
-  assert.deepEqual(fresh.match(/\$skill:[\w-]+/g), ['$skill:check-work']);
+  assert.doesNotMatch(fresh, /\$skill:/);
 });
 
 test('steer acknowledges a report only after confirmed delivery', async () => {
@@ -264,21 +263,19 @@ test('steer never answers a Copilot folder-trust dialog on a running agent', asy
   assert.equal(f.calls('keys').length, 0);
 });
 
-test('Claude worker clear types required skill commands before the instruction', async () => {
+test('Claude worker clear sends the context pointer after /new', async () => {
   const f = setup(testContext(), 'w-agent', 'claude-code');
   f.save({ ...f.term, screen: 'Previous response' });
-  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["check-work"]']);
   await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Continue with the latest change.')], { AGENT_CONTEXT: 'claude' });
   const typed = f.calls('keys').map((call) => call.slice(3, -1).join(''));
-  assert.deepEqual(typed.slice(-2), ['/new', '/check-work']);
+  assert.deepEqual(typed, ['/new']);
   const prompt = f.calls('send').at(-1)?.at(-1) ?? '';
   assert.match(prompt, /orch agent context/);
   assert.doesNotMatch(prompt, /check-work|SKILL\.md|orchestrate-worker/);
 });
 
-test('Copilot clear refuses the unverified context flow before sending or typing skills', async () => {
+test('Copilot clear refuses the unverified context flow before sending instructions', async () => {
   const f = setup(testContext(), 'r-agent', 'copilot');
-  f.bd(['update', f.bead, '--set-metadata', 'required_skills=["review-work"]']);
   const out = await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('Review the latest change.')], {}, 1);
   assert.match(out.stderr, /^error=context_flow_unverified /);
   assert.equal(f.calls('send').length, 0);
@@ -516,8 +513,35 @@ test('a closed worker resumes its saved session in its checkout on the next send
   assert.match((await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('continue')], {}, 2)).stderr, /is closed/);
   const out = JSON.parse((await f.run(['agent', 'send', f.name, '--file', f.input('continue')])).stdout);
   const replacement = f.state().find(({ address }) => address === out.address);
-  assert.deepEqual([replacement?.cwd, replacement?.argv.slice(-4, -1)], [f.wt, ['pi', '--session', 's-closed']]);
+  assert.deepEqual([replacement?.cwd, replacement?.argv.slice(-4, -1)], [realpathSync(f.wt), ['pi', '--session', 's-closed']]);
   assert.match(f.history(f.bead).at(-1)?.text ?? '', new RegExp(`^event=rebound agent=${f.name} terminal=${out.address}$`));
+});
+
+test('a closed worker refuses to resume in a replacement checkout', async () => {
+  const f = setup(testContext());
+  f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session s-closed' } });
+  await f.run(['agent', 'close', f.name]);
+  const recorded = '00000000-0000-4000-8000-000000000001';
+  f.bd(['update', f.bead, '--set-metadata', `checkout_identity=${recorded}`]);
+  const marker = join(f.git(f.wt, 'rev-parse', '--absolute-git-dir'), 'orch-checkout-identity');
+  const send = ['agent', 'send', f.name, '--file', f.input('Explain'), '--json'];
+  for (const content of [undefined, `${f.bead} 00000000-0000-4000-8000-000000000002`]) {
+    if (content) writeFileSync(marker, content);
+    assert.equal(JSON.parse((await f.run(send, {}, 1)).stderr).error.code, 'worktree_replaced');
+  }
+  assert.equal(f.calls('run').length, 0);
+  writeFileSync(marker, `${f.bead} ${recorded}`);
+  await f.run(send);
+});
+
+test('killing a resumed worker does not restore its earlier close receipt', async () => {
+  const f = setup(testContext());
+  f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session old-session' } });
+  await f.run(['agent', 'close', f.name]);
+  const send = ['agent', 'send', f.name, '--file', f.input('continue')];
+  await f.run(send);
+  await f.run(['agent', 'kill', f.name]);
+  assert.match((await f.run(send, {}, 1)).stderr, /resume_session_missing/);
 });
 
 test('a worker closed without a session label refuses to resume on send', async () => {
@@ -623,3 +647,42 @@ test('epic status follows the replacement agent and the oldest unacknowledged re
   assert.deepEqual([view.tasks[0].terminal, view.tasks[0].live], [f.term.address, 'idle']);
   assert.deepEqual(view.attention, [{ task: f.bead, reason: 'report_waiting', comment: first?.id }]);
 });
+
+for (const status of ['open', 'blocked', 'closed']) {
+  test(`resume a saved worker conversation when bead status is ${status} without changing its status`, async () => {
+    const f = setup(testContext());
+    f.save({ ...f.term, labels: { ...f.term.labels, resume: 'pi --session saved-conversation' } });
+    await f.run(['agent', 'close', f.name]);
+    f.bd(['update', f.bead, '--status', status]);
+    const project = join(realpathSync(f.dir), 'home', '.herdr', 'worktrees', 'repo', f.name);
+    if (status === 'closed') {
+      mkdirSync(join(project, '..'), { recursive: true });
+      f.bd(['update', f.bead, '--set-metadata', 'worktree=' + join(f.dir, 'unexpected')]);
+      const mismatch = await f.run(['agent', 'send', f.name, '--file', f.input('Explain')], {}, 1);
+      assert.match(mismatch.stderr, /worktree_mismatch/);
+      assert.equal(f.calls('run').length, 0);
+      f.bd(['update', f.bead, '--set-metadata', 'worktree=' + project]);
+    }
+    const out = await f.run(['agent', 'send', f.name, '--file', f.input('Explain your findings')]);
+    assert.match(out.stderr, new RegExp(`warning: bead ${f.bead} is ${status}`));
+    const term = f.state().find(t => t.address === JSON.parse(out.stdout).address);
+    assert.equal(term?.cwd, realpathSync(status === 'closed' ? project : f.wt));
+    assert.deepEqual(term?.argv.slice(-3, -1), ['--session', 'saved-conversation']);
+    assert.match(term?.argv.at(-1) ?? '', /conversation only/);
+    if (status === 'closed') {
+      assert.ok(term);
+      f.save({ ...term, state: 'finished', labels: { ...term.labels, resume: 'pi --session saved-conversation' } });
+      const follow = await f.run(['agent', 'send', f.name, '--file', f.input('Explain again')]);
+      const next = f.state().find(t => t.address === JSON.parse(follow.stdout).address);
+      assert.ok(next);
+      assert.deepEqual(next.argv.slice(-3, -1), ['--session', 'saved-conversation']);
+      f.save({ ...next, state: 'finished', labels: { ...next.labels, resume: 'pi --session saved-conversation' } });
+      const revived = await f.run(['agent', 'revive', next.address], noTerminal);
+      assert.deepEqual(f.state().find(t => t.address === JSON.parse(revived.stdout).address)?.argv.slice(-2), ['--session', 'saved-conversation']);
+      assert.ok(existsSync(project));
+      await f.run(['agent', 'close', f.name]);
+      assert.ok(!existsSync(project));
+    }
+    assert.equal(JSON.parse(f.bd(['show', f.bead, '--json']))[0].status, status);
+  });
+}

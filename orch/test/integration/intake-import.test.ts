@@ -18,18 +18,22 @@ test('task import selectively pulls one canonical ticket and refuses a claimed b
   const refused = await f.run(args); assert.equal(refused.status, 1); assert.equal(f.read('pulls'), '');
 });
 
-test('task import preserves recorded required skills and landing target when the tracker replaces local metadata', async () => {
+test('task import preserves the recorded playbook and landing target when the tracker replaces local metadata', async () => {
   const f = intakeFixture(testContext());
-  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","required_skills":["inspect-ticket"],"target":"release"}');
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","playbook":"ASSIGNED PLAYBOOK (custom)\\nInspect ticket","target":"release"}');
   const { bead } = JSON.parse(f.ok(await f.run([...args, '--json'])));
   assert.equal(bead, draft);
   const task = JSON.parse(f.ok(await f.run(['task', 'show', bead, '--json'])));
-  assert.deepEqual([task.metadata.required_skills, task.metadata.target], [['inspect-ticket'], 'release']);
+  assert.deepEqual([task.metadata.playbook, task.metadata.target], ['ASSIGNED PLAYBOOK (custom)\nInspect ticket', 'release']);
 });
 
 test('task import --mode stores the task override and refuses it for a blocker import', async () => {
   const f = intakeFixture(testContext());
-  const id = f.ok(await f.run([...args, '--mode', 'watch'])).slice('bead='.length);
+  const id = f.ok(await f.run([...args, '--mode', 'watch', '--delivery', 'none'])).slice('bead='.length);
+  f.ok(await f.run(args));
+  assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).metadata.delivery, 'none');
+  assert.equal((await f.run([...args, '--delivery', 'pr'])).status, 2);
+  assert.equal((await f.run([...args, '--blocker', '--delivery', 'none'])).status, 2);
   assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).mode, 'watch');
   assert.equal((await f.run([...args, '--blocker', '--mode', 'auto'])).status, 2);
 });

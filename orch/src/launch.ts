@@ -182,20 +182,9 @@ export function pointer(bead: BeadId, name: string): string {
   return `Run orch agent context, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
-/** Each harness's explicit skill invocation; agent-skills installs every skill for every harness. */
-export function skillCommand(kind: string, skill: string): string {
-  if (kind === 'pi') return `$skill:${skill}`;
-  return kind === 'codex' ? `$${skill}` : `/${skill}`;
-}
-
-/** Whether a harness invokes skills with slash commands, which hc send text never runs. */
-export const slashSkills = (kind: string) => skillCommand(kind, '').startsWith('/');
-
-/** First prompt: the harness's native skill invocations, then the text; Pi also takes `ulw`. */
-export function bootstrap(text: string, skills: readonly string[], agent: { readonly kind: string }): string {
-  const { kind } = agent;
-  if (kind === 'pi') return [text, ...[...new Set(skills)].map((s) => skillCommand(kind, s)), 'ulw'].join(' ');
-  return [...skills.map((s) => skillCommand(kind, s)), text].join(' ');
+/** The playbook and review brief are read from context. Pi also takes ulw. */
+export function bootstrap(text: string, agent: { readonly kind: string }): string {
+  return agent.kind === 'pi' ? text + ' ulw' : text;
 }
 
 const sessionId = /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/;
@@ -258,7 +247,7 @@ export async function saveSession(bead: BeadId, actor: string, term: Terminal): 
 
 export type Launch = {
   readonly name: string; readonly cwd: string; readonly kind: string; readonly bead?: BeadId;
-  readonly session?: string; readonly savedPath?: string; readonly program?: string;
+  readonly conversation?: boolean; readonly session?: string; readonly savedPath?: string; readonly program?: string;
 };
 
 /** True when any live agy process exists (Herdr fleet or outside Herdr); agy shares ~/.gemini/antigravity-cli. */
@@ -284,7 +273,7 @@ export async function launchGuards(l: Launch, owner: TerminalId, options?: { rea
   const reviewer = l.name.startsWith('r-');
   if (l.bead !== undefined) {
     const row = await show(l.bead, 'optional');
-    if (row?.assignee !== l.name || (reviewer && row.status !== 'in_progress')) {
+    if (row?.assignee !== l.name || (reviewer && row.status !== (l.conversation ? 'closed' : 'in_progress'))) {
       refused(`not_assigned: bead ${l.bead} is not assigned${reviewer ? ' in progress' : ''} to ${l.name}`);
     }
   }

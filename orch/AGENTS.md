@@ -2,17 +2,17 @@
 
 ## Purpose
 
-- Standalone orchestration CLI: guarded building blocks for the `orchestrate-*` and `swarm-mind` skills. `docs/specs/orch-epic-and-entity-naming.md` owns the command contract (names and syntax); `docs/specs/orch-epic-modes.md` owns epic and task modes; `docs/specs/orch-agent-consolidation.md` keeps the history of role lifecycles and safety rules; `RULES.md` maps each legacy rule and behavior fix to its owner.
+- Standalone orchestration CLI: guarded building blocks for cross-harness work. [ADR 0004](../docs/adr/0004-orchestration-responsibilities.md) defines the boundary between recovery and workflow policy. `docs/specs/orch-epic-and-entity-naming.md` owns the command contract (names and syntax); `docs/specs/orch-epic-modes.md` owns epic and task modes; `docs/specs/orch-agent-consolidation.md` keeps the history of role lifecycles and safety rules; `RULES.md` maps each legacy rule and behavior fix to its owner.
 
 ## Ownership
 
-- This tree owns the CLI, external-tool adapters, tests and its Nix derivations (`nix/orch.nix` compiled binary, `nix/node-modules.nix` + `nix/hashes.json` fixed-output deps). The root flake wires them into `packages`/`checks`, and its dev shell provides a dev-mode `orch` that runs `src/cli.ts` from the checkout named by `ORCH_DEV_ROOT` (see `CONTRIBUTING.md`); `nix-config` owns the herdr-app consumers; the skills own the workflow order.
+- This tree owns the CLI, external-tool adapters, tests and its Nix derivations (`nix/orch.nix` compiled binary, `nix/node-modules.nix` + `nix/hashes.json` fixed-output deps). The root flake wires them into `packages`/`checks`, and its dev shell provides a dev-mode `orch` that runs `src/cli.ts` from the checkout named by `ORCH_DEV_ROOT` (see `CONTRIBUTING.md`); `nix-config` owns the herdr-app consumers; the skills own delegation and supervision. This tree ships `contracts/` for role rules, `playbooks/` for worker assignments and `references/` for verification and authorized publication. `evals/` exercises these instructions through `tests/skill-evals.py`.
 
 ## Local Contracts
 
 - Skills own workflow policy and project skills own delivery policy. `orch` reports facts, including Actions outcomes, without interpreting deployment policy, and holds on uncertain evidence.
 - `orch` never merges or posts comments. It pushes only to delete a settled task's own merged branch, and only guarded `task reap` or settlement removes delivery branches.
-- Local-squash delivery never touches a remote. Only settlement, after an owner-authored `landed` receipt, fully reaps a local squash.
+- Task intake owns mode and delivery metadata. Tracker refresh and recovery preserve both. Local-squash delivery never touches a remote. Only settlement, after an owner-authored `landed` receipt, fully reaps a local squash.
 - No step scheduler and no judgment requests: each command rebuilds what it needs from `bd`, `hc`, `git` and `gh`. The local session file under `$HOME/.local/state/orch/sessions/` is only a beads-outage fallback and the council max.
 - `orch` reads no epic, max or source environment variables; the caller's epic comes from `HC_TERMINAL_ID`. `orch` keeps no model lists; the orchestrator chooses harness and model.
 - Never retry exit 3 (uncertain) automatically.

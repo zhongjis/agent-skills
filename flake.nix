@@ -18,7 +18,6 @@
         pkgs.callPackage ./orch/nix/orch.nix {
           reviewDiff = ./skills/engineering/axis-review/scripts/review-diff.sh;
           modeSkillDir = ./skills/productivity/orchestrate-mode;
-          workerSkillDir = ./skills/productivity/orchestrate-worker;
         };
       orchDevFor =
         pkgs:
@@ -26,7 +25,7 @@
           root="''${ORCH_DEV_ROOT:?ORCH_DEV_ROOT unset; enter the repository through direnv}"
           export ORCH_REVIEW_DIFF="''${ORCH_REVIEW_DIFF:-$root/skills/engineering/axis-review/scripts/review-diff.sh}"
           export ORCH_MODE_SKILL_DIR="''${ORCH_MODE_SKILL_DIR:-$root/skills/productivity/orchestrate-mode}"
-          export ORCH_WORKER_SKILL_DIR="''${ORCH_WORKER_SKILL_DIR:-$root/skills/productivity/orchestrate-worker}"
+          export ORCH_ASSETS_DIR="''${ORCH_ASSETS_DIR:-$root/orch}"
           # Fresh worktrees lack the gitignored node_modules; stdout stays clean for JSON callers.
           [ -d "$root/orch/node_modules" ] || ${pkgs.bun}/bin/bun install --cwd "$root/orch" --frozen-lockfile >&2
           exec ${pkgs.bun}/bin/bun "$root/orch/src/cli.ts" "$@"
@@ -127,17 +126,21 @@
                     patchShebangs skills/engineering/axis-review/scripts/review-diff.sh
                     cp -r ${./skills/productivity/babysit-pr} skills/productivity/babysit-pr
                     cp -r ${./skills/productivity/orchestrate-mode} skills/productivity/orchestrate-mode
-                    cp -r ${./skills/productivity/orchestrate-worker} skills/productivity/orchestrate-worker
+                    cp -r ${./orch/contracts} orch/contracts
+                    cp -r ${./orch/references} orch/references
+                    cp -r ${./orch/playbooks} orch/playbooks
                     (
                       export ORCH_DEV_ROOT="$PWD"
                       export PATH="${pkgs.writeShellScriptBin "hc" "exit 0"}/bin:$PATH"
                       for cli in ${orch}/bin/orch ${orchDev}/bin/orch; do
                         "$cli" doctor --json > doctor.json
-                        worker=$(jq -er '.checks[] | select(.name == "ORCH_WORKER_SKILL_DIR" and .ok) | .path' doctor.json)
+                        worker=$(jq -er '.checks[] | select(.name == "ORCH_ASSETS_DIR" and .ok) | .path' doctor.json)
                         mode=$(jq -er '.checks[] | select(.name == "ORCH_MODE_SKILL_DIR" and .ok) | .path' doctor.json)
-                        diff -r skills/productivity/orchestrate-worker/roles "$worker/roles"
-                        diff -r skills/productivity/orchestrate-worker/playbooks "$worker/playbooks"
-                        diff -r skills/productivity/orchestrate-mode/playbooks "$mode/playbooks"
+                        diff -r orch/contracts "$worker/contracts"
+                        diff -r orch/references "$worker/references"
+                        diff -r orch/playbooks "$worker/playbooks"
+                        diff -r skills/productivity/orchestrate-mode/scenarios "$mode/scenarios"
+                        diff -r skills/productivity/orchestrate-mode/references "$mode/references"
                       done
                     )
                     cd orch

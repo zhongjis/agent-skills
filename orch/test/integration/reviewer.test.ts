@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -119,17 +119,16 @@ test('same-family retry keeps the open epic and the confirmed reviewer across ro
 
 test('reviewer starts Pi with --model and its brief in one launch', async () => {
   const f = setup(testContext());
-  const file = f.input('Example: $skill:prose-only\n\n## Required skills\ncheck-review');
-  f.bd(['update', f.task, '--set-metadata', 'required_skills=["task-only"]']);
+  const file = f.input('Example: $skill:prose-only Use axis-review.');
   const out = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6', '--file', file])).stdout);
   assert.equal(out.family, 'gpt');
   const launched = f.state().find(({ address }) => address === out.address);
   assert.deepEqual(launched?.argv.slice(-4, -1), ['pi', '--model', 'openai/gpt-6']);
   const prompt = launched?.argv.at(-1) ?? '';
   assert.match(prompt, new RegExp(`orch agent context.*expected ${out.review}`));
-  assert.deepEqual(prompt.match(/\$skill:[\w-]+/g), ['$skill:check-review']);
+  assert.doesNotMatch(prompt, /\$skill:|axis-review/);
   assert.match(prompt, / ulw$/);
-  assert.deepEqual(f.show(out.review).metadata.required_skills, ['check-review']);
+  assert.match(f.show(out.review).design, /Use axis-review/);
   const bead = f.show(out.review);
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id], ['pi', 'gpt', 'openai/gpt-6']);
   assert.equal(f.calls('send').length, 0);
@@ -148,14 +147,14 @@ test('reviewer start answers the captured Copilot folder-trust dialog once and c
 test('a Copilot reviewer starts with --model and serves findings, a round, steer and revive', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  const file = f.input('Review it.\n\n## Required skills\ncheck-review');
+  const file = f.input('Review it. Use axis-review.');
   const out = JSON.parse((await f.start(['--harness', 'copilot', '--model', 'gpt-6', '--file', file])).stdout);
   assert.deepEqual([out.harness, out.family], ['copilot', 'gpt']);
   const launched = f.state().find(({ address }) => address === out.address);
   assert.ok(launched);
   assert.deepEqual(launched.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
   const prompt = launched.argv.at(-1) ?? '';
-  assert.ok(prompt.startsWith('/check-review ') && prompt.includes(out.review));
+  assert.ok(prompt.startsWith('Run orch agent context') && prompt.includes(out.review));
   f.bd(['update', out.review, '--notes', '## Findings\n- none']);
   reportDone(f, out);
   assert.equal((await f.run(['agent', 'result', out.name])).stdout, '## Findings\n- none');
@@ -198,55 +197,18 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   assert.ok(relaunched?.argv.includes(`ORCH_BEAD=${next.review}`));
 });
 
-async function assertReviewerSkills(harness: 'claude' | 'codex', expected: RegExp) {
-  const f = setup(testContext());
-  f.bd(['update', f.task, '--set-metadata', 'required_skills=["task-only"]']);
-  const file = f.input('Example: $skill:prose-only\n\n## Required skills\ncheck-review');
-  const selection = harness === 'claude'
-    ? ['--harness', harness, '--model', 'opus', '--confirm-same-model-family'] : f.codex;
-  const out = JSON.parse((await f.start([...selection, '--file', file])).stdout);
-  const prompt = f.state().find(({ address }) => address === out.address)?.argv.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /prose-only|task-only|axis-review|orchestrate-worker/);
-  assert.match(prompt, /orch agent context/);
-  assert.match(prompt, expected);
+for (const harness of ['claude', 'codex']) {
+  test(`reviewer ${harness} reads the review method from the brief without injecting it into the prompt`, async () => {
+    const f = setup(testContext());
+    const file = f.input('Use axis-review. Example: $skill:prose-only');
+    const selection = harness === 'claude' ? ['--harness', harness, '--model', 'opus', '--confirm-same-model-family'] : f.codex;
+    const out = JSON.parse((await f.start([...selection, '--file', file])).stdout);
+    const prompt = f.state().find(({ address }) => address === out.address)?.argv.at(-1) ?? '';
+    assert.match(prompt, /^Run orch agent context/);
+    assert.doesNotMatch(prompt, /prose-only|axis-review/);
+    assert.match(f.show(out.review).design, /Use axis-review/);
+  });
 }
-
-test('reviewer Claude bootstraps only explicit required skills', async () => {
-  await assertReviewerSkills('claude', /^\/check-review /);
-});
-
-test('reviewer Codex bootstraps only explicit required skills', async () => {
-  await assertReviewerSkills('codex', /^\$check-review /);
-});
-
-test('task reviewer defaults to axis-review without inheriting task skills or prose', async () => {
-  const f = setup(testContext());
-  f.bd(['update', f.task, '--set-metadata', 'required_skills=["task-only"]']);
-  const file = f.input('Example: $skill:prose-only');
-  const { address, review } = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6', '--file', file])).stdout);
-  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
-  assert.deepEqual(prompt.match(/\$skill:[\w-]+/g), ['$skill:axis-review']);
-  assert.deepEqual(f.show(review).metadata.required_skills, ['axis-review']);
-});
-
-test('task reviewer explicit empty list suppresses axis-review', async () => {
-  const f = setup(testContext());
-  const file = f.input('Example: $skill:prose-only\n\n## Required skills');
-  const { address, review } = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6', '--file', file])).stdout);
-  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /\$skill:[\w-]+/);
-  assert.deepEqual(f.show(review).metadata.required_skills, []);
-});
-
-test('standalone reviewer without a list has no default review skill', async () => {
-  const f = setup(testContext());
-  const file = f.input('Example: $skill:prose-only');
-  const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', file, '--author', 'claude', '--harness', 'pi', '--model', 'openai/gpt-6'];
-  const { address, review } = JSON.parse((await f.runIn(f.repo, args, f.env)).stdout);
-  const prompt = f.state().find((term) => term.address === address)?.argv.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /\$skill:[\w-]+/);
-  assert.equal(f.show(review).metadata.required_skills, undefined);
-});
 
 test('reviewer start reads the author family from the recorded task model and refuses conflicting authors', async () => {
   const ctx = testContext();
@@ -265,7 +227,7 @@ test('reviewer uses the owned task worker family when no model was selected', as
   const f = setup(testContext());
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   const task = f.bd(['create', 'Default-model task', '--silent', '--parent', f.epic, '--metadata', '{"key":"default-model"}']);
-  await f.run(['agent', 'start', 'worker', '--task', task, '--base', 'main', '--harness', 'codex']);
+  await f.run(['agent', 'start', 'worker', '--task', task, '--playbook', 'feature', '--base', 'main', '--harness', 'codex']);
   assert.equal(f.show(task).metadata.model_id, undefined);
   const out = await f.run(['agent', 'start', 'reviewer', '--task', task, ...f.codex], f.env, 1);
   assert.match(out.stderr, /^error=same_family .*family gpt/);
@@ -427,7 +389,7 @@ test('reviewer start --target without an open epic opens a mode-off epic that cl
   assert.deepEqual([others, bead.metadata.scoped_epic, f.history(epic.id).at(-1)?.text], [[], epic.id, 'event=mode flags=--off max=none']);
   const label = () => f.state().find(({ address }) => address === caller)?.labels['orch-context'];
   assert.equal(label(), 'orch:orchestrator');
-  assert.match((await f.run(['epic', 'context'])).stdout, new RegExp(`swarm-mind[\\s\\S]*Active reviews: ${out.review} \\(${out.name}, in_progress\\)`));
+  assert.match((await f.run(['epic', 'context'])).stdout, new RegExp(`Orchestrator mode OFF[\\s\\S]*Active reviews: ${out.review} \\(${out.name}, in_progress\\)`));
   await f.run(['agent', 'close', out.name]);
   assert.deepEqual([f.show(epic.id).status, label()], ['closed', '']);
 });
@@ -550,9 +512,9 @@ test('reviewer round closes the old bead, claims the next and sends the incremen
   assert.match(f.calls('send').at(-1)?.at(-1) ?? '', new RegExp(next.review));
 });
 
-test('reviewer round resumes a finished reviewer with its recorded kind, model and skills', async () => {
+test('reviewer round resumes a finished reviewer with its recorded kind, model and brief', async () => {
   const f = setup(testContext());
-  const file = f.input('Example: $skill:prose-only\n\n## Required skills\ncheck-review');
+  const file = f.input('Example: $skill:prose-only Use axis-review.');
   const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6', '--file', file])).stdout);
   const launched = f.state().find(({ address }) => address === first.address);
   assert.ok(launched);
@@ -563,24 +525,12 @@ test('reviewer round resumes a finished reviewer with its recorded kind, model a
   assert.deepEqual(f.calls('run').slice(1).map(call => call.slice(-6, -1)), [['pi', '--session', 'review-session', '--model', 'openai/gpt-6']]);
   assert.equal(f.calls('send').length, 0);
   assert.ok(!f.state().some(({ address }) => address === first.address));
-  const { reviewer, model_id, required_skills } = f.show(next.review).metadata;
-  assert.deepEqual([reviewer, model_id, required_skills], ['pi', 'openai/gpt-6', ['check-review']]);
+  const { reviewer, model_id, review_brief } = f.show(next.review).metadata;
+  assert.deepEqual([reviewer, model_id, review_brief], ['pi', 'openai/gpt-6', f.show(first.review).metadata.review_brief]);
   const prompt = f.calls('run').at(-1)?.at(-1) ?? '';
-  assert.deepEqual(prompt.match(/\$skill:[\w-]+/g), ['$skill:check-review']);
+  assert.doesNotMatch(prompt, /\$skill:|axis-review/);
   assert.match(prompt, new RegExp(`Review bead ${next.review}.*orch agent context`));
   assert.doesNotMatch(prompt, /orchestrate-worker/);
-});
-
-test('reviewer round keeps axis-review for a task review recorded without required skills', async () => {
-  const f = setup(testContext());
-  const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6'])).stdout);
-  f.bd(['update', first.review, '--unset-metadata', 'required_skills']);
-  const launched = f.state().find(({ address }) => address === first.address);
-  assert.ok(launched);
-  f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: 'pi --session review-session' } });
-  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
-  await f.run(['agent', 'round', first.name, '--target', f.git(f.wt, 'rev-parse', 'HEAD')], f.env);
-  assert.deepEqual(f.calls('run').at(-1)?.at(-1)?.match(/\$skill:[\w-]+/g), ['$skill:axis-review']);
 });
 
 test('reviewer round and close refuse a review bead that points at a worker checkout', async () => {
@@ -797,6 +747,9 @@ test('a reviewer closed without a session label warns and its next round starts 
   const f = setup(testContext());
   const first = JSON.parse((await f.start(['--harness', 'pi', '--model', 'openai/gpt-6'])).stdout);
   assert.match((await f.run(['agent', 'close', first.name])).stderr, /has no resumable session/);
+  const ask = await f.run(['agent', 'send', first.name, '--file', f.input('Why?')], {}, 1);
+  assert.match(ask.stderr, /resume_session_missing/);
+  assert.ok(!existsSync(first.worktree));
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const out = await f.run(['agent', 'round', first.name, '--target', f.git(f.wt, 'rev-parse', 'HEAD')], f.env);
   assert.match(out.stderr, /starting a fresh reviewer/);
@@ -848,4 +801,50 @@ test('failed reviewer round rolls back round bead and closes an empty mode-off e
   const out = await f.run(['agent', 'round', first.name, '--target', first.head], { ...f.env, AGENT_FAULT: 'missing-program' }, 7);
   assert.match(out.stderr, /not_installed/);
   assert.equal(f.show(f.epic).status, 'closed');
+});
+
+test('a mode-off review survives compaction and closed questions without authorizing another round', async () => {
+  const f = modeOffSetup(testContext());
+  const first = JSON.parse((await f.startReview()).stdout);
+  const launched = f.state().find(t => t.address === first.address);
+  assert.ok(launched);
+  const context = (await f.run(['epic', 'context'])).stdout;
+  assert.ok(context.includes(first.review) && context.includes('orch task show'));
+  const record = JSON.parse((await f.run(['task', 'show', first.review, '--json'])).stdout);
+  assert.match(record.design, /Review the plan/);
+  assert.equal(record.metadata.review_head, first.head);
+  reportDone(f, first, 'Missing rollback.');
+  const resume = 'codex resume review-session';
+  f.save(f.worker, { ...launched, labels: { ...launched.labels, resume } });
+  await f.run(['agent', 'close', first.name]);
+  const ask = ['agent', 'send', first.name, '--file', f.input('Why did this block?')];
+  mkdirSync(first.worktree);
+  assert.match((await f.run(ask, {}, 1)).stderr, /worktree_mismatch/);
+  rmdirSync(first.worktree);
+  for (let n = 0; n < 2; n++) {
+    assert.match((await f.run(ask)).stderr, /without write authority/);
+    const term = f.state().find(t => t.name === first.name);
+    assert.ok(term && term.argv.includes('review-session'));
+    assert.equal(term.labels['orch-role'], 'reviewer');
+    const env = { BEADS_ACTOR: first.name, ORCH_BEAD: first.review, HC_TERMINAL_ID: term.address };
+    const fallback = (await f.run(['agent', 'context'], env)).stdout;
+    assert.match(fallback, /fallback .*read-only[\s\S]*Why did this block/);
+    assert.equal(f.show(first.review).status, 'closed');
+    assert.equal(f.show(f.epic).status, 'closed');
+    await f.run(ask);
+    assert.equal((await f.run(['agent', 'result', first.name])).stdout, 'Missing rollback.');
+    assert.match((await f.run(['agent', 'round', first.name, '--target', first.head], f.env, 1)).stderr, /review_conversation_open/);
+    f.save(f.worker, { ...term, state: 'finished', labels: { ...term.labels, resume } });
+    const moved = first.worktree + '-old';
+    renameSync(first.worktree, moved);
+    mkdirSync(first.worktree);
+    assert.match((await f.run(['agent', 'revive', term.address], {}, 1)).stderr, /worktree_mismatch/);
+    assert.match((await f.run(ask, {}, 1)).stderr, /worktree_mismatch/);
+    rmdirSync(first.worktree);
+    renameSync(moved, first.worktree);
+    await f.run(['agent', 'close', first.name]);
+    assert.equal(existsSync(first.worktree), false);
+  }
+  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', first.head], f.env)).stdout);
+  assert.equal(f.show(next.review).metadata.round, 2);
 });

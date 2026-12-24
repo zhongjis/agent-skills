@@ -61,36 +61,22 @@ test('task add --mode stores the task override on the task and its targets for t
   const f = intakeFixture(testContext());
   f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Targets\n- eu');
   const { bead, targets } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--mode', 'auto'])));
-  for (const id of [bead, ...targets]) assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).mode, 'auto');
-});
-
-test('task add replaces explicit required skills and preserves them when a redefinition omits the section', async () => {
-  const f = intakeFixture(testContext());
-  const doc = '# Audit\n## Acceptance\nName owner\n## Design\nExample: $skill:sample';
-  const args = addArgs(f.env['INTAKE_FIXTURE']);
-  f.write('task.md', `${doc}\n## Required skills\nold-skill`);
-  const { bead } = JSON.parse(f.ok(await f.run(args)));
-  const readSkills = async () => JSON.parse(f.ok(await f.run(['task', 'show', bead, '--json']))).metadata.required_skills;
-  f.write('task.md', `${doc}\n## Required skills\nz-skill\na-skill\nz-skill`);
-  f.ok(await f.run(args));
-  assert.deepEqual(await readSkills(), ['z-skill', 'a-skill']);
-  f.write('task.md', doc);
-  f.ok(await f.run(args));
-  assert.deepEqual(await readSkills(), ['z-skill', 'a-skill']);
-  f.write('task.md', `${doc}\n## Required skills`);
-  f.ok(await f.run(args));
-  assert.deepEqual(await readSkills(), []);
-});
-
-test('task add rejects non-name required skills before defining a task', async () => {
-  const f = intakeFixture(testContext());
-  for (const name of ['../unsafe', 'review_checks', 'Review']) {
-    f.write('task.md', `# Audit\n## Acceptance\nName owner\n## Required skills\n${name}`);
-    const result = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
-    assert.equal(result.status, 2, name);
-    assert.match(result.stderr, /^error=usage .*one bare skill name per line/);
+  for (const id of [bead, ...targets]) {
+    const task = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
+    assert.deepEqual([task.mode, task.metadata.delivery], ['auto', 'pr']);
   }
-  assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
+});
+
+test('intake pins the default before launch and rejects incompatible or changed authority', async () => {
+  const f = intakeFixture(testContext());
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  const args = addArgs(f.env['INTAKE_FIXTURE']);
+  for (const [mode, delivery] of [['dispatch', 'pr'], ['dispatch', 'local-squash'], ['auto', 'none']] as const) {
+    assert.equal((await f.run([...args, '--mode', mode, '--delivery', delivery])).status, 2);
+  }
+  const { bead } = JSON.parse(f.ok(await f.run(args)));
+  assert.equal((await f.run([...args, '--mode', 'auto'])).status, 2);
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'audit', mode: 'dispatch', delivery: 'none' });
 });
 
 test('task show refuses a missing bead with the bead_not_found envelope', async () => {
@@ -114,7 +100,7 @@ for (const [title, key, override] of [
     f.write('task.md', `# ${title}\n## Acceptance\nWorks`);
     const value: unknown = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), ...override])));
     assert.ok(object(value) && typeof value['bead'] === 'string');
-    assert.deepEqual(f.show(value['bead'])['metadata'], { key });
+    assert.deepEqual(f.show(value['bead'])['metadata'], { key, mode: 'dispatch', delivery: 'none' });
   });
 }
 
@@ -123,7 +109,7 @@ test('task add normalizes a mixed-case dispatch key', async () => {
   const f = intakeFixture(ctx);
   f.write('task.md', '# Audit\n## Acceptance\nWorks');
   const { bead } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'A2A-911'])));
-  assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911' });
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911', mode: 'dispatch', delivery: 'none' });
 });
 
 test('task add rejects an invalid or oversized explicit key before creating a bead', async () => {

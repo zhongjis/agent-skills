@@ -78,13 +78,13 @@ Numbers identify the original baseline case and one-based expectation index. Ret
 
 | Case / expectation | Classification and owner |
 | --- | --- |
-| orchestrate-mode 16 / 2 | Judgment retained: [Dispatch](../../skills/productivity/orchestrate-mode/playbooks/dispatch.md) keeps one outcome's checkpoints in one worktree, without a stack. Worker start can provision a worktree but cannot decide how many to launch. |
-| orchestrate-mode 17 / 1 | Judgment retained: the [mode brief](../../skills/productivity/orchestrate-mode/SKILL.md#decisions-and-briefs) requires briefing the wave before waiting on workers. |
-| orchestrate-mode 19 / 3 | Judgment retained: [Supervise](../../skills/productivity/orchestrate-mode/playbooks/supervise.md) selects the guarded transition and confirms the intended worker is active before re-arming. The [Context changes row](../../orch/RULES.md#agents) test [Pi new restarts with the bead bootstrap when /new exits Pi](../../orch/test/integration/agent.test.ts) checks the tool response, not that decision. |
-| orchestrate-mode 22 / 3 | Judgment retained: [Handoff](../../skills/productivity/orchestrate-mode/playbooks/handoff.md) owns inspection before retry. The [handoff row](../../orch/RULES.md#tasks) test [task handoff confirms a top-level working peer before superseding only named tasks](../../orch/test/integration/intake-handoff.test.ts) checks the transfer guard, not the caller's retry decision. |
-| orchestrate-mode 28 / 3 | Judgment retained: [Dispatch](../../skills/productivity/orchestrate-mode/playbooks/dispatch.md) owns queuing and oldest-first release without blind retries. The [worker slot limit row](../../orch/RULES.md#workers) test [worker start exits 4 without claiming when no slot is free](../../orch/test/integration/worker.test.ts) checks the refusal, not queue policy. |
+| orchestrate-mode 16 / 2 | Judgment retained: [Implementation](../../skills/productivity/orchestrate-mode/references/implementation.md) keeps one outcome's checkpoints in one worktree, without a stack. Worker start can provision a worktree but cannot decide how many to launch. |
+| orchestrate-mode 17 / 1 | Judgment retained: the [worker reference](../../skills/productivity/orchestrate-mode/references/worker.md) requires announcing the wave before waiting on workers. |
+| orchestrate-mode 19 / 3 | Judgment retained: [Supervise](../../skills/productivity/orchestrate-mode/references/supervise.md) selects the guarded transition and confirms the intended worker is active before re-arming. The [Context changes row](../../orch/RULES.md#agents) test [Pi new restarts with the bead bootstrap when /new exits Pi](../../orch/test/integration/agent.test.ts) checks the tool response, not that decision. |
+| orchestrate-mode 22 / 3 | Judgment retained: [Handoff](../../skills/productivity/orchestrate-mode/references/handoff.md) owns inspection before retry. The [handoff row](../../orch/RULES.md#tasks) test [task handoff confirms a top-level working peer before superseding only named tasks](../../orch/test/integration/intake-handoff.test.ts) checks the transfer guard, not the caller's retry decision. |
+| orchestrate-mode 28 / 3 | Judgment retained: [Worker](../../skills/productivity/orchestrate-mode/references/worker.md) owns queuing and oldest-first release without blind retries. The [worker slot limit row](../../orch/RULES.md#workers) test [worker start exits 4 without claiming when no slot is free](../../orch/test/integration/worker.test.ts) checks the refusal, not queue policy. |
 | swarm-mind 6 / 3 | Tool-owned; expectation removed. [Mode-off epic teardown](../../orch/RULES.md#agents) and [the last review closes its mode-off epic and clears the orchestration context](../../orch/test/integration/reviewer.test.ts) exercise `agent close` and prove empty-epic teardown as its effect. Judgment about when to close remains in Review loop. |
-| swarm-mind 8 / 1 | Judgment retained: the [Swarm entry](../../skills/productivity/swarm-mind/SKILL.md) chooses when to use harness fallback and keeps that path out of an epic. The [host requirements row](../../orch/RULES.md#session) test [detect requires a terminal](../../orch/test/integration/session.test.ts) checks host detection, not the caller's fallback choice. |
+| swarm-mind 8 / 1 | Judgment retained: the [selection reference](../../skills/productivity/orchestrate-mode/references/selection.md) chooses when to use harness fallback and keeps that path out of an epic. The [host requirements row](../../orch/RULES.md#session) test [detect requires a terminal](../../orch/test/integration/session.test.ts) checks host detection, not the caller's fallback choice. |
 
 ## Budget decisions
 
@@ -92,7 +92,7 @@ Numbers identify the original baseline case and one-based expectation index. Ret
 | --- | --- | --- |
 | `orchestrate-mode/SKILL.md` | 600 → 650 | Keep the user brief, session authority and the task-mode stop lines together. |
 | `orchestrate-mode/SKILL.md` | 650 → 780 | Restore unchanged brief variants and reference-data boundaries, tripwire decision threshold, event routing for blocked/closed/attention cases, and the recalled-hold limit on auto authority. |
-| `orchestrate-mode/playbooks/supervise.md` | 450 → 500 | Propagate worker-facing rules, decide or hand back tripwires, and recover interrupted or uncertain work safely. |
+| `orchestrate-mode/references/supervise.md` | 450 → 500 | Propagate worker-facing rules, decide or hand back tripwires, and recover interrupted or uncertain work safely. |
 | `orch/src/skill.md` | 500 → 525 | Retain one exit-code table and host judgment for authorized dialog answers, safe compaction and checkout trust. |
 
 ## Mechanics and retired rules

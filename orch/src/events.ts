@@ -124,7 +124,7 @@ export function requireUnpublished(task: Bead, events: History) {
   const { workers, urls } = taskPullRequests(task, events);
   if (task.metadata['pr_url'] || urls.length || events.some(e => e.name === 'report' && workers.has(e.comment.author)
     && (e.fields.has('pr') || e.fields.get('kind') === 'pushed' || e.fields.get('kind') === 'pr-opened'))) {
-    throw new CommandError('local squash conflicts with recorded publication', 1, '', { error: 'local_publication_conflict' });
+    throw new CommandError('local delivery conflicts with recorded publication', 1, '', { error: 'local_publication_conflict' });
   }
 }
 
