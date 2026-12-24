@@ -1,3 +1,4 @@
+import { addressOf } from './conversation.ts';
 import { gate } from './task-gate.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder } from './bd.ts';
@@ -602,7 +603,7 @@ async function handoff(input: JsonObject, mode: HandoffMode): Promise<void> {
       sources.push(...await openSourceTasks(await show(task), epic));
     }
     await verifyOverlap(sources);
-    const space = (await layout()).find((candidate) => candidate.tabs.some((tab) => tab.terminals.includes(terminal)));
+    const space = (await layout()).find((candidate) => candidate.tabs.some((tab) => tab.terminals.includes(addressOf(terminal))));
     if (!space) throw new CommandError(`herdr-app ls does not show the caller ${terminal} in a space`, 1, '', { error: 'caller_space_missing' });
     const folder = await sourceFolder();
     const links = tasks.length ? tasks : epic ? [epic] : [];

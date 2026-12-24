@@ -84,7 +84,7 @@ When the user requests a durable behavior change, record it here or in the relev
 
 - Retro fixes to this repo, `nix-config`, `nix-config-private` and `pi-config` are made on `main` and left uncommitted until the user accepts landing them; then land them with the `land-env-change` skill.
 
-- For orchestration changes, read [ADR 0004](docs/adr/0004-orchestration-responsibilities.md) and [the glossary](GLOSSARY.md).
+- For orchestration changes, read [ADR 0004](docs/adr/0004-orchestration-responsibilities.md), [ADR 0005](docs/adr/0005-conversation-ownership.md) and the [orchestration glossary](orch/GLOSSARY.md).
 
 ## Skill catalog
 
@@ -98,4 +98,4 @@ When the user requests a durable behavior change, record it here or in the relev
 - `orch/AGENTS.md` — standalone `orch` CLI (Bun + Stricli), agent contracts, assignment playbooks, built-in tool guide, compatibility tests, and its Nix derivations (`orch/nix/`)
 - `tests/AGENTS.md` — repository checks, instruction budgets and skill evals
 - `skills/AGENTS.md` — authored/adapted skill ownership and whole-tree contracts
-- Root-owned files: `GLOSSARY.md` (shared vocabulary), `README.md`, `CONTRIBUTING.md` (dev environment and `orch` dev mode), `LICENSE` (MIT), `flake.nix`, `.envrc`, `skill-selection.nix`, `packs.sh`, `check-updates.sh` (read-only update check), `.gitignore`, `docs/specs/` (design specs, one Markdown file per spec), `docs/orchestration.md` (human-facing overview of the orchestration flow; update it when `orchestrate-mode`, the worker contracts or the `orch` surface changes the flow), `docs/evals/` (orchestration baseline and outcome comparisons), `docs/adr/`, `docs/diagrams/` (Archify diagrams: rendered HTML beside its JSON source, plus an SVG export when a doc embeds it), and any other root-level project documentation or runner.
+- Root-owned files: [GLOSSARY-MAP.md](GLOSSARY-MAP.md) (context index and shared terminology links), `README.md`, `CONTRIBUTING.md` (dev environment and `orch` dev mode), `LICENSE` (MIT), `flake.nix`, `.envrc`, `skill-selection.nix`, `packs.sh`, `check-updates.sh` (read-only update check), `.gitignore`, `docs/specs/` (design specs, one Markdown file per spec), `docs/orchestration.md` (human-facing overview of the orchestration flow; update it when `orchestrate-mode`, the worker contracts or the `orch` surface changes the flow), `docs/evals/` (orchestration baseline and outcome comparisons), `docs/adr/`, `docs/diagrams/` (Archify diagrams: rendered HTML beside its JSON source, plus an SVG export when a doc embeds it), and any other root-level project documentation or runner.

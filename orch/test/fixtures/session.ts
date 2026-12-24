@@ -275,7 +275,7 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
       case 'get':
       case 'read': {
         assert.ok(target);
-        assert.notEqual(callEnv['ORCH_FIXTURE_STALL'], '1', 'terminal baseline must not be read before the report');
+        if (target !== callEnv['HC_TERMINAL_ID'] || command !== 'get') assert.notEqual(callEnv['ORCH_FIXTURE_STALL'], '1', 'terminal baseline must not be read before the report');
         if (target === 't-error') return fail('hc offline', 4);
         if (target === 't-gone') return fail('unknown terminal', 3);
         if (state.terminals) {

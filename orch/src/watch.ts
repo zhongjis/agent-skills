@@ -1,3 +1,4 @@
+import { callerId } from './conversation.ts';
 import { children, comments, isBeadId, json, metadataField, object, readBeads } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
 import { activeFake, CommandError, setExitCode, sha256, usage } from './exec.ts';
@@ -400,7 +401,7 @@ export async function watch(flags: WatchFlags): Promise<void> {
   const standalone = terminals.length > 0 || beads.length > 0;
   const rawTimeout = flags.timeout;
   const timeout = rawTimeout === undefined ? undefined : duration(rawTimeout);
-  const raw = process.env['HC_TERMINAL_ID'];
+  const raw = callerId();
   const caller = isTerminalId(raw) ? raw : undefined;
   if (!standalone && !caller) throw new CommandError('orch epic watch needs HC_TERMINAL_ID or --agent/--task', 1, '', { error: 'watch_target_required' });
   const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 6, '', { error: 'timeout' }), async (signal) => {

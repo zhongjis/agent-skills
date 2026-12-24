@@ -8,7 +8,9 @@ disable-model-invocation: true
 
 `/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Stay active across requests. On `--off`, stop an active epic with `orch epic stop` and exit mode. Running workers keep their task modes. Keep open reviews recoverable through their recorded briefs without reactivating mode. Claude `/clear` and Pi `/new` also end mode. Without agreed work or handoff, retain requested defaults, acknowledge and wait. Defer infrastructure until needed.
+Except for handoff, enable with `orch mode on`. Default new conversations to `--mode watch`. Honor requested settings and retain omitted ones. Without work, acknowledge and wait. Stay active between epics. On `--off`, run `orch mode off`. Legacy terminals use `orch epic stop`. Preserve task modes and review recovery. New conversations start fresh.
+
+For [takeover](references/takeover.md), require inactive work and explicit approval.
 
 ## Own the result
 

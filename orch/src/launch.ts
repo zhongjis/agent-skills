@@ -1,7 +1,8 @@
+import { addressOf, bindingOf, isConversation } from './conversation.ts';
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
-import { activeEpics, addComment, beads, comments, field, isBeadId, object, show, update } from './bd.ts';
+import { activeEpics, addComment, workRoot, beads, comments, field, isBeadId, object, show, update } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
 import { CommandError, executable, home, run, exit, uncertain, usage, withLocks } from './exec.ts';
 import type { ErrorInfo } from './exec.ts';
@@ -146,6 +147,10 @@ type EpicMode = { readonly epic: BeadId; readonly mode: DispatchMode; readonly m
 
 /** The max of an open session epic's latest `event=mode`, and the default mode its latest start set. */
 export async function modeOfEpic(epicId: BeadId, owner: TerminalId): Promise<EpicMode> {
+  if (isConversation(owner)) {
+    const settings = (await bindingOf(owner))?.settings;
+    return { epic: epicId, mode: settings?.mode ?? 'dispatch', max: settings?.max };
+  }
   const records = (await comments(epicId)).flatMap((c) => c.author === `o-${owner}` && /^event=mode /.test(c.text) ? [c.text.split('\n')[0] ?? ''] : []);
   const started = records.map((line) => eventField(line, 'flags') ?? '').findLast((flags) => flags !== '--off');
   return { epic: epicId, mode: dispatchModeOf(started ?? ''), max: eventField(records.at(-1) ?? '', 'max') };
@@ -159,7 +164,8 @@ export async function sessionMode(owner: TerminalId): Promise<EpicMode | undefin
 
 /** Exit 4 when `--max` agents of this owner are already working (`name` itself does not need a new slot). */
 export async function slot(owner: TerminalId, name?: string, options?: { readonly max?: string | undefined; readonly terminals?: readonly Terminal[] }): Promise<void> {
-  const max = options && 'max' in options ? options.max : (await sessionMode(owner))?.max;
+  const max = isConversation(owner) ? (await bindingOf(owner))?.settings?.max
+    : options && 'max' in options ? options.max : (await sessionMode(owner))?.max;
   if (!max || max === 'none') return;
   if (!/^[1-9][0-9]*$/.test(max)) refused(`invalid max ${max}`, { error: 'invalid_session_max' });
   const listed = options?.terminals ? options.terminals.filter((t) => t.labels['orch'] === owner) : await fleet(`orch=${owner}`);
@@ -331,10 +337,12 @@ type LaunchOptions = {
 
 /** Launches a hidden child with the caller's ownership label and the requested context. */
 export async function launch(l: Launch, owner: TerminalId, { prompt, context, labels = [], args = [] }: LaunchOptions): Promise<TerminalId> {
-  const parent = await snapshot(owner);
+  const parent = await snapshot(addressOf(owner));
+  const epic = l.bead && isConversation(owner) ? await workRoot(await show(l.bead)) : undefined;
+  if (epic && epic.session !== owner) refused('work epic changed owner', { error: 'agent_owner_mismatch' });
   const space = str(parent.labels['space'] || parent.labels['herdr.space']);
-  return runTerminal(l.name, ['--name', l.name, '--cwd', l.cwd, '--parent', owner, '--outlive-parent',
-    '--label', `orch=${owner}`, ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
+  return runTerminal(l.name, ['--name', l.name, '--cwd', l.cwd, '--parent', addressOf(owner), '--outlive-parent',
+    '--label', `orch=${owner}`, ...(epic ? ['--label', `orch-epic=${epic.id}`] : []), ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
     ...labels.flatMap(label => ['--label', label]),
     '--', 'env', ...(l.bead === undefined ? ['-u', 'BEADS_ACTOR', '-u', 'ORCH_BEAD'] : []),
     `PATH=${process.env['PATH'] ?? ''}`, `AGENT_BROWSER_NAMESPACE=${l.name}`,

@@ -6,11 +6,12 @@ import { buildCommand } from '@stricli/core';
 import { emit, jsonFlag, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { modelFlag } from './models.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
+import { currentOwner, isConversation } from './conversation.ts';
 import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from './session.ts';
-import { activeEpics, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
+import { activeEpics, workRoot, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
 import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { assertValidRef, git, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
+import { assertValidRef, git, present, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { encode, fleet, maybeTerminal, namedAgent, str } from './activity.ts';
@@ -83,7 +84,7 @@ async function review(id: BeadId, owner?: TerminalId): Promise<Review> {
   const head = field(m, 'review_head'), worktree = field(m, 'worktree'), repo = field(m, 'repo');
   const name = /^r-/.test(bead.assignee) ? bead.assignee : field(m, 'review_agent');
   if (!head || !sha.test(head) || !worktree || !repo || !/^r-/.test(name)) refused(`${id} is not a review bead`, { error: 'invalid_review_bead' });
-  if (owner && m['session'] !== owner) refused(`review ${id} belongs to session ${String(m['session'])}`, { error: 'review_owner_mismatch' });
+  if (owner && (await workRoot(bead)).session !== owner) refused(`review ${id} belongs to session ${String(m['session'])}`, { error: 'review_owner_mismatch' });
   return { bead, name, head, worktree, repo, round: Number(m['round'] ?? 1), task: field(m, 'review_task'), brief: withoutGenerated(field(m, 'review_brief') || bead.design) };
 }
 
@@ -103,7 +104,12 @@ async function detachedCheckout(repo: string, path: string): Promise<boolean> {
 /** `r-<stem>[-<scope>]`, numbered from `-2` only when taken; the stem is cut so the scope and number fit 32 characters. */
 async function nextName(owner: TerminalId, slot: { readonly stem: string; readonly scope: string; readonly root: string }): Promise<string> {
   const { stem, scope, root } = slot;
+  const inherited = isConversation(owner)
+    ? (await readBeads(['list', '--type', 'epic', '--all', '--limit', '0', ...metadataField('session', owner)])).filter(row => row.metadata['previous_owners'])
+    : [];
   const used = new Set([
+    ...(await Promise.all(inherited.map(epic => readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('scoped_epic', epic.id)]))))
+      .flat().map(row => row.assignee || field(row.metadata, 'review_agent')),
     ...(await readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('session', owner)])).map((b) => b.assignee || field(b.metadata, 'review_agent')),
     ...(await fleet()).map((t) => t.name),
   ]);
@@ -186,6 +192,14 @@ async function rollbackReview(input: {
     }
   }
   if (checkout) await git(['worktree', 'remove', '--force', '--', checkout.worktree], { cwd: checkout.repo });
+  if (bead && isConversation(owner)) {
+    const path = field((await show(bead)).metadata, 'worktree');
+    if (!path || await present(path)) {
+      console.error(`warning: review cleanup unconfirmed for ${bead}; inspect its checkout before transfer`);
+      return;
+    }
+    await record(bead, owner, 'event=reaped stopped=rollback');
+  }
   if (epic) await closeEpicIfDoneUnlocked(owner, epic, signal);
 }
 
@@ -211,6 +225,9 @@ async function start(v: StartFlags): Promise<void> {
     ...(selection.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const [current] = await activeEpics(owner);
     const task = v.task === undefined ? undefined : await show(beadId(v.task));
+    if (task && isConversation(owner) && (await workRoot(task)).session !== owner) {
+      refused('task belongs to a different conversation', { error: 'task_not_in_session' });
+    }
     const chosen = await selection.reviewAgainst({ ...v, role: 'reviewer', owner, task });
     const max = current ? (await modeOfEpic(current.id, owner)).max : undefined;
     let name: string | undefined;
@@ -300,13 +317,15 @@ const reaped = async (id: BeadId, owner: TerminalId) => (await comments(id)).som
 
 /** The latest round of a review closed by `orch agent close`, which a round reopens. */
 export async function closedReview(name: string, owner: TerminalId): Promise<Review> {
-  const rows = (await readBeads(['list', '--assignee', name, '--status', 'closed', '--limit', '0', '--brief']))
-    .filter((b) => b.metadata['session'] === owner && b.metadata['review_head']);
+  const rows = [];
+  for (const row of await readBeads(['list', '--assignee', name, '--status', 'closed', '--limit', '0', '--brief'])) {
+    if (row.metadata['review_head'] && (await workRoot(row)).session === owner) rows.push(row);
+  }
   const top = Math.max(...rows.map((b) => Number(b.metadata['round'] ?? 1)));
   const latest = rows.filter((b) => Number(b.metadata['round'] ?? 1) === top);
   if (latest.length > 1) refused(`multiple closed reviews for ${name} at round ${top}`, { error: 'ambiguous_review' });
   const id = latest[0]?.id ?? refused(`no active review for ${name}`, { error: 'review_not_found' });
-  if (!await reaped(id, owner)) refused(`review ${id} is closed but was not closed by orch agent close`, { error: 'review_round_closed' });
+  if (!await reaped(id, latest[0]?.session ?? owner)) refused(`review ${id} is closed but was not closed by orch agent close`, { error: 'review_round_closed' });
   return review(id, owner);
 }
 
@@ -331,7 +350,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     ...(previousKind === 'agy' || selection?.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
     const prev = await review(id, owner);
     if (prev.name !== subject || prev.bead.assignee !== subject || await currentBead(subject) !== (reopen ? undefined : id)) refused('review assignment changed', { error: 'review_assignment_changed' });
-    if ((prev.bead.status === 'closed') !== reopen || (reopen && !await reaped(id, owner))) refused('review round is already closed', { error: 'review_round_closed' });
+    if ((prev.bead.status === 'closed') !== reopen || (reopen && !await reaped(id, prev.bead.session ?? owner))) refused('review round is already closed', { error: 'review_round_closed' });
     const recordedModel = field(prev.bead.metadata, 'model_id');
     const recordedKind = str(prev.bead.metadata['reviewer']);
     const excluded = prev.bead.metadata['review_excluded'];
@@ -395,7 +414,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       owner,
       metadata: {
         ...kept,
-        ...(epic ? { scoped_epic: epic } : {}),
+        ...(epic ? { scoped_epic: epic, session: owner } : {}),
         review_head: head,
         review_from: base,
         round: n,
@@ -497,7 +516,7 @@ export function closeReviewUnlocked(input: ReviewClose, signal: AbortSignal) {
 
 /** The planned close of the review's epic, for an open epic whose orchestrator mode is off. */
 async function plannedEpicClose(epic: unknown): Promise<readonly string[]> {
-  if (!isBeadId(epic) || (await show(epic)).status === 'closed' || await orchestratorModeOn(epic)) return [];
+  if (!isBeadId(epic) || (await show(epic)).status === 'closed' || (!currentOwner() && await orchestratorModeOn(epic))) return [];
   return [`close epic ${epic} once no other review or open task remains`];
 }
 
@@ -510,7 +529,7 @@ async function finishReview({ owner, id, json, dryRun = false, quiet = false }: 
     if (json) emit(true, { review: id, stopped, epic_closed: epicClosed });
   };
   if (r.bead.status === 'closed' && (await comments(id)).some((comment) =>
-    comment.author === `o-${owner}` && parseEvent(comment)?.name === 'reaped')) {
+    comment.author === `o-${r.bead.session ?? owner}` && parseEvent(comment)?.name === 'reaped')) {
     if (!dryRun) await finish([]);
     return { stopped: [], actions: dryRun ? await plannedEpicClose(pinned) : [], closed: false };
   }

@@ -96,7 +96,7 @@ export class FakeBd {
     const [command, sub] = args;
     const actor = (parsed: Parsed) => parsed.one('--actor') ?? call.env['BEADS_ACTOR'] ?? 'fixture';
     switch (command) {
-      case '--version': return args.length === 1 ? ok('bd version 1.3.4 (dev)\n') : this.#unmodeled(args);
+      case '--version': return args.length === 1 ? ok('bd version 1.4.2 (dev)\n') : this.#unmodeled(args);
       case 'ping': return args.length === 1 ? ok('✓ bd ping: ok (0ms)\n') : this.#unmodeled(args);
       case 'where': return args.length === 2 && sub === '--json'
         ? ok(json({ database_path: `${this.path}/embeddeddolt`, path: this.path, prefix: this.prefix, schema_version: 1 })) : this.#unmodeled(args);
@@ -267,7 +267,7 @@ export class FakeBd {
     const [id, ...rest] = parsed.positionals;
     if (id === undefined || rest.length) return this.#unmodeled(args);
     if (parsed.has('--claim') && (parsed.has('--if-status') || parsed.has('--if-assignee'))) {
-      return fail('Error: cannot combine --if-assignee/--if-status with --claim (--claim is already an atomic compare-and-set)');
+      return fail('Error: cannot combine --if-assignee/--if-status/--if-revision with --claim (--claim is already an atomic compare-and-set)');
     }
     const issue = this.#issues.get(id);
     const failed = (reason: string, code = 1) =>
@@ -302,7 +302,7 @@ export class FakeBd {
     const labels = parsed.one('--set-labels');
     if (labels !== undefined) issue.labels = labels.split(',').filter(Boolean);
     const notesWarning = parsed.has('--force') && parsed.one('--notes') !== undefined && issue.notes
-      ? `warning: ${id}: --notes replaced existing notes (use --append-notes to preserve history)\n` : '';
+      ? `warning: ${id}: --force replaced existing notes (--append-notes preserves history)\n` : '';
     Object.assign(issue, {
       title: parsed.one('--title') ?? issue.title, description: body ?? issue.description, design: design ?? issue.design,
       acceptance_criteria: parsed.one('--acceptance') ?? issue.acceptance_criteria, external_ref: parsed.one('--external-ref') ?? issue.external_ref,
@@ -409,6 +409,7 @@ export class FakeBd {
       if (!this.#deps.some((dep) => dep.issue_id === id && dep.depends_on_id === target)) {
         this.#deps.push({ issue_id: id, depends_on_id: target, type, created_at: this.#second(), created_by: actor(parsed) });
       }
+      if (!this.#issues.has(target)) return { code: 0, stdout: '', stderr: `warning: dependency target ${target} was not found in this database or through routing; the edge was stored unverified as a cross-repo reference\nIf ${target} is a typo, remove the edge with: bd dep remove ${id} ${target}\n` };
       return ok(`✓ Added dependency: ${id} depends on ${target} (${type})\n`);
     }
     if (verb === 'remove' && !parsed.has('--type')) {

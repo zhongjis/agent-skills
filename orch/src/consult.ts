@@ -1,3 +1,4 @@
+import { currentOwner, bindingOf, isConversation } from './conversation.ts';
 import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assets } from './playbook.ts';
@@ -91,6 +92,7 @@ async function frame(record: Consult, paths: { readonly answer: string; readonly
 
 /** The active epic's max from the local session file: councils need no Beads service. */
 async function sessionMax(owner: TerminalId): Promise<string | undefined> {
+  if (isConversation(owner)) return (await bindingOf(owner))?.settings?.max;
   const session = await readActiveSession(owner);
   return session && eventField(session.mode, 'max');
 }
@@ -193,7 +195,7 @@ function stateRefusal(name: string, status: string): never {
 }
 
 export async function watch({ timeout, json }: { readonly timeout?: string; readonly json: boolean }, name: string): Promise<void> {
-  const owner = hostTerminal();
+  const owner = currentOwner() ?? hostTerminal();
   const dir = dirOf(owner, checkedName(name));
   const ms = timeout === undefined ? undefined : duration(timeout);
   const question = (await readConsult(dir))?.question ?? stateRefusal(name, 'gone');
@@ -312,21 +314,21 @@ export async function councilList(owner: TerminalId, terminals: readonly Termina
 }
 
 export async function identity(name: string, term?: Terminal) {
-  const record = await readConsult(dirOf(hostTerminal(), checkedName(name)));
+  const record = await readConsult(dirOf(currentOwner() ?? hostTerminal(), checkedName(name)));
   if (!record) {
     if (!term) refused(`agent ${name} not found`, { error: 'agent_not_found' });
     return { result: 'pending' };
   }
-  const answer = answerPath(dirOf(hostTerminal(), name), record.question);
+  const answer = answerPath(dirOf(currentOwner() ?? hostTerminal(), name), record.question);
   const available = await statusOf(term) !== 'working' && await answerExists(answer);
   return { head: record.head, question: record.question, result: available ? 'available' : 'pending' };
 }
 
 export async function councilResult(name: string, json: boolean) {
-  const dir = dirOf(hostTerminal(), checkedName(name));
+  const dir = dirOf(currentOwner() ?? hostTerminal(), checkedName(name));
   const record = await readConsult(dir) ?? stateRefusal(name, 'gone');
   const answer = answerPath(dir, record.question);
-  const status = await statusOf(await councilTerminal(name, hostTerminal()));
+  const status = await statusOf(await councilTerminal(name, currentOwner() ?? hostTerminal()));
   if (status === 'working') throw new CommandError('pending: council answer pending', exit.pending);
   if (!await answerExists(answer)) {
     stateRefusal(name, status === 'idle' ? 'idle without an answer' : status);

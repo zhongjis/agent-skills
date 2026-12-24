@@ -1,3 +1,4 @@
+import { callerId, currentOwner, addressOf } from './conversation.ts';
 import { mkdir, realpath, rmdir, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, normalize } from 'node:path';
@@ -10,7 +11,7 @@ import * as council from './consult.ts';
 import { agentContextCommand } from './session.ts';
 import { bounded, duration } from './watch.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { activeEpics, children, comments, field, show, metadataField, readBeads, update } from './bd.ts';
+import { activeEpics, workRoot, children, comments, field, show, metadataField, readBeads, update } from './bd.ts';
 import { modelFlag, models } from './models.ts';
 import { hasReport, currentReports } from './events.ts';
 import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
@@ -29,8 +30,8 @@ type SendFlags = { readonly json: boolean; readonly file: string; readonly clear
 async function readable(target: string) {
   publicName(target);
   if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
-  const caller = process.env['HC_TERMINAL_ID'];
-  const owner = isTerminalId(caller) && !(await callerTerminal(caller)).isWorker ? caller : undefined;
+  const caller = callerId();
+  const owner = isTerminalId(caller) && !(await callerTerminal(addressOf(caller))).isWorker ? caller : undefined;
   return namedAgent(target, owner);
 }
 
@@ -47,7 +48,7 @@ async function statusOfAgent({ json }: Output, target: string): Promise<void> {
   const self = target === 'self';
   const term = self ? await snapshot(hostTerminal()) : await readable(target);
   if (!term) {
-    const owner = hostTerminal();
+    const owner = currentOwner() ?? hostTerminal();
     const assigned = target.startsWith('c-') ? undefined : await assignment(target, owner);
     const evidence = assigned ? await reportState(assigned, target, owner) : await council.identity(target);
     const role = !assigned ? 'council' : assigned.metadata['review_head'] ? 'reviewer' : 'worker';
@@ -374,8 +375,8 @@ async function kill({ json }: Output, term: Terminal): Promise<void> {
 async function revive(target: string): Promise<void> {
   if (target === 'self') refused('self is only accepted by agent status', { error: 'self_requires_status' });
   if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
-  const caller = process.env['HC_TERMINAL_ID'];
-  if (isTerminalId(caller) && (await callerTerminal(caller)).isWorker) refused('role_denied: a worker or reviewer cannot revive agents');
+  const caller = callerId();
+  if (isTerminalId(caller) && (await callerTerminal(addressOf(caller))).isWorker) refused('role_denied: a worker or reviewer cannot revive agents');
   const anchor = (/^[wrc]-/.test(target) ? await namedAgent(publicName(target), isTerminalId(caller) ? caller : undefined) : await maybeTerminal(target))
     ?? refused('finished agent not found', { error: 'agent_not_found' });
   if (anchor.name.startsWith('c-')) refused(`council ${anchor.name} cannot be revived`, { error: 'consultant_cannot_revive' });
@@ -433,7 +434,7 @@ async function agentActivity(term: Terminal) {
 }
 
 async function listAgents({ role, json }: Output & { role?: Role }) {
-  const owner = hostTerminal();
+  const owner = currentOwner() ?? hostTerminal();
   const rows: { name: string; role: Role; status: string; address: string | null; head?: string; bead?: string; answer?: string; question?: number; same_family?: boolean | 'unknown' }[] = [];
   const terminals = (await fleet(`orch=${owner}`)).filter(t => t.labels['orch'] === owner);
   if (!role || role === 'council') rows.push(...await council.councilList(owner, terminals));
@@ -483,8 +484,7 @@ async function assignment(name: string, owner: TerminalId, allowInactive = false
   const bead = await show(id ?? refused(`no current assignment for ${name}`, { error: 'current_bead_missing' }));
   if (bead.assignee !== name || (!resume && bead.status !== 'in_progress')) refused('assignment changed', { error: 'not_assigned' });
   // Workers belong to an epic directly or through a single batch. Reviews record their owner directly.
-  let root = bead.parents[0] ? await show(bead.parents[0]) : bead;
-  if (root.metadata['batch'] === true && root.parents[0]) root = await show(root.parents[0]);
+  const root = await workRoot(bead);
   if (root.metadata['session'] !== owner) refused('assignment belongs to another session', { error: 'agent_owner_mismatch' });
   return bead;
 }

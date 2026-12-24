@@ -5,6 +5,7 @@
 440 skills/productivity/orchestrate-mode/scenarios/deliver.md
 440 skills/productivity/orchestrate-mode/references/implementation.md
 250 skills/productivity/orchestrate-mode/references/handoff.md
+150 skills/productivity/orchestrate-mode/references/takeover.md
 525 skills/productivity/orchestrate-mode/references/local-land.md
 250 skills/productivity/orchestrate-mode/references/merge.md
 650 skills/productivity/orchestrate-mode/references/review-before-delivery.md

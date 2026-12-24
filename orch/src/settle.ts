@@ -1,9 +1,10 @@
+import { isConversation } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
 import { copyFile, lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { agentName, beadId, saveSession } from './launch.ts';
-import { addComment, close, field, json, metadataField, object, readBeads, show } from './bd.ts';
+import { addComment, close, update, ownsReceipt, field, json, metadataField, object, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
 import { carriedInfo, CommandError, envelope, exit, gh, home, sha256, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { assertValidRef, checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
@@ -243,7 +244,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   }
   const { ported, keepRemote } = mode;
   const name = agentName(/^w-/.test(task.assignee) ? task.assignee : [...workers].at(-1));
-  const trusted = events.filter((e) => e.comment.author === `o-${owner}`);
+  const trusted = events.filter((e) => ownsReceipt(scope.epic, e.comment.author));
   const record = async () => {
     if (dryRun) actions.push(`comment on ${bead}: event=reaped stopped=${[...stopped].join(',') || 'none'}`);
     else await addComment(bead, `o-${owner}`, `event=reaped stopped=${[...stopped].join(',') || 'none'}`);
@@ -460,7 +461,7 @@ export async function localFacts(scope: Scope, { task, events, workers }: Facts)
   if (target) assertValidRef(`refs/heads/${target}`);
   assertValidRef(`refs/heads/${branch}`);
   const report = events.findLast(e => e.name === 'report' && workers.has(e.comment.author));
-  const audit = events.findLast(e => e.name === 'claims' && e.comment.author === `o-${scope.owner}`);
+  const audit = events.findLast(e => e.name === 'claims' && ownsReceipt(scope.epic, e.comment.author));
   const head = audit?.fields.get('head');
   const claims = report && audit?.fields.get('target') === target && audit.fields.get('report') === report.comment.id
     ? audit.fields.get('result') : undefined;
@@ -472,7 +473,7 @@ export async function localFacts(scope: Scope, { task, events, workers }: Facts)
 async function verifyLocal(scope: Scope, facts: Facts) {
   const { task, urls, events } = facts;
   const { head, claims, tip, reported, target, branch } = await localFacts(scope, facts);
-  const own = events.filter(e => e.comment.author === `o-${scope.owner}`);
+  const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
   const receipt = own.findLast(e => e.name === 'landed');
   const sha = receipt?.fields.get('sha'), parent = receipt?.fields.get('parent');
   if (!target || (task.metadata['mode'] !== 'watch' && task.metadata['mode'] !== 'auto') || urls.length || !oid(head) || !oid(sha) || !oid(parent) || claims !== 'clear' || reported !== head
@@ -566,7 +567,7 @@ async function settleTask(flags: SettleFlags, id: string) {
   await locked(id, flags, async (scope, facts) => {
     const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
-    const own = events.filter(e => e.comment.author === actor);
+    const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
     if (task.metadata['delivery'] === 'local-squash' || task.metadata['delivery'] === 'none') requireUnpublished(task, events);
     const targets = result === 'succeeded' && urls.length ? await landingTargets(task) : [];
     let local: Awaited<ReturnType<typeof verifyLocal>> | undefined;
@@ -602,6 +603,10 @@ async function settleTask(flags: SettleFlags, id: string) {
         if (own.some(e => e.name === 'merged' && e.fields.get('pr') === url && e.fields.get('merged_sha') === sha && e.fields.get('head') === head && e.fields.get('target') === target)) continue;
         await comment(`event=merged sha=${sha} merged_sha=${sha} head=${head} target=${target} pr=${url}`);
       }
+      if (isConversation(scope.owner) && !dryRun) {
+        scope.writing();
+        await update(task.id, { actor, set: { cleanup_pending: 'yes' } });
+      }
       if (task.status !== 'closed') {
         const claimant = task.assignee || actor;
         if (claimant !== actor && !workers.has(claimant)) refuse(`unexpected claimant ${claimant}`, 1, { error: 'unexpected_claimant' });
@@ -633,7 +638,7 @@ async function settleTask(flags: SettleFlags, id: string) {
     await attempt('reviews',async()=>{
       const reviews = await readBeads(['list',...metadataField('review_task',task.id),'--all','--status','open,in_progress,blocked,closed','--limit','0']);
       for (const review of reviews.toSorted((a,b)=>b.created_at.localeCompare(a.created_at))) {
-        if (review.status === 'closed' && review.metadata['session'] !== scope.owner) continue;
+        if (review.status === 'closed' && review.metadata['session'] !== scope.owner && review.metadata['scoped_epic'] !== scope.epic.id) continue;
         await attempt(review.id, async () => {
           const cleanup = await closeReviewUnlocked({ owner: scope.owner, id: review.id, dryRun, quiet: scope.quiet }, scope.signal);
           if (cleanup.closed) closed.push(review.id);
@@ -651,6 +656,9 @@ async function settleTask(flags: SettleFlags, id: string) {
       });
       actions.push(...plan.actions);
       for (const step of plan.stopped) done.add(step);
+    }
+    if (!dryRun && result === 'succeeded' && !pending.length && isConversation(scope.owner)) {
+      await update(task.id, { actor, unset: ['cleanup_pending'] });
     }
     const rerun = `orch task settle ${task.id} --result ${result}${dryRun ? ' --dry-run' : ''}`;
     const summary = `settled ${task.id} result=${result}; ${pendingText.length ? `cleanup pending:\n${pendingText.join('\n')}\nrerun: ${rerun}` : 'cleanup done'}`;

@@ -1,10 +1,11 @@
+import { inConversation } from './conversation.ts';
 import { ArgumentParseError, buildApplication, buildRouteMap, run, text_en } from '@stricli/core';
 import type { CommandContext, RouteMap, StricliProcess } from '@stricli/core';
 import { routes as agentRoutes } from './agent.ts';
 import { CommandError, envelope, formatEnvelope } from './exec.ts';
 import { routes as taskRoutes } from './intake.ts';
 import { status, watch } from './gh-wait.ts';
-import { doctorCommand, routes as epicRoutes } from './session.ts';
+import { modeRoutes, doctorCommand, routes as epicRoutes } from './session.ts';
 
 const documentation = {
   caseStyle: 'convert-camel-to-kebab', onlyRequiredInUsageLine: false, useAliasInUsageLine: false,
@@ -13,7 +14,7 @@ const documentation = {
 const root = buildRouteMap({
   docs: { brief: 'Orchestrate agent workers across Git worktrees and beads tasks. Run orch --skill for the command guide.' },
   routes: {
-    epic: epicRoutes,
+    epic: epicRoutes, mode: modeRoutes,
     task: taskRoutes,
     agent: agentRoutes,
     gh: buildRouteMap({ docs: { brief: 'Observe pull requests and Actions runs.' }, routes: { status, watch } }),
@@ -64,7 +65,12 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
   });
   // Keep the raw code off process.exitCode until after mapping Stricli's negatives.
   const io: StricliProcess = { stdout: streams.stdout, stderr: streams.stderr };
-  await run(app, args, { process: io });
+  try { await inConversation(args, () => run(app, args, { process: io })); }
+  catch (error) {
+    const failure = envelope(error);
+    streams.stderr.write(formatEnvelope(failure, json) + '\n');
+    return failure.exit;
+  }
   const code = Number(io.exitCode);
   return code < 0 ? 2 : code;
 }

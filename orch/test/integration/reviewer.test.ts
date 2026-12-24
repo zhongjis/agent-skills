@@ -848,3 +848,23 @@ test('a mode-off review survives compaction and closed questions without authori
   const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', first.head], f.env)).stdout);
   assert.equal(f.show(next.review).metadata.round, 2);
 });
+
+test('a failed conversation round never certifies cleanup of a retained checkout', async () => {
+  const f = modeOffSetup(testContext());
+  f.bd(['close', f.epic]);
+  const env = { PI_SESSION_ID: 'scope' };
+  await f.run(['mode', 'on'], env);
+  const first = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', f.git(f.repo,'rev-parse','main'),
+    '--file', f.input('Review work.'), '--author','claude', ...f.codex], env)).stdout);
+  const launched = f.state().find(t => t.address === first.address);
+  assert.ok(launched);
+  f.save({ ...launched, state: 'finished', labels: { ...launched.labels, resume: '' } });
+  const out = await f.run(['agent','round',first.name,'--target',first.head], { ...env, AGENT_FAULT: 'missing-program' }, 7);
+  assert.match(out.stderr, /review cleanup unconfirmed/);
+  assert.ok(existsSync(first.worktree));
+  const epic = f.show(first.review).metadata.scoped_epic;
+  assert.equal(f.show(epic).status, 'open');
+  const rounds = JSON.parse(f.bd(['list','--all','--metadata-field','scoped_epic='+epic,'--json']));
+  assert.equal(rounds.length, 2);
+  for (const row of rounds) assert.equal(f.history(row.id).some(e => e.text.startsWith('event=reaped')), false);
+});

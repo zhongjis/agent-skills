@@ -1,3 +1,4 @@
+import { callerId, currentOwner, isConversation } from './conversation.ts';
 import { mkdtemp, rm, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,7 +31,7 @@ export type MetaKey =
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
   | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
   | 'review_head' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
-  | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+  | 'previous_owners' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {
   readonly actor: string;
@@ -48,6 +49,7 @@ type Update = Fields & {
   readonly claim?: boolean;
   readonly assignee?: string;
   readonly labels?: string;
+  readonly ifRevision?: string;
   readonly ifStatus?: string;
   readonly ifAssignee?: string;
   readonly description?: string;
@@ -59,7 +61,7 @@ function flag(name: string, value: string | undefined): readonly string[] {
 }
 
 export function updateArgs(id: BeadId, change: Update): readonly string[] {
-  return ['update', id, ...flag('--if-status', change.ifStatus), ...flag('--if-assignee', change.ifAssignee),
+  return ['update', id, ...flag('--if-revision', change.ifRevision), ...flag('--if-status', change.ifStatus), ...flag('--if-assignee', change.ifAssignee),
     ...(change.claim ? ['--claim'] : []), '--actor', change.actor,
     ...flag('--status', change.status), ...flag('--assignee', change.assignee), ...flag('--set-labels', change.labels),
     ...flag('--title', change.title), ...flag('--description', change.description), ...flag('--acceptance', change.acceptance),
@@ -141,8 +143,10 @@ export function children(epic: BeadId, options?: RunOptions): Promise<readonly B
   return beads(['list', '--parent', epic, '--brief', '--all', '--limit', '0', '--json'], options);
 }
 
-export function activeEpics(session?: TerminalId): Promise<readonly Bead[]> {
-  return beads(['list', '--type', 'epic', ...(session === undefined ? ['--has-metadata-key', 'session'] : metadataField('session', session)), '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
+export async function activeEpics(session?: TerminalId): Promise<readonly Bead[]> {
+  const rows = await beads(['list', '--type', 'epic', ...(session === undefined ? ['--has-metadata-key', 'session'] : metadataField('session', session)), '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
+  if (session && isConversation(session) && rows.length > 1) throw new CommandError('multiple open conversation epics; resolve ownership before continuing', 1, '', { error: 'multiple_active_epics' });
+  return rows;
 }
 
 /** Returns the new comment's ID. */
@@ -307,6 +311,36 @@ export async function show(id: BeadId, mode?: 'raw' | 'exists' | 'optional'): Pr
   return bead;
 }
 
+// Beads revisions are signed 64-bit integers. Never round them through a JS number.
+export async function revisionOf(id: BeadId) {
+  const rows: unknown = JSON.parse(await show(id, 'raw'), (key, value, context?: { source?: string }) =>
+    key === 'revision' && typeof value === 'number' ? context?.source : value);
+  const row: unknown = Array.isArray(rows) && rows.length === 1 ? rows[0] : null;
+  if (!object(row) || row['id'] !== id || !/^-?\d+$/.test(field(row, 'revision'))) throw new CommandError('missing revision; use Beads 1.4.2 or newer', 1, '', { error: 'revision_missing' });
+  return field(row, 'revision');
+}
+
+export function previousOwners(epic: Bead): string[] {
+  const value = epic.metadata['previous_owners'];
+  if (value === undefined) return [];
+  if (typeof value !== 'string' || !value.split(',').every(isConversation)) {
+    throw new CommandError('invalid prior owners on ' + epic.id, 1, '', { error: 'invalid_owner_history' });
+  }
+  return value.split(',');
+}
+
+export function ownsReceipt(epic: Bead, author: string): boolean {
+  return author === `o-${epic.session}` || previousOwners(epic).some(owner => author === `o-${owner}`);
+}
+
+/** A review is parentless in Beads but belongs to the work epic pinned at launch. */
+export async function workRoot(bead: Bead): Promise<Bead> {
+  const scope = bead.metadata['scoped_epic'];
+  if (bead.metadata['review_head'] && isBeadId(scope) && bead.session && isConversation(bead.session)) return show(scope);
+  while (bead.parents[0]) bead = await show(bead.parents[0]);
+  return bead;
+}
+
 export function isBatchOf(bead: Bead, epic: BeadId): boolean {
   return bead.metadata['batch'] === true && bead.parents.length === 1 && bead.parents[0] === epic;
 }
@@ -372,11 +406,12 @@ export async function caller(): Promise<{ readonly terminal: TerminalId; readonl
     throw error;
   });
   if (isWorker) throw new CommandError('orch cannot run from a worker or reviewer terminal', 1, '', { error: 'role_denied' });
-  return { terminal, actor, snapshot };
+  const owner = currentOwner() ?? terminal;
+  return { terminal: owner, actor: currentOwner() ? `o-${owner}` as const : actor, snapshot };
 }
 
 export async function sessionId(): Promise<BeadId> {
-  const terminal = process.env['HC_TERMINAL_ID'];
+  const terminal = callerId();
   const active = isTerminalId(terminal) ? (await activeEpics(terminal))[0]?.id : undefined;
   if (!active) throw new CommandError('no open epic for this terminal; run orch epic start', 1, '', { error: 'session_epic_required' });
   return active;
@@ -384,6 +419,9 @@ export async function sessionId(): Promise<BeadId> {
 
 export async function openEpic(id: BeadId, terminal: TerminalId): Promise<Bead> {
   const epic = await show(id);
+  if (isConversation(terminal) && epic.session === terminal && epic.status === 'closed') {
+    throw new CommandError('epic closed before intake; check history before starting new work', 13, '', { error: 'session_epic_changed', next: 'orch epic history' });
+  }
   if (epic.issueType !== 'epic' || epic.status !== 'open') throw new CommandError(`session epic ${id} must be an open epic`, 1, '', { error: 'session_epic_not_open' });
   if (epic.metadata['session'] !== terminal) throw new CommandError(`epic ${id} is not owned by calling terminal ${terminal}`, 1, '', { error: 'session_epic_not_owned' });
   return epic;
@@ -414,6 +452,7 @@ export async function inspectParents(bead: Bead, context: { readonly epic: BeadI
     const session = parent.metadata['session'];
     if (parent.issueType !== 'epic' || !isTerminalId(session)) continue;
     previousSessions.push(parentId);
+    if (parent.status !== 'closed' && isConversation(session)) throw new CommandError('cannot adopt work from another open conversation', 1, '', { error: 'active_conversation' });
     if (parent.status !== 'open') continue;
     let state = 'finished';
     try {

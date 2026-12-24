@@ -1617,8 +1617,8 @@ opened. The complete license is preserved in
         <text x="406" y="1645.2" class="t-database" font-size="7" text-anchor="middle">Cleanup: orch task reap</text>
         </g>
 
-        <g id="node-review_only" data-node-id="review_only" data-node-label="Start standalone review" tabindex="0" role="button" aria-label="Focus Start standalone review, orch agent start reviewer, Independent plans, advice and reviews" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer" data-node-tag="Join or create session epic" data-node-context="Independent plans, advice and reviews">
-          <title>Start standalone review · orch agent start reviewer · Independent plans, advice and reviews · Join or create session epic</title>
+        <g id="node-review_only" data-node-id="review_only" data-node-label="Start standalone review" tabindex="0" role="button" aria-label="Focus Start standalone review, orch agent start reviewer, Independent plans, advice and reviews" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer" data-node-tag="Join or create work epic" data-node-context="Independent plans, advice and reviews">
+          <title>Start standalone review · orch agent start reviewer · Independent plans, advice and reviews · Join or create work epic</title>
           <rect x="54" y="1926" width="152" height="68" rx="8" class="c-mask"/>
           <rect x="54" y="1926" width="152" height="68" rx="8" class="c-database" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(60 1932) scale(0.6875)">
@@ -1627,7 +1627,7 @@ opened. The complete license is preserved in
           </g>
           <text data-node-label="" x="130" y="1959.5" class="t-primary" font-size="10.4" font-weight="600" text-anchor="middle">Start standalone review</text>
           <text x="130" y="1974.3" class="t-muted" font-size="8" text-anchor="middle">orch agent start reviewer</text>
-        <text x="130" y="1987.1" class="t-database" font-size="7" text-anchor="middle">Join or create session epic</text>
+        <text x="130" y="1987.1" class="t-database" font-size="7" text-anchor="middle">Join or create work epic</text>
         </g>
 
         <g id="node-second_opinion" data-node-id="second_opinion" data-node-label="What needs a second opinion?" tabindex="0" role="button" aria-label="Focus What needs a second opinion?, Choose by outcome, Independent plans, advice and reviews" aria-pressed="false" data-node-kind="frontend" data-node-sublabel="Choose by outcome" data-node-context="Independent plans, advice and reviews">

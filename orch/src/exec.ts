@@ -1,3 +1,4 @@
+import { currentOwner, checkBinding } from './conversation.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -198,6 +199,7 @@ export function sha256(value: string): string {
 
 type LockScopes = {
   readonly session?: string;
+  readonly transferFrom?: string;
   readonly target?: { readonly repo: string; readonly branch: string };
   readonly group?: { readonly kind: 'epic' | 'bead'; readonly id: string };
   readonly repo?: string;
@@ -205,10 +207,12 @@ type LockScopes = {
 };
 
 export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const { target, session, group, repo, exclusive } = scopes;
+  const { target, group, repo, exclusive } = scopes;
+  const session = scopes.session ?? currentOwner();
+  const owners = [...new Set([session, scopes.transferFrom].filter((id): id is string => !!id))].sort();
   const names = [
     ...(target ? [`target-${sha256(JSON.stringify([target.repo, target.branch]))}`] : []),
-    ...(session ? [`epic-${sha256(`session:${session}`)}`] : []),
+    ...owners.map(id => `epic-${sha256(`session:${id}`)}`),
     ...(group ? [`${group.kind}-${sha256(group.id)}`] : []),
     ...(repo ? [`repo-${sha256(repo)}`] : []),
     ...(exclusive ? [`exclusive-${sha256(exclusive)}`] : []),
@@ -228,7 +232,10 @@ export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSig
   try {
     release = await acquireLocks(names.map((name) => join(dir, name)), controller.signal);
     controller.signal.throwIfAborted();
-    const result = await lockScope.run({ signal: controller.signal, children }, () => action(controller.signal));
+    const result = await lockScope.run({ signal: controller.signal, children }, async () => {
+      await checkBinding();
+      return action(controller.signal);
+    });
     controller.signal.throwIfAborted();
     return result;
   } finally {
@@ -269,7 +276,7 @@ export function hostTerminal(): TerminalId {
 export async function requireOrchestrator(): Promise<TerminalId> {
   const terminal = hostTerminal();
   if ((await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: a worker or reviewer cannot run this command');
-  return terminal;
+  return currentOwner() ?? terminal;
 }
 
 const inlineLimit = 200;

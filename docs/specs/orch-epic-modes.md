@@ -1,6 +1,6 @@
 # Epics, task modes and merge authority
 
-**Current contract** — Supersedes epic lookup, mode, lifetime and output in [Name `orch` commands by entity](orch-epic-and-entity-naming.md). Other command names and role boundaries are unchanged.
+**Legacy terminal contract** (see [conversation ownership](orch-conversation-epics.md) for verified callers) — Supersedes epic lookup, mode, lifetime and output in [Name `orch` commands by entity](orch-epic-and-entity-naming.md). Other command names and role boundaries are unchanged.
 
 ## Problem Statement
 

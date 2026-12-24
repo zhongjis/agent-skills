@@ -1,5 +1,7 @@
 # Settle
 
+Record all agreed later phases as blocked children before final settlement. Conversation-owned work epics close automatically after tasks, reviews and cleanup finish. Parentless follow-ups remain separate.
+
 **Entry:** Verify local outcomes, merged or closed PRs and failed delivery. Use this even for a result reported later by the user. Hold unmerged closures for repair or record failure. Do not close dropped work as success; ask how to handle its dependents.
 
 For `None`, check the evidence, run `orch task settle <task> --result succeeded --file <evidence>` and retain the branch. For `landed`, run `orch task settle <task> --result succeeded`. It verifies the exact nonempty squash tree, sole parent `T`, first-parent membership on the recorded target and worker tip `H`, then reaps locally. Hold on failed proof. Only PRs need release checks.
