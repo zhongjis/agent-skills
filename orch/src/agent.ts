@@ -519,8 +519,9 @@ async function result({ json, report: id }: Output & { readonly report?: string 
   if (id === undefined && review && !bead.metadata['review_request']) return findings(json, bead.id, owner);
   let source = bead.id;
   let report = id === undefined ? (await currentReports(bead.id, owner, name)).at(-1) : await assignedReport(bead, id);
-  if (!report && id !== undefined && review && !worker) {
+  if (!report && id !== undefined && review) {
     for (const round of await priorRounds(bead, owner)) {
+      if (worker && round.metadata['review_task'] !== bead.metadata['review_task']) continue;
       report = await assignedReport(round, id);
       if (report) {
         source = round.id;

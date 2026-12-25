@@ -206,3 +206,105 @@ test('an empty busy-worker poll preserves the unacknowledged delivery time', asy
   } finally { f.save(); await waiting; }
   assert.equal(delivered(), first);
 }, 10000);
+
+
+/** A planned scope whose first round was submitted, acknowledged and repaired, with the reviewer idle. */
+async function repaired(labels: Record<string, string> = {}) {
+  const f = await round();
+  const { comment } = JSON.parse((await f.submit(JSON.stringify(findings))).stdout);
+  const launched = f.state().find(t => t.name === f.name)!;
+  const reviewer = { ...launched, status: { state: 'idle', app: 'codex' }, labels: { ...launched.labels, ...labels } };
+  f.save(f.worker, reviewer);
+  const env = { ...f.env, ...f.author };
+  await f.run(['task','ack',f.review,'--report',comment], env);
+  const commit = (message: string) => {
+    f.git(f.wt,'commit','--allow-empty','-qm',message);
+    return f.git(f.wt,'rev-parse','HEAD');
+  };
+  const reviews = () => JSON.parse(f.bd(['list','--all','--limit','0','--metadata-field','review_task=' + f.task,'--json']))
+    .sort((a: any, b: any) => a.metadata.round - b.metadata.round);
+  /** Requests the next round and keeps a waiter running until `settled` holds. */
+  const next = async (settled: () => void, extra: Record<string, string> = {}) => {
+    await f.run(request, env);
+    const wait = f.run(['inbox','wait'], { ...env, ...extra });
+    const terminals = () => f.state();
+    try { await testContext().waitFor(settled, {timeout:8000}); }
+    finally { const kept = terminals(); f.save(); await wait; f.save(...kept); }
+  };
+  return { ...f, env, comment, reviewer, commit, reviews, next };
+}
+const resumable = { resume: 'codex resume review-session' };
+
+test('a later planned round sends the delta to the same live reviewer and keeps earlier findings readable', async () => {
+  const f = await repaired();
+  const head = f.commit('repair');
+  await f.next(() => assert.equal(f.calls('send').length, 1));
+  const [first, second, ...rest] = f.reviews();
+  assert.equal(rest.length, 0);
+  assert.equal(f.calls('run').length, 1);
+  assert.deepEqual([first.status, second.status, second.assignee], ['closed','in_progress',f.name]);
+  assert.deepEqual([second.metadata.review_from, second.metadata.review_head, second.metadata.review_previous, second.metadata.worktree],
+    [f.head, head, first.id, first.metadata.worktree]);
+  assert.notEqual(second.metadata.review_request, first.metadata.review_request);
+  assert.match(f.show(second.id).design, /Inspect error handling/);
+  assert.match(f.show(second.id).design, /--file <findings.json>/);
+  const earlier = await f.run(['agent','result',f.name,'--report',f.comment,'--json'], f.author);
+  assert.deepEqual(JSON.parse(earlier.stdout).findings, findings);
+}, 20000);
+
+test('a later planned round resumes the saved session of a closed reviewer', async () => {
+  const f = await repaired(resumable);
+  await f.run(['agent','close',f.name]);
+  f.commit('repair');
+  await f.next(() => assert.equal(f.calls('run').length, 2));
+  assert.ok(f.calls('run').at(-1)?.includes('review-session'));
+  const second = f.reviews().at(-1);
+  assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.head]);
+}, 20000);
+
+test('a planned round reviews the full range when the branch was rewritten or the session is lost', async () => {
+  for (const lost of [false, true]) {
+    const f = await repaired(lost ? { resume: '' } : resumable);
+    if (lost) await f.run(['agent','close',f.name]);
+    if (lost) f.commit('repair');
+    else f.git(f.wt,'commit','--amend','-qm','rewritten');
+    await f.next(() => assert.equal(f.calls(lost ? 'run' : 'send').length, lost ? 2 : 1));
+    const second = f.reviews().at(-1);
+    assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.git(f.repo,'rev-parse','main')]);
+  }
+}, 30000);
+
+test('a round that failed to launch keeps the session and the last reviewed head for the retry', async () => {
+  const f = await repaired(resumable);
+  f.save(f.worker, { ...f.reviewer, state: 'finished' });
+  f.commit('repair');
+  await f.next(() => assert.ok(f.history(f.task).some(c => c.text.includes('kind=failed'))), { AGENT_FAULT: 'missing-program' });
+  f.save(f.worker);
+  const head = f.commit('more repair');
+  await f.next(() => assert.ok(f.reviews().some((r: any) => r.metadata.review_head === head && r.status === 'in_progress')));
+  assert.ok(f.calls('run').at(-1)?.includes('review-session'));
+  const last = f.reviews().find((r: any) => r.metadata.review_head === head);
+  assert.deepEqual([last.assignee, last.metadata.review_from], [f.name, f.head]);
+}, 30000);
+
+test('a plan amended to another model starts a new reviewer on the full range', async () => {
+  const f = await repaired(resumable);
+  await f.run(['agent','close',f.name]);
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, model: 'gpt-6-mini'})]);
+  f.commit('repair');
+  await f.next(() => assert.equal(f.calls('run').length, 2));
+  const second = f.reviews().at(-1);
+  assert.notEqual(second.assignee, f.name);
+  assert.equal(second.metadata.review_from, f.git(f.repo,'rev-parse','main'));
+}, 20000);
+
+test('a planned round waits while its reviewer is still working', async () => {
+  const f = await repaired();
+  f.save(f.worker, { ...f.reviewer, status: { state: 'working', app: 'codex' } });
+  f.bd(['comments','add',f.epic,'event=mode flags=--watch max=none','--actor',actor]);
+  f.commit('repair');
+  const reads = f.calls('ls').length;
+  await f.next(() => assert.ok(f.calls('ls').length >= reads + 3));
+  assert.equal(f.history(f.task).some(c => c.text.includes('kind=failed')), false);
+  assert.equal(f.reviews().length, 1);
+}, 20000);
