@@ -93,7 +93,7 @@ test('CLI help refuses an unknown noun or verb as a usage error', async () => {
 });
 
 const usageLines = [
-  'orch mode on [--mode dispatch|watch|auto] [--track] [--clear-track] [--max n] [--clear-max] [--json]',
+  'orch mode on [--name slug] [--mode dispatch|watch|auto] [--track] [--clear-track] [--max n] [--clear-max] [--json]',
   'orch inbox wait [--deliver <command>]',
   'orch mode resume',
   'orch mode off [--json]',

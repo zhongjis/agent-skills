@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 `/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Except on handoff, run `orch mode on`. Default new conversations to watch; retain omitted settings otherwise. Without work, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
+Except on handoff, run `orch mode on --name <work>`. Default new conversations to watch; retain omitted settings otherwise. Without work, omit `--name`, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
 
 For [takeover](references/takeover.md), require inactive work and explicit approval.
 

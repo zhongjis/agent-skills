@@ -202,7 +202,8 @@ function findPaneTitle(value: unknown, pane: string): string | undefined {
   return undefined;
 }
 
-async function markPane(terminal: TerminalId, slug: string | undefined): Promise<void> {
+/** Names the pane `[o] <slug>`, or clears its mark without a slug. A marked pane keeps its name unless `replace` is set. */
+async function markPane(terminal: TerminalId, slug: string | undefined, replace = false): Promise<void> {
   if (!executable('herdr-app')) return;
   try {
     const pane = findPane(await run('herdr-app', ['ls']), addressOf(terminal));
@@ -211,7 +212,7 @@ async function markPane(terminal: TerminalId, slug: string | undefined): Promise
     const result = object(document) ? document['result'] : undefined;
     const name = object(result) ? findPaneTitle(result['value'], pane) ?? '' : '';
     const marked = name.startsWith('[o] ');
-    if (slug === undefined ? !marked : marked) return;
+    if (slug === undefined ? !marked : marked && !replace) return;
     const title = slug === undefined ? '' : `[o] ${slug.replace(/[-_]/g, ' ').split(/\s+/).filter(Boolean).slice(0, 4).join(' ')}`;
     await run('herdr-app', ['do', 'pane.rename', JSON.stringify({ pane, name: title })]);
   } catch (error) {
@@ -274,7 +275,7 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
     signal.throwIfAborted();
     await rm(offFence(terminal), { force: true });
     await setContextLabel(terminal, 'orch:orchestrator', signal);
-    await markPane(terminal, options.slug);
+    await markPane(terminal, options.slug, true);
     signal.throwIfAborted();
     emit(flags.json, { epic, reused: existing !== undefined }, `epic=${epic}`);
   });
@@ -886,7 +887,8 @@ function modeLine(settings: Settings | null) {
   return settings ? `event=mode flags=${encode(modeOf(settings) || 'none')} max=${settings.max ?? 'none'}` : 'event=mode flags=--off max=none';
 }
 
-async function changeMode(flags: Defaults | null, json: boolean) {
+async function changeMode(flags: Defaults | null, json: boolean, name?: string) {
+  if (name !== undefined && (!name.trim() || name.startsWith('-'))) usage('--name needs a short slug for the work');
   const owner = await requireOrchestrator();
   if (!isConversation(owner)) throw new CommandError('mode requires a harness conversation ID', 1, '', { error: 'identity_required' });
   await withLocks({ session: owner }, async signal => {
@@ -904,9 +906,11 @@ async function changeMode(flags: Defaults | null, json: boolean) {
     await saveBinding(owner, { terminal: addressOf(owner), settings });
     await hc(['label', addressOf(owner), 'orch-owner=' + owner]);
     let reviews = false;
+    let title: string | undefined;
     try {
       const [epic] = await activeEpics(owner);
       if (epic) {
+        title = epic.title;
         await addComment(epic.id, `o-${owner}`, line);
         reviews = (await openReviews(epic.id)).length > 0;
       }
@@ -915,7 +919,10 @@ async function changeMode(flags: Defaults | null, json: boolean) {
       console.error('warning: mode saved locally; Beads display unavailable:', (error as Error).message);
     }
     await setContextLabel(owner, settings || reviews ? 'orch:orchestrator' : '', signal);
-    await markPane(owner, settings || reviews ? 'conversation' : undefined);
+    const slug = name ?? title;
+    // Without a name or an open epic, leave the pane alone; the first epic names it.
+    if (!settings && !reviews) await markPane(owner, undefined);
+    else if (slug !== undefined) await markPane(owner, slug, name !== undefined);
     emit(json, { owner, settings, listening: listener(owner) === 'active' }, line);
   });
 }
@@ -924,8 +931,8 @@ export const modeRoutes = buildRouteMap({
   docs: { brief: 'Manage orchestration for this conversation.' },
   routes: {
     on: buildCommand({
-      func: ({ json, ...settings }: Defaults & JsonFlags) => changeMode(settings, json),
-      parameters: { flags: { ...defaultFlags, json: jsonFlag } },
+      func: ({ json, name, ...settings }: Defaults & JsonFlags & { readonly name?: string }) => changeMode(settings, json, name),
+      parameters: { flags: { name: stringFlag('Name the pane after the work.', 'slug'), ...defaultFlags, json: jsonFlag } },
       docs: { brief: 'Enable orchestration without creating an epic.' },
     }),
     off: buildCommand({

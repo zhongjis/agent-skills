@@ -196,6 +196,26 @@ test('init creates the terminal epic, links handoff, records mode and marks the 
 
 
 
+test('mode names the pane after the work and each new epic renames it', async () => {
+  const f = sessionFixture(testContext(), { pane: 'mine' });
+  const env = { PI_SESSION_ID: 'naming' };
+  const run = async (...args: string[]) => {
+    const out = await f.run(args, env);
+    assert.equal(out.status, 0, out.stderr);
+    return f.read().pane;
+  };
+  assert.equal(await run('mode', 'on'), 'mine');
+  assert.equal(await run('mode', 'on', '--name', 'fix-gear-menu'), '[o] fix gear menu');
+  assert.equal(await run('mode', 'on', '--mode', 'watch', '--max', '2'), '[o] fix gear menu');
+  assert.equal(await run('epic', 'start', '--name', 'first-epic', '--mode', 'dispatch', '--clear-max'), '[o] first epic');
+  f.save({ ...f.read(), pane: '' });
+  assert.equal(await run('mode', 'on'), '[o] first epic');
+  f.save({ ...f.read(), beads: [] });
+  assert.equal(await run('epic', 'start', '--name', 'second-epic'), '[o] second epic');
+  assert.equal(await run('mode', 'off'), '');
+  assert.equal((await f.run(['mode', 'on', '--name', ' '], env)).status, 2);
+});
+
 test('epic stop changes nothing when orchestrator mode is already off', async () => {
   const ctx = testContext();
   const review = bead('review', { status: 'in_progress', assignee: 'r-active', metadata: { scoped_epic: a.id } });
