@@ -400,7 +400,7 @@ test('invalid flag combinations are rejected before tools run; task waits resolv
   const none = await f.observe(['pr', '--task', 'task-1', ...once]);
   assert.equal(none.status, 2);
   assert.match(none.stdout, /has 0 active PRs: none/);
-  f.put({ ...ready, task: { ...task, metadata: { prs: [url2] } }, reports: attributed });
+  f.put({ ...ready, task: { ...task, metadata: {} }, reports: attributed });
   assert.equal((await f.observe(['pr', '--task', 'task-1', ...once])).status, 0);
   f.put({ ...ready, task: { ...task, metadata: { prs: [url2, prUrl] } }, reports: [] });
   const multiple = await f.observe(['pr', '--task', 'task-1', ...once]);

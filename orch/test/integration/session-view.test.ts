@@ -32,7 +32,7 @@ test('status shows each recorded task mode and only active PRs in JSON and text'
   const old = 'https://github.com/fixture/repo/pull/11';
   const current = 'https://github.com/fixture/repo/pull/12';
   const split = 'https://github.com/fixture/repo/pull/13';
-  const task = bead('published', { parent: epic.id, assignee: 'w-task', metadata: { mode: 'auto', prs: [old, split] } });
+  const task = bead('published', { parent: epic.id, assignee: 'w-task', metadata: { mode: 'auto', prs: [split, current] } });
   const waiting = bead('waiting', { parent: epic.id });
   const f = sessionFixture(testContext(), { beads: [epic, task, waiting], comments: {
     [epic.id]: [comment('1', watch)],

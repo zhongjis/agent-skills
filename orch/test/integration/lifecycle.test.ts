@@ -355,12 +355,57 @@ test('settle proves every active split PR, excludes replaced reports and ignores
   f.bd(['comments','add',f.bead,'event=dispatched agent=w-earlier','--actor','o-t-earlier']);
   f.bd(['comments','add',f.bead,'event=dispatched agent=w-outsider','--actor','w-earlier']);
   for(const [who,fields] of [['w-earlier',`pr=${old}`],['w-earlier',`pr=${split} replaces=${old}`],['w-outsider',`replaces=${split}`]] as const) f.bd(['comments','add',f.bead,`event=report kind=pr-opened ${fields}`,'--actor',who]);
-  f.bd(['update',f.bead,'--parent',f.epic]);
+  f.bd(['update',f.bead,'--parent',f.epic,'--set-metadata',`prs=${JSON.stringify([url,split])}`]);
   f.host.db.prs[split]={...f.prState,url:split,state:'OPEN'}; f.host.save();
   assert.match((await f.run(args,{},1)).stderr,/no verified merged PR/);
   assert.ok(!f.history(f.bead).some(e=>e.text.startsWith('event=merged')));
   f.host.db.prs[split].state='MERGED';f.host.save(); await f.run(args);
   assert.equal(f.history(f.bead).filter(e=>e.text.startsWith('event=merged')).length,2);
+});
+
+test('reports keep the current PRs on the task through replacement, return, splits and a new worker', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const [second, third] = [url.replace('/7', '/8'), url.replace('/7', '/9')] as const;
+  const current = (): string[] => JSON.parse(f.bd(['show', f.bead, '--json']))[0].metadata.prs;
+  const report = (name: string, flags: readonly string[], status = 0) => f.run(['agent', 'report', '--kind', 'pr-opened', '--head', f.tip, '--file', f.input('opened'), ...flags],
+    { HC_TERMINAL_ID: `addr-${name}`, BEADS_ACTOR: name, ORCH_BEAD: f.bead }, status);
+  assert.deepEqual(current(), [url]);
+  await report(f.name, ['--pr', second, '--replaces', url]);
+  assert.deepEqual(current(), [second]);
+  await report(f.name, ['--pr', second, '--replaces', url]);
+  assert.deepEqual(current(), [second]);
+  await report(f.name, ['--pr', url, '--replaces', second]);
+  assert.deepEqual(current(), [url]);
+  await report(f.name, ['--pr', second]);
+  assert.deepEqual(current(), [url, second]);
+
+  f.save(f.terminal('w-next', f.bead));
+  f.bd(['update', f.bead, '--assignee', 'w-next', '--actor', f.name]);
+  f.bd(['comments', 'add', f.bead, 'event=dispatched agent=w-next terminal=addr-w-next kind=pi result=working', '--actor', actor]);
+  await report('w-next', ['--pr', third, '--replaces', url]);
+  assert.deepEqual(current(), [second, third]);
+  assert.match((await report('w-next', ['--pr', third, '--replaces', url.replace('/7', '/99')], 1)).stderr, /^error=replacement_pr_unknown /);
+  assert.deepEqual(current(), [second, third]);
+});
+
+test('a task without recorded PRs takes them from its log until the next PR report', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const split = url.replace('/7', '/8');
+  f.bd(['update', f.bead, '--unset-metadata', 'prs']);
+  await f.run(['agent', 'report', '--kind', 'pr-opened', '--head', f.tip, '--pr', split, '--file', f.input('split')],
+    { HC_TERMINAL_ID: `addr-${f.name}`, BEADS_ACTOR: f.name, ORCH_BEAD: f.bead });
+  assert.deepEqual(JSON.parse(f.bd(['show', f.bead, '--json']))[0].metadata.prs, [url, split]);
+});
+
+test.each(['merged', 'pr-open'])('settle for %s refuses a recorded PR no worker reported', async delivery => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  f.squash();
+  const unreported = url.replace('/7', '/8');
+  f.host.db.prs[unreported] = { ...f.prState, url: unreported }; f.host.save();
+  f.bd(['update', f.bead, '--set-metadata', `delivery=${delivery}`, '--set-metadata', `prs=${JSON.stringify([url, unreported])}`]);
+  const out = await f.run(['task', 'settle', f.bead, '--result', 'succeeded'], {}, 1);
+  assert.match(out.stderr, /no worker of .* reported .*pull\/8/);
+  assert.equal(f.status(), 'in_progress');
 });
 
 test('settle refuses published work without a PR', async () =>{

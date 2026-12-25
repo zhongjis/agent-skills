@@ -241,7 +241,6 @@ test('task gate does not waive required approvals for a no-CI task with a passin
 test('task log refuses readiness for nonactive PR spellings and replaced PRs', async () => {
   const f = await ready({ record: false });
   const replaced = url.replace(/7$/, '8');
-  f.bd(['update', f.bead, '--set-metadata', `prs=${JSON.stringify([replaced])}`]);
   f.bd(['comments', 'add', f.bead, `event=report kind=pr-opened head=${f.tip} pr=${url} replaces=${replaced}`, '--actor', f.name]);
   const before = f.history(f.bead);
   for (const pr of [`${url}/`, url.replace('fixture', 'Fixture'), replaced]) {
@@ -364,7 +363,7 @@ test('task gate does not reuse readiness or local fallback across pull requests 
   f.host.db.prs[other] = { ...f.prState, url: other };
   f.host.save();
   f.seed({ checks: onlyCi });
-  f.bd(['comments', 'add', f.bead, `event=report kind=pr-opened head=${f.tip} pr=${other}`, '--actor', 'w-topic']);
+  await f.run(['agent', 'report', '--kind', 'pr-opened', '--head', f.tip, '--pr', other, '--file', f.input('split')], f.worker);
   await f.note(`head=${f.tip}`, 'fallback=local');
   assert.deepEqual((await f.gate(1, {}, ['--pr', other])).value?.holds.map(h => h.code), ['bot_review_missing', 'ready_missing']);
 });

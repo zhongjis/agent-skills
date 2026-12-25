@@ -567,7 +567,7 @@ async function settleTask(flags: SettleFlags, id: string) {
   const { result, file, dryRun } = flags;
   const evidence = file ? await readInput(file) : '';
   await locked(id, flags, async (scope, facts) => {
-    const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
+    const { task, workers, events, urls, reported } = facts, actor = `o-${scope.owner}`;
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
     const line = finishLine(task, result === 'succeeded');
@@ -604,6 +604,8 @@ async function settleTask(flags: SettleFlags, id: string) {
       else if (line !== 'local') {
         if (!urls.length) refuse('published work has no recorded PR; PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
         receipts = await verifyMerges(scope, facts, targets);
+        const unreported = urls.find(url => !reported.has(url));
+        if (unreported) refuse(`no worker of ${task.id} reported ${unreported}`, 1, { error: 'pr_unreported' });
         if (line === 'released' && !evidence.trim() && !own.some(e => e.name === 'settled' && e.fields.get('result') === 'succeeded' && e.body.trim())) {
           refuse('accept release evidence with --file', 1, { error: 'release_evidence_missing' });
         }

@@ -138,9 +138,11 @@ export function requireUnpublished(task: Bead, events: History) {
   }
 }
 
+/** The task's `prs` metadata names its current PRs; the log proves who reported them. */
 export function taskPullRequests(task: Bead, events: History) {
   const urls = new Set<string>();
-  const raw: unknown = typeof task.metadata['prs'] === 'string' ? JSON.parse(task.metadata['prs']) : task.metadata['prs'] ?? [];
+  const recorded = task.metadata['prs'] ?? undefined;
+  const raw: unknown = typeof recorded === 'string' ? JSON.parse(recorded) : recorded ?? [];
   if (!Array.isArray(raw)) throw new CommandError('invalid prs', 1, '', { error: 'invalid_pr_metadata' });
   for (const entry of raw) {
     const url = typeof entry === 'string' ? entry : object(entry) ? entry['url'] ?? entry['pr'] : undefined;
@@ -151,12 +153,18 @@ export function taskPullRequests(task: Bead, events: History) {
   // assignee: settlement must not depend on who holds the claim at close time.
   const workers = new Set(events.flatMap(e => orchestrator(e) && e.name === 'dispatched' ? [e.fields.get('agent') ?? ''] : []).filter((name) => /^w-/.test(name)));
   if (/^w-/.test(task.assignee)) workers.add(task.assignee);
-  const replaced = new Set<string>();
+  const reported = new Set<string>(), replaced = new Set<string>();
   for (const event of events) {
     if (event.name !== 'report' || !workers.has(event.comment.author)) continue;
     const url = event.fields.get('pr'), prior = event.fields.get('replaces');
-    if (url) urls.add(url);
+    if (url) reported.add(url);
     if (prior) replaced.add(prior);
   }
-  return { workers, urls: [...urls].filter(url => !replaced.has(url)) };
+  // Tasks last reported before orch recorded `prs` have only the log.
+  return { workers, reported, urls: recorded === undefined ? [...reported].filter(url => !replaced.has(url)) : [...urls] };
+}
+
+/** The current PRs once a report naming `pr` is recorded. */
+export function withPullRequest(urls: readonly string[], { pr, replaces }: { readonly pr?: string; readonly replaces?: string }) {
+  return pr ? [...new Set([...urls.filter(url => url !== replaces), pr])] : urls;
 }

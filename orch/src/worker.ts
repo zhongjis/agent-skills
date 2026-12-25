@@ -5,7 +5,7 @@ import { cleanHead, verifyPublication } from './publication.ts';
 import { requireReviewAudit } from './findings.ts';
 import { loadPlaybook, savedPlaybook } from './playbook.ts';
 import { basename, join } from 'node:path';
-import { activeEpics, addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, replaceNotes, show, update } from './bd.ts';
+import { activeEpics, addComment, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, openEpic, readBeads, replaceNotes, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
 import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
 import { assertValidRef, bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
@@ -13,7 +13,7 @@ import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
-import { history, parseEvent, reportKinds, requireUnpublished } from './events.ts';
+import { history, reportKinds, requireUnpublished, taskPullRequests, withPullRequest } from './events.ts';
 import { emit, isDispatchMode, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
@@ -273,15 +273,11 @@ async function report(v: ReportFlags): Promise<void> {
     if (v.fullPass && (!ready || (!dispatch && !planned) || t.metadata['no_ci'] !== 'yes'
       || !['pr-opened', 'done'].includes(v.kind) || v.head.length !== 40)) usage('--full-pass requires a dispatch pr-ready no-CI report at the full commit');
     if (v.release !== undefined && (line !== 'released' || v.kind !== 'done' || /[\r\n]/.test(v.release) || !v.release.trim())) usage('--release requires one line of release evidence on a released done report');
+    const recorded = v.pr && !pin ? taskPullRequests(t, await history(bead)) : undefined;
     if (v.replaces) {
-      const raw = t.metadata['prs'];
-      const prs: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      const known = t.metadata['pr_url'] === v.replaces || Array.isArray(prs) && prs.some((p: unknown) => p === v.replaces || (object(p) && (p['url'] === v.replaces || p['pr'] === v.replaces)));
-      const reported = (await comments(bead)).some(comment => {
-        const event = parseEvent(comment);
-        return comment.author === actor && event?.name === 'report' && event.fields.get('pr') === v.replaces;
-      });
-      if (!known && !reported) refused('--replaces does not name a PR of this task', { error: 'replacement_pr_unknown' });
+      // A repeated report still names the PR it already replaced, so the log counts too.
+      const known = t.metadata['pr_url'] === v.replaces || recorded?.urls.includes(v.replaces) || recorded?.reported.has(v.replaces);
+      if (!known) refused('--replaces does not name a PR of this task', { error: 'replacement_pr_unknown' });
     }
     if (v.kind === 'done' && (dispatch || planned) && line) {
       if (dispatch && (line === 'merged' || line === 'released') && (!v.pr || !message)) refused('include --pr and nonempty merge evidence', { error: 'merge_evidence_missing' });
@@ -298,6 +294,8 @@ async function report(v: ReportFlags): Promise<void> {
     const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : []), ...(v.fullPass ? ['full=pass'] : []), ...(v.release ? [`release=${JSON.stringify(v.release)}`] : [])];
     if (pin) fields.push(`notes64=${Buffer.from(t.notes).toString('base64')}`);
     const comment = await addComment(bead, actor, `event=report ${fields.join(' ')}${message ? `\n\n${message}` : ''}`);
+    // An interrupted report leaves `prs` stale until the worker reports again.
+    if (recorded) await update(bead, { actor, set: { prs: JSON.stringify(withPullRequest(recorded.urls, v)) } });
     emit(v.json, { bead, comment, kind, head: v.head, pr: v.pr ?? null }, bead);
   });
 }
