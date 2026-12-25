@@ -13,11 +13,11 @@ import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
 import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { listener, prNotice, problem, resetDeliveries } from './notifications.ts';
-import { encode } from './activity.ts';
+import { encode, type TerminalFact } from './activity.ts';
 import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
-import { agentFact, observeTerminals, watch, type TerminalFact } from './watch.ts';
+import { agentFact, observeTerminals, watch } from './watch.ts';
 import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };

@@ -1,3 +1,4 @@
+import type { TerminalFact, TerminalObservation } from './activity.ts';
 import { closeSync, ftruncateSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { comments, field, metadataField, object, readBeads, type Bead } from './bd.ts';
@@ -9,7 +10,6 @@ import { publicationPr } from './publication.ts';
 import { finishLine } from './delivery.ts';
 import type { BeadComment } from './bd.ts';
 import type { TerminalId } from './hc.ts';
-import type { TerminalFact, TerminalObservation } from './watch.ts';
 
 const reminder = 15 * 60_000;
 

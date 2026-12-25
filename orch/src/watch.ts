@@ -7,7 +7,7 @@ import type { Bead, BeadId } from './bd.ts';
 import { activeFake, CommandError, setExitCode, sha256, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { effectiveStatus, kindOf, screenActivity, namedAgent, maybeTerminal } from './activity.ts';
+import { effectiveStatus, kindOf, screenActivity, namedAgent, maybeTerminal, type TerminalFact, type TerminalObservation } from './activity.ts';
 import { currentBead, envOf, publicName } from './launch.ts';
 import { byCommentCreation, unreadReports, wakesLead, history, isActiveMode } from './events.ts';
 import { spawn } from 'node:child_process';
@@ -40,20 +40,6 @@ export async function owningSession(owner: TerminalId) {
 export type Session = NonNullable<Awaited<ReturnType<typeof owningSession>>>;
 
 type BeadFact = { readonly id: BeadId; readonly updated_at: string; readonly status: string; readonly comments: number };
-export type TerminalFact = {
-  readonly name?: string;
-  readonly address: TerminalId;
-  readonly created_ms: number | null;
-  readonly status: string;
-  readonly state: string;
-  readonly turn: number;
-  readonly harness?: string;
-  readonly statusMs?: number;
-  readonly settled?: boolean;
-  readonly bg?: number;
-  readonly fingerprint: string;
-};
-export type TerminalObservation = { readonly target: TerminalId; readonly fact?: TerminalFact; readonly screen: string };
 export function screenLines(screen: string): readonly string[] {
   return screen.trimEnd().split(/\r?\n/);
 }

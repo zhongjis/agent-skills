@@ -27,6 +27,20 @@ function terminal(raw: unknown) {
     parent: str(raw['parent']), diesWithParent: raw['die_with_parent'] === true, labels };
 }
 export type Terminal = ReturnType<typeof terminal>;
+export type TerminalFact = {
+  readonly name?: string;
+  readonly address: TerminalId;
+  readonly created_ms: number | null;
+  readonly status: string;
+  readonly state: string;
+  readonly turn: number;
+  readonly harness?: string;
+  readonly statusMs?: number;
+  readonly settled?: boolean;
+  readonly bg?: number;
+  readonly fingerprint: string;
+};
+export type TerminalObservation = { readonly target: TerminalId; readonly fact?: TerminalFact; readonly screen: string };
 export async function snapshot(target: string, options?: RunOptions): Promise<Terminal> {
   return terminal(JSON.parse(await hc(['get', target, '--json'], options)));
 }
