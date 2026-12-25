@@ -1,4 +1,4 @@
-import { currentOwner, bindingOf, isConversation, hostTerminal, requireOrchestrator, withLocks } from './conversation.ts';
+import { currentOwner, isConversation, hostTerminal, requireOrchestrator, withLocks } from './conversation.ts';
 import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assets } from './playbook.ts';
@@ -8,7 +8,7 @@ import type { Terminal } from './activity.ts';
 import { object } from './bd.ts';
 import { CommandError, exit, sha256, stateDir, uncertain, usage, git } from './exec.ts';
 import { emit, jsonFlag, modelFamilyFlags, readTextFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
-import { present, sourceCheckout } from './git-repo.ts';
+import { present, sourceCheckout, worktrees, addDetachedCheckout } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { confirm, refused, requireAgyExclusive, savedSession, sessionOf, slot } from './launch.ts';
@@ -71,10 +71,9 @@ async function saveConsult(dir: string, record: Consult): Promise<void> {
 async function removeCheckout(dir: string, record: Consult): Promise<void> {
   const path = join(await realpath(dir), 'checkout');
   if (record.checkout !== path) refused(`shared_checkout: ${record.checkout} is not this consult's checkout`);
-  const entries = (await git(['worktree', 'list', '--porcelain', '-z'], { cwd: record.repo })).split('\0\0');
-  const entry = entries.map(value => value.split('\0')).find(([line]) => line === `worktree ${path}`);
+  const entry = (await worktrees(record.repo)).find(tree => tree.path === path);
   if (!entry) return;
-  if (!entry.includes('detached') || (await present(path))?.isSymbolicLink()) refused(`shared_checkout: ${path} is not a detached consult checkout`);
+  if (!entry.detached || (await present(path))?.isSymbolicLink()) refused(`shared_checkout: ${path} is not a detached consult checkout`);
   try { await git(['worktree', 'remove', '--force', '--', path], { cwd: record.repo }); }
   catch (error) { if (error instanceof CommandError) refused(error.message, error.info); throw error; }
 }
@@ -90,9 +89,9 @@ async function frame(record: Consult, paths: { readonly answer: string; readonly
   return `Consult on pinned commit ${record.head} in ${record.checkout}. ${contract.trim()} Read the current question from ${JSON.stringify(paths.question)} (including after compaction). Write the whole answer to ${paths.answer}, then end your turn.`;
 }
 
-/** The active epic's max from the local session file: councils need no Beads service. */
+/** A terminal-owned epic's max from the local session file: councils need no Beads service. Conversations keep theirs in the binding `slot` reads. */
 async function sessionMax(owner: TerminalId): Promise<string | undefined> {
-  if (isConversation(owner)) return (await bindingOf(owner))?.settings?.max;
+  if (isConversation(owner)) return;
   const session = await readActiveSession(owner);
   return session && eventField(session.mode, 'max');
 }
@@ -143,7 +142,7 @@ async function start(flags: StartFlags): Promise<void> {
     await saveConsult(dir, record);
     let address: TerminalId;
     try {
-      await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', checkout, head], { cwd: repo });
+      await addDetachedCheckout(repo, checkout, head);
       const launched = await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
         role: 'council', prompt: await frame(record, { answer, question }), model: chosen.model, max,
       });
@@ -270,7 +269,7 @@ export async function ask({ file, json }: { readonly file: string; readonly json
     if (resume) {
       const created = !await present(next.checkout);
       try {
-        if (created) await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', next.checkout, next.head], { cwd: next.repo });
+        if (created) await addDetachedCheckout(next.repo, next.checkout, next.head);
         await launchReviewer({ name, cwd: next.checkout, kind: resume.kind, session: resume.session }, owner, {
           role: 'council', prompt: await frame(next, { answer, question }), model: next.model, max: await sessionMax(owner), question: next.question,
         });

@@ -52,8 +52,13 @@ export async function worktrees(repo: string) {
   return output.split('\0\0').flatMap((entry) => {
     const [path, ...fields] = entry.split('\0');
     if (!path?.startsWith('worktree ')) return [];
-    return [{ path: path.slice(9), branch: fields.find((item) => item.startsWith('branch '))?.slice(7) }];
+    return [{ path: path.slice(9), branch: fields.find((item) => item.startsWith('branch '))?.slice(7), detached: fields.includes('detached') }];
   });
+}
+
+/** Checks out `head` without a branch, repository hooks or replacement objects. */
+export async function addDetachedCheckout(repo: string, path: string, head: string): Promise<void> {
+  await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', path, head], { cwd: repo });
 }
 
 async function checkoutMarker(cwd: string) {

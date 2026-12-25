@@ -16,7 +16,7 @@ import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { history, reportKinds, requireUnpublished, taskPullRequests, withPullRequest } from './events.ts';
 import { emit, isDispatchMode, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, slot, stamp, withAssignmentLock } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
 import { selectModel } from './model-selection.ts';
@@ -159,10 +159,9 @@ async function start(flags: StartFlags): Promise<void> {
   if (!executable(kind)) refused(`agent program ${kind} not found on PATH`, { error: 'agent_program_missing' });
   await withLocks({ session: owner, group: { kind: 'epic', id: pinned.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     const epic = await openEpic(pinned.id, owner);
-    const mode = await modeOfEpic(epic.id, owner);
     const repo = await sourceCheckout(field((await show(task)).metadata, 'repo') || field(epic.metadata, 'repo') || process.cwd());
     await requireAgyExclusive(kind);
-    await slot(owner, undefined, { max: mode.max });
+    await slot(owner);
     const worker = await claimUnlocked({ owner, epic, playbook, task, repo, base: baseOverride, delivery: flags.delivery, target: targetOverride, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`, { error: 'claim_lost' });
@@ -207,7 +206,7 @@ async function start(flags: StartFlags): Promise<void> {
     const identity = await bindCheckoutIdentity(worktree, task, expectedIdentity);
     await prepareDirenv(repo, worktree);
     const l: Launch = { name: worker, cwd: worktree, kind, bead: task, ...(resume ? { session: resume } : {}) };
-    await launchGuards(l, owner, { max: mode.max });
+    await launchGuards(l, owner);
     const description = definition?.get('description')?.trim(), acceptance = definition?.get('acceptance')?.trim(), designText = definition?.get('design')?.trim();
     await update(task, { ifAssignee: worker, actor: `o-${owner}`,
       ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),

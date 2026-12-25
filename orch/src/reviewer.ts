@@ -14,13 +14,13 @@ import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from 
 import { addComment, activeEpics, workRoot, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, MetaKey } from './bd.ts';
 import { CommandError, executable, run, exit, readInput, uncertain, usage, git } from './exec.ts';
-import { assertValidRef, present, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
+import { assertValidRef, present, prepareDirenv, sourceCheckout, worktreeRoot, worktrees, addDetachedCheckout } from './git-repo.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { fleet, maybeTerminal, namedAgent, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { history, currentReports, parseEvent } from './events.ts';
-import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, saveSession, savedSession, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
+import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, record, refused, requireAgyExclusive, resumeOf, saveSession, savedSession, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
 // orch agent start reviewer, round, result and close (docs/specs/orch-agent-consolidation.md). Review beads are parentless with
@@ -92,11 +92,10 @@ async function review(id: BeadId, owner?: TerminalId): Promise<Review> {
 
 /** The checkout must be a detached worktree of the repo that no task records: never a worker's checkout or branch. */
 async function detachedCheckout(repo: string, path: string): Promise<boolean> {
-  const entries = (await git(['worktree', 'list', '--porcelain', '-z'], { cwd: repo })).split('\0\0').map((entry) => entry.split('\0'));
   const canonical = await realpath(path).catch(() => path);
-  const entry = entries.find(([line]) => line === `worktree ${path}` || line === `worktree ${canonical}`);
+  const entry = (await worktrees(repo)).find((tree) => tree.path === path || tree.path === canonical);
   if (!entry) return false;
-  if (!entry.includes('detached') || entry.some((line) => line.startsWith('branch '))) refused(`shared_checkout: ${path} is on a branch, not a detached review checkout`);
+  if (!entry.detached) refused(`shared_checkout: ${path} is on a branch, not a detached review checkout`);
   const recorded = await Promise.all([...new Set([path, canonical])].map((value) => readBeads(['list', '--all', '--limit', '0', '--brief', ...metadataField('worktree', value)])));
   const owners = recorded.flat().filter((b) => !b.metadata['review_head']);
   if (owners.length) refused(`shared_checkout: ${path} is the worktree of ${owners.map((b) => b.id).join(', ')}`);
@@ -292,7 +291,6 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
     if (task && reviewPlan(task) && !handoff) refused('review_request_required: use agent request-review for a planned task');
     if (handoff && (!current || !task || (await assignedTask(handoff.worker)).id !== task.id || (await workRoot(task)).id !== current.id)) refused('review_assignment_changed: review assignment changed');
     const chosen = await selection.reviewAgainst({ ...v, role: 'reviewer', owner, task });
-    const max = current ? (await modeOfEpic(current.id, owner)).max : undefined;
     let name: string | undefined;
     let bead: BeadId | undefined;
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
@@ -304,7 +302,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');
       if (handoff && task && (await pendingRequest(task))?.comment.id !== handoff.request) return;
       if (handoff && head !== handoff.head) refused('review_head_changed: worker HEAD changed after review request');
-      await slot(owner, undefined, { max });
+      await slot(owner);
       let baseRef = v.base;
       const standaloneFrom = baseRef === undefined ? '' : await reviewBase(repo, await sourceRef(repo, baseRef), head);
       if (chosen.kind === 'agy') await requireAgyExclusive('agy');
@@ -312,7 +310,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
       const stem = (task ? field(task.metadata, 'key') || task.assignee.replace(/^w-/, '') : owner).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+/, '') || 'review';
       name = await nextName(owner, { stem, scope: v.scope ?? '', root });
       const worktree = join(root, name);
-      await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', worktree, head], { cwd: repo });
+      await addDetachedCheckout(repo, worktree, head);
       checkout = { worktree, repo };
       await detachedCheckout(repo, worktree);
       await prepareDirenv(repo, worktree);
@@ -348,7 +346,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
         l,
       );
       const parent = handoff && isConversation(owner) ? (await bindingOf(owner))?.terminal || refused('lead_terminal_missing: lead conversation has no terminal') : undefined;
-      const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, max, assigned: true, ...(parent && { parent }) });
+      const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, assigned: true, ...(parent && { parent }) });
       if (handoff) return;
       if (chosen.warning) console.error(chosen.warning);
       console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family: chosen.family }));
@@ -467,8 +465,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       : chosen ?? recorded ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });
     if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
     if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent screen ${prev.name}` });
-    const max = (await sessionMode(owner))?.max;
-    await slot(owner, undefined, { max });
+    await slot(owner);
     if (prev.bead.status !== 'closed') await closeBead(prev.bead.id, { actor: prev.name });
     const n = prev.round + 1;
     const lead = flags.repin
@@ -497,7 +494,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
     try {
       if (missing) {
-        await git(['--no-replace-objects', '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '-q', '--detach', '--', prev.worktree, head], { cwd: prev.repo });
+        await addDetachedCheckout(prev.repo, prev.worktree, head);
         checkout = { repo: prev.repo, worktree: prev.worktree };
         await detachedCheckout(prev.repo, prev.worktree);
       } else await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
@@ -520,16 +517,16 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
         await hc(['rm', term.address]);
         if (resumed?.kind === relaunch.kind) {
           await record(bead, owner, `event=re-instructed agent=${prev.name} session=${resumed.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-          address = await launchReviewer({ ...l, session: resumed.session }, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
+          address = await launchReviewer({ ...l, session: resumed.session }, owner, { role: 'reviewer', prompt, model: relaunch.model });
         }
       } else if (relaunch) {
         const saved = savedSession(prev.bead.metadata);
         if (saved?.kind === relaunch.kind) {
           await record(bead, owner, `event=re-instructed agent=${prev.name} session=${saved.session} bead=${bead} last-reviewed=${prev.head}`, `${scope}\n\n${design}`);
-          address = await launchReviewer({ ...l, session: saved.session }, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
+          address = await launchReviewer({ ...l, session: saved.session }, owner, { role: 'reviewer', prompt, model: relaunch.model });
         } else if (reopen) console.error(`warning: ${prev.name} saved no resumable session; starting a fresh reviewer`);
       }
-      if (address === undefined && relaunch) address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: relaunch.model, max });
+      if (address === undefined && relaunch) address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: relaunch.model });
       if (address === undefined) uncertain(`no reviewer process for ${prev.name}`);
       await stamp(address, 're-instructed');
       if (chosen?.warning) console.error(chosen.warning);
