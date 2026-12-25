@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { intakeFixture, records } from '../fixtures/intake.ts';
@@ -126,6 +129,56 @@ test('task add --mode stores the task override on the task and its targets for t
     const task = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
     assert.deepEqual([task.mode, task.metadata.delivery], ['auto', 'released']);
   }
+});
+
+function otherRepo(f: ReturnType<typeof intakeFixture>, name: string, origin?: string) {
+  const repo = join(realpathSync(f.env['INTAKE_FIXTURE'] ?? ''), name);
+  mkdirSync(join(repo, 'sub'), { recursive: true });
+  const git = (...args: readonly string[]) => assert.equal(spawnSync('git', args, { cwd: repo, env: f.env }).status, 0);
+  git('init', '-q');
+  if (origin) git('remote', 'add', 'origin', origin);
+  return repo;
+}
+
+test('task add --repo records the source checkout on the task and its targets until a worktree exists', async () => {
+  const f = intakeFixture(testContext());
+  const repo = otherRepo(f, 'other'), next = otherRepo(f, 'next');
+  f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Targets\n- eu');
+  const add = (...flags: readonly string[]) => f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--delivery', 'local', ...flags]);
+  const { bead, targets: [target] } = JSON.parse(f.ok(await add('--repo', join(repo, 'sub'))));
+  const recorded = () => [bead, target].map(id => {
+    const metadata = f.show(id)['metadata'];
+    assert.ok(object(metadata));
+    return metadata['repo'];
+  });
+  assert.deepEqual(recorded(), [repo, repo]);
+  f.ok(await add());
+  assert.deepEqual(recorded(), [repo, repo]);
+  f.ok(await add('--repo', next));
+  assert.deepEqual(recorded(), [next, next]);
+  f.beads('update', target, '--set-metadata', 'worktree=/started');
+  const moved = await add('--repo', repo);
+  assert.equal(moved.status, 2, moved.stderr);
+  assert.match(moved.stderr, /already has a worktree/);
+  assert.deepEqual(recorded(), [next, next]);
+});
+
+test('task add --repo refuses an unusable repository before creating a task', async () => {
+  const f = intakeFixture(testContext());
+  const dir = f.env['INTAKE_FIXTURE'] ?? '';
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  const add = (repo: string, delivery: string) => f.run([...addArgs(dir), '--mode', 'watch', '--delivery', delivery, '--repo', repo]);
+  for (const [repo, delivery, message] of [
+    [join(dir, 'missing'), 'local', /not a directory/],
+    [join(dir, 'home'), 'local', /not a Git checkout/],
+    [otherRepo(f, 'no-host'), 'pr-ready', /no_pr_host/],
+  ] as const) {
+    const out = await add(repo, delivery);
+    assert.notEqual(out.status, 0);
+    assert.match(out.stderr, message);
+  }
+  assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
+  f.ok(await add(otherRepo(f, 'hosted', 'https://github.com/acme/hosted.git'), 'pr-ready'));
 });
 
 const finishLines = ['default', 'local', 'local-squash', 'pushed', 'pr-open', 'pr-ready', 'merged', 'released'] as const;

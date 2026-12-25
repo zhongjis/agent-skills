@@ -21,7 +21,7 @@ Draft a unique Markdown file with a file tool under `${TMPDIR:-/tmp}/orch/`. Red
 
 ## Launch
 
-1. Use the agreed source checkout, normally the parent of the common Git directory. Store the definition as bead fields with `orch task add --mode <mode> --delivery <endpoint> --file <file>` for local work. Import agreed remote tasks through [Tickets](tickets.md). Record native blocking edges and linked inputs, including prerequisites discovered mid-run. Use backup refs for recovery.
+1. Workers start in the epic's repository. For another one pass `--repo <path>` at `task add` or `import`, never a second epic. Store the definition as bead fields with `orch task add --mode <mode> --delivery <endpoint> --file <file>` for local work. Import agreed remote tasks through [Tickets](tickets.md). Record native blocking edges and linked inputs, including prerequisites discovered mid-run. Use backup refs for recovery.
 2. Run `orch task ls --ready`. Launch ready tasks with `orch agent start worker --task <id> --base <ref> --playbook <name-or-absolute-path>`. Supply `--target` if different or unresolved. Pass imported definitions via `--file` at launch after re-pull. Default to Pi unless the user chooses otherwise. Record the model for reviewer independence.
 3. Retain names and IDs. On `no_slot`, log `queued` with `needs=slot`. Release the oldest wait first. Inspect uncertain launches before retrying. Confirm actual startup and check the received definition against full tracker authority. Steer corrections on the active task without re-pulling.
 4. Announce multi-task starts and queued prerequisites before waiting. For explicit launch only, include checkout paths and stop. Never claim queued tasks started.

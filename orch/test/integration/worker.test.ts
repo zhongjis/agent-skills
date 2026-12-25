@@ -365,6 +365,30 @@ test('worker start records the base branch as the landing target', async () => {
   assert.equal(f.show(f.task).metadata.target, 'main');
 });
 
+test('worker starts, relaunches and settles in the repository recorded on its task', async () => {
+  const f = setup(testContext());
+  const repo = join(realpathSync(f.dir), 'other');
+  mkdirSync(repo);
+  f.git(repo, 'init', '-qb', 'trunk');
+  f.git(repo, 'commit', '--allow-empty', '-qm', 'base');
+  f.bd(['update', f.task, '--set-metadata', `repo=${repo}`, '--set-metadata', 'delivery=local']);
+  const { worktree } = JSON.parse((await f.start(['--base', 'trunk'])).stdout);
+  assert.equal(worktree, join(f.root, '..', 'other', 'w-ship'));
+  assert.equal(f.git(worktree, 'rev-parse', 'HEAD'), f.git(repo, 'rev-parse', 'trunk'));
+  assert.equal(f.git(f.repo, 'branch', '--list', 'w-ship'), '');
+  assert.deepEqual([f.show(f.task).metadata.repo, f.show(f.task).metadata.target], [repo, 'trunk']);
+  f.save();
+  assert.equal(JSON.parse((await f.start(['--base', 'trunk'])).stdout).worktree, worktree);
+  f.git(worktree, 'commit', '--allow-empty', '-qm', 'change');
+  f.save();
+  f.bd(['comments', 'add', f.task, `event=report kind=ready-local head=${f.git(worktree, 'rev-parse', 'HEAD')}`, '--actor', 'w-ship']);
+  const report = f.history(f.task).at(-1)?.id;
+  await f.run(['task', 'log', f.task, '--event', 'claims', '--field', `head=${f.git(worktree, 'rev-parse', 'HEAD')}`, '--field', 'result=clear', '--field', `report=${report}`]);
+  await f.run(['task', 'settle', f.task, '--result', 'succeeded']);
+  assert.equal(f.show(f.task).status, 'closed');
+  assert.notEqual(f.git(repo, 'branch', '--list', 'w-ship'), '');
+});
+
 test('custom playbook survives file removal and a harness change', async () => {
   const f = setup(testContext());
   const file = join(f.dir, 'custom.md');

@@ -7,9 +7,10 @@ import { buildCommand, buildRouteMap } from '@stricli/core';
 import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, isSessionTask, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder, workRoot } from './bd.ts';
 import type { BeadId, Bead, JsonObject } from './bd.ts';
 import { carriedInfo, CommandError, executable, run, withLocks, sha256, readInput, requireOrchestrator, sections, uncertain, usage as taskUsage } from './exec.ts';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { githubRepoOf, sourceCheckout, sourceOrigins } from './git-repo.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -30,7 +31,7 @@ type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
 type Delivery = typeof deliveries[number];
-type Selection = { readonly reviewPlan?: string; readonly mode?: DispatchMode; readonly delivery?: Delivery; readonly independentReview: boolean; readonly noCi: boolean };
+type Selection = { readonly repo?: string; readonly reviewPlan?: string; readonly mode?: DispatchMode; readonly delivery?: Delivery; readonly independentReview: boolean; readonly noCi: boolean };
 type InheritedAuthority = { readonly mode: DispatchMode; readonly delivery: Delivery };
 const defaultDelivery = { dispatch: 'local', watch: 'pr-ready', auto: 'released' } as const;
 
@@ -67,10 +68,25 @@ function taskAuthority(existing: Bead | undefined, requested: Selection, fallbac
   if ((expectedMode && expectedMode !== mode) || (expectedDelivery && normalizeDelivery(mode, expectedDelivery) !== delivery)) {
     taskUsage('preserve the recorded task mode and delivery');
   }
+  const savedRepo = field(saved ?? {}, 'repo');
+  if (requested.repo && savedRepo && savedRepo !== requested.repo && saved?.['worktree']) {
+    taskUsage(`${existing?.id} already has a worktree of ${savedRepo}; add a new task for ${requested.repo}`);
+  }
+  const repo = requested.repo ?? savedRepo;
   return { mode, delivery: savedDelivery === undefined ? delivery : endpoint,
     ...(independentReview && { independent_review: 'yes' }),
     ...(plan && { review_plan: JSON.stringify(plan) }),
-    ...((requested.noCi || saved?.['no_ci'] === 'yes') && { no_ci: 'yes' }) };
+    ...((requested.noCi || saved?.['no_ci'] === 'yes') && { no_ci: 'yes' }), ...(repo && { repo }) };
+}
+
+/** `orch epic start` checks only the epic's repository, so a task's own --repo needs the same check. */
+async function requirePrHost({ repo, mode, delivery }: { readonly repo?: string; readonly mode: DispatchMode; readonly delivery: Delivery }): Promise<void> {
+  const line = normalizeDelivery(mode, delivery);
+  if (!repo || line === 'local' || line === 'local-squash' || line === 'pushed') return;
+  const origins = await sourceOrigins(repo);
+  if (!githubRepoOf(origins)) {
+    throw new CommandError(`no_pr_host: ${repo} origin ${origins.join(', ') || 'none'} is not a supported PR host; ${delivery} needs GitHub PRs`, 1, '', { error: 'no_pr_host' });
+  }
 }
 
 function requireClaimAuthority(bead: Bead): void {
@@ -221,6 +237,7 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   }
   const authority = context.intake
     ? taskAuthority(before, context.intake.selection, context.intake.fallback) : undefined;
+  if (authority && context.intake?.selection.repo) await requirePrHost(authority);
   if (draft) await update(draft.id, { externalRef: input.ref, actor: context.actor });
   const followUp = context.blocker && before?.status === 'deferred' && !before.parents.length && before.labels.includes('follow-up') ? before : undefined;
   let after: Bead;
@@ -263,10 +280,10 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
 
 function savedAuthority(task: Bead) {
   const mode = field(task.metadata, 'mode'), delivery = field(task.metadata, 'delivery');
-  const independentReview = field(task.metadata, 'independent_review'), noCi = field(task.metadata, 'no_ci');
+  const independentReview = field(task.metadata, 'independent_review'), noCi = field(task.metadata, 'no_ci'), repo = field(task.metadata, 'repo');
   const plan = reviewPlan(task);
   return { ...(mode && { mode }), ...(delivery && { delivery }), ...(plan && { review_plan: JSON.stringify(plan) }),
-    ...(independentReview && { independent_review: independentReview }), ...(noCi && { no_ci: noCi }) };
+    ...(independentReview && { independent_review: independentReview }), ...(noCi && { no_ci: noCi }), ...(repo && { repo }) };
 }
 
 type ImportFlags = Selection & { readonly key: string; readonly adopt?: string; readonly blocker: boolean; readonly json: boolean };
@@ -277,8 +294,8 @@ async function importTicket(flags: ImportFlags, url: string): Promise<void> {
   if (!flags.key || flags.key.startsWith('--')) taskUsage('missing value for --key');
   if (flags.adopt !== undefined && (!flags.adopt || flags.adopt.startsWith('--'))) taskUsage('missing value for --adopt');
   if (flags.adopt && !isBeadId(flags.adopt)) taskUsage('invalid adoption epic ID');
-  if (flags.blocker && (flags.mode || flags.delivery || flags.independentReview || flags.reviewPlan || flags.noCi)) {
-    taskUsage('--mode, --delivery, --independent-review and --no-ci apply to session tasks, not --blocker imports');
+  if (flags.blocker && (flags.mode || flags.delivery || flags.independentReview || flags.reviewPlan || flags.noCi || flags.repo)) {
+    taskUsage('--repo, --mode, --delivery, --independent-review and --no-ci apply to session tasks, not --blocker imports');
   }
   const tracker = url.startsWith('https://linear.app/') ? 'linear' : url.startsWith('https://github.com/') ? 'github' : 'jira';
   const selection = await readPlan(flags);
@@ -479,7 +496,8 @@ async function addTask(row: JsonObject, selection: Selection): Promise<void> {
       }
     }
     const authority = taskAuthority(existing, selection, (await modeOfEpic(epic, terminal)).mode);
-    const childSelection = { ...selection, ...(authority.review_plan && { reviewPlan: authority.review_plan }), independentReview: authority.independent_review === 'yes', noCi: authority.no_ci === 'yes' };
+    if (selection.repo) await requirePrHost(authority);
+    const childSelection = { ...selection, ...(authority.repo && { repo: authority.repo }), ...(authority.review_plan && { reviewPlan: authority.review_plan }), independentReview: authority.independent_review === 'yes', noCi: authority.no_ci === 'yes' };
     const childAuthorities = targets.map(target => ({ target, authority: taskAuthority(children.get(target.key), childSelection, authority) }));
     const bead = await putTask(base, { parent: epic, actor, ref, batch: targets.length > 0, authority, ...(existing ? { existing } : {}) });
     if (previous.some((id) => id === adopt)) await addComment(bead, actor, `event=adopted from=${adopt}`);
@@ -687,7 +705,18 @@ type HandoffFlags = ModeFlags<HandoffMode> & {
 const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections';
 
 async function readPlan(flags: Selection): Promise<Selection> {
-  return flags.reviewPlan === undefined ? flags : { ...flags, reviewPlan: JSON.stringify(parsePlan(await readInput(flags.reviewPlan))) };
+  return { ...flags,
+    ...(flags.reviewPlan !== undefined && { reviewPlan: JSON.stringify(parsePlan(await readInput(flags.reviewPlan))) }),
+    ...(flags.repo !== undefined && { repo: await taskRepo(flags.repo) }) };
+}
+
+async function taskRepo(path: string): Promise<string> {
+  if (!(await stat(path).catch(() => undefined))?.isDirectory()) taskUsage(`--repo ${path} is not a directory`);
+  try { return await sourceCheckout(path); }
+  catch (error) {
+    if (error instanceof CommandError && error.code === 128) taskUsage(`--repo ${path} is not a Git checkout: ${error.message}`);
+    throw error;
+  }
 }
 
 async function addFromFile(values: Selection & { readonly json: boolean; readonly file: string; readonly key?: string }): Promise<void> {
@@ -736,13 +765,14 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
 
 const documentFile = requiredFlag('Read the task document from a file or stdin (-).', 'path|-');
 const authorityFlags = {
+  repo: stringFlag("Git repository the worker starts in, when it is not the epic's.", 'path'),
   reviewPlan: stringFlag('Lead-selected reviewer, scopes, round limit and focus (JSON).', 'path'),
   delivery: { kind: 'enum', values: deliveries, optional: true, brief: 'Finish line. Defaults to local for dispatch, pr-ready for watch and released for auto.' },
   mode: { kind: 'enum', values: dispatchModes, optional: true, brief: "The task's own mode, overriding the epic default at intake." },
   independentReview: { kind: 'boolean', default: false, withNegated: false, brief: 'Record that the task requires an independent review (watch or auto).' },
   noCi: { kind: 'boolean', default: false, withNegated: false, brief: 'Record that the repository has no CI.' },
 } as const;
-const authorityUsage = '[--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci]';
+const authorityUsage = '[--repo <path>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci]';
 
 const importCommand = buildCommand({
   func: importTicket,

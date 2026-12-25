@@ -20,11 +20,11 @@ test('task import selectively pulls one canonical ticket and refuses a claimed b
 
 test('task import preserves the recorded playbook and landing target when the tracker replaces local metadata', async () => {
   const f = intakeFixture(testContext());
-  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","mode":"auto","delivery":"pr","no_ci":"yes","independent_review":"yes","playbook":"ASSIGNED PLAYBOOK (custom)\\nInspect ticket","target":"release"}');
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","mode":"auto","delivery":"pr","no_ci":"yes","independent_review":"yes","playbook":"ASSIGNED PLAYBOOK (custom)\\nInspect ticket","target":"release","repo":"/src/other"}');
   const { bead } = JSON.parse(f.ok(await f.run([...args, '--json'])));
   assert.equal(bead, draft);
   const task = JSON.parse(f.ok(await f.run(['task', 'show', bead, '--json'])));
-  assert.deepEqual(task.metadata, { mode: 'auto', delivery: 'pr', no_ci: 'yes', independent_review: 'yes', playbook: 'ASSIGNED PLAYBOOK (custom)\nInspect ticket', target: 'release' });
+  assert.deepEqual(task.metadata, { mode: 'auto', delivery: 'pr', no_ci: 'yes', independent_review: 'yes', playbook: 'ASSIGNED PLAYBOOK (custom)\nInspect ticket', target: 'release', repo: '/src/other' });
 });
 
 test('task import --mode stores the task override and refuses it for a blocker import', async () => {

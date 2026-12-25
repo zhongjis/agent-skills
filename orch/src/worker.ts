@@ -159,7 +159,7 @@ async function start(flags: StartFlags): Promise<void> {
   await withLocks({ session: owner, group: { kind: 'epic', id: pinned.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     const epic = await openEpic(pinned.id, owner);
     const mode = await modeOfEpic(epic.id, owner);
-    const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
+    const repo = await sourceCheckout(field((await show(task)).metadata, 'repo') || field(epic.metadata, 'repo') || process.cwd());
     await requireAgyExclusive(kind);
     await slot(owner, undefined, { max: mode.max });
     const worker = await claimUnlocked({ owner, epic, playbook, task, repo, base: baseOverride, delivery: flags.delivery, target: targetOverride, ...(requested ? { name: requested } : {}) });
