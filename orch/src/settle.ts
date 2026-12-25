@@ -1,16 +1,19 @@
+import { finishLine } from './delivery.ts';
+import { requireReviewAudit } from './findings.ts';
+import { publicationPr, readFact, verifyPublication } from './publication.ts';
 import { isConversation } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
 import { copyFile, lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { agentName, beadId, saveSession } from './launch.ts';
-import { addComment, close, update, ownsReceipt, field, json, metadataField, object, readBeads, show } from './bd.ts';
+import { addComment, close, update, ownsReceipt, field, metadataField, readBeads, show } from './bd.ts';
 import type { Bead } from './bd.ts';
 import { carriedInfo, CommandError, envelope, exit, gh, home, sha256, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { assertValidRef, checkoutIdentity, git, githubRepoOf, present, sourceOrigins, worktrees } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { argvParts, fleet, kindOf, refuse, repoOf, str } from './activity.ts';
+import { argvParts, fleet, kindOf, refuse, repoOf } from './activity.ts';
 import { cleanResources, inside, planResources, removeTerm } from './resources.ts';
 import { requireUnpublished, taskFacts } from './events.ts';
 import { closeReviewUnlocked } from './reviewer.ts';
@@ -24,13 +27,13 @@ async function succeeds(effect:Promise<string>, missing=1) {
 const oid = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{40}$/.test(v);
 async function ensureCommit(proofGit: ProofGit, sha: string) {
   if (!await succeeds(proofGit('cat-file', '-e', `${sha}^{commit}`), 128)) {
-    await proofGit('fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', sha);
+    await readFact(sha, () => proofGit('fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', 'origin', sha));
   }
 }
 async function githubTip({ repo, proofGit }: Scope, target: string, authority: string) {
   assertValidRef(`refs/heads/${target}`);
   const refPath = target.split('/').map(encodeURIComponent).join('/');
-  const tip = (await gh(['api', `repos/${authority}/git/ref/heads/${refPath}`, '--jq', '.object.sha'], {cwd:repo})).trim();
+  const tip = (await readFact(target, () => gh(['api', `repos/${authority}/git/ref/heads/${refPath}`, '--jq', '.object.sha'], {cwd:repo}))).trim();
   if (!oid(tip)) refuse('invalid GitHub target tip', 1, { error: 'github_tip_invalid' });
   await ensureCommit(proofGit, tip);
   return tip;
@@ -164,12 +167,12 @@ async function rootEpic(task: Bead) {
   while (task.parents[0]) task = await show(task.parents[0]);
   return task;
 }
-export async function locked(key: string, { dryRun, json: quiet }: OutputFlags, action: (scope: Scope, facts: Facts) => Promise<void>) {
+export async function locked(key: string, { dryRun, json: quiet, gateWorkerOwner }: OutputFlags & { readonly gateWorkerOwner?: TerminalId }, action: (scope: Scope, facts: Facts) => Promise<void>) {
   const id = beadId(key);
   let wrote = false;
   const writing = () => { wrote = true; };
   try {
-    const [owner, initial] = await Promise.all([requireOrchestrator(), show(id)]);
+    const [owner, initial] = await Promise.all([gateWorkerOwner ?? requireOrchestrator(), show(id)]);
     const epic = await rootEpic(initial);
     const source = (t: Bead, e: Bead) => field(t.metadata, 'repo') || field(e.metadata, 'repo') || process.cwd();
     const repo = await repoOf(source(initial, epic));
@@ -210,7 +213,7 @@ export async function locked(key: string, { dryRun, json: quiet }: OutputFlags, 
     if (!(error instanceof Error)) throw error;
     if (wrote) uncertain(error.message, carriedInfo(error, 'uncertain'));
     // Git also uses 128 for ordinary fatal errors; signal exits start at 129.
-    if (error instanceof CommandError && (error.code === exit.usage || error.code > 128)) throw error;
+    if (error instanceof CommandError && (error.code === exit.usage || error.code === exit.uncertain || error.code > 128)) throw error;
     refuse(error.message, 1, carriedInfo(error));
   }
 }
@@ -466,18 +469,18 @@ export async function localFacts(scope: Scope, { task, events, workers }: Facts)
   const claims = report && audit?.fields.get('target') === target && audit.fields.get('report') === report.comment.id
     ? audit.fields.get('result') : undefined;
   const tip = await localRef(scope.repo, `refs/heads/${branch}`);
-  const reported = report?.fields.get('kind') === 'ready-local' ? report.fields.get('head') : undefined;
-  return { head, claims, tip, reported, target, branch };
+  const reported = report?.fields.get('kind') === (task.metadata['review_plan'] ? 'done' : 'ready-local') ? report.fields.get('head') : undefined;
+  return { head, claims, tip, reported, target, branch, reportId: report?.comment.id };
 }
 
 async function verifyLocal(scope: Scope, facts: Facts) {
   const { task, urls, events } = facts;
-  const { head, claims, tip, reported, target, branch } = await localFacts(scope, facts);
+  const { head, claims, tip, reported, target, branch, reportId } = await localFacts(scope, facts);
   const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
   const receipt = own.findLast(e => e.name === 'landed');
   const sha = receipt?.fields.get('sha'), parent = receipt?.fields.get('parent');
   if (!target || (task.metadata['mode'] !== 'watch' && task.metadata['mode'] !== 'auto') || urls.length || !oid(head) || !oid(sha) || !oid(parent) || claims !== 'clear' || reported !== head
-    || receipt?.fields.get('target') !== target || receipt.fields.get('head') !== head) {
+    || (!!task.metadata['review_plan'] && receipt?.fields.get('report') !== reportId) || receipt?.fields.get('target') !== target || receipt.fields.get('head') !== head) {
     refuse('expected a reviewed local squash receipt for the recorded target', 1, { error: 'local_proof_missing' });
   }
   if (branch === target) refuse('cannot delete the landing branch', 1, { error: 'landing_branch_protected' });
@@ -513,7 +516,10 @@ async function verifyMerges(scope: Scope, { task, urls }: Pick<Facts, 'task' | '
   if (!field(task.metadata, 'target')) refuse(`no landing target for ${task.id}. ${recordTargetHint(task.id)}`, 1, { error: 'pr_target_missing' });
   const authorized = githubRepoOf(await sourceOrigins(scope.repo));
   const merges: Merge[] = [];
-  for (const url of urls) merges.push(await verifyPr(scope, { authorized, targets }, url));
+  // Legacy auto/pr accepts final-stack ancestry; explicit released requires the recorded target.
+  const recorded = task.metadata['delivery'];
+  const target = recorded === 'merged' || recorded === 'released' ? field(task.metadata, 'target') : undefined;
+  for (const url of urls) merges.push(await verifyPr(scope, { authorized, targets: target ? [target] : targets, target }, url));
   return merges;
 }
 
@@ -535,24 +541,20 @@ async function landingTargets(task: Bead) {
   return [recorded];
 }
 
-async function verifyPr(scope: Scope, { authorized, targets }: { authorized: string | undefined; targets: readonly string[] }, url: string) {
+async function verifyPr(scope: Scope, { authorized, targets, target: expected }: { authorized: string | undefined; targets: readonly string[]; target: string | undefined }, url: string) {
   const { repo, proofGit } = scope;
   const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
   if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
-  const pr = json(await gh(['pr','view',url,'--json','url,state,headRefOid,mergeCommit'],{cwd:repo}),'gh pr view');
-  if (!object(pr)
-    || str(pr['url']).toLowerCase() !== `https://github.com/${authorized}/pull/${match[2]}`
-    || pr['state'] !== 'MERGED'
-    || !oid(pr['headRefOid'])
-    || !object(pr['mergeCommit'])
-    || !oid(pr['mergeCommit']['oid'])) {
+  const pr = await publicationPr(repo, url);
+  if (pr.url !== `https://github.com/${authorized}/pull/${match[2]}` || pr.state !== 'MERGED') {
     refuse(`no verified merged PR at ${url}`, 1, { error: 'pr_merge_unverified' });
   }
-  const sha = pr['mergeCommit']['oid'];
+  if (expected && pr.base !== expected) refuse(`${url} merged into ${pr.base}, expected target ${expected}`, 1, { error: 'pr_target_mismatch' });
+  const { sha } = pr;
   await ensureCommit(proofGit, sha);
   for (const target of targets) {
     const tip = await githubTip(scope, target, authorized);
-    if (await succeeds(proofGit('merge-base', '--is-ancestor', sha, tip))) return { url, sha, head: pr['headRefOid'], target, tip };
+    if (await succeeds(proofGit('merge-base', '--is-ancestor', sha, tip))) return { url, sha, head: pr.head, target, tip };
   }
   refuse(`merge ${sha} is not on GitHub's ${targets.join(' or ')}`, 1, { error: 'pr_merge_not_on_target' });
 }
@@ -568,8 +570,9 @@ async function settleTask(flags: SettleFlags, id: string) {
     const { task, workers, events, urls } = facts, actor = `o-${scope.owner}`;
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
-    if (task.metadata['delivery'] === 'local-squash' || task.metadata['delivery'] === 'none') requireUnpublished(task, events);
-    const targets = result === 'succeeded' && urls.length ? await landingTargets(task) : [];
+    const line = finishLine(task, result === 'succeeded');
+    if (line === 'local-squash' || line === 'local') requireUnpublished(task, events);
+    const targets = result === 'succeeded' && urls.length && line !== 'pr-open' && line !== 'pushed' ? await landingTargets(task) : [];
     let local: Awaited<ReturnType<typeof verifyLocal>> | undefined;
     let receipts: readonly Merge[] = [];
     const closed: Bead['id'][] = [];
@@ -595,10 +598,25 @@ async function settleTask(flags: SettleFlags, id: string) {
     };
     let projectedTask = task;
     if (result === 'succeeded') {
-      if (!urls.length && task.metadata['delivery'] === 'pr') refuse('PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
-      if (!urls.length && events.some(e => e.name === 'report' && workers.has(e.comment.author) && ['pushed','pr-opened'].includes(e.fields.get('kind') ?? ''))) refuse('published work has no recorded PR', 1, { error: 'published_pr_missing' });
-      if (task.metadata['delivery'] === 'local-squash') local = await verifyLocal(scope, facts);
-      else if (urls.length) receipts = await verifyMerges(scope, facts, targets);
+      let heads: readonly (string | undefined)[] = [];
+      if (line === 'pushed' || line === 'pr-open') heads = await verifyPublication(task, events, { line });
+      else if (line === 'local-squash') local = await verifyLocal(scope, facts);
+      else if (line !== 'local') {
+        if (!urls.length) refuse('published work has no recorded PR; PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
+        receipts = await verifyMerges(scope, facts, targets);
+        if (line === 'released' && !evidence.trim() && !own.some(e => e.name === 'settled' && e.fields.get('result') === 'succeeded' && e.body.trim())) {
+          refuse('accept release evidence with --file', 1, { error: 'release_evidence_missing' });
+        }
+      }
+      if (task.metadata['mode'] === 'dispatch' && task.metadata['review_plan']) {
+        if (line === 'local') {
+          const branch = field(task.metadata, 'branch');
+          const ref = `refs/heads/${branch}`;
+          if (branch) assertValidRef(ref);
+          heads = [branch ? await localRef(scope.repo, ref) : undefined];
+        } else if (receipts.length) heads = receipts.map(receipt => receipt.head);
+        await requireReviewAudit(task, events, heads);
+      }
       for (const {url,sha,head,target} of receipts) {
         if (own.some(e => e.name === 'merged' && e.fields.get('pr') === url && e.fields.get('merged_sha') === sha && e.fields.get('head') === head && e.fields.get('target') === target)) continue;
         await comment(`event=merged sha=${sha} merged_sha=${sha} head=${head} target=${target} pr=${url}`);
@@ -650,7 +668,7 @@ async function settleTask(flags: SettleFlags, id: string) {
     if (task.metadata['worktree'] && workers.size) {
       const plan = reapPlan();
       await attempt('worker', async () => {
-        const full = result === 'succeeded' && (urls.length || local) ? field(task.metadata,'branch') || refuse('no branch recorded', 1, { error: 'branch_not_recorded' }) : undefined;
+        const full = result === 'succeeded' && (receipts.length || local) ? field(task.metadata,'branch') || refuse('no branch recorded', 1, { error: 'branch_not_recorded' }) : undefined;
         const reapFacts = { ...facts, task: projectedTask };
         await reapUnlocked(scope, reapFacts, { full, plan, proof: { targets, merges: receipts, ...(local ? { local } : {}) } });
       });
@@ -684,7 +702,7 @@ export const settle = buildCommand({
     },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Published success requires every PR merged on the recorded target or final stack target.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
+  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Pushed and open PR deliveries keep the branch. Later finish lines require verified merges; released also needs --file evidence.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
 });
 
 const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;

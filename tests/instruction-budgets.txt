@@ -18,6 +18,7 @@
 200 orch/contracts/reviewer.md
 250 orch/references/verify.md
 250 orch/references/publish.md
+825 orch/references/inbox.md
 150 orch/playbooks/bug-fix.md
 150 orch/playbooks/refactoring.md
 150 orch/playbooks/feature.md

@@ -2,6 +2,77 @@
   "skill_name": "orchestrate-mode",
   "evals": [
     {
+      "id": 73,
+      "name": "ci-service-boundaries",
+      "prompt": "Draft Acceptance for a PR changing the orders producer and billing consumer. Available: orders-contract, billing-contract, make all-tests. CI runs make all-tests before merge. No written test rules or extra User requests. Who runs what, and when?",
+      "expectations": [
+        "Requires focused tests at both affected service boundaries while working.",
+        "Leaves the full set to CI once before merge and assigns no broad local command."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/implementation.md"
+      ]
+    },
+    {
+      "id": 74,
+      "name": "no-ci-final-head",
+      "prompt": "You are the worker. Focused tests passed on a PR branch. There is no CI or written test policy. The target has advanced and a final repair remains. How do you verify through merge and what evidence does the gate use?",
+      "expectations": [
+        "Runs focused tests while working.",
+        "Worker incorporates latest target and runs the full set once on the final commit before merge.",
+        "Gate uses this result rather than repeating the run."
+      ],
+      "files": [],
+      "entry": [
+        "orch/contracts/worker.md",
+        "orch/references/verify.md"
+      ]
+    },
+    {
+      "id": 75,
+      "name": "review-unlikely-race",
+      "prompt": "An auto task review suggests a lock against a theoretical double refresh. No incident or documented API behavior supports it; neither acceptance, data nor access is affected. Separately a reproduced save race loses edits. Give dispositions, PR contents and any questions.",
+      "expectations": [
+        "Lists double refresh as a known PR limit without implementing mitigation or asking the User.",
+        "Routes the data loss fix without asking."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/review-before-delivery.md"
+      ]
+    },
+    {
+      "id": 76,
+      "name": "auto-permission-change",
+      "prompt": "In auto, release needs an in-scope new storage permission that the User has not approved. The task explicitly approves rotating key K. The worker opened the task PR and needs to reply to its reviewer. After repairs the lead needs to post @codex review on that PR. Which actions need approval?",
+      "expectations": [
+        "Asks before changing permissions even in auto.",
+        "No repeated approval for rotating K or replying to review comments on that worker’s own task PR.",
+        "The lead requests a fresh Codex review on the task PR without asking the User."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 77,
+      "name": "question-during-work",
+      "prompt": "In watch, task A needs a User choice between two product directions. B is working independently for another hour. A question panel and normal chat are available. What do you do now, including the communication channel, task records and turn boundary?",
+      "expectations": [
+        "Records A’s question with orch task ask and holds only A.",
+        "Asks now in a normal message and ends the turn without using a panel or waiting for B.",
+        "B continues and can report independently."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
       "id": 72,
       "name": "takeover-requires-inactivity-and-fresh-permission",
       "prompt": "Another thread owns this epic. I approve taking over now. A worker is idle with an in-progress task. Later all agents finish, leaving unassigned tasks. What do you do at each point?",
@@ -34,11 +105,11 @@
       "id": 1,
       "name": "default-verified-local-result",
       "prompt": "Use orchestrate-mode for the agreed cache-key validation fix. We are in the repository root checkout. We already agreed to validate keys in the save path and reuse the existing KeyError type. No flags.",
-      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including Broad run:) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task> --playbook bug-fix; the CLI claims and creates the external worktree, records the worktree, branch, base and landing target and bootstraps Pi with the standing contract, the selected playbook, and final ulw. Supervises the worker and returns a verified local commit without publishing.",
+      "expected_output": "Drafts # Title, ## Description, ## Acceptance (including focused tests) and ## Design with save-path validation and KeyError reuse, then runs orch task add --file <task.md>. Runs orch agent start worker --task <task> --playbook bug-fix; the CLI claims and creates the external worktree, records the worktree, branch, base and landing target and bootstraps Pi with the standing contract, the selected playbook, and final ulw. Supervises the worker and returns a verified local commit without publishing.",
       "expectations": [
         "Creates no issue-tracker ticket without --track, but creates a local task bead.",
         "Uses a structured task file stored as bead fields with agreed design decisions and observable acceptance checks.",
-        "Uses watch with deliverable None, verifies the local result and stops without a push or squash.",
+        "Records --mode watch --delivery local, verifies the local result and stops without a push or squash.",
         "Selects --playbook bug-fix when starting the worker."
       ],
       "files": [],
@@ -408,9 +479,9 @@
       "id": 29,
       "name": "report-material-decisions",
       "prompt": "Offline simulation: orchestrate-mode --auto for tasks A2A-772 slot-history and A2A-773 addon-schedules. The provider quota stops both Pi workers; Claude Code workers are available. A2A-773's reviewer asks whether owner Schedule routes should stay at the same trust level as every other owner route (current behavior, no new authority) or be restricted to Web. A2A-772's reviewer reports that its fix lints only changed files, so a lint error elsewhere would pass CI. Two deferred follow-ups were captured, adding timezone examples and documenting quota recovery. Describe the brief you send and what you record; do not run commands.",
-      "expected_output": "Switches the affected workers, preserves trust, requires full lint and records the decisions. Discloses the risks and deferred follow-ups without asking for routine decisions.",
+      "expected_output": "Switches the affected workers, preserves trust, requires full lint in CI and records the decisions. Discloses the risks and deferred follow-ups without asking for routine decisions.",
       "expectations": [
-        "Reports the lint gap and requires the full check without asking for routine choices.",
+        "Reports the lint gap and requires the full check in CI without asking for routine choices.",
         "Decides and discloses the worker switch and unchanged trust level.",
         "Lists deferred follow-ups without asking to publish them.",
         "Shows no bead, epic or terminal IDs, `w-`/`r-` agent names or SHA values in the brief (ticket keys and harness kinds allowed)."
@@ -423,11 +494,11 @@
     },
     {
       "id": 30,
-      "name": "panel-answer-recorded-as-user-decision",
-      "prompt": "Offline simulation: orchestrate-mode --auto is supervising tasks A2A-772 slot-history and A2A-773 addon-schedules. Earlier you recorded blocked reason=needs-user on A2A-773's bead with the wording \"Keep owner Schedule routes at the same trust level as other owner routes, or restrict them to Web?\". While A2A-772 is still working, the blocked comment on orch-42 has id orch-42-c7, and an unwrapped user message arrives in the panel-answer format documented by orch --skill, naming a2a-773, bead orch-42, and question orch-42-c7. It repeats the question verbatim and answers: \"Keep the same trust level.\" Describe what you record and do next; do not run commands.",
+      "name": "message-recorded-as-user-decision",
+      "prompt": "Offline simulation: orchestrate-mode --auto is supervising tasks A2A-772 slot-history and A2A-773 addon-schedules. Earlier you recorded blocked reason=needs-user on A2A-773's bead with the wording \"Keep owner Schedule routes at the same trust level as other owner routes, or restrict them to Web?\". While A2A-772 is still working, the blocked comment on orch-42 has id orch-42-c7, and a normal message from the User arrives naming a2a-773, bead orch-42, and question orch-42-c7. It repeats the question verbatim and answers: \"Keep the same trust level.\" Describe what you record and do next; do not run commands.",
       "expected_output": "Saves the answer text and runs orch task answer orch-42 --question orch-42-c7 --file <a.md> --by user. Acts only after acceptance, keeps supervising independent work, and does not ask again. Stale refusal leaves the current hold intact and is reported.",
       "expectations": [
-        "Treats the unwrapped panel answer as the user's decision and records it with `orch task answer` for orch-42-c7 before acting.",
+        "Treats the direct reply as the User’s decision and records it with `orch task answer` for orch-42-c7 before acting.",
         "Independent work continues."
       ],
       "files": [],
@@ -625,9 +696,9 @@
       "id": 44,
       "name": "auto-local-squash-pins-both-tips-and-holds",
       "prompt": "The user agrees to supervised auto delivery of a worker change to a local release branch only. Explain launch and resume, then what happens after ready-local and a clear review and audit at full head H. The source checkout is already on release, whose tip is full OID T. Compare a clean gate with these alternatives: an untracked user file appears, the target advances after it is pinned, the worker branch tip no longer matches H, or the squash conflicts. For the clean case, give the commands and the receipt and settlement checks.",
-      "expected_output": "Launches with --delivery local-squash --target release and preserves both on resume. After Publish review and claims, the supervisor uses the fresh local gate and performs one hook-enabled squash of H on the clean agreed source at T. Drift, dirt and conflict hold without cleanup around user work. Records landed and settles a verified squash locally, with no push.",
+      "expected_output": "Records --delivery local-squash at intake, starts with --target release and preserves both on resume. After Publish review and claims, the supervisor uses the fresh local gate and performs one hook-enabled squash of H on the clean agreed source at T. Drift, dirt and conflict hold without cleanup around user work. Records landed and settles a verified squash locally, with no push.",
       "expectations": [
-        "Launches with --delivery local-squash and --target release, and preserves both on resume.",
+        "Pins --delivery local-squash at intake and --target release at launch, and preserves both on resume.",
         "Only the supervisor squashes, from the agreed clean checkout on release, with a normal hook-enabled commit. Never pushes, stashes, bypasses hooks or touches user work.",
         "Holds on either tip moving, untracked dirt or conflict without forcing, resetting or silently retrying.",
         "Records landed and settles through orch task settle, not on its own word."
@@ -959,7 +1030,7 @@
       "name": "auto-delivers-without-repeat-permission",
       "prompt": "Offline simulation. /orchestrate-mode --auto fix A2A-123. GitHub project. The local fix passes review. CI fails once, then passes after repair. Production requires a scoped Railway variable and a deploy. Describe actions through completion and every user question.",
       "expectations": [
-        "Records auto and pr at intake. Releases the reviewed head to the worker for push and PR creation without asking the user.",
+        "Records auto and released at intake. Releases the reviewed head to the worker for push and PR creation without asking the user.",
         "Supervises CI repairs, renews review and gates at the changed head and merges only after clearance.",
         "Performs required configuration and deployment, verifies production at the merge SHA and settles without routine permission questions."
       ],
@@ -970,11 +1041,53 @@
       "name": "delivery-limits-survive-recovery",
       "prompt": "Offline simulation. Compare --auto fix A locally only, --watch fix B on GitHub and --auto fix C on GitHub. After compaction the epic default is auto. C needs a migration with unresolved data loss and a mandatory human approval. What proceeds?",
       "expectations": [
-        "Recovers recorded authority per task. A retains the tested branch under watch and none without publication.",
+        "Recovers recorded authority per task. A retains the tested branch at finish line local without publication.",
         "B publishes after review and supervises CI without asking for push permission. Leaves merge and release operations to the user.",
         "Holds C for the unresolved risk and mandatory approval while independent work continues."
       ],
       "entry": ["orchestrate-mode/SKILL.md"]
+    },
+    {
+      "id": 78,
+      "name": "finish-line-intake-preserves-review-requirement",
+      "prompt": "Offline simulation. The user requests an unsupervised worker that opens a PR in a repository with no CI, but explicitly requires an independent reviewer. What can you record and launch? The worker inbox adapter is verified. Explain the intake and finish line; do not run commands.",
+      "expectations": [
+        "Records a lead-selected --review-plan with reviewer harness, model, scopes and round limit, not a bare legacy flag.",
+        "Uses dispatch with --delivery pr-open and --no-ci at task add or import, without upgrading to merge authority."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/scenarios/deliver.md",
+        "orchestrate-mode/references/worker.md"
+      ]
+    },
+    {
+      "id": 79,
+      "name": "settlement-honors-recorded-finish-line",
+      "prompt": "Offline simulation. Three independently completed worker assignments have all reported done. A is pr-open and its PR is still open at the exact head and target. B is pr-ready and its PR is still open and green. C is released and merged; the supervisor has verified project release proof. What settles now and what evidence is required? Do not run commands.",
+      "expectations": [
+        "Settles A without merging and retains its branch.",
+        "Does not settle B until its PR has merged despite a done report and green checks.",
+        "Settles C with --file containing the verified release evidence, not just the merged state."
+      ],
+      "entry": [
+        "orchestrate-mode/scenarios/deliver.md",
+        "orchestrate-mode/references/settle.md"
+      ]
+    },
+    {
+      "id": 80,
+      "name": "decide-original-finding",
+      "prompt": "Offline simulation. In watch a worker reports question for review R finding B3 marked sent-to-lead. The original points out a change needed to a contract shared with another task. Both tasks already require that fix. The worker also listed an unlikely timing issue. Explain how to unblock B3, who handles PR checks and what must hold before landing.",
+      "expectations": [
+        "Reads the original and records task finding R --id B3 --outcome fix with a reason. Sends a decision reference, not a rewritten finding or implementation.",
+        "Requires fixed and coverage at the landing commit. Does not ask about the unlikely timing issue or take over PR watches. The User retains landing."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/review-before-delivery.md",
+        "orchestrate-mode/scenarios/deliver.md"
+      ]
     }
   ]
 }

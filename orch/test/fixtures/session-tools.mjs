@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, watch, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 
 const [command, sub, ...rest] = process.argv.slice(2);
@@ -12,6 +12,8 @@ const print = (value) => console.log(JSON.stringify(value));
 const save = () => writeFileSync(file, JSON.stringify(state));
 const fail = (text, code = 1) => { console.error(text); process.exit(code); };
 
+if (process.env.ORCH_FIXTURE_TRACE && tool === 'bd') appendFileSync('calls', Date.now() + ' ' + args.join(' ') + '\n');
+if (tool === 'hc' && existsSync('hc-offline')) fail('temporary hc outage', 4);
 if (tool === 'bd') {
   const bead = (id) => state.beads.find((entry) => entry.id === id) ?? fail(`${id} not found`);
   if (command === '--version') console.log(`bd version ${state.version}`);
@@ -26,6 +28,8 @@ if (tool === 'bd') {
     const meta = option('--metadata-field')?.split('=');
     const statuses = option('--status')?.split(',');
     print(state.beads.filter((row) =>
+      (!option('--id') || option('--id').split(',').includes(row.id)) &&
+      (!args.includes('--no-parent') || !row.parent) &&
       (!option('--type') || row.issue_type === option('--type')) &&
       (!option('--parent') || row.parent === option('--parent')) &&
       (!meta || row.metadata[meta[0]] === meta[1]) &&
@@ -93,7 +97,11 @@ if (tool === 'bd') {
     save();
   } else fail(`unexpected bd args: ${args.join(' ')}`);
 } else if (tool === 'hc') {
-  if (command === 'label') {
+  if (command === 'events') {
+    writeFileSync('subscribed', '');
+    if (process.env.ORCH_FIXTURE_TRACE) setInterval(() => print({ type: 'terminal.changed' }), 100);
+    print({ type: 'terminal.changed' });
+  } else if (command === 'label') {
     if (state.failLabel) fail('label write failed', 4);
     state.label = rest[0];
     save();

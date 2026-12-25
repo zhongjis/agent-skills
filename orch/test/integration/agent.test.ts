@@ -313,6 +313,17 @@ test('agent status falls back to the model recorded on the current bead for its 
   assert.equal(await family(), 'unknown');
 });
 
+for (const kind of ['question', 'failed']) {
+  test(`agent status shows a reviewer ${kind} report as blocked`, async () => {
+    const f = setup(testContext(), 'r-agent');
+    const head = f.git(f.wt, 'rev-parse', 'HEAD');
+    f.bd(['update', f.bead, '--set-metadata', `review_head=${head}`]);
+    f.bd(['comments', 'add', f.bead, `event=report kind=${kind} head=${head}`, '--actor', f.name]);
+    const status = JSON.parse((await f.run(['agent', 'status', f.name, '--json'])).stdout);
+    assert.deepEqual([status.result, status.report_kind], ['blocked', kind]);
+  });
+}
+
 test('steer at the slot cap refuses an idle agent with exit 4 before recording it', async () => {
   const ctx = testContext();
   const f = setup(ctx);
@@ -475,8 +486,51 @@ test('a worker terminal may read but not mutate agents', async () => {
   const f = setup(ctx);
   const worker = f.terminal('w-caller', f.bead, { address: 't-worker-caller' });
   f.save(f.term, worker);
-  await f.run(['agent', 'status', f.name], { HC_TERMINAL_ID: worker.address });
+  f.bd(['comments','add',f.bead,'event=report kind=question head=abcdef1','--actor',f.name]);
+  const env = { HC_TERMINAL_ID: worker.address };
+  assert.doesNotMatch((await f.run(['agent', 'status', f.name], env)).stdout, /report=|report_kind=/);
+  await f.run(['inbox','wait'], env, 1);
   assert.match((await f.run(['agent', 'interrupt', f.name], { HC_TERMINAL_ID: worker.address }, 1)).stderr, /role_denied/);
+});
+
+test('exact worker result reads the requested report across re-instructions', async () => {
+  const f = setup(testContext());
+  f.bd(['comments', 'add', f.bead, 'event=report kind=question head=abcdef1\n\nFirst report', '--actor', f.name]);
+  const first = f.history(f.bead).at(-1);
+  assert.ok(first);
+  await f.run(['agent', 'send', f.name, '--file', f.input('Check again')]);
+  f.bd(['comments', 'add', f.bead, 'event=report kind=done head=abcdef1\n\nSecond report', '--actor', f.name]);
+
+  const { stdout } = await f.run(['agent', 'result', f.name, '--report', String(first.id), '--json']);
+  assert.deepEqual(JSON.parse(stdout), { bead: f.bead, name: f.name, kind: 'question', head: 'abcdef1', report: String(first.id), body: 'First report' });
+  assert.equal(f.history(f.bead).some(c => c.text === `event=acked report=${first.id}`), false);
+});
+
+test.each(['author', 'assignment', 'recipient'] as const)('exact worker result refuses a report with the wrong %s', async mismatch => {
+  const f = setup(testContext());
+  const other = f.create('w-other');
+  const outsider = f.terminal('peer', '', { address: 't-peer', labels: {} });
+  f.save(f.term, outsider);
+  const bead = mismatch === 'assignment' ? other : f.bead;
+  f.bd(['comments', 'add', bead, 'event=report kind=question head=abcdef1\n\nNot for you', '--actor', mismatch === 'author' ? 'w-other' : f.name]);
+  const report = f.history(bead).at(-1);
+  assert.ok(report);
+
+  const result = await f.run(['agent', 'result', f.name, '--report', String(report.id)], mismatch === 'recipient' ? { HC_TERMINAL_ID: outsider.address } : {}, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, mismatch === 'recipient' ? /^error=agent_owner_mismatch\b/ : /^error=report_mismatch\b/);
+  assert.doesNotMatch(result.stderr, /Not for you/);
+});
+
+test('agent send --ack refuses a report by a different author on the current assignment', async () => {
+  const f = setup(testContext());
+  f.bd(['comments', 'add', f.bead, 'event=report kind=done head=abcdef1', '--actor', 'w-other']);
+  const report = f.history(f.bead).at(-1);
+  assert.ok(report);
+
+  const result = await f.run(['agent', 'send', f.name, '--file', f.input('Check again'), '--ack', String(report.id)], {}, 1);
+  assert.match(result.stderr, /ack_report_mismatch/);
+  assert.deepEqual(f.history(f.bead), [report]);
 });
 
 test('worker wait and result follow the current instruction and close retains the assignment', async () => {

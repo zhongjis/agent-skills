@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { test } from 'bun:test';
 import { runInProcess } from '../fixtures/orch-driver.ts';
+import { commandTimeout } from '../fixtures/timeout.ts';
+
+const cli = new URL('../../src/cli.ts', import.meta.url);
+
+function commandGuide() {
+  const out = spawnSync(process.execPath, [fileURLToPath(cli), '--skill'], {
+    encoding: 'utf8', env: { PATH: '', HOME: '/nonexistent/orch-cli-home' }, timeout: commandTimeout,
+  });
+  if (out.error) throw out.error;
+  assert.equal(out.status, 0, out.stderr);
+  return out.stdout;
+}
+
+test('CLI command guide links to the inbox adapter protocol', async () => {
+  const guide = commandGuide();
+  const target = /\[[^\]\n]+\]\((\.\.\/references\/inbox\.md)\)/.exec(guide)?.[1];
+  assert.ok(target, 'the emitted guide must link to the inbox reference');
+  const reference = await readFile(new URL(target, cli), 'utf8');
+  for (const [exit, meaning] of [
+    ['0', /pointer/i], ['0', /ended|moved/i], ['1', /role_denied/], ['2', /usage/i],
+    ['4', /no mode|no work/i], ['5', /duplicate/i], ['143', /SIGTERM/],
+  ] as const) {
+    const row = reference.split('\n').find(line => line.startsWith(`| ${exit} `) && meaning.test(line));
+    assert.ok(row, `document inbox wait exit ${exit}: ${meaning}`);
+  }
+  for (const token of [
+    'ORCH_INBOX_VERIFIED', 'ORCH_INBOX_PID', 'HC_TERMINAL_ID', 'CLAUDE_CODE_SESSION_ID', 'PI_SESSION_ID',
+    'CODEX_THREAD_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'asyncRewake', 'pi.sendMessage', 'triggerTurn',
+    '--deliver', '--no-daemon', 'codex queue', 'agy agentapi send-message',
+  ]) assert.ok(reference.includes(token), `document the adapter protocol token ${token}`);
+});
+
+test('CLI command guide preserves the error envelope and trust rules', () => {
+  const guide = commandGuide();
+  for (const field of ['error.code', 'message', 'next', 'retry']) assert.ok(guide.includes(`\`${field}\``), `document ${field}`);
+  assert.match(guide, /regardless of hints/i);
+  assert.match(guide, /User[’']s direct reply/);
+});
 
 function run(args: readonly string[]) {
   return runInProcess(args, { cwd: process.cwd(), env: { PATH: '', HOME: '/nonexistent/orch-cli-home' } });
@@ -53,6 +94,7 @@ test('CLI help refuses an unknown noun or verb as a usage error', async () => {
 
 const usageLines = [
   'orch mode on [--mode dispatch|watch|auto] [--track] [--clear-track] [--max n] [--clear-max] [--json]',
+  'orch inbox wait [--deliver <command>]',
   'orch mode resume',
   'orch mode off [--json]',
   'orch mode status [--json]',
@@ -64,8 +106,9 @@ const usageLines = [
   'orch epic watch [--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]',
   'orch epic context [--json]',
   'orch doctor [--json]',
-  'orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--mode <dispatch|watch|auto>] [--delivery <none|pr|local-squash>] [--json]',
-  'orch task add --file <path|-> [--key <slug>] [--mode <dispatch|watch|auto>] [--delivery <none|pr|local-squash>] [--json]',
+  'orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci] [--json]',
+  'orch task add --file <path|-> [--key <slug>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci] [--json]',
+  'orch task amend-review <task> --review-plan <path> --file <reason>',
   'orch task show <task> [--json]',
   'orch task ls [--ready] [--epic <id>] [--json]',
   'orch task log <task> --event <event> [--field <key=value>]… [--file <path|->] [--json]',
@@ -79,11 +122,11 @@ const usageLines = [
   'orch task handoff --file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json]',
   'orch agent context [--json]',
   'orch agent notes --file <path|-> [--json]',
-  'orch agent report --kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]',
+  'orch agent report --kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json]',
   'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json]',
   'orch agent ls [--role <worker|reviewer|council>] [--json]',
   'orch agent watch <name> [--timeout <dur>] [--json]',
-  'orch agent result <name> [--json]',
+  'orch agent result <name> [--report <report-id>] [--json]',
   'orch agent close <name> [--json]',
   'orch agent status <name> [--json]',
   'orch agent screen <name> [--lines <n>] [--json]',
@@ -97,7 +140,9 @@ const usageLines = [
   'orch gh status commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json]',
   'orch gh watch pr (<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]',
   'orch gh watch commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json]',
-  'orch agent start worker --task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery local-squash] [--name <name>] [--json]',
+  'orch agent start worker --task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]',
+  'orch task finding <review> --id <id> --outcome <choice> --file <path|->',
+  'orch agent request-review',
   'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]',
   'orch agent start council --file <path|-> --harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]',
 ] as const;

@@ -61,6 +61,7 @@ type WatchTerminal = {
   readonly screen?: string;
   readonly state?: string;
   readonly status?: string | { readonly state: string; readonly app?: string };
+  readonly status_ms?: number;
   readonly created_ms?: number;
   readonly turn?: number;
 };
@@ -101,7 +102,7 @@ function workspace(ctx: Context) {
   mkdirSync(join(worker, 'contracts'), { recursive: true });
   writeFileSync(join(worker, 'contracts/common.md'), 'ORCH_ASSETS_DIR fixture\n');
   for (const role of ['worker', 'reviewer']) writeFileSync(join(worker, 'contracts', `${role}.md`), `${role} contract\n`);
-  for (const file of ['contracts/council', 'references/verify', 'references/publish', 'playbooks/bug-fix', 'playbooks/feature', 'playbooks/refactoring', 'playbooks/investigation']) {
+  for (const file of ['contracts/council', 'references/verify', 'references/publish', 'references/inbox', 'playbooks/bug-fix', 'playbooks/feature', 'playbooks/refactoring', 'playbooks/investigation']) {
     mkdirSync(join(worker, file.split('/')[0]!), { recursive: true });
     writeFileSync(join(worker, file + '.md'), file);
   }
@@ -210,11 +211,12 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
       }
       case 'update': {
         if (!row) return fail(`${id} not found`);
+        assert.ok(args.includes('--unset-metadata') || args.includes('--set-metadata'));
         const metadata = { ...row.metadata };
-        const unset = option('--unset-metadata'), field = option('--set-metadata');
-        if (unset) delete metadata[unset];
-        else {
-          assert.ok(field, `unexpected bd ${args.join(' ')}`);
+        for (const [index, arg] of args.entries()) {
+          const field = args[index + 1];
+          if (arg === '--unset-metadata' && field) delete metadata[field];
+          if (arg !== '--set-metadata' || !field) continue;
           const equals = field.indexOf('=');
           const value = field.slice(equals + 1);
           metadata[field.slice(0, equals)] = value === 'true' ? true : value;

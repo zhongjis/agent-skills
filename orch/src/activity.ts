@@ -20,6 +20,7 @@ function terminal(raw: unknown) {
   if (!strings(argv)) refuse('invalid hc argv', 1, { error: 'hc_invalid_snapshot' });
   return { address: raw['address'], name: str(raw['name']), cwd: str(raw['cwd']), state: str(raw['state']),
     status: object(status) ? str(status['state']) : str(status), app: object(status) ? str(status['app']) : '',
+    statusMs: typeof raw['status_ms'] === 'number' ? raw['status_ms'] : 0,
     createdMs: typeof raw['created_ms'] === 'number' ? raw['created_ms'] : null,
     program: object(raw['program']) ? str(raw['program']['name']) : str(raw['program']),
     turn: typeof raw['turn'] === 'number' ? raw['turn'] : 0, turnZero: raw['turn'] === 0, screen: str(raw['screen']), argv,

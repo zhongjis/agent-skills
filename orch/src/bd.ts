@@ -27,10 +27,10 @@ export function bd(args: readonly string[], options?: RunOptions): Promise<strin
 export type MetaKey =
   | 'agent_harness' | 'base' | 'batch' | 'blocked_question' | 'blocked_reason' | 'branch' | 'checkout_identity'
   | 'handoff_receipt' | 'handoff_signature' | 'handoff_tab' | 'handoff_terminal' | 'head_sha' | 'key'
-  | 'merged_sha' | 'mode' | 'model' | 'model_id'
+  | 'independent_review' | 'merged_sha' | 'mode' | 'model' | 'model_id' | 'no_ci'
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
   | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
-  | 'review_head' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
+  | 'review_head' | 'review_plan' | 'review_request' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
   | 'previous_owners' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {
@@ -249,7 +249,37 @@ function decodeDeps(raw: unknown, id: BeadId): readonly Dependency[] {
 }
 
 export async function beads(args: readonly string[], options?: RunOptions): Promise<readonly Bead[]> {
-  return rows(await bd(args, options)).map((row) => {
+  return decodeBeads(rows(await bd(args, options)));
+}
+
+export async function inboxBeads(args: readonly string[], owner: TerminalId, options: RunOptions) {
+  const all = rows(await bd([...args, '--json'], options)).filter(object);
+  const meta = (row: JsonObject) => object(row['metadata']) ? row['metadata'] : {};
+  const roots = all.filter(row => row['issue_type'] === 'epic' && meta(row)['session'] === owner);
+  const owned = new Set(roots.map(row => row['id']).filter(isBeadId));
+  const belongs = (row: JsonObject, parents: Set<BeadId>, direct: boolean) => {
+    if (row['issue_type'] === 'epic') return false;
+    const metadata = meta(row);
+    const session = metadata['session'];
+    if (isTerminalId(session)) {
+      const scope = reviewScope({ metadata, session });
+      if (scope) return direct && owned.has(scope);
+    }
+    if (session !== undefined && session !== owner) return false;
+    const deps = row['dependencies'];
+    const link = Array.isArray(deps) && deps.find(d => object(d) && (d['dependency_type'] ?? d['type']) === 'parent-child');
+    const parent = row['parent'] ?? (link ? link.id ?? link.depends_on_id : undefined);
+    if (parent != null) return isBeadId(parent) && parents.has(parent);
+    return direct && session === owner && typeof row['assignee'] === 'string' && row['assignee'].startsWith('r-');
+  };
+  const children = all.filter(row => belongs(row, owned, true));
+  const batches = new Set(children.filter(row => meta(row)['batch'] === true).map(row => row['id']).filter(isBeadId));
+  const tasks = batches.size ? all.filter(row => belongs(row, batches, false)) : [];
+  return decodeBeads([...roots, ...children, ...tasks]);
+}
+
+function decodeBeads(input: readonly unknown[]): readonly Bead[] {
+  return input.map((row) => {
     if (!object(row) || !isBeadId(row['id']) || typeof row['title'] !== 'string' || typeof row['status'] !== 'string' || !row['status']) {
       throw new CommandError('bd returned an invalid bead', 1, '', { error: 'bd_invalid_output' });
     }
@@ -334,9 +364,14 @@ export function ownsReceipt(epic: Bead, author: string): boolean {
 }
 
 /** A review is parentless in Beads but belongs to the work epic pinned at launch. */
-export async function workRoot(bead: Bead): Promise<Bead> {
+export function reviewScope(bead: Pick<Bead, 'session' | 'metadata'>) {
   const scope = bead.metadata['scoped_epic'];
-  if (bead.metadata['review_head'] && isBeadId(scope) && bead.session && isConversation(bead.session)) return show(scope);
+  return bead.metadata['review_head'] && isBeadId(scope) && bead.session && isConversation(bead.session) ? scope : undefined;
+}
+
+export async function workRoot(bead: Bead): Promise<Bead> {
+  const scope = reviewScope(bead);
+  if (scope) return show(scope);
   while (bead.parents[0]) bead = await show(bead.parents[0]);
   return bead;
 }

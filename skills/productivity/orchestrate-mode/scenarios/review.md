@@ -26,7 +26,7 @@ The caller sets reviewer count and decides what to fix. [Select independent revi
 
 ## Verify and judge findings
 
-Check each cited location and rerun each cited command before accepting findings. Pool common causes and note which reviewers found them or had findings dropped. Agreement is not proof. Block on correctness, real runtime/data-loss/security risk, conflict with authority, broken existing flows, earlier unresolved blockers, or unauthorized weakening of authority, ownership or isolation. Other findings are notes. Work no requirement needs is scope creep; necessary work outside scope requires approval, not an automatic blocker. If findings disagree on intended behavior, clarify the authority, never average them.
+Apply [Decisions](../SKILL.md#decisions). Check each cited location and rerun focused commands before accepting findings. Use CI evidence for broad checks it covers. Pool common causes and note which reviewers found them or had findings dropped. Agreement is not proof. Block on correctness, real runtime/data-loss/security risk, conflict with authority, broken existing flows, earlier unresolved blockers, or unauthorized weakening of authority, ownership or isolation. Other findings are notes. Work no requirement needs is scope creep; necessary work outside scope requires approval, not an automatic blocker. If findings disagree on intended behavior, clarify the authority, never average them.
 
 ## Repeat or return the verdict
 

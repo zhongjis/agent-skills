@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
 import { intakeFixture, records } from '../fixtures/intake.ts';
+import { bead, comment, sessionFixture, terminal } from '../fixtures/session.ts';
 import { object } from '../../src/bd.ts';
 
 test('task add refuses empty or oversized acceptance and worker callers', async () => {
@@ -36,6 +37,22 @@ test('task add files create idempotent batch children with inherited long fields
   assert.equal(f.ok(await f.run(['task', 'ls', '--ready'])), f.ok(await f.run(['task', 'ls', '--ready', '--epic', f.epic])));
 });
 
+test.each(['author', 'assignment', 'recipient', 'unowned'] as const)('task ack refuses a report with the wrong %s', async mismatch => {
+  const f = intakeFixture(testContext());
+  const epic = mismatch === 'unowned' ? f.create('Unowned', '--type', 'epic') : f.epic;
+  const task = f.create('Assignment', '--parent', epic, '--assignee', 'w-owner', '--status', 'in_progress');
+  const other = f.create('Other assignment', '--parent', f.epic, '--assignee', 'w-other', '--status', 'in_progress');
+  const bead = mismatch === 'assignment' ? other : task;
+  f.beads('comments', 'add', bead, 'event=report kind=question head=abcdef1', '--actor', mismatch === 'author' ? 'w-other' : 'w-owner');
+  const [report] = records(f.beads('comments', bead, '--json'));
+  assert.ok(report);
+  const before = f.beads('comments', task, '--json');
+
+  const result = await f.run(['task', 'ack', task, '--report', String(report['id'])], mismatch === 'recipient' ? { HC_TERMINAL_ID: 't-peer' } : {});
+  assert.equal(result.status, 1, result.stdout);
+  assert.equal(f.beads('comments', task, '--json'), before);
+});
+
 test('task show JSON projects task fields and only parsed events', async () => {
   const f = intakeFixture(testContext());
   const id = f.create('Audit', '--parent', f.epic, '--assignee', 'w-audit', '--status', 'in_progress', '--metadata', '{"key":"audit"}');
@@ -57,26 +74,133 @@ test('task show JSON projects task fields and only parsed events', async () => {
   });
 });
 
+test.each([['worker', 'w-audit'], ['reviewer', 'r-audit']] as const)('task show lets the live assigned %s read its own report', async (role, actor) => {
+  const epic = bead('epic', { issue_type: 'epic', metadata: { session: terminal } });
+  const task = bead('audit', { status: 'in_progress', assignee: actor, ...(role === 'worker' ? { parent: epic.id } : {
+    metadata: { review_head: 'abcdef0', session: terminal },
+  }) });
+  const body = 'Ready for review';
+  const f = sessionFixture(testContext(), {
+    beads: [epic, task], comments: { [task.id]: [{ ...comment('1', `event=report kind=ready-local head=abcdef0\n\n${body}`), author: actor }] },
+    terminalSnapshots: { 't-agent': { name: actor, state: 'live', labels: { orch: terminal, 'orch-role': role } } },
+  });
+
+  const out = await f.run(['task', 'show', task.id, '--json'], { HC_TERMINAL_ID: 't-agent', BEADS_ACTOR: actor, ORCH_BEAD: task.id });
+
+  assert.equal(out.status, 0, out.stderr);
+  const value: unknown = JSON.parse(out.stdout);
+  assert.ok(object(value) && Array.isArray(value['events']));
+  assert.deepEqual([value['id'], value['events'][0]?.body], [task.id, body]);
+});
+
+test.each(['foreign bead', 'foreign scope', 'inactive bead', 'inactive terminal', 'wrong terminal name', 'wrong role', 'ambiguous assignment'] as const)(
+  'task show denies an assigned agent with %s', async mismatch => {
+    const actor = 'w-audit';
+    const epic = bead('epic', { issue_type: 'epic', metadata: { session: terminal } });
+    const own = bead('audit', { parent: epic.id, status: mismatch === 'inactive bead' ? 'closed' : 'in_progress', assignee: actor });
+    const otherActor = mismatch === 'ambiguous assignment' ? actor : 'w-other';
+    const other = bead('other', { parent: epic.id, status: 'in_progress', assignee: otherActor });
+    const target = mismatch === 'foreign bead' ? other.id : own.id;
+    const f = sessionFixture(testContext(), {
+      beads: [epic, own, other], comments: { [target]: [{ ...comment('1', 'event=report kind=ready-local head=abcdef0\n\nPrivate report'), author: target === own.id ? actor : otherActor }] },
+      terminalSnapshots: { 't-agent': {
+        name: mismatch === 'wrong terminal name' ? 'w-other' : actor,
+        state: mismatch === 'inactive terminal' ? 'finished' : 'live',
+        labels: { orch: mismatch === 'foreign scope' ? 't-peer' : terminal, 'orch-role': mismatch === 'wrong role' ? 'reviewer' : 'worker' },
+      } },
+    });
+
+    const out = await f.run(['task', 'show', target, '--json'], { HC_TERMINAL_ID: 't-agent', BEADS_ACTOR: actor, ORCH_BEAD: target });
+
+    assert.equal(out.status, 1, out.stdout);
+    assert.equal(out.stdout, '');
+    assert.match(out.stderr, /task_not_in_session/);
+  },
+);
+
 test('task add --mode stores the task override on the task and its targets for task show', async () => {
   const f = intakeFixture(testContext());
   f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Targets\n- eu');
   const { bead, targets } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--mode', 'auto'])));
   for (const id of [bead, ...targets]) {
     const task = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
-    assert.deepEqual([task.mode, task.metadata.delivery], ['auto', 'pr']);
+    assert.deepEqual([task.mode, task.metadata.delivery], ['auto', 'released']);
   }
 });
 
-test('intake pins the default before launch and rejects incompatible or changed authority', async () => {
+const finishLines = ['default', 'local', 'local-squash', 'pushed', 'pr-open', 'pr-ready', 'merged', 'released'] as const;
+const modeCases = [['dispatch', 'local'], ['watch', 'pr-ready'], ['auto', 'released']] as const;
+
+test.each(modeCases.flatMap(([mode, fallback]) => finishLines.map(line => [mode, line, fallback] as const)))('task add in %s accepts the agreed finish line %s', async (mode, line, fallback) => {
+  const delivery = line === 'default' ? undefined : line;
   const f = intakeFixture(testContext());
   f.write('task.md', '# Audit\n## Acceptance\nName owner');
-  const args = addArgs(f.env['INTAKE_FIXTURE']);
-  for (const [mode, delivery] of [['dispatch', 'pr'], ['dispatch', 'local-squash'], ['auto', 'none']] as const) {
-    assert.equal((await f.run([...args, '--mode', mode, '--delivery', delivery])).status, 2);
+  const out = await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--mode', mode, ...(delivery ? ['--delivery', delivery] : [])]);
+  if (mode === 'dispatch' && delivery === 'local-squash') {
+    assert.equal(out.status, 2, out.stderr);
+    assert.match(out.stderr, /watch/);
+    assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
+  } else {
+    const value: unknown = JSON.parse(f.ok(out));
+    assert.ok(object(value) && typeof value['bead'] === 'string');
+    assert.deepEqual(f.show(value['bead'])['metadata'], { key: 'audit', mode, delivery: delivery ?? fallback });
   }
-  const { bead } = JSON.parse(f.ok(await f.run(args)));
+});
+
+test('task add keeps recorded authority across an epic mode change and accepts an equivalent canonical choice', async () => {
+  const f = intakeFixture(testContext());
+  const bead = f.create('Audit', '--parent', f.epic, '--metadata', '{"key":"audit","mode":"watch","delivery":"pr"}');
+  f.beads('comments', 'add', f.epic, 'event=mode flags=--auto max=none', '--actor', 'o-t-orch');
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  const args = addArgs(f.env['INTAKE_FIXTURE']);
+  f.ok(await f.run(args));
+  f.ok(await f.run([...args, '--delivery', 'pr-ready']));
   assert.equal((await f.run([...args, '--mode', 'auto'])).status, 2);
-  assert.deepEqual(f.show(bead)['metadata'], { key: 'audit', mode: 'dispatch', delivery: 'none' });
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'audit', mode: 'watch', delivery: 'pr' });
+});
+
+test('task add holds an existing task without a recorded finish line', async () => {
+  const f = intakeFixture(testContext());
+  const bead = f.create('Audit', '--parent', f.epic, '--metadata', '{"key":"audit","mode":"watch"}');
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  const out = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr, /delivery|finish line/);
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'audit', mode: 'watch' });
+});
+
+test('task add recovers missing authority on an existing batch and target from explicit flags', async () => {
+  const f = intakeFixture(testContext());
+  const bead = f.create('Audit', '--parent', f.epic, '--metadata', '{"key":"audit","batch":true}');
+  const child = f.create('Audit: eu', '--parent', bead, '--metadata', '{"key":"audit-eu"}');
+  f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Targets\n- eu');
+  const out = await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--mode', 'watch', '--delivery', 'pushed']);
+  assert.deepEqual(JSON.parse(f.ok(out)), { bead, targets: [child] });
+  for (const id of [bead, child]) {
+    const task = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
+    assert.deepEqual([task.mode, task.metadata.delivery], ['watch', 'pushed']);
+  }
+});
+
+for (const [metadata, missing] of [[{ delivery: 'pushed' }, 'mode'], [{ mode: 'watch' }, 'delivery']] as const) {
+  test(`task add holds an existing batch target without explicit ${missing}`, async () => {
+    const f = intakeFixture(testContext());
+    const bead = f.create('Audit', '--parent', f.epic, '--metadata', '{"key":"audit","batch":true,"mode":"watch","delivery":"pushed"}');
+    const child = f.create('Audit: eu', '--parent', bead, '--metadata', JSON.stringify({ key: 'audit-eu', ...metadata }));
+    f.write('task.md', '# Audit\n## Acceptance\nName owner\n## Targets\n- eu');
+    const out = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
+    assert.equal(out.status, 2, out.stderr);
+    assert.ok(out.stderr.includes(`recorded ${missing} for ${child}`), out.stderr);
+  });
+}
+
+test('task add refuses dispatch with independent review before creating anything', async () => {
+  const f = intakeFixture(testContext());
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  const out = await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--independent-review']);
+  assert.equal(out.status, 2, out.stderr);
+  assert.match(out.stderr, /watch/);
+  assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
 });
 
 test('task show refuses a missing bead with the bead_not_found envelope', async () => {
@@ -100,7 +224,7 @@ for (const [title, key, override] of [
     f.write('task.md', `# ${title}\n## Acceptance\nWorks`);
     const value: unknown = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), ...override])));
     assert.ok(object(value) && typeof value['bead'] === 'string');
-    assert.deepEqual(f.show(value['bead'])['metadata'], { key, mode: 'dispatch', delivery: 'none' });
+    assert.deepEqual(f.show(value['bead'])['metadata'], { key, mode: 'dispatch', delivery: 'local' });
   });
 }
 
@@ -109,7 +233,7 @@ test('task add normalizes a mixed-case dispatch key', async () => {
   const f = intakeFixture(ctx);
   f.write('task.md', '# Audit\n## Acceptance\nWorks');
   const { bead } = JSON.parse(f.ok(await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'A2A-911'])));
-  assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911', mode: 'dispatch', delivery: 'none' });
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'a2a-911', mode: 'dispatch', delivery: 'local' });
 });
 
 test('task add rejects an invalid or oversized explicit key before creating a bead', async () => {
@@ -172,4 +296,98 @@ test('task follow-up requires a worker and assigned actor then creates one defer
   const row = f.show(id); assert.equal(row['status'], 'deferred'); assert.equal(row['parent'] ?? null, null);
   assert.ok(Array.isArray(row['labels']) && row['labels'].includes('follow-up'));
   assert.ok(Array.isArray(row['dependencies']) && row['dependencies'].some((dep: unknown) => object(dep) && dep['id'] === source));
+});
+
+test('dispatch accepts a lead plan and preserves it on refresh', async () => {
+  const f = intakeFixture(testContext());
+  const plan = { harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2, focus: 'errors' };
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  f.write('plan.json', JSON.stringify(plan));
+  const args = addArgs(f.env['INTAKE_FIXTURE']);
+  const { bead } = JSON.parse(f.ok(await f.run([...args, '--review-plan', f.env['INTAKE_FIXTURE'] + '/plan.json'])));
+  f.ok(await f.run(args));
+  assert.deepEqual(f.show(bead)['metadata'], { key: 'audit', mode: 'dispatch', delivery: 'local', independent_review: 'yes', review_plan: plan });
+});
+
+const oldPlan = { harness: 'claude', model: 'claude-x', scopes: ['api'], rounds: 1 };
+const newPlan = { harness: 'codex', model: 'gpt-6', scopes: ['api', 'cli'], rounds: 2, focus: 'error paths' };
+
+function amendmentFixture({ open = false, foreign = false, reason = 'The first round is exhausted.' } = {}) {
+  const f = intakeFixture(testContext());
+  const epic = foreign ? f.create('Foreign', '--type', 'epic', '--metadata', '{"session":"t-peer"}') : f.epic;
+  const metadata = { key: 'audit', mode: 'dispatch', delivery: 'local', independent_review: 'yes', agent_harness: 'claude', review_plan: oldPlan };
+  const task = f.create('Audit', '--parent', epic, '--assignee', 'w-assigned', '--status', 'in_progress', '--metadata', JSON.stringify(metadata));
+  const head = 'a'.repeat(40);
+  const review = f.create('Prior review', '--assignee', 'r-audit', '--status', open ? 'in_progress' : 'closed', '--metadata',
+    JSON.stringify({ scoped_epic: epic, review_task: task, review_request: 'request-1', review_scope: 'api', review_round: 1, review_head: head }));
+  if (!open) f.beads('comments', 'add', review, `event=report kind=done head=${head}\n\n[]`, '--actor', 'r-audit');
+  f.write('plan.json', JSON.stringify(newPlan));
+  f.write('reason.md', reason);
+  const dir = f.env['INTAKE_FIXTURE'];
+  return { f, task, review, metadata, reason, args: ['task', 'amend-review', task, '--review-plan', `${dir}/plan.json`, '--file', `${dir}/reason.md`] };
+}
+
+test('task amend-review replaces an exhausted same-family plan while preserving its review history', async () => {
+  const { f, task, review, metadata, reason, args } = amendmentFixture();
+  const priorReview = f.show(review);
+
+  f.ok(await f.run(args));
+
+  const result = JSON.parse(f.ok(await f.run(['task', 'show', task, '--json'])));
+  assert.deepEqual(result.metadata, { ...metadata, review_plan: newPlan });
+  assert.deepEqual(f.show(review), priorReview);
+  const [event] = result.events;
+  assert.equal(event.event, 'review-plan-amended');
+  assert.equal(event.author, 'o-t-orch');
+  assert.deepEqual(JSON.parse(event.body), { reason, before: oldPlan, after: newPlan });
+});
+
+test('batch refresh preserves a target’s amended plan', async () => {
+  const f = intakeFixture(testContext());
+  const dir = f.env['INTAKE_FIXTURE'];
+  f.write('batch.md', '# Batch\n## Acceptance\nName owner\n## Targets\n- eu');
+  f.write('original.json', JSON.stringify(oldPlan));
+  f.write('plan.json', JSON.stringify(newPlan));
+  f.write('reason.md', 'Include CLI review for this target.');
+  const add = ['task', 'add', '--file', `${dir}/batch.md`, '--review-plan', `${dir}/original.json`];
+  const { targets: [target] } = JSON.parse(f.ok(await f.run(add)));
+  f.ok(await f.run(['task', 'amend-review', target, '--review-plan', `${dir}/plan.json`, '--file', `${dir}/reason.md`]));
+
+  f.ok(await f.run(add));
+
+  assert.deepEqual(f.show(target)['metadata'], { key: 'batch-eu', mode: 'dispatch', delivery: 'local', independent_review: 'yes', review_plan: newPlan });
+});
+
+test.each([
+  ['open review', { open: true }, {}, 1, /review_open/],
+  ['worker caller', {}, { INTAKE_MODE: 'worker' }, 1, /role_denied/],
+  ['foreign lead', { foreign: true }, {}, 1, /task_not_in_session/],
+  ['blank reason', { reason: '  \n' }, {}, 2, /reason/],
+] as const)('task amend-review refuses %s without altering the task', async (_, options, env, status, error) => {
+  const { f, task, metadata, args } = amendmentFixture(options);
+
+  const result = await f.run(args, env);
+
+  assert.equal(result.status, status, result.stderr);
+  assert.match(result.stderr, error);
+  assert.deepEqual(f.show(task)['metadata'], metadata);
+  assert.deepEqual(records(f.beads('comments', task, '--json')), []);
+});
+
+test.each([
+  [{ agent_harness: 'claude' }, 'claude-x'],
+  [{ agent_harness: 'pi', model_id: 'openai/gpt-6' }, 'gpt-6'],
+] as const)('task intake refuses a reviewer in the recorded worker family %j', async (worker, model) => {
+  const f = intakeFixture(testContext());
+  const metadata = { key: 'audit', mode: 'dispatch', delivery: 'local', ...worker };
+  const task = f.create('Audit', '--parent', f.epic, '--metadata', JSON.stringify(metadata));
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  f.write('same.json', JSON.stringify({ ...oldPlan, harness: 'pi', model }));
+  const dir = f.env['INTAKE_FIXTURE'];
+
+  const result = await f.run([...addArgs(dir), '--review-plan', `${dir}/same.json`]);
+
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /same_family/);
+  assert.deepEqual(f.show(task)['metadata'], metadata);
 });

@@ -1,4 +1,8 @@
 import { buildCommand } from '@stricli/core';
+import { finishLine, normalizeDelivery, deliveries } from './delivery.ts';
+import { parseFindings } from './review-plan.ts';
+import { cleanHead, verifyPublication } from './publication.ts';
+import { requireReviewAudit } from './findings.ts';
 import { loadPlaybook, savedPlaybook } from './playbook.ts';
 import { basename, join } from 'node:path';
 import { activeEpics, addComment, comments, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, object, openEpic, readBeads, replaceNotes, show, update } from './bd.ts';
@@ -9,8 +13,8 @@ import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
-import { history, parseEvent, requireUnpublished } from './events.ts';
-import { emit, isDispatchMode, jsonFlag, requiredFlag, stringFlag, usageLine, type DispatchMode } from './flags.ts';
+import { history, parseEvent, reportKinds, requireUnpublished } from './events.ts';
+import { emit, isDispatchMode, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, modeOfEpic, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelFlag } from './models.ts';
@@ -60,17 +64,18 @@ async function liveAgentGuard(bead: Bead): Promise<void> {
 }
 
 /** Claims through the intake helpers: tracker tasks are re-pulled once, before their first dispatch. */
-async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly playbook: string | undefined; readonly task: BeadId; readonly base: string | undefined; readonly delivery: string | undefined; readonly target: string | undefined; readonly name?: string; readonly repo: string; readonly mode: DispatchMode }): Promise<string> {
-  const { owner, epic, task, name: requested, repo, mode } = input;
+async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly playbook: string | undefined; readonly task: BeadId; readonly base: string | undefined; readonly delivery: string | undefined; readonly target: string | undefined; readonly name?: string; readonly repo: string }): Promise<string> {
+  const { owner, epic, task, name: requested, repo } = input;
   const { bead, batch } = await sessionTask(task, epic);
-  if (input.delivery && bead.metadata['delivery'] && input.delivery !== bead.metadata['delivery']) {
+  const recorded = bead.metadata['mode'];
+  if (input.delivery === 'local-squash' && recorded === 'dispatch') {
+    refused('--delivery local-squash requires watch or auto', { error: 'local_delivery_unsupervised' });
+  }
+  const line = finishLine(bead);
+  if (input.delivery && (!isDispatchMode(recorded) || normalizeDelivery(recorded, input.delivery) !== line)) {
     refused('preserve the recorded delivery at launch', { error: 'local_binding_mismatch' });
   }
-  if (input.delivery || bead.metadata['delivery'] === 'local-squash') {
-    const recorded = bead.metadata['mode'];
-    if ((isDispatchMode(recorded) ? recorded : mode) === 'dispatch') {
-      refused('--delivery local-squash requires watch or auto', { error: 'local_delivery_unsupervised' });
-    }
+  if (line === 'local-squash') {
     if (bead.metadata['worktree'] && (bead.metadata['delivery'] !== 'local-squash'
       || (input.target !== undefined && input.target !== bead.metadata['target']))) {
       refused('relaunch must preserve the recorded delivery and target', { error: 'local_binding_mismatch' });
@@ -112,8 +117,8 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
     if (batch && parentTracker) await refreshBatchParentLocked(batch, epic, { tracker: parentTracker, actor });
     const current = batch && parentTracker ? (await sessionTask(task, epic)).bead : bead;
     const tracker = trackerOf(current.ref);
-    if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id, mode }, epic, actor);
-    else await claimLocalTaskLocked(current, epic.id, { worker, mode });
+    if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id }, epic, actor);
+    else await claimLocalTaskLocked(current, epic.id, worker);
   } catch (error) {
     if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`, carriedInfo(error, 'claim_rejected'));
     throw error;
@@ -131,14 +136,13 @@ type StartFlags = {
   readonly base?: string;
   readonly target?: string;
   readonly playbook?: string;
-  readonly delivery?: string;
+  readonly delivery?: typeof deliveries[number];
   readonly name?: string;
 };
 
 async function start(flags: StartFlags): Promise<void> {
   const task = beadId(flags.task);
   const { file: taskFile, name, base: baseOverride, resume, target: targetOverride } = flags;
-  if (flags.delivery !== undefined && flags.delivery !== 'local-squash') usage('--delivery local-squash');
   if (targetOverride !== undefined) assertValidRef(`refs/heads/${targetOverride}`);
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
   const playbook = flags.playbook === undefined ? undefined : await loadPlaybook(flags.playbook);
@@ -158,7 +162,7 @@ async function start(flags: StartFlags): Promise<void> {
     const repo = await sourceCheckout(field(epic.metadata, 'repo') || process.cwd());
     await requireAgyExclusive(kind);
     await slot(owner, undefined, { max: mode.max });
-    const worker = await claimUnlocked({ owner, epic, playbook, task, repo, base: baseOverride, delivery: flags.delivery, target: targetOverride, mode: mode.mode, ...(requested ? { name: requested } : {}) });
+    const worker = await claimUnlocked({ owner, epic, playbook, task, repo, base: baseOverride, delivery: flags.delivery, target: targetOverride, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`, { error: 'claim_lost' });
     await liveAgentGuard(claimed);
@@ -207,7 +211,6 @@ async function start(flags: StartFlags): Promise<void> {
     await update(task, { ifAssignee: worker, actor: `o-${owner}`,
       ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),
       set: { repo, worktree, branch, base: pinnedBase, target, checkout_identity: identity,
-        ...(flags.delivery ? { delivery: flags.delivery } : {}),
         ...(playbook ? { playbook } : {}) } });
     const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), l), args: model === undefined ? [] : [modelFlag(kind), model] });
     const result = await confirm(address, l, undefined, { assigned: !resume });
@@ -223,13 +226,13 @@ async function start(flags: StartFlags): Promise<void> {
 
 function httpUrl(value: string) { return /^https?:\/\/\S+$/.test(value) && URL.canParse(value); }
 
-const reportKinds = ['ready-local', 'pushed', 'pr-opened', 'blocked', 'done'] as const;
-
 type ReportFlags = {
   readonly kind: (typeof reportKinds)[number];
   readonly head: string;
   readonly pr?: string;
   readonly replaces?: string;
+  readonly release?: string;
+  readonly fullPass?: boolean;
   readonly file: string;
   readonly json: boolean;
 };
@@ -250,15 +253,26 @@ async function report(v: ReportFlags): Promise<void> {
   await withAssignmentLock(assignment, async (t) => {
     const bead = t.id;
     // A valid --replaces always carries a distinct --pr.
-    if (t.metadata['mode'] === 'dispatch' && (v.kind === 'pushed' || v.pr !== undefined)) {
-      refused('dispatch tasks cannot report publication', { error: 'dispatch_publication_denied' });
+    const pin = field(t.metadata, 'review_head');
+    if (pin && !pin.startsWith(v.head)) refused(`review head ${pin} differs from reported head ${v.head}`, { error: 'review_head_mismatch' });
+    if (t.metadata['review_request']) {
+      if ((await history(bead)).some(e => e.comment.author === actor && e.name === 'report' && e.fields.get('kind') === 'done')) refused('review_already_submitted: review already submitted');
+      if (v.kind === 'done') parseFindings(message);
+      else if (!['blocked', 'failed', 'question'].includes(v.kind)) usage('planned review requires done, question or failed');
     }
-    if ((t.metadata['delivery'] === 'local-squash' || t.metadata['delivery'] === 'none') && (v.kind === 'pushed' || v.pr !== undefined)) {
+    const line = pin ? undefined : finishLine(t, v.kind === 'done' || v.kind === 'pushed' || v.pr !== undefined);
+    if ((line === 'local-squash' || line === 'local') && (v.kind === 'pushed' || v.pr !== undefined)) {
       refused('local tasks cannot report publication', { error: 'local_publication_denied' });
     }
-    if (t.metadata['delivery'] === 'local-squash' && v.head.length !== 40) {
+    if (line === 'local-squash' && v.head.length !== 40) {
       refused('local reports require a full 40-hex head', { error: 'local_head_invalid' });
     }
+    const planned = !!t.metadata['review_plan'];
+    const dispatch = t.metadata['mode'] === 'dispatch';
+    const ready = line === 'pr-ready' || (!dispatch && planned && (line === 'merged' || line === 'released'));
+    if (v.fullPass && (!ready || (!dispatch && !planned) || t.metadata['no_ci'] !== 'yes'
+      || !['pr-opened', 'done'].includes(v.kind) || v.head.length !== 40)) usage('--full-pass requires a dispatch pr-ready no-CI report at the full commit');
+    if (v.release !== undefined && (line !== 'released' || v.kind !== 'done' || /[\r\n]/.test(v.release) || !v.release.trim())) usage('--release requires one line of release evidence on a released done report');
     if (v.replaces) {
       const raw = t.metadata['prs'];
       const prs: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -269,9 +283,22 @@ async function report(v: ReportFlags): Promise<void> {
       });
       if (!known && !reported) refused('--replaces does not name a PR of this task', { error: 'replacement_pr_unknown' });
     }
-    const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${v.kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : [])];
+    if (v.kind === 'done' && (dispatch || planned) && line) {
+      if (dispatch && (line === 'merged' || line === 'released') && (!v.pr || !message)) refused('include --pr and nonempty merge evidence', { error: 'merge_evidence_missing' });
+      if (line === 'local' || line === 'local-squash') {
+        const head = await cleanHead(t, v.head);
+        if (dispatch && planned) await requireReviewAudit(t, await history(bead), [head]);
+      } else {
+        const events = await history(bead);
+        const heads = await verifyPublication(t, events, { line: ready ? 'pr-ready' : line, pending: v });
+        if (dispatch && planned) await requireReviewAudit(t, events, heads);
+      }
+    }
+    const kind = planned && v.kind === 'blocked' ? 'question' : v.kind;
+    const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : []), ...(v.fullPass ? ['full=pass'] : []), ...(v.release ? [`release=${JSON.stringify(v.release)}`] : [])];
+    if (pin) fields.push(`notes64=${Buffer.from(t.notes).toString('base64')}`);
     const comment = await addComment(bead, actor, `event=report ${fields.join(' ')}${message ? `\n\n${message}` : ''}`);
-    emit(v.json, { bead, comment, kind: v.kind, head: v.head, pr: v.pr ?? null }, bead);
+    emit(v.json, { bead, comment, kind, head: v.head, pr: v.pr ?? null }, bead);
   });
 }
 
@@ -306,12 +333,12 @@ export const startWorker = buildCommand({
       resume: stringFlag('Resume the given agent session.', 'session'),
       base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded. Remote HEAD aliases require --target.', 'ref'),
       playbook: stringFlag('First launch requires feature, bug-fix, refactoring, investigation or an absolute .md path. Omit to reuse the saved playbook.', 'name|path'),
-      delivery: stringFlag('Record supervised squash delivery without publication.', 'local-squash'),
+      delivery: { kind: 'enum', values: deliveries, optional: true, brief: 'Confirm the recorded finish line.' },
       target: stringFlag('Record a different landing branch, or supply one when --base is not a branch.', 'branch'),
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },
-  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery local-squash] [--name <name>] [--json]') },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]') },
 });
 
 export const reportCommand = buildCommand({
@@ -320,9 +347,11 @@ export const reportCommand = buildCommand({
     kind: { kind: 'enum', values: reportKinds, brief: 'Report kind.' },
     head: requiredFlag('Head commit SHA.', 'sha'),
     pr: stringFlag('Pull request URL; required for pr-opened.', 'url'),
+    fullPass: { kind: 'boolean', optional: true, withNegated: false, brief: 'Attest the full suite passed at --head for dispatch pr-ready without CI.' },
+    release: stringFlag('Release evidence.', 'evidence'),
     replaces: stringFlag('URL of the previous pull request replaced by --pr.', 'url'),
     file: requiredFlag('Read the report from a file or stdin (-).', 'path|-'),
     json: jsonFlag,
   } },
-  docs: { brief: 'Record progress on the caller’s unique live assignment.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--json]') },
+  docs: { brief: 'Record progress on the caller’s unique live assignment.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json]') },
 });

@@ -6,17 +6,20 @@ import { buildCommand } from '@stricli/core';
 import { emit, jsonFlag, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { modelFlag } from './models.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
-import { currentOwner, isConversation } from './conversation.ts';
+import { submitted } from './findings.ts';
+import { reviewPlan } from './review-plan.ts';
+import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
+import { bindingOf, currentOwner, isConversation } from './conversation.ts';
 import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from './session.ts';
-import { activeEpics, workRoot, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
+import { addComment, activeEpics, workRoot, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
 import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { assertValidRef, git, present, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
-import { hc, isTerminalId } from './hc.ts';
+import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { encode, fleet, maybeTerminal, namedAgent, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
-import { byCommentCreation, currentReports, parseEvent } from './events.ts';
+import { history, byCommentCreation, currentReports, parseEvent } from './events.ts';
 import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, saveSession, savedSession, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
@@ -122,11 +125,12 @@ async function nextName(owner: TerminalId, slot: { readonly stem: string; readon
 }
 
 /** One launch path for every kind: the chosen model goes through the kind's model flag. */
-export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly role: 'reviewer' | 'council'; readonly prompt: string; readonly model: string; readonly max?: string | undefined; readonly assigned?: boolean; readonly question?: number }) {
+export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly role: 'reviewer' | 'council'; readonly prompt: string; readonly model: string; readonly max?: string | undefined; readonly assigned?: boolean; readonly question?: number; readonly parent?: TerminalId }) {
   await launchGuards(l, owner, 'max' in input ? { max: input.max } : undefined);
   const { role } = input;
   const address = await launch(l, owner, {
     ...(role === 'council' ? { labels: [`orch-consult=${input.question ?? 1}`, 'orch-role=council'] } : { context: 'orch:worker', labels: ['orch-role=reviewer'] }),
+    ...(input.parent && { parent: input.parent }),
     prompt: input.prompt, args: [modelFlag(l.kind), input.model],
   });
   const result = await confirm(address, l, undefined, { assigned: input.assigned === true && l.session === undefined });
@@ -181,6 +185,9 @@ async function rollbackReview(input: {
   }
   if (bead) {
     const row = await show(bead);
+    if (error.info.error === 'no_slot' && row.metadata['review_request']) {
+      await update(bead, { unset: ['review_request'], actor: row.assignee });
+    }
     if (row.status !== 'closed') {
       if (error.code === exit.notInstalled && row.assignee === name) {
         await update(bead, { status: 'closed', assignee: '',
@@ -203,7 +210,7 @@ async function rollbackReview(input: {
   if (epic) await closeEpicIfDoneUnlocked(owner, epic, signal);
 }
 
-const footer = (head: string) => `Report done at ${head} with orch agent report --kind done --head ${head} --file <report.md> (blocked only if the review cannot proceed), then end your turn.`;
+const footer = (head: string, file = 'report.md') => `Report done at ${head} with orch agent report --kind done --head ${head} --file <${file}> (blocked only if the review cannot proceed), then end your turn.`;
 
 type StartFlags = {
   readonly json: boolean;
@@ -214,12 +221,73 @@ type StartFlags = {
 
 const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]';
 
-async function start(v: StartFlags): Promise<void> {
+export async function plannedReviews(task: Bead) {
+  const root = await workRoot(task);
+  return (await readBeads(['list', '--all', '--limit', '0', ...metadataField('review_task', task.id)]))
+    .filter(r => r.metadata['review_request'] && r.metadata['review_task'] === task.id && r.metadata['scoped_epic'] === root.id);
+}
+
+async function pendingRequest(task: Bead) {
+  const events = await history(task.id);
+  const request = events.findLast(e => e.name === 'review-plan-amended' || e.comment.author === task.assignee && e.name === 'review-request');
+  if (request?.name !== 'review-request') return;
+  if (!events.some(e => e.comment.author === task.assignee && e.name === 'report' && e.fields.get('request') === request.comment.id)) return request;
+}
+
+export const requestReview = buildCommand({
+  func: async () => {
+    const worker = landingWorker(await callerTerminal());
+    await withLocks({ session: worker.owner }, async () => {
+      const task = await assignedTask(worker);
+      const plan = reviewPlan(task) ?? refused('review_plan_missing: no recorded review plan');
+      const head = await commit(field(task.metadata, 'worktree'), 'HEAD');
+      const reviews = await plannedReviews(task);
+      const pending = await pendingRequest(task);
+      if (pending && !reviews.some(r => r.metadata['review_request'] === pending.comment.id)) refused('review_request_pending: review request pending');
+      const completed: Bead[] = [];
+      for (const r of reviews) {
+        if (await submitted(r)) completed.push(r);
+        else if (r.status !== 'closed') refused('review_open: review still open: ' + r.id);
+      }
+      const scope = plan.scopes.find(s => !completed.some(r => r.metadata['review_scope'] === s && r.metadata['review_head'] === head))
+        ?? refused('all scopes already requested at ' + head);
+      const round = 1 + completed.filter(r => r.metadata['review_scope'] === scope).length;
+      if (round > plan.rounds) refused('review round limit reached for ' + scope);
+      const id = await addComment(task.id, worker.actor, 'event=review-request head=' + head + ' scope=' + scope + ' round=' + round);
+      console.log('request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
+    });
+  },
+  parameters: {}, docs: { brief: 'Request the next planned scope at the assigned HEAD.' },
+});
+
+export async function handOff(worker: LandingWorker, task: Bead) {
+  const plan = reviewPlan(task);
+  if (!plan) throw new CommandError('inbox requires a planned task', 1, '', { error: 'role_denied' });
+  const pending = await pendingRequest(task);
+  if (!pending) return;
+  const request = pending.comment.id;
+  if ((await plannedReviews(task)).some(r => r.metadata['review_request'] === request)) return;
+  const scope = plan.scopes.find(s => s === pending.fields.get('scope')) ?? refused('review_scope_unknown: unknown scope');
+  const head = pending.fields.get('head') ?? '';
+  const round = Number(pending.fields.get('round'));
+  try {
+    await start({ task: task.id, harness: plan.harness, model: plan.model, scope, json: false, confirmSameModelFamily: false },
+      { worker, request, head, round, focus: ['Scope: ' + scope, plan.focus].filter(Boolean).join('\n') });
+  } catch (error) {
+    if (error instanceof CommandError && error.info.error === 'no_slot') return;
+    if (!(error instanceof CommandError && error.code <= 128 || error instanceof Error && error.name === 'TimeoutError')) throw error;
+    await addComment(task.id, worker.actor, 'event=report kind=failed head=' + head + ' request=' + request + '\n\nReview launch: ' + error.message);
+  }
+}
+
+type Handoff = { worker: LandingWorker; request: string; head: string; round: number; focus: string };
+
+async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
   const shape = `usage: orch agent start reviewer ${startUsage}`;
   if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v.file) || (v.task !== undefined && v.base !== undefined)) usage(shape);
   const selection = selectModel(v);
   if (v.scope !== undefined && !/^[a-z0-9][a-z0-9_-]{0,15}$/.test(v.scope)) usage('--scope takes 1-16 of a-z 0-9 - _, starting with a letter or digit');
-  const owner = await requireOrchestrator();
+  const owner = handoff?.worker.owner ?? await requireOrchestrator();
   const [active] = await activeEpics(owner);
   await withLocks({ session: owner, ...(active ? { group: { kind: 'epic', id: active.id } } : {}),
     ...(selection.kind === 'agy' ? { exclusive: 'agy' } : {}) }, async (signal) => {
@@ -228,6 +296,8 @@ async function start(v: StartFlags): Promise<void> {
     if (task && isConversation(owner) && (await workRoot(task)).session !== owner) {
       refused('task belongs to a different conversation', { error: 'task_not_in_session' });
     }
+    if (task && reviewPlan(task) && !handoff) refused('review_request_required: use agent request-review for a planned task');
+    if (handoff && (!current || !task || (await assignedTask(handoff.worker)).id !== task.id || (await workRoot(task)).id !== current.id)) refused('review_assignment_changed: review assignment changed');
     const chosen = await selection.reviewAgainst({ ...v, role: 'reviewer', owner, task });
     const max = current ? (await modeOfEpic(current.id, owner)).max : undefined;
     let name: string | undefined;
@@ -235,10 +305,12 @@ async function start(v: StartFlags): Promise<void> {
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
     let epic: BeadId | undefined;
     try {
-      const brief = v.file ? await readInput(v.file) : '';
+      const brief = handoff ? handoff.focus : v.file ? await readInput(v.file) : '';
       const source = task ? field(task.metadata, 'worktree') || refused(`${task.id} records no worktree`, { error: 'task_worktree_missing' }) : process.cwd();
       const repo = await sourceCheckout(source);
       const head = await commit(source, task ? 'HEAD' : v.target ?? '');
+      if (handoff && task && (await pendingRequest(task))?.comment.id !== handoff.request) return;
+      if (handoff && head !== handoff.head) refused('review_head_changed: worker HEAD changed after review request');
       await slot(owner, undefined, { max });
       let baseRef = v.base;
       const standaloneFrom = baseRef === undefined ? '' : await reviewBase(repo, await sourceRef(repo, baseRef), head);
@@ -266,11 +338,11 @@ async function start(v: StartFlags): Promise<void> {
         } finally { await rm(out, { recursive: true, force: true }); }
       }
       const range = task ? rangeLine(`${from}..${head}`, worktree, size) : from ? `Pinned range: ${from}..${head} in ${worktree}.` : '';
-      const design = [body, range, footer(head)].filter(Boolean).join('\n\n');
+      const design = [body, range, ...(handoff ? ['For done, submit a JSON array of {"id":"B1","text":"verbatim finding"} in --file. Use unique IDs. Submit [] for no findings.'] : []), footer(head, handoff ? 'findings.json' : undefined)].filter(Boolean).join('\n\n');
       const title = `Review ${task?.id ?? head.slice(0, 12)}`;
-      epic = await reviewEpicUnlocked(owner, { open: current, title, repo }, signal);
-      bead = await createReview({ title: `${title} round 1`, design, owner, epic, metadata: {
-        session: owner, review_head: head, review_from: from, round: 1, worktree, repo, review_agent: name, ...modelMetadata(chosen),
+      epic = handoff && current ? current.id : await reviewEpicUnlocked(owner, { open: current, title, repo }, signal);
+      bead = await createReview({ title: `${title} round ${handoff?.round ?? 1}`, design, owner, epic, metadata: {
+        session: owner, review_head: head, review_from: from, round: handoff?.round ?? 1, ...(handoff && { review_request: handoff.request }), worktree, repo, review_agent: name, ...modelMetadata(chosen),
         scoped_epic: epic,
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}), ...(v.scope ? { review_scope: v.scope } : {}) } });
@@ -282,10 +354,14 @@ async function start(v: StartFlags): Promise<void> {
         + `It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`,
         l,
       );
-      const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, max, assigned: true });
+      const parent = handoff && isConversation(owner) ? (await bindingOf(owner))?.terminal || refused('lead_terminal_missing: lead conversation has no terminal') : undefined;
+      const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, max, assigned: true, ...(parent && { parent }) });
+      if (handoff) return;
       if (chosen.warning) console.error(chosen.warning);
       console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family: chosen.family }));
-    } catch (error) {
+    } catch (cause) {
+      const error = handoff && cause instanceof Error && cause.name === 'TimeoutError'
+        ? new CommandError('review_launch_timeout: ' + cause.message) : cause;
       if (error instanceof CommandError && error.code !== exit.uncertain) {
         await rollbackReview({
           error, owner, signal,
@@ -340,6 +416,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
   const owner = await requireOrchestrator();
   const initial = await currentReview(subject, owner, { reopen: true });
   const id = initial.bead.id;
+  if (initial.bead.metadata['review_request']) refused('review_request_required: use agent request-review for a planned task');
   const reopen = initial.bead.status === 'closed';
   const pinned = initial.bead.metadata['scoped_epic'];
   // A closed review's epic may have closed with it; a reopened round then joins the active epic or a new one.
@@ -473,22 +550,46 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
   });
 }
 
+/** Follow only owned, closed rounds of the same reviewer, nearest first. */
+export async function priorRounds(bead: Bead, owner: TerminalId): Promise<Bead[]> {
+  const rounds: Bead[] = [];
+  const name = bead.assignee;
+  let link = bead.metadata['review_previous'];
+  if (!isBeadId(link) || !/^r-/.test(name) || !sha.test(field(bead.metadata, 'review_head')) || bead.parents.length
+    || (await workRoot(bead)).session !== owner) return rounds;
+  const seen = new Set([bead.id]);
+  while (isBeadId(link) && !seen.has(link)) {
+    const prior = await show(link, 'optional');
+    if (prior?.id !== link || prior.assignee !== name || prior.status !== 'closed' || !sha.test(field(prior.metadata, 'review_head'))
+      || prior.parents.length || (await workRoot(prior)).session !== owner) break;
+    rounds.push(prior);
+    seen.add(link);
+    link = prior.metadata['review_previous'];
+  }
+  return rounds;
+}
+
+export function reviewReportNotes(encoded: string | undefined): string | undefined {
+  return encoded === undefined ? undefined : Buffer.from(encoded, 'base64').toString('utf8');
+}
+
 export async function findings(json: boolean, id: BeadId, owner: TerminalId): Promise<void> {
   const r = await review(id, owner);
   const reports = await currentReports(id, owner, r.name, r.head);
-  const done = reports.at(-1);
-  if (done?.fields.get('kind') !== 'done') {
+  const latest = reports.at(-1);
+  if (latest?.fields.get('kind') !== 'done') {
     const term = await namedAgent(r.name, owner);
     const session = r.bead.metadata['session'];
-    if (!done && r.bead.status === 'in_progress' && r.bead.assignee === r.name && term?.state === 'live'
+    if (!latest && r.bead.status === 'in_progress' && r.bead.assignee === r.name && term?.state === 'live'
       && ['', 'unknown', 'working'].includes((await effectiveStatus(term)).status) && isTerminalId(session) && term.labels['orch'] === session && inside(r.worktree, term.cwd)) {
       throw new CommandError(`pending: ${r.name} has not reported at ${r.head} on ${r.bead.id}`, exit.pending, '',
         { error: 'pending', next: `orch epic watch --task ${r.bead.id}` });
     }
+    if (latest) refused(`review_incomplete: latest report from ${r.name} at ${r.head} on ${r.bead.id} has kind=${latest.fields.get('kind')}`);
     refused(`review_incomplete: ${r.name} cannot report at ${r.head} on ${r.bead.id}`);
   }
-  const { notes } = r.bead;
-  const text = notes.trim() ? notes : done.body;
+  const notes = reviewReportNotes(latest.fields.get('notes64')) ?? r.bead.notes;
+  const text = notes.trim() ? notes : latest.body;
   if (!text.trim()) refused(`review_incomplete: no findings recorded on ${r.bead.id}`);
   // Verbatim notes, without the newline emit() adds: text output stays byte-compatible.
   if (!json) process.stdout.write(text);
@@ -572,7 +673,7 @@ const reviewArgument = { placeholder: 'name', brief: 'Reviewer name.', parse: St
 const reviewPositionals = { kind: 'tuple', parameters: [reviewArgument] } as const;
 
 export const startReviewer = buildCommand({
-  func: start,
+  func: (v: StartFlags) => start(v),
   parameters: {
     flags: {
       task: stringFlag('Review the head of this task checkout instead of --target.', 'task'),

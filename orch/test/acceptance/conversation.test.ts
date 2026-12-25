@@ -33,7 +33,7 @@ test('a replacement terminal settles the original worker and starts linked work 
   save({ ...host, state: 'finished' }, { ...host, address: env.HC_TERMINAL_ID }, { ...worker, status: { state:'idle', app:'pi' } });
   assert.match(await run('epic','context'), /test-work.*in_progress/);
   const recovered = JSON.parse(await run('task','show',bead,'--json'));
-  assert.deepEqual([recovered.mode, recovered.metadata.delivery], ['watch', 'none']);
+  assert.deepEqual([recovered.mode, recovered.metadata.delivery], ['watch', 'local']);
   const settle = ['task','settle',bead,'--result','succeeded'];
   const resumed = f.state();
   save(...resumed.map(row => row.address === address ? { ...row, labels: { orch: 'other' } } : row));
@@ -59,6 +59,6 @@ test('a replacement terminal settles the original worker and starts linked work 
   assert.notEqual(second, epic);
   const next = JSON.parse(await run('task','add','--file', f.input('# Deliver fix\n\n## Acceptance\nShip it.')));
   const delivery = JSON.parse(await run('task','show',next.bead,'--json'));
-  assert.deepEqual([delivery.mode, delivery.metadata.delivery], ['auto', 'pr']);
+  assert.deepEqual([delivery.mode, delivery.metadata.delivery], ['auto', 'released']);
   assert.deepEqual(new Set(JSON.parse(await run('epic','history','--json')).map((row: {id:string}) => row.id)), new Set([epic, second]));
 });

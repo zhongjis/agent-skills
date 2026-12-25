@@ -59,7 +59,7 @@ A built-in or custom method selected by the orchestrator for a worker assignment
 _Avoid_: Scheduler, task mode.
 
 **Task mode**:
-The authority granted for a **Task bead** at intake, limited by the agreed **Design deliverable** and project gates. `dispatch` covers launch, `watch` adds supervised review, publication and CI repairs, and `auto` adds gated landing and required release operations through production verification.
+The responsibility granted at intake for following a **Task bead** to its **Finish line**. In `dispatch` the worker proceeds independently; in `watch` the orchestrator supervises and the user normally lands; in `auto` the orchestrator also lands and releases within the agreed authority and project gates.
 _Avoid_: Epic default when referring to an existing task’s authority.
 
 **Actor**:
@@ -100,6 +100,9 @@ _Avoid_: Brief, standing contract.
 A **Work epic** with **Orchestrator mode** off, opened for standalone review and closed when its last review closes.
 _Avoid_: Parentless review when referring to the epic.
 
+**Review plan**:
+The lead’s selection of harness, model, scopes, round limit and optional focus at task intake, amendable by the lead between reviews with a recorded reason. Its presence selects worker-run review and completion reporting.
+
 **Review round**:
 An assessment of one pinned version by a **Reviewer**. A clarification about a previous verdict belongs to the existing conversation.
 _Avoid_: Follow-up question.
@@ -130,6 +133,9 @@ _Avoid_: Notepad entry, current state.
 A **Worker** or **Reviewer** result or blocker recorded as an **Event** with supporting evidence.
 _Avoid_: Screen scrape, notification.
 
+**Inbox**:
+One recipient’s view of unacknowledged **Reports** and current problems. Planned review reports belong to the requesting **Worker**. A waiter delivers pointers, not evidence. Delivery does not acknowledge a report.
+
 **Brief**:
 A user-facing decision, material update or result.
 _Avoid_: Report, status table; brief for agent input, which is a task definition or handoff bead; bare brief for a reviewer’s instructions.
@@ -149,7 +155,10 @@ The refresh of an imported ticket's bead from its planning source immediately be
 _Avoid_: Sync, re-instruction.
 
 **Design deliverable**:
-The agreed destination of supervised work, whether a retained local branch, a reviewed pull request or a reviewed **Local landing**.
+The evidence and destination agreed in the **Task definition**, including the **Finish line**, target and any review or release requirements.
+
+**Finish line**:
+The recorded `--delivery` value that defines how far work goes: `local`, `local-squash`, `pushed`, `pr-open`, `pr-ready`, `merged` or `released`. It is set independently of **Task mode**. A worker’s `done` report can precede **Settlement**, such as when a `pr-ready` PR is still open.
 
 **Landing target**:
 The recorded branch that receives a change. It can differ from the checkout base.

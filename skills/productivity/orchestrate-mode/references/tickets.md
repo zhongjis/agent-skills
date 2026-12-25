@@ -7,6 +7,6 @@
 3. Import with `orch task import`; read the full ticket and blocking links from the tracker. Jira's pulled description is an index, not the source. Import outside blockers without parenting to the epic and link with native blocking edges. Keep source links instead of making planning parents into tasks.
 4. Ask before adopting from a dead session; uncertain terminal state is not proof of death. Do not pull a claimed bead. For Lark or local spec resolve exact `external_ref` before creating; keep one bead per source and re-read it immediately before launch. Update the existing definition if it changed; ask if work was withdrawn.
 5. For a published follow-up reuse the deferred local bead: write its canonical `external_ref`, import it as a blocker to recover that exact ID, and preserve label, discovery links and repo/session metadata. Keep it deferred without remote parent, assignee or blocking links.
-6. If pull fails, keep the ticket URL and retry by URL, never by creating a duplicate. Only later agreed work can undefer and reparent it for dispatch.
+6. If pull fails, keep the ticket URL and retry by URL, never by creating a duplicate. Only for later agreed work, reimport with explicit `--mode` and `--delivery`. Clear any remaining deferral and verify the bead is open under the intended epic before dispatch.
 
 **Stop:** All scoped tickets are imported or held with a precise reason. Take the imported wave to [Worker](worker.md) without splitting checkpoints into extra workers.

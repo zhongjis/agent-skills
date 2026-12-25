@@ -26,7 +26,7 @@ const sources = {
   copilot: 'COPILOT_AGENT_SESSION_ID',
 };
 
-function identity() {
+export function identity() {
   const present = Object.entries(sources).filter(([, key]) => process.env[key]);
   if (present.length > 1) throw new CommandError('multiple harness session IDs; isolate the caller', 1, '', { error: 'identity_ambiguous' });
   const [entry] = present;

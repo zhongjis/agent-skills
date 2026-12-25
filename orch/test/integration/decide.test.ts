@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
-import { actor, decisionFixture } from '../fixtures/decision-db.ts';
+import { actor, caller, decisionFixture } from '../fixtures/decision-db.ts';
 
 test('task logs validate event names, fields, head, claims and long input before writing', async () => {
   const ctx = testContext();
@@ -111,7 +111,9 @@ test('task answer without --question refuses a user author or a file without bot
 test('task ack acknowledges only a report on the same bead', async () => {
   const ctx = testContext();
   const f = decisionFixture(ctx);
-  const task = f.create('Task'), foreign = f.create('Other task');
+  const epic = f.create('Epic', ['--type', 'epic', '--metadata', JSON.stringify({ session: caller })]);
+  const task = f.create('Task', ['--parent', epic, '--assignee', 'w-task']);
+  const foreign = f.create('Other task', ['--parent', epic, '--assignee', 'w-other']);
   f.bd(['comments', 'add', foreign, 'event=report kind=done head=abcdef1', '--actor', 'w-other']);
   const report = f.history(foreign).at(-1);
   assert.ok(report);
@@ -129,8 +131,9 @@ test('task ack acknowledges only a report on the same bead', async () => {
 });
 
 test('task ack refuses a same-bead comment that is not a report', async () => {
-  const f = decisionFixture(testContext()), task = f.create('Task');
-  f.bd(['comments', 'add', task, 'event=note', '--actor', actor]);
+  const f = decisionFixture(testContext());
+  const task = f.create('Task', ['--metadata', JSON.stringify({ session: caller }), '--assignee', 'w-task']);
+  f.bd(['comments', 'add', task, 'event=note', '--actor', 'w-task']);
   const [note] = f.history(task);
   assert.ok(note);
   const out = await f.run(['task', 'ack', task, '--report', String(note.id), '--json']);

@@ -6,14 +6,16 @@ import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { checkoutIdentity, worktreeRoot } from './git-repo.ts';
 import { startWorker, reportCommand, notesCommand } from './worker.ts';
-import { startReviewer, roundCommand, closedReview, findings, close as closeReview } from './reviewer.ts';
+import { requestReview, startReviewer, roundCommand, closedReview, findings, priorRounds, reviewReportNotes, close as closeReview } from './reviewer.ts';
+import { parseFindings } from './review-plan.ts';
+import { assignedReport, landingWorker, requireReviewRecipient } from './records.ts';
 import * as council from './consult.ts';
 import { agentContextCommand } from './session.ts';
 import { bounded, duration } from './watch.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { activeEpics, workRoot, children, comments, field, show, metadataField, readBeads, update } from './bd.ts';
+import { activeEpics, workRoot, children, field, show, metadataField, readBeads, update } from './bd.ts';
 import { modelFlag, models } from './models.ts';
-import { hasReport, currentReports } from './events.ts';
+import { currentReports, wakesLead } from './events.ts';
 import { CommandError, executable, hostTerminal, withLocks, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
@@ -32,6 +34,17 @@ async function readable(target: string) {
   if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
   const caller = callerId();
   const owner = isTerminalId(caller) && !(await callerTerminal(addressOf(caller))).isWorker ? caller : undefined;
+  if (!owner && isTerminalId(caller) && target.startsWith('r-')) {
+    const term = await namedAgent(target);
+    const id = await currentBead(target, term && envOf(term, 'ORCH_BEAD'));
+    const review = id && await show(id);
+    if (review && review.metadata['review_request']) {
+      const worker = landingWorker(await callerTerminal(caller));
+      await requireReviewRecipient(review, worker);
+      return namedAgent(target, worker.owner);
+    }
+    return term;
+  }
   return namedAgent(target, owner);
 }
 
@@ -40,7 +53,8 @@ async function reportState(bead: Bead, name: string, owner: TerminalId) {
   const report = (await currentReports(bead.id, owner, name, head)).at(-1);
   const kind = report?.fields.get('kind');
   const available = report && (!head || bead.notes.trim() || report.body.trim());
-  return { ...(head ? { head } : {}), result: kind === 'blocked' ? 'blocked' : available ? 'available' : 'pending',
+  const needsAttention = kind === 'blocked' || kind === 'question' || kind === 'failed';
+  return { ...(head ? { head } : {}), result: needsAttention ? 'blocked' : available ? 'available' : 'pending',
     ...(report ? { report: report.comment.id, report_kind: kind } : {}) };
 }
 
@@ -66,7 +80,7 @@ async function statusOfAgent({ json }: Output, target: string): Promise<void> {
   };
   const owner = term.labels['orch'];
   const details = !self && roleOf(term) === 'council' ? await council.identity(term.name, term)
-    : bead && isTerminalId(owner) ? await reportState(await show(bead), term.name, owner) : {};
+    : bead && isTerminalId(owner) && owner === callerId() ? await reportState(await show(bead), term.name, owner) : {};
   const facts = self ? { ...common, model: str(term.labels['model']) } : {
     ...common, ...details, ...bg > 0 ? { bg } : {}, turn: term.turn, bead: bead ?? '', worktree: term.cwd,
   };
@@ -128,7 +142,8 @@ async function send(flags: SendFlags, target: string): Promise<void> {
     }
     const bead = current.id;
     const ack = flags.ack;
-    if (ack !== undefined && !hasReport(await comments(bead), ack)) refused('--ack must identify a report on the current bead', { error: 'ack_report_mismatch' });
+    if (ack && current.metadata['review_request']) refused('review_ack_denied: only the requesting worker can acknowledge this review');
+    if (ack !== undefined && !await assignedReport(current, ack)) refused('--ack must identify a report on the current bead by its assigned agent', { error: 'ack_report_mismatch' });
     if (term && roleOf(term) === 'worker' && envOf(term, 'ORCH_BEAD') !== bead) refused('worker assignment changed', { error: 'not_assigned' });
     const delivered = async (address: TerminalId, instruction: string) => {
       if (ack !== undefined) await record(bead, owner, `event=acked report=${encode(ack)}`);
@@ -489,14 +504,38 @@ async function assignment(name: string, owner: TerminalId, allowInactive = false
   return bead;
 }
 
-async function result({ json }: Output, name: string) {
-  if (name.startsWith('c-')) return council.councilResult(name, json);
-  const owner = await requireOrchestrator();
+async function result({ json, report: id }: Output & { readonly report?: string }, name: string) {
+  if (name.startsWith('c-')) {
+    if (id !== undefined) usage('council answers do not take --report');
+    return council.councilResult(name, json);
+  }
+  const caller = await callerTerminal();
+  const worker = caller.isWorker ? landingWorker(caller) : undefined;
+  const owner = worker?.owner ?? await requireOrchestrator();
   const bead = await assignment(name, owner, true);
-  if (bead.metadata['review_head']) return findings(json, bead.id, owner);
-  const report = (await currentReports(bead.id, owner, name)).at(-1);
-  if (!report) throw new CommandError('pending: no current report', 6);
-  emit(json, { ...Object.fromEntries(report.fields), name, bead: bead.id, report: report.comment.id, body: report.body }, report.comment.text);
+  if (worker) await requireReviewRecipient(bead, worker);
+  const review = Boolean(bead.metadata['review_head']);
+  if (id === undefined && review && !bead.metadata['review_request']) return findings(json, bead.id, owner);
+  let source = bead.id;
+  let report = id === undefined ? (await currentReports(bead.id, owner, name)).at(-1) : await assignedReport(bead, id);
+  if (!report && id !== undefined && review && !worker) {
+    for (const round of await priorRounds(bead, owner)) {
+      report = await assignedReport(round, id);
+      if (report) {
+        source = round.id;
+        break;
+      }
+    }
+  }
+  if (!report) {
+    if (id !== undefined) refused('--report must identify a report by the assigned agent on this assignment or a linked prior review round', { error: 'report_mismatch' });
+    throw new CommandError('pending: no current report', 6);
+  }
+  const { notes64, ...fields } = Object.fromEntries(report.fields);
+  const notes = review ? reviewReportNotes(notes64) : undefined;
+  const text = notes === undefined ? report.comment.text : report.comment.text.replace(/ notes64=[A-Za-z0-9+/=]*(?=\n|$)/, '')
+    + (notes ? `\n\nReview notes:\n${notes}` : '');
+  emit(json, { ...fields, name, bead: source, report: report.comment.id, body: report.body, ...(!!bead.metadata['review_request'] && fields['kind'] === 'done' && { findings: parseFindings(report.body) }), ...(notes === undefined ? {} : { notes }) }, text);
 }
 
 async function watchAgent(flags: Output & { timeout?: string }, name: string) {
@@ -507,7 +546,7 @@ async function watchAgent(flags: Output & { timeout?: string }, name: string) {
     const bead = await assignment(name, owner);
     const head = str(bead.metadata['review_head']);
     for (;;) {
-      const report = (await currentReports(bead.id, owner, name, head, signal)).at(-1);
+      const report = (await currentReports(bead.id, owner, name, head, signal)).findLast(e => head || wakesLead(bead, e.fields.get('kind')));
       if (report) {
         if (await currentBead(name, undefined, signal) !== bead.id) refused('assignment changed', { error: 'not_assigned' });
         return { name, bead: bead.id, report: report.comment.id, status: report.fields.get('kind') };
@@ -554,6 +593,7 @@ export const routes = buildRouteMap({
       routes: { worker: startWorker, reviewer: startReviewer, council: council.startCouncil },
     }),
     context: agentContextCommand,
+    'request-review': requestReview,
     report: reportCommand,
     notes: notesCommand,
     round: roundCommand,
@@ -569,8 +609,8 @@ export const routes = buildRouteMap({
     }),
     result: buildCommand({
       func: result,
-      parameters: { positional: subject, flags: { json: jsonFlag } },
-      docs: { brief: 'Read evidence without acknowledging reports.', ...usageLine('<name> [--json]') },
+      parameters: { positional: subject, flags: { report: stringFlag('Read the report with this exact ID.', 'report-id'), json: jsonFlag } },
+      docs: { brief: 'Read evidence without acknowledging reports.', ...usageLine('<name> [--report <report-id>] [--json]') },
     }),
     close: buildCommand({
       func: closeAgent,

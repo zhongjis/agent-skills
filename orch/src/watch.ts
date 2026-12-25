@@ -1,12 +1,14 @@
+import { priorRounds } from './reviewer.ts';
+import { deliveries, idleObservations, prNotice, terminalError } from './notifications.ts';
 import { callerId } from './conversation.ts';
-import { children, comments, isBeadId, json, metadataField, object, readBeads } from './bd.ts';
+import { children, comments, isBeadId, json, metadataField, object, readBeads, inboxBeads, reviewScope, workRoot } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
 import { activeFake, CommandError, setExitCode, sha256, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { effectiveStatus, screenActivity, namedAgent, maybeTerminal } from './activity.ts';
+import { effectiveStatus, kindOf, screenActivity, namedAgent, maybeTerminal } from './activity.ts';
 import { currentBead, envOf, publicName } from './launch.ts';
-import { byCommentCreation, parseEvent, owningSession, unreadReport } from './events.ts';
+import { byCommentCreation, owningSession, unreadReports, wakesLead } from './events.ts';
 import type { Session } from './events.ts';
 import { spawn } from 'node:child_process';
 import timers from 'node:timers/promises';
@@ -20,6 +22,8 @@ export type TerminalFact = {
   readonly status: string;
   readonly state: string;
   readonly turn: number;
+  readonly harness?: string;
+  readonly statusMs?: number;
   readonly settled?: boolean;
   readonly bg?: number;
   readonly fingerprint: string;
@@ -45,21 +49,37 @@ async function observe(target: TerminalId, signal?: AbortSignal, owner?: Termina
     const screen = state === 'live' ? await hc(['read', address], { signal }) : '';
     const { bg } = await effectiveStatus(term, screen);
     const settled = state === 'live' && (status === 'idle' || status === 'done') && !screenActivity(screen).compacting && bg === 0;
-    return { target, fact: { name: term.name, address, created_ms: createdMs, state, status, turn, settled, bg, fingerprint: fingerprint(turn, screen) }, screen };
+    return { target, fact: { name: term.name, harness: kindOf(term), statusMs: term.statusMs, address, created_ms: createdMs, state, status, turn, settled, bg, fingerprint: fingerprint(turn, screen) }, screen };
   } catch (error) {
     if (error instanceof CommandError && error.code === 3) return { target, screen: '' };
     throw error;
   }
 }
 
+async function batches<T, R>(rows: readonly T[], read: (row: T) => Promise<R>) {
+  const result: R[] = [];
+  for (let start = 0; start < rows.length; start += 8) {
+    result.push(...await Promise.all(rows.slice(start, start + 8).map(read)));
+  }
+  return result;
+}
+
 export async function observeTerminals(session: TerminalId | undefined, targets: readonly TerminalId[], signal?: AbortSignal, owner?: TerminalId) {
   if (session === undefined) return Promise.all(targets.map((target) => observe(target, signal, owner, true)));
   const listing = json(await hc(['ls', '--all', '--label', `orch=${session}`, '--json'], signal ? { signal } : undefined), 'hc ls');
   if (!object(listing) || !Array.isArray(listing['terminals'])) throw new CommandError('Invalid hc terminal list', 1, '', { error: 'hc_invalid_output' });
-  return Promise.all(listing['terminals'].map((terminal: unknown) => {
+  const observed = await batches(listing['terminals'], async (terminal: unknown) => {
     if (!object(terminal) || !isTerminalId(terminal['address'])) throw new CommandError('Invalid hc terminal address', 1, '', { error: 'hc_invalid_output' });
     return observe(terminal['address'], signal, session);
-  }));
+  });
+  const live = new Set(observed.flatMap(({ fact }) => fact?.state === 'live' && fact.name ? [fact.name] : []));
+  return idleObservations(session, observed.filter(({ fact }) => !fact?.name || fact.state === 'live' || !live.has(fact.name)));
+}
+
+export function agentFact(observed: readonly TerminalObservation[], name: string) {
+  const matches = observed.filter(row => row.fact?.name === name);
+  const live = matches.filter(row => row.fact?.state === 'live');
+  return live.length > 1 ? null : live[0]?.fact ?? matches[0]?.fact;
 }
 
 const listing = ['list', '--all', '--brief', '--limit', '0'] as const;
@@ -72,7 +92,8 @@ async function assignedBead(name: string, owner: TerminalId | undefined, signal:
 
 export async function observeBeads(ids: readonly BeadId[], options: {
   readonly session: TerminalId | undefined;
-  readonly caller: TerminalId | undefined;
+  readonly inbox?: Map<BeadId, number>;
+  readonly caller: TerminalId;
   readonly after: ReadonlySet<string>;
   readonly signal: AbortSignal;
 }) {
@@ -94,38 +115,58 @@ export async function observeBeads(ids: readonly BeadId[], options: {
     return added;
   };
   if (ids.length) take(await byIds(ids));
-  if (session !== undefined) {
+  if (options.inbox) {
+    // One brief snapshot includes parent links and comment counts, even for closed work.
+    if (session) take(await inboxBeads(listing, session, runOptions));
+  } else if (session !== undefined) {
     const parentless = await readBeads([...listing, '--no-parent', ...metadataField('session', session)], runOptions);
-    take(parentless.filter((row) => row.status !== 'closed' && /^r-/.test(row.assignee)));
-    // Only tasks/batches with actual descendants need expansion, not unrelated parentless tickets.
+    take(parentless.filter(row => /^r-/.test(row.assignee) && row.status !== 'closed'
+      && (!row.metadata['scoped_epic'] || ids.some(id => id === row.metadata['scoped_epic']))));
     let parents = ids;
     while (parents.length) {
-      const descendants = await Promise.all(parents.map((id) => children(id, runOptions)));
-      parents = take(descendants.flat());
+      const descendants = await batches(parents, id => children(id, runOptions));
+      parents = take(descendants.flat()).filter(id => found.get(id)?.metadata['batch'] === true);
     }
   }
-  const ownerOf = async (bead: Bead): Promise<TerminalId | undefined> => {
-    if (session) return session;
+  const prior: Bead[] = [];
+  if (caller && !options.inbox) for (const row of found.values()) {
+    if (!row.metadata['review_previous'] || row.status === 'closed') continue;
+    prior.push(...await priorRounds(row, caller));
+  }
+  const ownerOf = async (bead: Bead): Promise<Bead | TerminalId | undefined> => {
+    const scope = reviewScope(bead);
+    if (scope) return found.get(scope) ?? workRoot(bead);
     let row: Bead | undefined = bead;
     while (row) {
-      if (row.session) return row.session;
+      if (row.session) return row;
       const parent: BeadId | undefined = row.parent ?? row.parents[0];
       if (!parent) break;
       row = found.get(parent) ?? (await byIds([parent]))[0];
     }
-    return caller;
+    const term = await namedAgent(bead.assignee, caller, runOptions);
+    const owner = term?.labels['orch'];
+    if (isTerminalId(owner)) return owner;
   };
-  return Promise.all([...found.values()].map(async (row) => {
+  // Beads may give consecutive rounds the same timestamp and opaque comment IDs.
+  const rows = [...prior.reverse(), ...found.values()];
+  if (options.inbox) rows.sort((a,b) => Number(a.metadata['round'] ?? 1) - Number(b.metadata['round'] ?? 1));
+  return batches(rows, async (row) => {
     const { id, status, assignee } = row;
     const epic = row.issueType === 'epic';
     // Only epic snapshots are sensitive to notes/comments; other beads wake on status or unread reports.
     const fact: BeadFact = { id, updated_at: epic ? row.updated : '', status, comments: epic ? row.commentCount : 0 };
-    if (epic || status === 'closed' || !assignee) return { fact, assignee };
+    if (epic || (status === 'closed' && !options.inbox && !prior.includes(row)) || !assignee) return { fact, assignee };
+    if (status === 'closed' && row.commentCount > 0 && options.inbox?.get(id) === row.commentCount) return { fact, assignee };
+    const owner = await ownerOf(row);
+    if (!owner || (typeof owner === 'string' ? owner : owner.session) !== caller) {
+      throw new CommandError('watch target belongs to another recipient', 1, '', { error: 'task_not_in_session' });
+    }
     const history = (await comments(id, runOptions)).toSorted(byCommentCreation);
-    const owner = history.some(c => parseEvent(c)?.name === 'acked') ? await ownerOf(row) : undefined;
-    const report = unreadReport(history, assignee, owner, after);
-    return { fact, assignee, report };
-  }));
+    const reports = unreadReports(history, assignee, owner, after).filter(r => wakesLead(row, r.kind));
+    const notice = reports.length ? undefined : await prNotice(row, history, { owner: caller, signal });
+    if (status === 'closed' && !reports.length && history.length === row.commentCount) options.inbox?.set(id, row.commentCount);
+    return { fact, task: row, notice, assignee, report: reports[0], reports, history, updated: row.updated || row.created_at };
+  });
 }
 
 const beadInterval = 10_000;
@@ -220,7 +261,10 @@ export class TerminalWatch {
   readonly #baseline: ReadonlyMap<TerminalFact['address'], TerminalFact>;
   readonly #standalone: boolean;
 
-  constructor(baseline: readonly TerminalFact[] | undefined) {
+  readonly #owner: TerminalId | undefined;
+
+  constructor(baseline: readonly TerminalFact[] | undefined, owner?: TerminalId) {
+    this.#owner = owner;
     this.#baseline = new Map(baseline?.map((fact) => [fact.address, fact]));
     this.#standalone = baseline === undefined;
   }
@@ -251,7 +295,8 @@ export class TerminalWatch {
     const tail = lines.slice(-15).join('\n');
     const activity = screenActivity(tail);
     const idle = fact.status === 'idle' || fact.status === 'done';
-    const blocked = fact.status === 'blocked' || fact.status === 'error';
+    const blocked = terminalError(fact);
+    if (blocked && this.#owner && !deliveries(this.#owner).due(blocked)) return settleInterval;
     if (idle && activity.compacting) {
       this.#episodes.delete(target);
       return settleInterval;
@@ -268,6 +313,7 @@ export class TerminalWatch {
       }
       const status = /exiting due to|uncaughtException/.test(lines.slice(-40).filter(line => !line.includes('hibernated')).join('\n')) ? 'exited' : fact.status;
       const excerpt = lines.filter((line) => line.trim()).slice(status === 'idle' || status === 'done' ? -8 : -20).map((line) => line.slice(0, 200));
+      if (blocked && this.#owner) deliveries(this.#owner).record(blocked);
       return { reason: 'settled', ...anchor, detail: `status=${status} turn=${fact.turn}`, screen: excerpt };
     }
     if (!['working', 'unknown', ''].includes(fact.status) && !bg) throw new CommandError(`Unexpected agent status ${fact.status} on ${target}`, 1, '', { error: 'agent_status_unexpected' });
@@ -286,14 +332,16 @@ export class TerminalWatch {
   }
 }
 
-function reportWake(beads: Awaited<ReturnType<typeof observeBeads>>): Wake | undefined {
+function reportWake(beads: Awaited<ReturnType<typeof observeBeads>>, caller: TerminalId): Wake | undefined {
   const entry = beads.find(({ report }) => report);
-  if (!entry?.report) return;
-  return { reason: 'report', target: entry.fact.id, report: entry.report };
+  if (entry?.report) return { reason: 'report', target: entry.fact.id, report: entry.report };
+  for (const { notice, fact } of beads) {
+    if (notice && deliveries(caller).takeNotice(notice.key)) return { reason: notice.reason, target: fact.id };
+  }
 }
 
 async function watchFacts(options: {
-  readonly caller: ReturnType<typeof terminalArg> | undefined;
+  readonly caller: TerminalId;
   readonly session: Session | undefined;
   readonly terminals: readonly ReturnType<typeof terminalArg>[];
   readonly beads: readonly ReturnType<typeof taskArg>[];
@@ -307,7 +355,7 @@ async function watchFacts(options: {
   const beads = session ? [session.epic.id] : [...new Set([...options.beads, ...assigned.filter(id => id !== undefined)])];
   const read = () => observeBeads(beads, { session: session?.owner, caller, after, signal });
   const initial = await read();
-  const report = reportWake(initial);
+  const report = reportWake(initial, caller);
   if (report) return report;
 
   let terminals = options.terminals;
@@ -321,11 +369,11 @@ async function watchFacts(options: {
   if (options.once) {
     const observed = await observeTerminals(session?.owner, terminals, signal, caller);
     const baseline = session ? observed.flatMap(entry => entry.fact ? [entry.fact] : []) : undefined;
-    const result = new TerminalWatch(baseline).check(observed, performance.now(), true);
+    const result = new TerminalWatch(baseline, session?.owner).check(observed, performance.now(), true);
     return typeof result === 'number' ? undefined : result;
   }
   const baseline = session ? (await observeTerminals(session.owner, [], signal)).flatMap(entry => entry.fact ? [entry.fact] : []) : undefined;
-  const checker = new TerminalWatch(baseline);
+  const checker = new TerminalWatch(baseline, session?.owner);
   let event = new AbortController();
   const notify = () => {
     event.abort();
@@ -357,7 +405,7 @@ async function watchFacts(options: {
       if (!baseline) await timers.setTimeout(beadInterval, undefined, { signal });
       for (;;) {
         const current = await read();
-        const report = reportWake(current);
+        const report = reportWake(current, caller);
         if (report) return report;
         const id = changed(prior, current.map(({ fact }) => fact), (fact) => fact.id);
         if (id) return { reason: 'bead', target: id };
@@ -403,7 +451,7 @@ export async function watch(flags: WatchFlags): Promise<void> {
   const timeout = rawTimeout === undefined ? undefined : duration(rawTimeout);
   const raw = callerId();
   const caller = isTerminalId(raw) ? raw : undefined;
-  if (!standalone && !caller) throw new CommandError('orch epic watch needs HC_TERMINAL_ID or --agent/--task', 1, '', { error: 'watch_target_required' });
+  if (!caller) throw new CommandError('orch epic watch needs HC_TERMINAL_ID', 1, '', { error: 'watch_target_required' });
   const wake = await bounded(timeout, new CommandError(`watch timeout after ${rawTimeout}`, 6, '', { error: 'timeout' }), async (signal) => {
     const session = !standalone && caller ? await owningSession(caller) : undefined;
     if (!standalone && !session) throw new CommandError('watch requires an active epic or --agent/--task', 1, '', { error: 'session_not_active' });

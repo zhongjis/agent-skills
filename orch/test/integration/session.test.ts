@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { testContext } from '../fixtures/context.ts';
@@ -36,6 +36,14 @@ test('doctor works outside a terminal', async () => {
   for (const name of ['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR']) {
     assert.ok(out.stdout.split('\n').includes(`${name}: ${f.env[name]}`));
   }
+});
+
+test('doctor requires the inbox adapter reference', async () => {
+  const f = sessionFixture(testContext());
+  rmSync(join(f.dir, 'worker-contract/references/inbox.md'));
+  const out = await f.run(['doctor']);
+  assert.equal(out.status, 1);
+  assert.match(out.stderr, /references\/inbox\.md/);
 });
 
 test('doctor names an unreadable helper path', async () => {
@@ -511,6 +519,14 @@ test('agent context delivers the shared bootstrap and exactly the assigned role 
   }
 });
 
+test('worker context holds a recorded dispatch local-squash finish line', async () => {
+  const worker = bead('invalid-line', { status: 'in_progress', assignee: 'w-role', metadata: { mode: 'dispatch', delivery: 'local-squash' } });
+  const f = sessionFixture(testContext(), { beads: [worker] });
+  const out = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-role', HC_TERMINAL_ID: undefined });
+  assert.equal(out.status, 0, out.stderr);
+  assert.match(out.stdout, /^finish line: HOLD:/m);
+});
+
 test('worker context falls back to ORCH_BEAD and lists every re-instruction when no dispatch is recorded', async () => {
   const ctx = testContext();
   const task = bead('launch-bead');
@@ -689,7 +705,7 @@ test('status --live reports Pi background tasks as working in both table and att
     terminals: [
       { name: 'w-a', address: 't-label', state: 'live', status: { state: 'done', app: 'pi' }, labels: { orch: terminal, bg: '2' } },
       { name: 'w-b', address: 't-screen', state: 'live', status: { state: 'done', app: 'pi' }, labels: { orch: terminal }, screen: 'waiting\n◉ 1 bg task\n' },
-      { name: 'w-c', address: 't-idle', state: 'live', status: 'done', labels: { orch: terminal } },
+      { name: 'w-c', address: 't-idle', state: 'live', status: { state: 'done', app: 'pi' }, labels: { orch: terminal } },
     ],
   });
   const out = await f.run(['epic', 'status', '--live']);

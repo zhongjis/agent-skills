@@ -14,7 +14,7 @@ test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR 
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   await f.run(['epic', 'start', '--name', 'delivery', '--mode', 'auto']);
   const bead = f.bd(['create', 'Fix fixture', '--silent', '--type', 'bug', '--parent', f.epic,
-    '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--metadata', '{"key":"demo-9"}']);
+    '--external-ref', 'https://linear.app/fixture/issue/DEMO-9', '--metadata', '{"key":"demo-9","mode":"auto","delivery":"pr"}']);
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull' && args[2] === 'DEMO-9') console.log('{"stats":{"skipped":0}}');
 else process.stdout.write(bd(...args));`);
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), bead);
@@ -52,7 +52,7 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   for (const row of rows) if (row.status === 'closed') row.closed_at = ${JSON.stringify(closed)};
   console.log(JSON.stringify(rows));
 } else process.stdout.write(output);`);
-  assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded'])).stdout, /cleanup done/);
+  assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded', '--file', f.input('Release verified.')])).stdout, /cleanup done/);
   assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
   assert.ok(!existsSync(worktree));
   const conversation = await f.run(['agent', 'send', name, '--file', f.input('Explain the fix.')]);
@@ -161,6 +161,7 @@ test('settle preserves a signal exit before writing merge or close receipts', as
 test('settle retries a batch parent after child close and serializes concurrent retries',async () =>{
   const ctx = testContext();
   const f=await setupSettlement(agentFixture(ctx),{pr:false});
+  f.bd(['update', f.bead, '--set-metadata', 'delivery=local']);
   const batch=f.bd(['create','batch','--silent','--type','epic','--parent',f.epic,'--metadata','{"batch":true}']);
   f.bd(['update',f.bead,'--parent',batch]);
   f.bd(['update',batch,'--claim','--actor','w-other']);

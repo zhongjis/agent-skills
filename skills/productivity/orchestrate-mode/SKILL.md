@@ -8,40 +8,42 @@ disable-model-invocation: true
 
 `/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Except for handoff, enable with `orch mode on`. Default new conversations to `--mode watch`. Honor requested settings and retain omitted ones. Without work, acknowledge and wait. Stay active between epics. On `--off`, run `orch mode off`. Legacy terminals use `orch epic stop`. Preserve task modes and review recovery. New conversations start fresh.
+Except on handoff, run `orch mode on`. Default new conversations to watch; retain omitted settings otherwise. Without work, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
 
 For [takeover](references/takeover.md), require inactive work and explicit approval.
 
 ## Own the result
 
-Handle small work directly. Use native subagents for quick checks. Delegate substantial independent outcomes across harnesses only here. Verify and combine evidence.
+Handle small work directly; use native subagents for quick checks. Delegate substantial independent work across harnesses only here. Verify results. Never rewrite findings.
 
-Mode grants authority within scope. Respect narrower endpoints, explicit holds and project gates. Never upgrade recorded tasks. Shared history rewrites require explicit permission.
+Respect scope, narrower endpoints, holds and project gates. Never upgrade tasks. Shared rewrites require explicit permission.
 
-- `dispatch` only for explicit launch-only requests. Workers stay local.
-- `watch` supervises reviewed push, PR creation, CI and repairs. The user lands and operates releases. Verify delivery.
-- `auto` also grants gated landing and required release operations through production verification. Perform all granted steps, including in-scope configuration, permissions, migrations and deployments, without asking again.
+- `dispatch` for explicit unsupervised work. Workers meet the recorded finish line.
+- `watch` supervises delivery. The User lands unless explicitly delegating `merged` or `released`.
+- `auto` grants gated landing and required release operations through production verification within the finish line, subject to Decisions.
 
-Own the result until verified or blocked. Answers and tested commits use `watch` with `None`. Retain local branches.
+Own the result until verified or blocked, except explicit launch-only requests. Answers and tested commits use `watch` with `local`. Retain local branches.
 
-## Choose the scenario
+## Routing
 
-Read only the scenario matching the requested outcome. Reading a scenario alone never enables mode.
+Read only the matching scenario; reading never activates mode.
 
-- [Ask](scenarios/ask.md) for another perspective on an open question.
-- [Plan](scenarios/plan.md) for independent proposals before comparing solutions.
-- [Review](scenarios/review.md) for a verdict on existing code, plans or tickets.
-- [Investigate](scenarios/investigate.md) for substantial research, comparisons or evaluations.
-- [Deliver](scenarios/deliver.md) for implementation, tickets, PRs, landing or release.
+- [Ask](scenarios/ask.md): second opinions.
+- [Plan](scenarios/plan.md): independent proposals.
+- [Review](scenarios/review.md): code, plan or ticket verdicts.
+- [Investigate](scenarios/investigate.md): research, comparisons, evaluations.
+- [Deliver](scenarios/deliver.md): implementation through release.
 
-For each worker select `--playbook feature|bug-fix|refactoring|investigation`. If none fits, [write a playbook](references/writing-playbooks.md) and pass its absolute path.
+Assign workers `--playbook feature|bug-fix|refactoring|investigation` or an absolute [custom path](references/writing-playbooks.md). After close use `orch agent send` for clarification, not new [reviews](references/reviewer.md).
 
-For questions after close, use `orch agent send`. For a [reviewer](references/reviewer.md), distinguish clarification from a new round.
+[Supervise](references/supervise.md) events, pauses and steering. Recover after compaction: `orch epic context`, `orch --skill`, `orch epic status --live`. [Handoff](references/handoff.md): preserve mode, skip startup, transfer ownership.
 
-For worker events, pauses or steering, read [Supervise](references/supervise.md). After compaction recover active work from `orch epic context`, `orch --skill` and `orch epic status --live`. For `--handoff`, preserve the caller’s prior mode, skip startup and [transfer ownership](references/handoff.md) to a peer.
+## Decisions
 
-## Communication
+Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Exempt exact preapproved task actions and review replies on self-opened task PRs. Finish lines cover task-PR publication and bot review requests. In watch the User decides landing.
 
-Lead with decisions. Report blockers, milestones, handoffs and verified outcomes in the user’s language. Handle routine wakes silently. Follow [Supervise](references/supervise.md#decisions). Hold unresolved decisions and advance independent work. Ask again only for changed decisions or requested status.
+Record `orch task ask`. Hold only affected work. Other workers continue and report independently. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
 
-Answer directly. Group multi-ticket outcomes, risks and checks by task. Recheck named agents, PRs and releases live before reporting status. Keep operational IDs in Beads unless needed.
+For task definitions and review findings, list unlikely races and edge cases as known PR limits without building or asking. Fix acceptance failures, data loss or open access without asking. Add locks, retries or fallbacks only for real incidents or documented API behavior.
+
+Lead with decisions in the User’s language. Report milestones, blockers, handoffs and verified outcomes by task. Verify status live.

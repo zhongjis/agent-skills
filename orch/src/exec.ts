@@ -85,6 +85,11 @@ export type RunOptions = {
 const lockScope = new AsyncLocalStorage<{ readonly signal: AbortSignal; readonly children: Set<ChildProcess> }>();
 const fakeScope = new AsyncLocalStorage<ReadonlyMap<string, ToolFake> | undefined>();
 const exitScope = new AsyncLocalStorage<{ code: number }>();
+const commandLimit = new AsyncLocalStorage<{ ms: number; signal: AbortSignal }>();
+
+export function withCommandTimeout<T>(ms: number, signal: AbortSignal, action: () => Promise<T>) {
+  return commandLimit.run({ ms, signal }, action);
+}
 
 export type ToolResult = { readonly code: number; readonly stdout: string; readonly stderr: string };
 export type ToolFake = (args: readonly string[], options: {
@@ -132,7 +137,9 @@ async function runFake(command: string, fake: ToolFake, args: readonly string[],
 
 export function run(command: string, args: readonly string[], options: RunOptions = {}): Promise<string> {
   const scope = lockScope.getStore();
-  const signal = scope && options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope?.signal ?? options.signal;
+  const parent = scope && options.signal ? AbortSignal.any([scope.signal, options.signal]) : scope?.signal ?? options.signal;
+  const limit = commandLimit.getStore();
+  const signal = limit ? AbortSignal.any([parent ?? limit.signal, AbortSignal.timeout(limit.ms)]) : parent;
   signal?.throwIfAborted();
   const fake = activeFakes()?.get(command);
   if (fake) return runFake(command, fake, args, options, signal);

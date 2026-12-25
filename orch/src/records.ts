@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { buildCommand } from '@stricli/core';
 import { addComment, comments, workRoot, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
-import type { BeadId } from './bd.ts';
-import { CommandError, hostTerminal, readInput, requireOrchestrator, sections, usage } from './exec.ts';
+import type { Bead, BeadId } from './bd.ts';
+import { currentOwner } from './conversation.ts';
+import { finishLine } from './delivery.ts';
+import { CommandError, hostTerminal, readInput, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
-import { hasReport, history, parseEvent, requireUnpublished, taskPullRequests } from './events.ts';
+import { history, parseEvent, requireUnpublished, taskPullRequests } from './events.ts';
 import { withLocks } from './exec.ts';
 import { requireAssignmentActor, requireLiveAssignment, withAssignmentLock } from './launch.ts';
-import { callerTerminal } from './hc.ts';
+import { callerTerminal, isTerminalId } from './hc.ts';
+import type { TerminalId } from './hc.ts';
 import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 export async function followUp(title: string, body: string): Promise<BeadId> {
@@ -18,6 +21,50 @@ export async function followUp(title: string, body: string): Promise<BeadId> {
   requireAssignmentActor(actor, caller.snapshot['name']);
   return withAssignmentLock(await requireLiveAssignment(actor), ({ id }) => create({ title, type: 'task', status: 'deferred', labels: 'follow-up',
     deps: `discovered-from:${id}`, actor, body }));
+}
+
+export type LandingWorker = { readonly actor: string; readonly owner: TerminalId };
+
+export function landingWorker(caller: Awaited<ReturnType<typeof callerTerminal>>): LandingWorker {
+  const owner = caller.labels['orch'];
+  const role = caller.labels['orch-role'];
+  const actor = process.env['BEADS_ACTOR'];
+  if (!isTerminalId(owner) || caller.snapshot['state'] !== 'live' || caller.labels['orch-consult'] || (role !== undefined && role !== 'worker')
+    || !actor || !/^w-/.test(actor)) {
+    throw new CommandError('role_denied: requires the assigned delivery worker', 1, '', { error: 'role_denied' });
+  }
+  requireAssignmentActor(actor, caller.snapshot['name']);
+  return { actor, owner };
+}
+
+export async function assignedTask(worker: LandingWorker) {
+  const task = await show((await requireLiveAssignment(worker.actor)).bead);
+  if (task.assignee !== worker.actor || task.status !== 'in_progress' || (await workRoot(task)).session !== worker.owner) {
+    throw new CommandError('requires a unique live assignment matching the caller', 1, '', { error: 'not_assigned' });
+  }
+  return task;
+}
+
+export async function requireReviewRecipient(review: Bead, worker: LandingWorker) {
+  const task = await assignedTask(worker);
+  if (!task.metadata['review_plan'] || !review.metadata['review_request'] || review.metadata['review_task'] !== task.id
+    || review.metadata['scoped_epic'] !== (await workRoot(task)).id) {
+    throw new CommandError('not a review of this assignment', 1, '', { error: 'role_denied' });
+  }
+}
+
+export function mayWorkerLand(task: Bead): boolean {
+  if (task.metadata['mode'] !== 'dispatch') return false;
+  const line = finishLine(task);
+  return line === 'merged' || line === 'released';
+}
+
+export async function requireLandingAssignment(task: Bead, worker: LandingWorker): Promise<void> {
+  const assignment = await requireLiveAssignment(worker.actor);
+  if (assignment.bead !== task.id || task.status !== 'in_progress' || task.assignee !== worker.actor) {
+    throw new CommandError('requires a unique live assignment matching the caller', 1, '', { error: 'not_assigned' });
+  }
+  if (!mayWorkerLand(task)) throw new CommandError('worker landing requires a dispatch task with delivery merged or released', 1, '', { error: 'worker_landing_denied' });
 }
 
 type JsonFlags = { readonly json: boolean };
@@ -32,12 +79,24 @@ type RecordRequest =
   | ({ readonly verb: 'ask' } & AskFlags)
   | ({ readonly verb: 'answer' } & AnswerFlags);
 
+export async function assignedReport(bead: Bead, id: string) {
+  if (!/^[wr]-/.test(bead.assignee)) return;
+  const comment = (await comments(bead.id)).find(row => row.id === id && row.author === bead.assignee);
+  const event = comment && parseEvent(comment);
+  if (comment && event?.name === 'report') return { ...event, comment };
+}
+
 async function taskRecord(id: string | undefined, request: RecordRequest): Promise<void> {
   const { verb, json } = request;
   if (!isBeadId(id)) usage(`orch task ${verb} <task>`);
   const body = 'file' in request && request.file ? await readInput(request.file) : '';
-  const terminal = await requireOrchestrator();
-  const actor = `o-${terminal}`;
+  const caller = await callerTerminal(hostTerminal());
+  if (caller.isWorker && verb !== 'ack' && !(request.verb === 'log' && request.name === 'ready')) {
+    throw new CommandError('role_denied: a worker or reviewer cannot run this command');
+  }
+  const worker = caller.isWorker ? landingWorker(caller) : undefined;
+  const terminal = worker?.owner ?? currentOwner() ?? caller.terminal;
+  const actor = worker?.actor ?? `o-${terminal}`;
   const fields = new Map<string, string>();
   if (verb === 'log') {
     const { name, inputs } = request;
@@ -63,16 +122,24 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
         throw new CommandError('ready requires pr=<GitHub PR URL> and target=<landing branch>', 1, '', { error: 'ready_scope_missing' });
       }
       if (name === 'claims' && !['clear', 'open'].includes(fields.get('result') ?? '')) throw new CommandError('claims requires result=clear|open', 1, '', { error: 'invalid_claims_result' });
+      if (worker && fields.has('fallback')) throw new CommandError('only the owning lead can record a local fallback', 1, '', { error: 'invalid_ready_fallback' });
       if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
+      if (name === 'ready' && fields.has('full')) {
+        if (fields.get('full') !== 'pass') throw new CommandError('ready full must be pass', 1, '', { error: 'invalid_ready_full' });
+        if (fields.get('head')?.length !== 40) throw new CommandError('ready full=pass requires a full 40-hex head', 1, '', { error: 'invalid_event_head' });
+      }
     }
   } else if (verb !== 'ack' && !body.trim()) usage(`orch task ${verb} <task> --file <path|->`);
   const decision = request.verb === 'answer' && request.question === undefined ? orchestratorDecision(request.by, body) : undefined;
   const pinned = await workRoot(await show(id));
   const group = { kind: 'epic', id: pinned.id } as const;
-  await withLocks({ group, repo: await databaseLock() }, async () => {
+  await withLocks({ group, repo: await databaseLock(), ...(worker ? { session: terminal } : {}) }, async () => {
     const current = await show(id);
     const owner = await workRoot(current);
-    if (owner.id !== pinned.id || (owner.session && owner.session !== terminal)) throw new CommandError('task must belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
+    if (owner.id !== pinned.id || ((verb === 'ack' || worker || owner.session) && owner.session !== terminal)) throw new CommandError('task must belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
+    if (worker && verb === 'ack') await requireReviewRecipient(current, worker);
+    else if (worker) await requireLandingAssignment(current, worker);
+    else if (verb === 'ack' && current.metadata['review_request']) throw new CommandError('review_ack_denied: only the requesting worker can acknowledge this review');
     switch (request.verb) {
       case 'log': {
         const { name } = request;
@@ -83,6 +150,10 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
           requireUnpublished(current, await history(id));
           const invalid = ['head', 'parent', 'sha'].find(key => !/^[a-f0-9]{40}$/.test(fields.get(key) ?? ''));
           if (invalid) throw new CommandError('landed requires a full 40-hex ' + invalid, 1, '', { error: 'local_receipt_invalid' });
+          if (current.metadata['review_plan']) {
+            const proof = await assignedReport(current, fields.get('report') ?? '');
+            if (proof?.fields.get('kind') !== 'done' || proof.fields.get('head') !== fields.get('head')) throw new CommandError('landing_report_mismatch: landed requires report=<done ID> at this head');
+          }
           if (current.metadata['delivery'] !== 'local-squash' || (current.metadata['mode'] !== 'watch' && current.metadata['mode'] !== 'auto')
             || !fields.get('target') || fields.get('target') !== current.metadata['target']) {
             throw new CommandError('landed requires the local target and full head, parent and sha', 1, '', { error: 'local_receipt_invalid' });
@@ -101,7 +172,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
         return;
       }
       case 'ack': {
-        if (!hasReport(await comments(id), request.report)) {
+        if (!await assignedReport(current, request.report)) {
           throw new CommandError('ack requires the ID of a report comment on this bead', 1, '', { error: 'not_a_report' });
         }
         await addComment(id, actor, `event=acked report=${request.report}`);

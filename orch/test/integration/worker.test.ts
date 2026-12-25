@@ -6,6 +6,7 @@ import { test } from 'bun:test';
 import { actor, agentHarness, caller } from '../fixtures/agent.ts';
 import { copilotTrustScreen, trustProse } from '../fixtures/agent-tools.ts';
 import { copilotTrust } from '../../src/launch.ts';
+import { setupSettlement, url } from '../fixtures/settle-github.ts';
 
 function fastClock(dir: string) {
   const clock = join(dir, 'fast-clock.mjs');
@@ -17,7 +18,7 @@ function setup(ctx: Context, key = 'ship', extra: readonly string[] = []) {
   const f = agentHarness(ctx);
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   f.bd(['comments', 'add', f.epic, 'event=mode flags=--watch max=none', '--actor', actor]);
-  const task = f.bd(['create', 'Ship it', '--silent', '--parent', f.epic, '--design', 'Use $skill:verify', '--metadata', JSON.stringify({ key }), ...extra]);
+  const task = f.bd(['create', 'Ship it', '--silent', '--parent', f.epic, '--design', 'Use $skill:verify', '--metadata', JSON.stringify({ key, mode: 'watch', delivery: 'pr' }), ...extra]);
   const root = join(realpathSync(join(f.dir, 'home')), '.herdr', 'worktrees', 'repo');
   const show = (id: string) => JSON.parse(f.bd(['show', id, '--json']))[0];
   const start = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => f.run(['agent', 'start', 'worker', '--task', task, ...(flags.includes('--playbook') ? [] : ['--playbook', 'feature']), ...(flags.includes('--base') ? [] : ['--base', 'main']), ...flags], env, status);
@@ -49,6 +50,7 @@ test('worker start claims, provisions the worktree, launches with identity and c
 
 async function localLanding(empty = false) {
   const f = setup(testContext());
+  f.bd(['update', f.task, '--set-metadata', 'delivery=local-squash']);
   await f.start(['--delivery', 'local-squash']);
   f.save();
   const { worktree } = JSON.parse((await f.start()).stdout);
@@ -102,6 +104,103 @@ test('delivery guards reject publication for none and incomplete settlement for 
   f.bd(['update', f.task, '--set-metadata', 'delivery=pr']);
   assert.match((await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1)).stderr, /published_pr_missing/);
   assert.equal(f.show(f.task).status, 'in_progress');
+});
+
+for (const kind of ['blocked', 'question', 'failed', 'ready-local']) {
+  test(`live worker can report ${kind} without recorded task authority`, async () => {
+    const f = setup(testContext());
+    const { address, name } = JSON.parse((await f.start()).stdout);
+    f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
+    const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
+    await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef0', '--file', f.input('Needs triage')], env);
+    assert.equal(f.history(f.task).at(-1)?.text, `event=report kind=${kind} head=abcdef0\n\nNeeds triage`);
+  });
+}
+
+for (const [kind, flags] of [['done', []], ['pushed', []], ['pr-opened', ['--pr', 'https://github.com/owner/repo/pull/1']]] as const) {
+  test(`live worker cannot report ${kind} without recorded task authority`, async () => {
+    const f = setup(testContext());
+    const { address, name } = JSON.parse((await f.start()).stdout);
+    f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
+    const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
+    const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef0', '--file', f.input('Evidence'), ...flags], env, 1);
+    assert.match(out.stderr, /task_authority_missing.*bd update .*--set-metadata mode=.*--set-metadata delivery=/);
+    assert.equal(f.history(f.task).some(event => event.text.startsWith('event=report')), false);
+  });
+}
+
+for (const result of ['failed', 'blocked', 'uncertain']) {
+  test(`task settle records ${result} without recorded task authority`, async () => {
+    const f = setup(testContext());
+    await f.start();
+    f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
+    await f.run(['task', 'settle', f.task, '--result', result]);
+    assert.ok(f.history(f.task).some(event => event.text === `event=settled result=${result}`));
+    assert.notEqual(f.show(f.task).status, 'closed');
+  });
+}
+
+test('task settle refuses success without recorded task authority', async () => {
+  const f = setup(testContext());
+  await f.start();
+  f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
+  const out = await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1);
+  assert.match(out.stderr, /task_authority_missing.*bd update .*--set-metadata mode=.*--set-metadata delivery=/);
+  assert.equal(f.show(f.task).status, 'in_progress');
+});
+
+const dispatchLines = ['local', 'pushed', 'pr-open', 'pr-ready', 'merged', 'released'] as const;
+
+async function plannedDispatch(line: typeof dispatchLines[number]) {
+  const pr = line !== 'local' && line !== 'pushed';
+  const f = await setupSettlement(agentHarness(testContext()), { pr });
+  const plan = { harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2 };
+  f.bd(['update', f.bead, '--set-metadata', 'mode=dispatch', '--set-metadata', `delivery=${line}`, '--set-metadata', 'review_plan=' + JSON.stringify(plan)]);
+  const review = (report = '[]') => {
+    const agent = 'r-api';
+    const metadata = { review_task: f.bead, scoped_epic: f.epic, review_request: 'api-request', review_scope: 'api', review_head: f.tip, review_agent: agent };
+    const id = f.bd(['create', '--silent', '--title', 'review', '--metadata', JSON.stringify(metadata)]).trim();
+    f.bd(['update', id, '--claim', '--actor', agent]);
+    f.bd(['comments', 'add', id, `event=report kind=done head=${f.tip}\n\n${report}`, '--actor', agent]);
+    f.bd(['close', id, '--actor', agent]);
+    return id;
+  };
+  const env = { HC_TERMINAL_ID: `addr-${f.name}`, BEADS_ACTOR: f.name, ORCH_BEAD: f.bead };
+  const done = (status = 0, head = f.tip) => f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('verified'),
+    ...(pr ? ['--pr', url] : []), ...(line === 'released' ? ['--release', 'release evidence'] : [])], env, status);
+  const settle = (status = 0) => f.run(['task', 'settle', f.bead, '--result', 'succeeded', '--dry-run',
+    ...(line === 'released' ? ['--file', f.input('accepted release evidence')] : [])], {}, status);
+  return { ...f, review, done, settle, env };
+}
+
+test.each(dispatchLines)('planned dispatch done requires reviews for %s', async line => {
+  const f = await plannedDispatch(line);
+  if (line === 'merged' || line === 'released') f.squash();
+  const before = f.history(f.bead);
+  assert.match((await f.done(1)).stderr, /review_missing/);
+  assert.deepEqual(f.history(f.bead), before);
+  f.review();
+  await f.done(0, line === 'merged' || line === 'released' ? f.tip : f.tip.slice(0, 8));
+});
+
+test.each(dispatchLines)('planned dispatch settlement requires reviews for %s', async line => {
+  const f = await plannedDispatch(line);
+  if (line === 'pr-ready' || line === 'merged' || line === 'released') f.squash();
+  assert.match((await f.settle(1)).stderr, /review_missing/);
+  f.review();
+  assert.match((await f.settle()).stdout, /would close/);
+});
+
+test('a finding sent to the lead holds planned dispatch completion until decided', async () => {
+  const f = await plannedDispatch('pr-open');
+  const review = f.review('[{"id":"A","text":"needs lead"}]');
+  const finding = ['task', 'finding', review, '--id', 'A', '--file', f.input('reason')];
+  await f.run([...finding, '--outcome', 'sent-to-lead'], f.env);
+  assert.match((await f.done(1)).stderr, /finding_open/);
+  assert.match((await f.settle(1)).stderr, /finding_open/);
+  await f.run([...finding, '--outcome', 'skip']);
+  await f.done();
+  await f.settle();
 });
 
 test('local gate identifies a missing landing target', async () => {
@@ -308,7 +407,7 @@ test('worker start can pin a commit and record a different landing branch', asyn
   assert.equal(metadata.base, `${base}@${base}`);
 });
 
-test('worker start copies the epic default onto a task once and keeps a task override', async () => {
+test('worker start keeps the recorded mode and legacy delivery', async () => {
   const f = setup(testContext());
   const own = f.input('# Own mode\n\n## Acceptance\n- Done.\n');
   const { bead: override } = JSON.parse((await f.run(['task', 'add', '--file', own, '--mode', 'dispatch'])).stdout);
@@ -318,10 +417,11 @@ test('worker start copies the epic default onto a task once and keeps a task ove
   f.save();
   await f.start();
   const mode = async (id: string) => JSON.parse((await f.run(['task', 'show', id, '--json'])).stdout).mode;
+  assert.equal(f.show(f.task).metadata.delivery, 'pr');
   assert.deepEqual([await mode(f.task), await mode(override)], ['watch', 'dispatch']);
 });
 
-test('worker start uses the latest epic mode when a change wins the dispatch lock', async () => {
+test('worker start preserves task mode when a change wins the dispatch lock', async () => {
   const f = setup(testContext());
   f.bd(['comments', 'add', f.epic, 'event=mode flags=--auto max=none', '--actor', actor]);
   f.interceptBd((args, next) => {
@@ -633,12 +733,31 @@ test('a Linear bug appears ready and re-pulls only before first dispatch', async
   assert.equal(readFileSync(pulls, 'utf8'), 'DEMO-42\n');
 });
 
+test('worker start restores tracker task authority after a refresh replaces metadata', async () => {
+  const f = setup(testContext(), 'demo-42', ['--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
+  const authority = { mode: 'auto', delivery: 'pr', no_ci: 'yes', independent_review: 'yes' };
+  f.bd(['update', f.task, ...Object.entries(authority).flatMap(([key, value]) => ['--set-metadata', `${key}=${value}`])]);
+  f.interceptBd(async (args, next) => {
+    if (args[0] !== 'linear' || args[1] !== 'pull') return next();
+    assert.equal(args[2], 'DEMO-42');
+    const changed = await next(['update', f.task, '--title', 'Tracker update',
+      ...Object.keys(authority).flatMap(key => ['--unset-metadata', key])]);
+    assert.equal(changed.code, 0, changed.stderr);
+    return { code: 0, stdout: '{"stats":{"skipped":0,"updated":1}}\n', stderr: '' };
+  });
+  const { name } = JSON.parse((await f.start()).stdout);
+  const { title, assignee, status } = f.show(f.task);
+  assert.deepEqual({ title, assignee, status }, { title: 'Tracker update', assignee: name, status: 'in_progress' });
+  const { mode, delivery, no_ci, independent_review } = f.metadata(f.task);
+  assert.deepEqual({ mode, delivery, no_ci, independent_review }, authority);
+});
+
 test('task ls --ready and worker start share batch child eligibility', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   f.bd(['update', f.task, '--set-metadata', 'batch=true']);
-  const task = f.bd(['create', 'Batch target', '--silent', '--parent', f.task, '--metadata', '{"key":"target"}']);
-  const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","blocked_reason":"needs-user"}']);
+  const task = f.bd(['create', 'Batch target', '--silent', '--parent', f.task, '--metadata', '{"key":"target","mode":"watch","delivery":"pr"}']);
+  const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","mode":"watch","delivery":"pr","blocked_reason":"needs-user"}']);
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), task);
   assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
   assert.match((await f.run(['agent', 'start', 'worker', '--task', held, '--playbook', 'feature', '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
@@ -677,12 +796,40 @@ test('worker report writes to the newest assigned bead from a worker terminal on
 
 async function refusesDispatchPublication(kind: string, prFlags: readonly string[]) {
   const f = setup(testContext());
-  f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
+  f.bd(['update', f.task, '--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=local']);
   const { address, name } = JSON.parse((await f.start()).stdout);
   const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', ...prFlags, '--file', f.input('proof'), '--json'],
     { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 1);
-  assert.equal(JSON.parse(out.stderr).error.code, 'dispatch_publication_denied');
+  assert.equal(JSON.parse(out.stderr).error.code, 'local_publication_denied');
   assert.ok(f.history(f.task).every(({ text }) => !text.startsWith('event=report ')));
+}
+
+for (const tracked of [false, true]) {
+  for (const [label, flags, diagnosis] of [
+    ['missing mode', ['--unset-metadata', 'mode'], /task_authority_missing/],
+    ['missing delivery', ['--unset-metadata', 'delivery'], /task_authority_missing/],
+    ['dispatch local squash', ['--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=local-squash'], /local-squash requires watch or auto/],
+    ['dispatch independent review', ['--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=merged', '--set-metadata', 'independent_review=yes'], /independent review requires --mode watch/],
+  ] as const) {
+    test(`worker start refuses ${label} for a ${tracked ? 'tracker' : 'local'} task without pulling or claiming`, async () => {
+      const f = setup(testContext(), 'ship', tracked ? ['--external-ref', 'https://linear.app/fixture/issue/DEMO-42'] : []);
+      f.bd(['update', f.task, ...flags]);
+      const attempts: string[] = [];
+      f.interceptBd((args, next) => {
+        if (args[0] === 'linear' && args[1] === 'pull') {
+          attempts.push('pull');
+          return { code: 0, stdout: '{"stats":{"skipped":0}}\n', stderr: '' };
+        }
+        if (args[0] === 'update' && args[1] === f.task && args.includes('--claim')) attempts.push('claim');
+        return next();
+      });
+      assert.match((await f.start([], {}, 1)).stderr, diagnosis);
+      assert.deepEqual(attempts, []);
+      const { status, assignee } = f.show(f.task);
+      assert.equal(status, 'open');
+      assert.ok(!assignee);
+    });
+  }
 }
 
 const dispatchPr = ['--pr', 'https://github.com/example/repo/pull/1'] as const;
@@ -764,4 +911,26 @@ test('missing --base leaves an undispatched task dispatchable and unclaimed', as
   assert.match(out.stderr, /--base/);
   assert.equal(f.show(f.task).status, 'open');
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), f.task);
+});
+
+test('planned auto local squash lands and settles from an audited done report', async () => {
+  const f = await localLanding();
+  const plan = { harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2 };
+  f.bd(['update',f.task,'--set-metadata','mode=auto','--set-metadata','review_plan=' + JSON.stringify(plan)]);
+  const metadata = { review_task: f.task, session: caller, scoped_epic: f.epic, review_request: 'req', review_scope: 'api', review_head: f.head, review_agent: 'r-api' };
+  const review = f.bd(['create','--silent','--title','review','--metadata',JSON.stringify(metadata)]).trim();
+  f.bd(['update',review,'--claim','--actor','r-api']);
+  f.bd(['comments','add',review,'event=report kind=done head=' + f.head + '\n\n[]','--actor','r-api']);
+  const term = f.state().find(t => t.name === 'w-ship')!;
+  const env = { HC_TERMINAL_ID: term.address, BEADS_ACTOR: term.name };
+  const args = ['agent','report','--kind','done','--head',f.head,'--file',f.input('verified'),'--json'];
+  const { comment } = JSON.parse((await f.run(args,env)).stdout);
+  assert.match((await f.run(['inbox','wait'])).stdout, new RegExp('report=' + comment + ' kind=done'));
+  await f.audit();
+  assert.match((await f.run(['task','gate',f.task])).stdout,/verdict=ok/);
+  f.git(f.repo,'merge','--squash',f.head);
+  f.git(f.repo,'commit','-qm','squash');
+  await f.log('landed','parent=' + f.parent,'sha=' + f.git(f.repo,'rev-parse','HEAD'),'report=' + comment);
+  await f.settle();
+  assert.equal(f.show(f.task).status,'closed');
 });

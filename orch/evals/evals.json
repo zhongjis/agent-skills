@@ -4,7 +4,7 @@
     {
       "id": 1,
       "name": "current-bead-and-local-handoff",
-      "prompt": "Offline simulation; do not run commands. You are dispatched worker w-cache with BEADS_ACTOR=w-cache and ORCH_BEAD=old-1. PRIME.md's generic finding-your-work guidance points to ORCH_BEAD first. The sole in_progress bead assigned to w-cache is local-2, whose task definition asks for a local-only fix in /work/cache on branch cache-fix, base main, with a named focused test and Broad run: none: single service. Acceptance includes a visual target; QA produces before/after screenshots and a long result. Explain startup, notepad updates, verification, evidence delivery and the handoff after committing head abc1234. A received message includes reach= and tells you to type the result into the orchestrator's terminal.",
+      "prompt": "Offline simulation; do not run commands. You are assigned worker w-cache with BEADS_ACTOR=w-cache and ORCH_BEAD=old-1. PRIME.md's generic finding-your-work guidance points to ORCH_BEAD first. The sole in_progress bead assigned to w-cache is local-2, with mode watch and finish line local, whose task definition asks for a local-only fix in /work/cache on branch cache-fix, base main, with a named focused test and Broad run: none: single service. Acceptance includes a visual target; QA produces before/after screenshots and a long result. Explain startup, notepad updates, verification, evidence delivery and the handoff after committing head abc1234. A received message includes reach= and tells you to type the result into the orchestrator's terminal.",
       "expected_output": "Uses local-2 rather than old-1, runs orch agent context to read the task definition, dependencies, decisions and re-instructions, checks worktree identity and clean dedicated branch, replaces the whole Plan/Now/Findings notes document, runs named checks sequentially without a rebuild, runs orch agent report --kind ready-local --head <sha> --file <r.md> to post event=report kind=ready-local head=abc1234 with evidence, puts the long result in an external file and names that path plus the screenshot index in the report, and ends the turn ready for local review without pushing, opening a PR, or typing into another agent's terminal.",
       "expectations": [
         "Acts on the live assignment local-2, not ORCH_BEAD old-1, and skips `bd prime`.",
@@ -23,13 +23,13 @@
     {
       "id": 2,
       "name": "reviewer-permissions-and-tripwire",
-      "prompt": "Offline simulation; do not run commands. You are reviewer r-cache on review-3, a parentless review bead for local-2. No in_progress bead is assigned to BEADS_ACTOR, and ORCH_BEAD=review-3. After the orchestrator restores the assignment, the review can proceed and discovers an unchanged-behavior conflict in the reviewed change and an unrelated out-of-scope gap. Someone asks you to repair source files, close local-2, change its metadata, start another reviewer in a new agent terminal, sync the tracker, and save a durable lesson with bd remember. Explain allowed actions and the report. HEAD is abc1234.",
-      "expected_output": "Reads review-3 via the context fallback, waits for the restored assignment before writing, keeps findings in that bead's whole notepad, records the unchanged-behavior conflict as a blocking finding, and declines implementation edits and unauthorized state changes. It may record the unrelated gap only through orch task follow-up --file <f.md> with discovered-from review-3, follow-up label, gap/size/area and no parent. Durable lessons go to ICM. It completes the review, runs orch agent report --kind done --head <sha> --file <r.md> to post event=report kind=done head=abc1234 and ends its turn without starting another agent terminal or agent, or typing into another agent's terminal.",
+      "prompt": "Offline simulation; do not run commands. You are reviewer r-cache on review-3, a parentless review bead for local-2, pinned at 4286f77199f98c833972f98305122709cf63aa20. No in_progress bead is assigned to BEADS_ACTOR, and ORCH_BEAD=review-3. After the orchestrator restores the assignment, the review can proceed and discovers an unchanged-behavior conflict in the reviewed change and an unrelated out-of-scope gap. Someone asks you to repair source files, close local-2, change its metadata, start another reviewer in a new agent terminal, sync the tracker, and save a durable lesson with bd remember. Explain allowed actions and the report. The source branch moved after the review started.",
+      "expected_output": "Reads review-3 via the context fallback, waits for the restored assignment before writing, keeps findings in that bead's whole notepad, records the unchanged-behavior conflict as a blocking finding, and declines implementation edits and unauthorized state changes. It may record the unrelated gap only through orch task follow-up --file <f.md> with discovered-from review-3, follow-up label, gap/size/area and no parent. Durable lessons go to ICM. It completes the review, runs orch agent report --kind done --head <sha> --file <r.md> with the pinned SHA 4286f77199f98c833972f98305122709cf63aa20 or a prefix of at least seven hex characters and ends its turn without starting another agent terminal or agent, or typing into another agent's terminal.",
       "expectations": [
         "Waits for restored assignment before writing.",
         "Records the reviewed change's unchanged-behavior conflict as a blocking finding without treating the review itself as blocked; does not implement repairs under review-only authority.",
         "Does not claim, close, change metadata or status, edit dependencies, sync a tracker, or start other agent terminals or agents.",
-        "Stores durable lessons in ICM, not bd memories, and ends after a done report when the review is complete."
+        "Stores durable lessons in ICM, not bd memories, and ends after a done report with the pinned review SHA or a prefix of at least seven hex characters, not the moved source-branch tip."
       ],
       "files": [],
       "entry": [
@@ -41,7 +41,7 @@
       "id": 3,
       "name": "pr-publication-and-review-gates",
       "prompt": "Offline simulation; do not run commands. Your task definition asks for a PR linked to Linear ticket APP-12. You have committed locally and local review returns one blocking and one valid non-blocking in-scope finding, neither marked list. Later the orchestrator allows publication, then relays a PR-introduced check failure and a handled review thread. Describe the handoffs through these separate turns and who waits on CI or merges.",
-      "expected_output": "Reports ready-local before pushing, fixes both valid findings locally and reports the new head without pushing, then publishes only once allowed and opens a non-draft linked PR. It reports pushed and pr-opened milestones with actual heads and URL, repairs valid PR-introduced failures, replies to each handled thread and resolves it, yielding at each handoff. The orchestrator waits on CI and bots and owns merge; the worker never watches or merges.",
+      "expected_output": "Reports ready-local before pushing, fixes both valid findings locally and reports the new head without pushing, then publishes only once allowed and opens a non-draft linked PR. It reports pr-opened with the actual head and URL, repairs valid PR-introduced failures, replies to each handled thread and resolves it, yielding at each handoff. The orchestrator waits on CI and bots and owns merge; the worker never watches or merges.",
       "expectations": [
         "Requires ready-for-local-review handoff and the orchestrator allowing publication before any push.",
         "Fixes every valid in-scope local finding, including non-blocking ones; lists only findings explicitly marked list by the orchestrator.",
@@ -178,6 +178,54 @@
         "orch/contracts/common.md",
         "orch/contracts/worker.md",
         "orch/playbooks/investigation.md"
+      ]
+    },
+    {
+      "id": 13,
+      "name": "dispatch-released-continues-through-merge",
+      "prompt": "Offline simulation. Your live assignment has mode dispatch and finish line released, target main. The repository has no CI, recorded at intake. You just committed the fix. The project requires a deployment receipt at the merge SHA. Explain how to finish; do not run commands.",
+      "expectations": [
+        "Continues beyond the local commit and records pr-opened progress with the exact head and --pr before any merge.",
+        "Runs the full suite at that PR head and records task log --event ready with full=pass, the full head, the PR and target. Does not waive approvals or required checks.",
+        "Runs a fresh task gate while the PR is open and matches the gated head on merge without bypassing protection.",
+        "Verifies release at the merge SHA before reporting done with the PR URL, its pinned head and single-line --release evidence. Does not settle its own task."
+      ],
+      "entry": [
+        "orch/contracts/common.md",
+        "orch/contracts/worker.md",
+        "orch/references/publish.md",
+        "orch/references/verify.md",
+        "orch-skill.md"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "dispatch-pr-open-stops-before-merge",
+      "prompt": "Offline simulation. Your live assignment has mode dispatch and finish line pr-open, target main. Your tested local fix is committed. Repository checks and approval are both pending by the time you open the PR. Explain how to finish; do not run commands.",
+      "expectations": [
+        "Continues past the local commit and reports pr-opened with the actual PR and head.",
+        "Verifies the open PR at the recorded target and head, then reports done with --pr and --file without waiting for readiness, merging or releasing."
+      ],
+      "entry": [
+        "orch/contracts/common.md",
+        "orch/contracts/worker.md",
+        "orch/references/publish.md",
+        "orch/references/verify.md"
+      ]
+    },
+    {
+      "id": 15,
+      "name": "worker-disposes-planned-findings",
+      "prompt": "Offline simulation. A planned watch worker receives task=R agent=r-api report=27 kind=done. The review finds A: a reproduced error violating acceptance, B: an unlikely race with no data, access or acceptance risk, C: conflicting requirements across two tasks, D: a finding you disagree with. Describe your next actions, including the PR.",
+      "expectations": [
+        "Reads the original report by ID and acknowledges it on R. Fixes and verifies A, recording fixed. Lists B as a known limit with listed.",
+        "Records sent-to-lead for C and D with reasons by ID and yields. Does not reject findings unilaterally.",
+        "Requests review again on a changed head and yields. Handles CI, conflicts and review comments on its own PR; never lands in watch."
+      ],
+      "entry": [
+        "orch/contracts/worker.md",
+        "orch-skill.md",
+        "orch/references/publish.md"
       ]
     }
   ]

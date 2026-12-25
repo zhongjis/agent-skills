@@ -20,22 +20,79 @@ test('task import selectively pulls one canonical ticket and refuses a claimed b
 
 test('task import preserves the recorded playbook and landing target when the tracker replaces local metadata', async () => {
   const f = intakeFixture(testContext());
-  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","playbook":"ASSIGNED PLAYBOOK (custom)\\nInspect ticket","target":"release"}');
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","mode":"auto","delivery":"pr","no_ci":"yes","independent_review":"yes","playbook":"ASSIGNED PLAYBOOK (custom)\\nInspect ticket","target":"release"}');
   const { bead } = JSON.parse(f.ok(await f.run([...args, '--json'])));
   assert.equal(bead, draft);
   const task = JSON.parse(f.ok(await f.run(['task', 'show', bead, '--json'])));
-  assert.deepEqual([task.metadata.playbook, task.metadata.target], ['ASSIGNED PLAYBOOK (custom)\nInspect ticket', 'release']);
+  assert.deepEqual(task.metadata, { mode: 'auto', delivery: 'pr', no_ci: 'yes', independent_review: 'yes', playbook: 'ASSIGNED PLAYBOOK (custom)\nInspect ticket', target: 'release' });
 });
 
 test('task import --mode stores the task override and refuses it for a blocker import', async () => {
   const f = intakeFixture(testContext());
   const id = f.ok(await f.run([...args, '--mode', 'watch', '--delivery', 'none'])).slice('bead='.length);
   f.ok(await f.run(args));
-  assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).metadata.delivery, 'none');
+  assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).metadata.delivery, 'local');
   assert.equal((await f.run([...args, '--delivery', 'pr'])).status, 2);
   assert.equal((await f.run([...args, '--blocker', '--delivery', 'none'])).status, 2);
   assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).mode, 'watch');
   assert.equal((await f.run([...args, '--blocker', '--mode', 'auto'])).status, 2);
+});
+
+test.each(['mode', 'delivery'])('task import directs the lead to repair invalid %s metadata', async key => {
+  const f = intakeFixture(testContext());
+  const id = f.ok(await f.run([...args, '--blocker'])).slice('bead='.length);
+  f.beads('update', id, '--set-metadata', key + '=invalid');
+  const out = await f.run([...args, '--mode', 'watch', '--delivery', 'local']);
+  assert.equal(out.status, 2);
+  assert.ok(out.stderr.includes(`lead: bd update ${id} --set-metadata ${key}=`), out.stderr);
+});
+
+test.each(['mode', 'delivery'])('task import names recovery flags for missing %s', async missing => {
+  const f = intakeFixture(testContext());
+  f.ok(await f.run([...args, '--blocker']));
+  const out = await f.run(missing === 'mode' ? args : [...args, '--mode', 'watch']);
+  assert.equal(out.status, 2);
+  assert.match(out.stderr, /--mode.*--delivery/);
+});
+
+test('task import promotes an existing blocker with explicit mode and delivery', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.ok(await f.run([...args, '--blocker'])).slice('bead='.length);
+  assert.equal(f.ok(await f.run([...args, '--mode', 'watch', '--delivery', 'pr'])), `bead=${id}`);
+  const task = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
+  assert.equal(task.parent, f.epic);
+  assert.deepEqual(task.metadata, { mode: 'watch', delivery: 'pr-ready' });
+});
+
+test('task import records explicit no-CI and independent-review settings', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.ok(await f.run([...args, '--mode', 'watch', '--no-ci', '--independent-review'])).slice('bead='.length);
+  assert.deepEqual(f.show(id)['metadata'], { mode: 'watch', delivery: 'pr-ready', no_ci: 'yes', independent_review: 'yes' });
+});
+
+for (const [flags, diagnosis] of [
+  [['--independent-review'], /watch/],
+  [['--delivery', 'local-squash'], /watch|auto/],
+  [['--blocker', '--no-ci'], /blocker/],
+  [['--blocker', '--independent-review'], /blocker/],
+] as const) {
+  test(`task import refuses ${flags.join(' ')} before a tracker pull`, async () => {
+    const f = intakeFixture(testContext());
+    const out = await f.run([...args, ...flags]);
+    assert.equal(out.status, 2, out.stderr);
+    assert.match(out.stderr, diagnosis);
+    assert.equal(f.read('pulls'), '');
+  });
+}
+
+test('task import holds a session draft without recorded mode instead of applying the epic default', async () => {
+  const f = intakeFixture(testContext());
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","delivery":"local"}');
+  const out = await f.run(args);
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr, /mode/);
+  assert.equal(f.read('pulls'), '');
+  assert.equal(f.show(draft)['external_ref'] ?? '', '');
 });
 
 test('task import JSON distinguishes a new bead from a repeated import', async () => {
@@ -50,7 +107,7 @@ test('task import JSON distinguishes a new bead from a repeated import', async (
 
 test('task import JSON recognizes a draft that already holds the key', async () => {
   const f = intakeFixture(testContext());
-  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1"}');
+  const draft = f.create('Draft', '--parent', f.epic, '--metadata', '{"key":"test-1","mode":"dispatch","delivery":"local"}');
   assert.deepEqual(JSON.parse(f.ok(await f.run([...args, '--json']))), { bead: draft, key: 'test-1', created: false });
 });
 

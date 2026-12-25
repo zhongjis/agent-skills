@@ -6,16 +6,14 @@ Invocation authorizes definitions, worktrees and launches. Preserve layout, agre
 
 Disclose and reuse open work. Check `orch mode status` and `orch epic history`. For related new work pass `--related <closed-epic>`.
 
-- **No GitHub origin:** `orch epic start --name <slug> --mode dispatch`. Epic watch/auto would fail. For findings and tested commits explicitly use `orch task add --mode watch --delivery none --file <file>` (or import with both flags). This preserves local supervision. Stop for unsupported PRs or caps.
+- **No GitHub origin:** start with `--mode dispatch`. For findings and tested commits set task `--mode watch --delivery local` to retain supervision. Stop for unsupported PRs or caps.
 - **GitHub origin:** `orch epic start --name <slug> --mode watch` or omit mode to inherit saved settings.
 
 Pass requested settings, parent `--source` or handoff `--from`. Change defaults only on request. Omission preserves settings. Use `--clear-track` or `--clear-max` for explicit removal. Use `--max` with watch or auto. Retry stale intake on a fresh epic only after proving no write. Tracking grants missing ticket creation only.
 
-Record both `--mode` and `--delivery none|pr|local-squash` at `orch task add` or `import` for each task. Match Design.
+At `orch task add` or `import`, pin `--mode` and [delivery](../scenarios/deliver.md) (`local|local-squash|pushed|pr-open|pr-ready|merged|released`). Match Design. For independent review use `--review-plan <path>` in any mode with a worker inbox adapter. Check `orch epic status` for stalled requests. Without an adapter use watch without a plan. Supply JSON like `{"harness":"codex","model":"gpt-6","scopes":["api","cross"],"rounds":2,"focus":"Use axis-review; check retries"}`. Select a different model family. Dispatch forbids local squash. Pass `--no-ci` only for repositories without CI.
 
-- Explicit launch only uses `dispatch` with deliverable `None`. Use a task override on a supervised epic.
-- Findings and local commits use `watch` with `None`. For authorized delivery use [Delivery](../scenarios/deliver.md).
-- Check `mode` and `metadata.delivery` with `orch task show <task> --json`. Preserve both. Explain incompatible requests before changing authority.
+Check `mode` and `metadata.delivery` with `orch task show <task> --json`. Preserve recorded authority. For missing legacy fields use the original definition or hold.
 
 ## Give each worker a complete assignment
 

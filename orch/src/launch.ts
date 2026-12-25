@@ -27,7 +27,7 @@ export type { Family, Kind };
 
 export function refused(message: string, info?: ErrorInfo): never { throw new CommandError(message, exit.refused, '', info); }
 
-const assignedAgent = /^[wr]-[a-z0-9][a-z0-9_-]{0,29}$/;
+export const assignedAgent = /^[wr]-[a-z0-9][a-z0-9_-]{0,29}$/;
 
 export function agentName(value: unknown): string {
   return typeof value === 'string' && assignedAgent.test(value) ? value
@@ -329,6 +329,7 @@ async function runTerminal(name: string, args: readonly string[]): Promise<Termi
 }
 
 type LaunchOptions = {
+  readonly parent?: TerminalId;
   readonly prompt: string | undefined;
   readonly context?: string;
   readonly labels?: readonly string[];
@@ -336,12 +337,12 @@ type LaunchOptions = {
 };
 
 /** Launches a hidden child with the caller's ownership label and the requested context. */
-export async function launch(l: Launch, owner: TerminalId, { prompt, context, labels = [], args = [] }: LaunchOptions): Promise<TerminalId> {
-  const parent = await snapshot(addressOf(owner));
+export async function launch(l: Launch, owner: TerminalId, { prompt, context, labels = [], args = [], parent: address = addressOf(owner) }: LaunchOptions): Promise<TerminalId> {
+  const parent = await snapshot(address);
   const epic = l.bead && isConversation(owner) ? await workRoot(await show(l.bead)) : undefined;
   if (epic && epic.session !== owner) refused('work epic changed owner', { error: 'agent_owner_mismatch' });
   const space = str(parent.labels['space'] || parent.labels['herdr.space']);
-  return runTerminal(l.name, ['--name', l.name, '--cwd', l.cwd, '--parent', addressOf(owner), '--outlive-parent',
+  return runTerminal(l.name, ['--name', l.name, '--cwd', l.cwd, '--parent', address, '--outlive-parent',
     '--label', `orch=${owner}`, ...(epic ? ['--label', `orch-epic=${epic.id}`] : []), ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
     ...labels.flatMap(label => ['--label', label]),
     '--', 'env', ...(l.bead === undefined ? ['-u', 'BEADS_ACTOR', '-u', 'ORCH_BEAD'] : []),

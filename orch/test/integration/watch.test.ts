@@ -144,7 +144,7 @@ test('watch honors only subsequent acknowledgements from the owner on the same b
       comment('7', 'event=re-instructed ack=5')],
     peer: [comment('8', 'event=acked report=5')],
   } });
-  const out = await f.run(['epic', 'watch', '--task', task.id, '--task', peer.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
+  const out = await f.run(['epic', 'watch', '--task', task.id, '--task', peer.id, '--once']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=5 kind=pushed head=${head} pr=${split}\n`, stderr: '' });
 });
 
@@ -154,7 +154,7 @@ test('watch resolves the owner through a parent-child dependency without a paren
   const f = sessionFixture(ctx, { terminals: [], beads: [sessionEpic, task], comments: {
     task: [report('1', 'w-task'), comment('2', 'event=acked report=1')],
   } });
-  const out = await f.run(['epic', 'watch', '--task', task.id, '--once'], { HC_TERMINAL_ID: 't-unrelated' });
+  const out = await f.run(['epic', 'watch', '--task', task.id, '--once']);
   assert.equal(out.status, 4, out.stdout || out.stderr);
 });
 
@@ -173,7 +173,7 @@ test('watch refuses malformed owner metadata rather than trusting the caller to 
 
 test('watch --after defers exact reports only for that invocation', async () => {
   const ctx = testContext();
-  const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
+  const task = bead('task', { metadata: { session: terminal }, assignee: 'w-task', status: 'in_progress' });
   const f = sessionFixture(ctx, { terminals: [], beads: [task], comments: {
     task: [report('1', 'w-task'), report('2', 'w-task'), report('3', 'w-task')],
   } });
@@ -194,7 +194,9 @@ for (const resolution of ['current assignee', 'launch ORCH_BEAD']) test(`watch -
     beads: resolution === 'current assignee' ? [previous, current] : [previous],
     comments: { prior: [report('1', name)], current: [report('2', name)] },
   });
-  const out = await f.run(['epic', 'watch', '--agent', name, '--once'], { HC_TERMINAL_ID: undefined });
+  const args = ['epic', 'watch', '--agent', name, '--once'];
+  assert.equal((await f.run(args, { HC_TERMINAL_ID: undefined })).status, 1);
+  const out = await f.run(args);
   const expected = resolution === 'current assignee' ? 'current comment=2' : 'prior comment=1';
   assert.deepEqual(out, { status: 0, stdout: `wake report ${expected} kind=done head=${head}\n`, stderr: '' });
 });
@@ -212,8 +214,15 @@ test('watch --once exits quiet when only closed or acknowledged beads have repor
   assert.equal(f.subscriptions(), 0);
 });
 
+test.each(['question', 'failed', 'blocked', 'done'])('dispatch %s wakes epic watch', async kind => {
+  const task = bead('task', { parent: sessionEpic.id, assignee: 'w-task', status: 'in_progress', metadata: { mode: 'dispatch', delivery: 'local' } });
+  const f = sessionFixture(testContext(), { beads: [sessionEpic, task], comments: { epic: [watchMode], task: [report('7', 'w-task', 'kind=' + kind)] } });
+  const out = await f.run(['epic', 'watch', '--once']);
+  assert.deepEqual(out, { status: 0, stdout: `wake report task comment=7 kind=${kind} head=${head}\n`, stderr: '' });
+});
+
 test('watch JSON separates report fields from the wake reason', async () => {
-  const task = bead('task', { assignee: 'w-task', status: 'in_progress' });
+  const task = bead('task', { metadata: { session: terminal }, assignee: 'w-task', status: 'in_progress' });
   const pr = 'https://github.com/fixture/repo/pull/42';
   const f = sessionFixture(testContext(), { beads: [task], comments: { task: [report('7', 'w-task', `kind=pr-opened pr=${pr}`)] } });
   const out = await f.run(['epic', 'watch', '--task', task.id, '--once', '--json']);

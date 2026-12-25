@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { test } from 'bun:test';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { testContext } from '../fixtures/context.ts';
+import { setup } from '../fixtures/reviewer.ts';
+import { actor } from '../fixtures/agent.ts';
+import { bead, comment, sessionFixture, terminal } from '../fixtures/session.ts';
+
+const plan = { harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2, focus: 'Inspect error handling' };
+function planned() {
+  const f = setup(testContext());
+  f.bd(['comments','add',f.epic,'event=mode flags=--watch max=1','--actor',actor]);
+  f.bd(['update', f.task, '--set-metadata', 'review_plan=' + JSON.stringify(plan)]);
+  const env = { ...f.env, HC_TERMINAL_ID: f.worker.address, BEADS_ACTOR: f.worker.name, ORCH_BEAD: f.task };
+  return { ...f, env, head: f.git(f.wt,'rev-parse','HEAD') };
+}
+
+const request = ['agent','request-review'];
+test('worker cannot supply a brief or plan; max=1 launches the pinned review only after yield', async () => {
+  const f = planned();
+  f.save({ ...f.worker, status: { state: 'working' } });
+  for (const flag of ['--model','--file','--scope']) await f.run([...request,flag,'mine'], f.env, 2);
+  assert.match((await f.run(['agent','context'],f.env)).stdout, /review plan: .*Inspect error handling/);
+  const launched = Promise.withResolvers<void>();
+  const hc = f.tools.get('hc')!;
+  f.tools.set('hc', async (args, opts) => {
+    const result = await hc(args, opts);
+    if (args[0] === 'label') launched.resolve();
+    return result;
+  });
+  const initial = f.calls('get').length;
+  const wait = f.run(['inbox','wait'], f.env);
+  await testContext().waitFor(() => assert.ok(f.calls('get').length > initial));
+  await f.run(request, f.env);
+  await f.run(request, f.env, 1);
+  f.bd(['comments','add',f.task,'event=report kind=pushed head=' + f.head,'--actor',f.worker.name]);
+  const reads = f.calls('get').length;
+  await testContext().waitFor(() => assert.ok(f.calls('get').length >= reads + 4), {timeout:7500});
+  assert.equal(f.calls('run').length, 0);
+  f.save(f.worker);
+  await launched.promise;
+  const [review] = JSON.parse(f.bd(['list','--all','--metadata-field','review_task=' + f.task,'--json']));
+  assert.equal(review.metadata.review_head, f.head);
+  assert.equal(review.metadata.review_scope, 'api');
+  assert.equal(review.metadata.model_id, plan.model);
+  assert.match(f.show(review.id).design, /Inspect error handling/);
+  assert.match(f.show(review.id).design, /--file <findings.json>/);
+  assert.equal(f.calls('run').length, 1);
+  const term = f.state().find(t => t.name === review.assignee)!;
+  const reviewer = { HC_TERMINAL_ID: term.address, BEADS_ACTOR: term.name };
+  const submitted = await f.run(['agent','report','--kind','done','--head',f.head,'--file',f.input('[]'),'--json'], reviewer);
+  const { comment } = JSON.parse(submitted.stdout);
+  f.save(f.worker, { ...term, status: { state: 'idle' } });
+  assert.equal((await wait).stdout.trim(), 'task=' + review.id + ' agent=' + term.name + ' report=' + comment + ' kind=done');
+  await f.run(['task','ack',review.id,'--report',comment],f.env);
+  assert.match((await f.run(request, f.env, 1)).stderr, /all scopes already requested/);
+}, 20000);
+
+async function round(scopes = plan.scopes) {
+  const f = setup(testContext());
+  const { review, name, address, head } = JSON.parse((await f.start(['--scope','api'])).stdout);
+  f.bd(['comments','add',f.epic,'event=mode flags=--watch max=1','--actor',actor]);
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan,scopes})]);
+  f.bd(['update',review,'--set-metadata','review_request=round1']);
+  const worker = { HC_TERMINAL_ID: f.worker.address, BEADS_ACTOR: f.worker.name };
+  const reviewer = { HC_TERMINAL_ID: address, BEADS_ACTOR: name };
+  const submit = (input: string, status = 0) => f.run(['agent','report','--kind','done','--head',head,'--file',f.input(input),'--json'], reviewer, status);
+  return { ...f, author: worker, reviewer, review, name, head, submit };
+}
+
+const findings = [{ id: 'B1', text: 'line one\n\n  verbatim = "x"' }];
+test('only assigned worker receives, reads and acknowledges immutable findings after reviewer idle', async () => {
+  const f = await round();
+  await f.submit(JSON.stringify([...findings,...findings]), 2);
+  const { comment } = JSON.parse((await f.submit(JSON.stringify(findings))).stdout);
+  await f.submit('[]', 1);
+  assert.match((await f.run(['agent','watch',f.name,'--timeout','1s'])).stdout, /status=done/);
+  f.bd(['update',f.review,'--notes','changed','--actor',f.name]);
+  const foreignTask = f.create('w-other');
+  f.bd(['update',foreignTask,'--set-metadata','review_plan=' + JSON.stringify(plan)]);
+  const other = f.terminal('w-other', foreignTask);
+  const reviewer = f.state().find(t => t.name === f.name)!;
+  f.save(f.worker, other, reviewer);
+  const foreign = { HC_TERMINAL_ID: other.address, BEADS_ACTOR: other.name };
+  const read = ['agent','result',f.name,'--report',comment,'--json'];
+  const ack = ['task','ack',f.review,'--report',comment];
+  for (const args of [read,ack,['agent','status',f.name]]) await f.run(args,foreign,1);
+  await f.run(ack,{},1);
+  const waiting = f.run(['inbox','wait'], f.author);
+  setTimeout(() => f.save(f.worker, other, { ...reviewer, status: { state: 'idle' } }), 800);
+  const before = Date.now();
+  const pointer = (await waiting).stdout;
+  assert.ok(Date.now() - before >= 750);
+  assert.equal(pointer.trim(), 'task=' + f.review + ' agent=' + f.name + ' report=' + comment + ' kind=done');
+  assert.deepEqual(JSON.parse((await f.run(read,f.author)).stdout).findings, findings);
+  await f.run(ack,f.author);
+  assert.ok(f.history(f.review).some(c => c.author === f.worker.name && c.text === 'event=acked report=' + comment));
+}, 15000);
+
+test('a closed unreported round costs no scope or round', async () => {
+  const f = await round();
+  f.bd(['close',f.review,'--actor',f.name]);
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, rounds: 1})]);
+  f.save(f.worker);
+  const ctx = testContext();
+  const initial = f.calls('get').length;
+  const waiting = f.run(['inbox','wait'], {...f.env,...f.author});
+  try {
+    await ctx.waitFor(() => assert.ok(f.calls('get').length > initial));
+    await f.run(request,f.author);
+    assert.ok(f.history(f.task).some(c => c.text.includes('scope=api round=1')));
+  } finally { f.save(); await waiting; }
+},20000);
+
+test('slot contention does not fail a recorded request', async () => {
+  const f = planned();
+  f.bd(['comments','add',f.task,'event=review-request head=' + f.head + ' scope=api round=1','--actor',f.worker.name]);
+  f.save(f.worker,f.terminal('w-busy',f.create('w-busy'),{status:{state:'working',app:'pi'}}));
+  const wait = f.run(['inbox','wait'],f.env);
+  try {
+    await testContext().waitFor(() => assert.ok(f.calls('ls').length));
+    await Bun.sleep(250);
+    assert.equal(f.history(f.task).some(c => c.text.includes('kind=failed')),false);
+    f.save(f.worker);
+    await testContext().waitFor(() => assert.equal(f.calls('run').length,1), {timeout:7000});
+  } finally { f.save(); await wait; }
+},12000);
+
+test('a stale request without a waiter wakes the lead even after progress', async () => {
+  const epic = bead('epic',{issue_type:'epic',metadata:{session:terminal}});
+  const task = bead('task',{parent:epic.id,status:'in_progress',assignee:'w-task',metadata:{review_plan:plan}});
+  const worker = {name:'w-task',address:'t-worker',state:'live',labels:{orch:terminal},status:{state:'idle',app:'pi'}};
+  const events = ['event=review-request head=abcdef0 scope=api round=1','event=report kind=pushed head=abcdef0']
+    .map((line,i) => ({...comment(String(i+1),line),author:worker.name}));
+  const f = sessionFixture(testContext(),{beads:[epic,task],comments:{task:events},terminals:[worker]});
+  assert.match((await f.run(['epic','status'])).stdout,/no worker inbox/);
+  assert.match((await f.run(['inbox','wait'])).stdout,/kind=review_no_waiter/);
+  const review = bead('review',{status:'in_progress',assignee:'r-api',metadata:{review_task:task.id,review_request:'1',session:terminal,scoped_epic:epic.id}});
+  const state = f.read();
+  const report = {...comment('3','event=report kind=done head=abcdef0\n\n[]'),author:'r-api'};
+  f.save({...state,beads:[epic,task,review],comments:{task:events,review:[{...report,created_at:new Date().toISOString()}]}});
+  assert.doesNotMatch((await f.run(['epic','status'])).stdout,/finished review not delivered/);
+  f.save({...state,beads:[epic,task,review],comments:{task:events,review:[report]}});
+  assert.match((await f.run(['epic','status'])).stdout,/finished review not delivered/);
+});
+
+test('a reviewer launch timeout removes its checkout and reports the failed request', async () => {
+  const f = planned();
+  f.tools.set(f.env.ORCH_REVIEW_DIFF, async (_, {signal}) => {
+    await new Promise(resolve => signal!.addEventListener('abort',resolve,{once:true}));
+    return {code:0,stdout:'',stderr:''};
+  });
+  f.bd(['comments','add',f.task,'event=review-request head=' + f.head + ' scope=api round=1','--actor',f.worker.name]);
+  const wait = f.run(['inbox','wait'], {...f.env, ORCH_INBOX_TIMEOUT_MS:'500'});
+  try {
+    await testContext().waitFor(() => assert.ok(f.history(f.task).some(c => c.text.includes('kind=failed') && c.text.includes('review_launch_timeout'))),{timeout:3000});
+    assert.doesNotMatch(f.git(f.repo,'worktree','list'),/r-topic-api/);
+  } finally { f.save(); await wait; }
+},8000);
+
+test('legacy reviewer screens and status remain readable by workers and reviewers', async () => {
+  const f = setup(testContext());
+  const {name,address} = JSON.parse((await f.start()).stdout);
+  for (const terminal of [address,f.worker.address]) {
+    for (const verb of ['status','screen']) await f.run(['agent',verb,name],{HC_TERMINAL_ID:terminal});
+  }
+});
+
+test('a second scope requested between one-shot waits launches on the next wait', async () => {
+  const f = await round(['api','cross']);
+  const { comment } = JSON.parse((await f.submit('[]')).stdout);
+  const reviewer = f.state().find(t => t.name === f.name)!;
+  const idle = { ...reviewer, status: { state: 'idle' } };
+  f.save(f.worker, idle);
+  const env = { ...f.env, ...f.author };
+  assert.match((await f.run(['inbox','wait'], env)).stdout, new RegExp('report=' + comment));
+  f.save({ ...f.worker, status: { state: 'working' } }, idle);
+  await f.run(['task','ack',f.review,'--report',comment], env);
+  assert.match((await f.run(request, env)).stdout, /scope=cross/);
+  assert.equal(f.calls('run').length, 1);
+  f.save(f.worker, idle);
+  const waiting = f.run(['inbox','wait'], env);
+  try {
+    await testContext().waitFor(() => assert.ok(f.state().some(t => t.name === 'r-topic-cross')), {timeout:5000});
+    assert.equal(f.calls('run').length, 2);
+  } finally { f.save(); await waiting; }
+}, 12000);
+
+test('an empty busy-worker poll preserves the unacknowledged delivery time', async () => {
+  const f = await round();
+  const { comment } = JSON.parse((await f.submit('[]')).stdout);
+  const reviewer = f.state().find(t => t.name === f.name)!;
+  f.save(f.worker, { ...reviewer, status: { state: 'idle' } });
+  await f.run(['inbox','wait'], f.author);
+  const dir = join(f.dir, 'state', 'inbox');
+  const path = join(dir, readdirSync(dir).find(name => name.endsWith('.json'))!);
+  const delivered = () => JSON.parse(readFileSync(path,'utf8'))['report:' + f.review + ':' + comment];
+  const first = delivered();
+  assert.equal(typeof first, 'number');
+  f.save({ ...f.worker, status: { state: 'working' } });
+  const initial = f.calls('get').length;
+  const waiting = f.run(['inbox','wait'], f.author);
+  try {
+    await testContext().waitFor(() => assert.ok(f.calls('get').length >= initial + 3), {timeout:4000});
+  } finally { f.save(); await waiting; }
+  assert.equal(delivered(), first);
+}, 10000);

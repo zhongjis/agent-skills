@@ -2,7 +2,7 @@
 
 **Command contract** — Supersedes only the command names and syntax in [agent consolidation](orch-agent-consolidation.md). That spec still governs role lifecycles and safety.
 
-[Epics, task modes and merge authority](orch-epic-modes.md) supersedes this spec's epic lookup, mode, lifetime and output contract.
+[Epics, task modes and merge authority](orch-epic-modes.md) supersedes this spec's epic lookup, mode, lifetime and output contract. [Finish lines](orch-inbox-and-finish-lines.md#finish-lines) governs task intake, exact-head readiness, completion reports and settlement.
 
 ## Problem Statement
 
@@ -10,7 +10,7 @@ Callers learn two names for the same thing: the CLI calls an epic a “session,�
 
 ## Solution
 
-Use `orch <entity> <action> [variant] [subject]`. An entity is tracked by ID and has a lifecycle `orch` owns: `epic`, `task`, or `agent`. Worker, reviewer and council stay variants of `agent start`. `gh` is an external-observation namespace, not an entity. Meta commands such as `doctor` and `--skill` live at the root.
+Use `orch <entity> <action> [variant] [subject]`. An entity is tracked by ID and has a lifecycle `orch` owns: `epic`, `task`, or `agent`. Worker, reviewer and council stay variants of `agent start`. `gh` observes external services. `inbox wait [--deliver <command>]` observes recipient items; `agent result <name> --report <id>` reads one. Neither observation namespace creates an entity. Meta commands such as `doctor` and `--skill` live at the root.
 
 ## Implementation Decisions
 

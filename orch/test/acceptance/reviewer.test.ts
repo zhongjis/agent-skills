@@ -9,7 +9,7 @@ test('a guarded cross-verb launch permits only one agy without claiming the lose
   const ctx = testContext();
   const f = setup(ctx, { real: true });
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
-  const task = f.bd(['create', 'Unclaimed task', '--silent', '--parent', f.epic, '--metadata', '{"key":"another"}']);
+  const task = f.bd(['create', 'Unclaimed task', '--silent', '--parent', f.epic, '--metadata', '{"key":"another","mode":"watch","delivery":"pr"}']);
   const env = { ...f.env, AGENT_FIXTURE_DIR: f.dir };
   const [worker, reviewer] = await Promise.all([
     f.concurrent(['agent', 'start', 'worker', '--task', task, '--playbook', 'feature', '--base', 'main', '--harness', 'agy'], env),

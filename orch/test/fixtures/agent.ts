@@ -50,7 +50,7 @@ process.exitCode = code;
   writeFileSync(join(admin, 'gitdir'), `${join(realWt, '.git')}\n`);
   const epic=db.create('Session',['--type','epic','--metadata',JSON.stringify({session:caller})]);
   const create=(name:string,design='Use $skill:review-a and $skill:verify and $skill:review-a')=>{
-    const b=db.create(name,['--parent',epic,'--design',design,'--metadata',JSON.stringify({repo,worktree:wt,branch:'feature',base:'main@base'})]);
+    const b=db.create(name,['--parent',epic,'--design',design,'--metadata',JSON.stringify({repo,worktree:wt,branch:'feature',base:'main@base',mode:'watch',delivery:'pr'})]);
     db.bd(['update',b,'--claim','--actor',name]);return b;
   };
   const terminal=(name:string,b:string,extra:Partial<Snapshot>={}):Snapshot=>({address:`addr-${name}`,name,cwd:wt,state:'live',status:{state:'idle',app:'pi'},labels:{orch:caller,'orch-context':'orch:worker'},argv:['env',`ORCH_BEAD=${b}`,`BEADS_ACTOR=${name}`,'pi'],turn:1,...extra});

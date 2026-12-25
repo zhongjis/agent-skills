@@ -13,7 +13,7 @@
 ## Local Contracts
 
 - Current user instructions take precedence over skill defaults. Preserve required safety and authorization checks.
-- Follow [ADR 0004](../docs/adr/0004-orchestration-responsibilities.md). Keep orchestration scenarios in the user-invoked `productivity/orchestrate-mode` skill. The mode owns delegated authority. Delivery scenarios choose endpoints within that grant. Default to returning verified results. Only explicit launch-only requests end at dispatch. The orchestrator selects one worker playbook or writes an assignment-specific one. See `../orch/AGENTS.md` for runtime instructions.
+- Follow [ADR 0004](../docs/adr/0004-orchestration-responsibilities.md). Keep orchestration scenarios in the user-invoked `productivity/orchestrate-mode` skill. Mode defines supervision; the recorded finish line defines the delivery outcome and who may land. Default to returning verified results. Only explicit launch-only requests end at dispatch. The orchestrator selects one worker playbook or writes an assignment-specific one. See `../orch/AGENTS.md` for runtime instructions.
 - Preserve each whole tree, including scripts, references, assets, licenses, fixtures, and test material.
 
 ## Verification

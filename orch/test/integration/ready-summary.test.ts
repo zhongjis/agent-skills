@@ -49,7 +49,7 @@ for (const mode of ['default', 'live', 'all']) test(`status JSON renders the ${m
   const out = await f.run(['epic', 'status', ...(mode === 'default' ? [] : [`--${mode}`]), '--json']);
   assert.equal(out.status, 0, out.stderr);
   const live = mode === 'live' ? { live: 'gone' } : {};
-  const expected = { epic: epic.id, notes: 1, tasks: [
+  const expected = { epic: epic.id, listening: false, notes: 1, tasks: [
     { id: reported.id, key: 'submitted', status: 'in_progress', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr, mode: null, prs: [],
       latest: 'report kind=ready-local', since: waiting.created_at, ...live },
     { id: silent.id, key: null, status: 'open', agent: 'w-task', terminal: mode === 'live' ? null : 't-gone', pr: null, mode: null, prs: [],

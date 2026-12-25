@@ -6,9 +6,9 @@ import timers from 'node:timers/promises';
 import { isBeadId, object } from './bd.ts';
 import { taskFacts } from './events.ts';
 import { CommandError, gh, home, sha256 } from './exec.ts';
-import { tryLockFd } from './lock.ts';
+import { flockNonBlocking, tryLockFd } from './lock.ts';
 
-const BOT_WINDOW = 900;
+export const BOT_WINDOW = 900;
 const STALE_STATE_SECONDS = 6 * 3600;
 const MAX_FAILED_POLLS = 10;
 const TRANSIENT = /HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|EOF|temporar|could not resolve host|TLS handshake|Something went wrong/i;
@@ -159,17 +159,34 @@ export async function resolveRepo(givenRepo: string | undefined, signal: AbortSi
   return repo;
 }
 
+export async function watchingPr(url: string) {
+  const match = PR_URL.exec(url);
+  if (!match?.[1] || !REPO.test(match[1])) return false;
+  const path = stem({ repo: match[1], number: Number(match[2]) }) + '.lock';
+  const handle = await open(path, 'r').catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+  if (!handle) return false;
+  try { return flockNonBlocking(handle.fd) === 'held'; }
+  finally { await handle.close(); }
+}
+
 export async function withWatcherLock(target: Target, watch: () => Promise<void>): Promise<void> {
   await mkdir(stateRoot(), { recursive: true });
   // Open without truncation: the current holder's PID is part of the protocol.
   const handle = await open(`${stem(target)}.lock`, 'a+', 0o600);
   try {
-    const result = tryLockFd(handle.fd, process.pid);
+    let result = tryLockFd(handle.fd, process.pid);
+    // A status probe can briefly hold this lock without being a watcher.
+    for (let attempt = 0; result.kind === 'held' && attempt < 10; attempt++) {
+      await timers.setTimeout(25, undefined, { signal: target.signal });
+      result = tryLockFd(handle.fd, process.pid);
+    }
     switch (result.kind) {
       case 'acquired': break;
       case 'held':
         throw new WaitError(`pid ${result.holder} already watches ${targetLabel(target)}, so this watcher exits to avoid duplicate events. ` +
-          'Under an orchestrator, only the orchestrator watches a PR; a worker ends its turn instead. ' +
+          'The worker watches a planned task’s PR; otherwise the lead watches. ' +
           `If no events reach you from it, run \`kill ${result.holder}\` and start again.`);
       case 'failed': throw new WaitError(`could not lock ${targetLabel(target)}: ${result.reason}`);
       default: throw new Error(`unhandled lock result: ${result satisfies never}`);
@@ -508,7 +525,7 @@ async function botStart(target: Target, head: string, green: boolean): Promise<n
   }
 }
 
-export async function evaluateOnce(target: Target) {
+export async function evaluateOnce(target: Target, options: { readonly fullRunPassed?: (head: string) => boolean; readonly prReady?: boolean } = {}) {
   const pr = await readPr(target, true);
   const common = { state: pr.state, head_sha: pr.head, merge_commit_sha: pr.mergeCommit, base: pr.base, pr: pr.url };
   if (pr.state === 'MERGED') return { ...common, phase: 'post_merge' as const, sha: pr.mergeCommit, status: 'merged', exit_code: 0 };
@@ -525,15 +542,20 @@ export async function evaluateOnce(target: Target) {
   if (!Array.isArray(reviews) || !('autoMergeRequest' in view)) throw new WaitError('unexpected gh pr view output');
   const approvals = reviews.filter(review => text(record(review, 'review')['state'], 'review state') === 'APPROVED').length;
   const decision = view['reviewDecision'] === null ? null : text(view['reviewDecision'], 'reviewDecision');
-  const buckets = new Map([...checks.all].map(([name, row]) => [name, row.bucket]));
+  const buckets = new Map([...checks.all]
+    .filter(([name]) => !options.prReady || checks.ci.has(name) || required.has(name))
+    .map(([name, row]) => [name, row.bucket]));
   for (const name of required) if (!buckets.has(name)) buckets.set(name, 'pending');
   const values = [...buckets.values()];
-  const checkStatus = values.some(failed) ? 'failed' : values.length && values.every(passed) ? 'green' : 'pending';
+  const ciPresent = checks.ci.size > 0 || [...required].some(name => !checks.all.get(name)?.bot);
+  const localChecks = !ciPresent && options.fullRunPassed?.(pr.head) === true;
+  const evidence = options.fullRunPassed ? ciPresent || localChecks : values.length > 0;
+  const checkStatus = values.some(failed) ? 'failed' : evidence && values.every(passed) ? 'green' : 'pending';
   const bots = botSnapshot(pr, botReviews(pr, checks));
   const gating = Object.values(bots.bots);
   const unresolved = pr.threads.filter(thread => !thread.resolved).length;
   const gate = required.size ? required : checks.ci;
-  const green = gate.size > 0 && [...gate].every(name => passed(buckets.get(name) ?? 'pending'));
+  const green = localChecks || (gate.size > 0 && [...gate].every(name => passed(buckets.get(name) ?? 'pending')));
   const started = await botStart(target, pr.head, green);
   let status: keyof typeof ONCE_EXIT = 'waiting';
   if (checkStatus === 'failed' || pr.mergeState === 'DIRTY' || pr.mergeState === 'BEHIND' || unresolved) status = 'blocked';
@@ -542,7 +564,7 @@ export async function evaluateOnce(target: Target) {
   return { ...common, phase: 'pre_merge' as const, sha: pr.head, draft: flag(view['isDraft'], 'isDraft'),
     mergeable: text(view['mergeable'], 'mergeable'), review_decision: decision, approvals, required_approvals, method,
     auto_merge: view['autoMergeRequest'] !== null,
-    merge_queue_state: pr.mergeQueue, merge_state: pr.mergeState, checks: { status: checkStatus, buckets: Object.fromEntries(buckets) },
+    merge_queue_state: pr.mergeQueue, merge_state: pr.mergeState, checks: { status: checkStatus, buckets: Object.fromEntries(buckets), ...(options.fullRunPassed && { ci_present: ciPresent }) },
     ...bots, unresolved_threads: unresolved, bot_window_started_at: started, status, exit_code: ONCE_EXIT[status] };
 }
 

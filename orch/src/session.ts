@@ -1,20 +1,23 @@
+import { reviewPlan } from './review-plan.ts';
+import { finishLine } from './delivery.ts';
 import { takeover } from './takeover.ts';
 import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBinding, type Settings } from './conversation.ts';
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { isBeadId, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
+import { isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
 import { CommandError, sha256, stateDir, executable, run, withLocks, inline, requireOrchestrator, usage } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
 import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
-import { encode, effectiveStatus, fleet, uniqueAgent, type Terminal } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReport } from './events.ts';
+import { listener, prNotice, problem, resetDeliveries } from './notifications.ts';
+import { encode } from './activity.ts';
+import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReports, wakesLead } from './events.ts';
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
-import { watch } from './watch.ts';
+import { agentFact, observeTerminals, watch, type TerminalFact } from './watch.ts';
 import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
@@ -103,7 +106,7 @@ async function doctor({ json }: JsonFlags): Promise<void> {
       const file = await stat(path);
       if (skillDir ? !file.isDirectory() : !file.isFile()) throw new CommandError(`${name} has an invalid path: ${path}`, 1, '', { error: 'invalid_helper_path' });
       if (skillDir) {
-        const assets = name === 'ORCH_ASSETS_DIR' ? ['contracts/common.md', ...Object.values(workerRoleFiles), 'contracts/council.md', 'references/verify.md', 'references/publish.md', ...playbooks.map(name => 'playbooks/' + name + '.md')] : ['SKILL.md'];
+        const assets = name === 'ORCH_ASSETS_DIR' ? ['contracts/common.md', ...Object.values(workerRoleFiles), 'contracts/council.md', 'references/verify.md', 'references/publish.md', 'references/inbox.md', ...playbooks.map(name => 'playbooks/' + name + '.md')] : ['SKILL.md'];
         for (const asset of assets) {
           const file = join(path, asset);
           if (!(await stat(file)).isFile()) throw new CommandError(`${file} is not a file`, 1, '', { error: 'invalid_helper_path' });
@@ -442,16 +445,23 @@ async function sessionEpic(explicit?: BeadId): Promise<BeadId | undefined> {
   if (isTerminalId(terminal)) return (await activeEpics(terminal))[0]?.id;
 }
 
-async function terminalState(term: Terminal | undefined): Promise<string> {
+function terminalState(term: TerminalFact | undefined): string {
   if (!term) return 'gone';
-  if (term.state === 'finished') return 'finished';
-  const { status, bg } = await effectiveStatus(term);
-  return bg > 0 ? `working (bg=${bg})` : status || 'unknown';
+  if (term.state !== 'live') return term.state;
+  return term.bg ? `working (bg=${term.bg})` : term.status || 'unknown';
 }
 
 const attentionText = {
+  terminal_error: 'terminal blocked or in error',
+  review_no_waiter: 'no worker inbox listening for the review',
+  review_not_launched: 'review request not launched',
+  review_not_delivered: 'finished review not delivered',
+  agent_may_have_stopped: 'agent may have stopped without a report',
   agent_idle_no_report: 'agent idle with no report',
   agent_gone_no_report: 'agent unavailable with no report',
+  pr_closed: 'PR closed without merging',
+  pr_merged: 'all PRs merged; settle the task',
+  pr_unreadable: 'PR state unreadable; check the active PRs',
   merged_unsettled: 'merged but unsettled',
   landed_unsettled: 'landed but unsettled',
   report_waiting: 'report waiting',
@@ -466,16 +476,20 @@ type Attention = { readonly task: BeadId; readonly reason: keyof typeof attentio
 async function statusView(epic: BeadId, live: boolean, options: { readonly history?: readonly BeadComment[]; readonly attention: 'all' | 'landing' }) {
   const root = await show(epic);
   const owner = root.session;
-  const agents = live && owner ? await fleet(`orch=${owner}`) : [];
+  const recipient = owner && owner === callerId();
   const tasks = (await children(epic)).toSorted(byCreation);
   const notes = (options.history ?? await comments(epic)).filter(({ text }) => /^event=note( |$)/.test(text)).length;
   const attention: Attention[] = [];
   const rows = [];
   const targets = (await Promise.all(tasks.map(({ id }) => children(id)))).flat();
-  const all = [...tasks, ...targets];
+  const reviews = recipient && options.attention === 'all'
+    ? (await readBeads(['list', '--all', '--limit', '0', ...metadataField('scoped_epic', epic)])).filter(r => reviewScope(r) === epic || r.session === owner) : [];
+  const all = [...tasks, ...targets, ...reviews];
+  const inspect = recipient && (live || options.attention === 'all' && all.some(t => t.status !== 'closed' && /^[wr]-/.test(t.assignee)));
+  const agents = inspect ? await observeTerminals(owner, []) : [];
   const histories = await Promise.all(all.map((task) => comments(task.id)));
   for (const [index, task] of all.entries()) {
-    const events = (histories[index] ?? []).filter(({ text }) => eventPattern.test(text)).toSorted(byCommentCreation);
+    const events = (histories[index] ?? []).filter(({ text }) => eventPattern.test(text) && (recipient || !/^event=(report|acked) /.test(text))).toSorted(byCommentCreation);
     const latest = events.at(-1);
     let worker: string | undefined;
     let terminal: TerminalId | undefined;
@@ -489,7 +503,8 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       if (isTerminalId(address)) terminal = address;
       break;
     }
-    const term = live && worker ? uniqueAgent(agents, worker, owner) : undefined;
+    if (/^[wr]-/.test(task.assignee)) worker = task.assignee;
+    const term = worker ? agentFact(agents, worker) : undefined;
     if (live) terminal = term?.address;
     const line = firstLine(latest?.text ?? '');
     const recordedMode = task.metadata['mode'];
@@ -511,34 +526,42 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       terminal: terminal ?? null, pr: field(task.metadata, 'pr_url') || null,
       mode, prs,
       latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
-    const activity = live && worker ? await terminalState(term) : '';
+    const activity = live && worker ? terminalState(term ?? undefined) : '';
     const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });
     // A successful settle closes the bead before recording settlement.
     const landing = owner && parsed.findLast(({ name, comment }) => ownsReceipt(root, comment.author)
       && (name === 'landed' || name === 'settled'));
     if (landing && landing.name === 'landed') flag('landed_unsettled', landing.comment.id);
+    if (recipient && options.attention === 'all' && !task.metadata['review_request']) {
+      for (const report of unreadReports(events, task.assignee, root)) if (wakesLead(task, report.kind)) flag('report_waiting', report.id);
+      const notice = await prNotice(task, events, { owner });
+      if (notice) flag(notice.reason);
+    }
     if (options.attention === 'all' && task.status !== 'closed') {
       const dispatch = parsed.findLast((event) => event.name === 'dispatched');
       const last = parsed.at(-1);
-      if (activity && !parsed.some((event) => event.name === 'report')) {
-        if (activity === 'idle' || activity === 'done') flag('agent_idle_no_report');
-        if (activity === 'gone') flag('agent_gone_no_report');
+      if (inspect && worker && term !== null && (live || task.assignee)) {
+        const issue = await problem(events, owner, { task, agent: worker, fact: term, updated: task.updated || task.created_at });
+        if (issue) flag(issue.reason);
       }
       if (parsed.findLastIndex(({ name }) => name === 'merged') > parsed.findLastIndex(({ name }) => name === 'settled')) flag('merged_unsettled');
-      const report = unreadReport(events, task.assignee, owner);
-      if (report) flag('report_waiting', report.id);
       if (task.blockedReason === 'needs-user') flag('open_question');
       else if (task.status === 'blocked' || task.blockedReason) flag('blocked');
       if (last?.fields.get('result') === 'uncertain' || dispatch && dispatch.fields.get('result') !== 'working') flag('uncertain_effect');
     }
     if (index < tasks.length) rows.push({ task: { ...row, ...(live ? { live: activity } : {}) }, evidence: task.evidence });
   }
-  return { epic, rows, notes, attention, live };
+  return { epic, rows, notes, attention, live, state: owner ? listener(owner) : 'absent' } as const;
+}
+
+function listenerLine(state: ReturnType<typeof listener>) {
+  if (state === 'active') return 'Inbox: listening.';
+  return 'Inbox: nothing is listening.' + (state === 'absent' ? '' : ' Adapter ' + state + '.');
 }
 
 type StatusView = Awaited<ReturnType<typeof statusView>>;
 
-function renderStatus({ rows, notes, attention, live }: StatusView): string {
+function renderStatus({ rows, notes, attention, live, state }: StatusView): string {
   let text = `| Task | Worker | Event | Result | Evidence | Since | Mode | Active PRs |${live ? ' Live |' : ''}\n`
     + `| --- | --- | --- | --- | --- | --- | --- | --- |${live ? ' --- |' : ''}\n`;
   for (const { task, evidence } of rows) {
@@ -549,12 +572,13 @@ function renderStatus({ rows, notes, attention, live }: StatusView): string {
     text += `| ${cells.map((cell) => cell.replace(/[\r\n\t]/g, ' ').replaceAll('|', '&#124;')).join(' | ')} |\n`;
   }
   text += `\n${notes} notes (all).\n`;
+  if (state !== 'active') text += listenerLine(state) + '\n';
   if (attention.length) text += `\nNeeds attention:\n${attention.map(({ task, reason }) => `- ${task}: ${attentionText[reason]}`).join('\n')}\n`;
   return text;
 }
 
-function statusJson({ epic, rows, notes, attention }: StatusView) {
-  return { epic, tasks: rows.map(({ task }) => task), notes, attention };
+function statusJson({ epic, rows, notes, attention, state }: StatusView) {
+  return { epic, listening: state === 'active', ...(state !== 'active' && state !== 'absent' ? { listener: state } : {}), tasks: rows.map(({ task }) => task), notes, attention };
 }
 
 function summaryEvents(history: readonly BeadComment[]) {
@@ -778,10 +802,14 @@ async function workerContext() {
     ? `${(await readFile(join(root, 'contracts/common.md'), 'utf8')).trimEnd()}\n\n${(await readFile(join(root, workerRoleFiles[role]), 'utf8')).trimEnd()}\n\ncontract root: ${root}\nassignment: live`
     : 'assignment: fallback (read-only)\nAnswer questions in the conversation only. Ask the orchestrator to restore the assignment before acting or writing.';
   const reviewTask = shown.metadata['review_task'];
-  const taskMode = role === 'reviewer' && isBeadId(reviewTask)
-    ? (await show(reviewTask, 'optional'))?.metadata['mode'] : shown.metadata['mode'];
+  const source = role === 'reviewer' && isBeadId(reviewTask) ? await show(reviewTask, 'optional') : shown;
+  const taskMode = source?.metadata['mode'];
+  const plan = source && reviewPlan(source);
+  const line = source && finishLine(source, false);
   const fields = [`role: ${role}`, `actor: ${actor || '(unset)'}`, `bead: ${bead}`,
-    `task mode: ${isDispatchMode(taskMode) ? taskMode : '(none)'}`, `checkout: ${field(shown.metadata, 'worktree') || '(none)'}`];
+    `task mode: ${isDispatchMode(taskMode) ? taskMode : '(none)'}`, `finish line: ${line || 'HOLD: recover the original mode and delivery'}`,
+    ...(plan ? ['review plan: ' + JSON.stringify(plan)] : []),
+    ...(source?.metadata['no_ci'] === 'yes' ? ['no CI: full run required at the exact PR head'] : []), `checkout: ${field(shown.metadata, 'worktree') || '(none)'}`];
   const previous = shown.metadata['review_previous'];
   const previousNotes = role === 'reviewer' && isBeadId(previous) ? (await show(previous, 'optional'))?.notes : undefined;
   if (role === 'reviewer') {
@@ -810,7 +838,7 @@ async function workerContext() {
     `\nDESCRIPTION\n${shown.description}`, `\nACCEPTANCE CRITERIA\n${shown.acceptance}`, `\nDESIGN\n${shown.design}`, `\nNOTES\n${shown.notes}`,
     ...(previousNotes ? [`\nPREVIOUS REVIEW FINDINGS (${String(previous)})\n${previousNotes}`] : []),
     ...(dependencies.length ? ['\nDEPENDENCIES AND LINKED INPUTS', ...dependencies.map(({ type, id, title, status }) => `${type} ${id}: ${title} [${status}]`)] : []),
-    ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('RE-INSTRUCTIONS', instructions),
+    ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('FINDING DECISIONS', named('finding-decision')), ...section('RE-INSTRUCTIONS', instructions),
     ...section('CONVERSATION', kind === 'fallback' ? named('conversation').filter(mine) : [])].join('\n');
   return { context: `${preface}\n\n${fields.join('\n')}\n\n${task.replace(/\n+$/, '')}\n`, assignment: kind };
 }
@@ -837,7 +865,13 @@ async function agentContext({ json }: JsonFlags): Promise<void> {
 async function epicContext({ json }: JsonFlags): Promise<void> {
   requireHc();
   try {
-    const text = await orchestratorContext();
+    const context = await orchestratorContext();
+    const owner = callerId();
+    const verified = process.env['ORCH_INBOX_VERIFIED'] === '1';
+    const guidance = verified ? 'Verified inbox adapter: no manual epic watch needed.'
+      : 'No verified inbox adapter: keep orch epic watch running while work is open.';
+    const health = isTerminalId(owner) ? listenerLine(listener(owner)) : '';
+    const text = context && context.replace('\n', '\n' + guidance + '\n' + health + '\n');
     if (json) emit(true, { context: text ?? null });
     else if (text) process.stdout.write(text);
   } catch (error) {
@@ -892,7 +926,7 @@ async function changeMode(flags: Defaults | null, json: boolean) {
     }
     await setContextLabel(owner, settings || reviews ? 'orch:orchestrator' : '', signal);
     await markPane(owner, settings || reviews ? 'conversation' : undefined);
-    emit(json, { owner, settings }, line);
+    emit(json, { owner, settings, listening: listener(owner) === 'active' }, line);
   });
 }
 
@@ -912,7 +946,10 @@ export const modeRoutes = buildRouteMap({
     resume: buildCommand({
       async func() {
         const owner = currentOwner();
-        if (owner) process.stdout.write(await conversationContext(owner));
+        if (owner) {
+          resetDeliveries(owner);
+          process.stdout.write(await conversationContext(owner));
+        }
       },
       parameters: {},
       docs: { brief: 'Restore an existing harness conversation without starting work.' },
@@ -921,7 +958,9 @@ export const modeRoutes = buildRouteMap({
       async func({ json }: JsonFlags) {
         const owner = await requireOrchestrator();
         const settings = (await bindingOf(owner))?.settings ?? null;
-        emit(json, { owner, settings }, isConversation(owner) ? modeLine(settings) : 'No conversation binding.');
+        const state = listener(owner);
+        emit(json, { owner, settings, listening: state === 'active', ...(state !== 'active' && state !== 'absent' ? { listener: state } : {}) }, (isConversation(owner) ? modeLine(settings) : 'No conversation binding.')
+          + '\n' + listenerLine(state));
       },
       parameters: { flags: { json: jsonFlag } },
       docs: { brief: 'Show local conversation settings.' },

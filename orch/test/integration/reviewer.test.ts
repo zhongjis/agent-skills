@@ -183,6 +183,11 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   // The replacement reports through the real worker report path, in its own terminal environment.
   const env = Object.fromEntries(replacement.argv.filter((arg) => /^(BEADS_ACTOR|ORCH_BEAD)=/.test(arg)).map((arg) => arg.split(/=(.*)/s).slice(0, 2)));
   f.bd(['update', next.review, '--notes', '## Findings\n- round two']);
+  const stale = 'f'.repeat(40);
+  const mismatch = await f.run(['agent', 'report', '--kind', 'done', '--head', stale, '--file', f.input('Wrong commit.')],
+    { ...env, HC_TERMINAL_ID: revived.address }, 1);
+  for (const sha of [stale, head]) assert.ok(mismatch.stderr.includes(sha));
+  assert.ok(!f.history(next.review).some(e => e.text.includes(stale)));
   const reported = await f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('Round two done.')],
     { ...env, HC_TERMINAL_ID: revived.address });
   assert.equal(reported.stdout.trim(), next.review);
@@ -226,7 +231,7 @@ test('reviewer start reads the author family from the recorded task model and re
 test('reviewer uses the owned task worker family when no model was selected', async () => {
   const f = setup(testContext());
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
-  const task = f.bd(['create', 'Default-model task', '--silent', '--parent', f.epic, '--metadata', '{"key":"default-model"}']);
+  const task = f.bd(['create', 'Default-model task', '--silent', '--parent', f.epic, '--metadata', '{"key":"default-model","mode":"watch","delivery":"pr"}']);
   await f.run(['agent', 'start', 'worker', '--task', task, '--playbook', 'feature', '--base', 'main', '--harness', 'codex']);
   assert.equal(f.show(task).metadata.model_id, undefined);
   const out = await f.run(['agent', 'start', 'reviewer', '--task', task, ...f.codex], f.env, 1);
@@ -673,6 +678,80 @@ test('reviewer findings require the assigned actor\'s done report at the round h
   assert.equal((await f.run(['agent', 'result', out.name])).stdout, notes);
 });
 
+test.each(['json', 'text'] as const)('exact reviewer result reads the sent notes from a mode-off review as %s', async format => {
+  const f = modeOffSetup(testContext());
+  const { review, name, address, head } = JSON.parse((await f.startReview()).stdout);
+  const notes = '## Findings\n- original α with "quotes" and a \\ path\n';
+  f.bd(['update', review, '--notes', notes]);
+  const { comment } = JSON.parse((await f.run(['agent', 'report', '--kind', 'question', '--head', head, '--file', f.input('Can this be accepted?'), '--json'],
+    { HC_TERMINAL_ID: address, BEADS_ACTOR: name })).stdout);
+  f.bd(['update', review, '--notes', '## Findings\n- edited']);
+
+  const { stdout } = await f.run(['agent', 'result', name, '--report', comment, ...(format === 'json' ? ['--json'] : [])]);
+  if (format === 'json') assert.deepEqual(JSON.parse(stdout), { bead: review, name, head, report: comment, kind: 'question', body: 'Can this be accepted?', notes });
+  else assert.equal(stdout, `event=report kind=question head=${head}\n\nCan this be accepted?\n\nReview notes:\n${notes}`);
+});
+
+test('exact reviewer result reads and acknowledges distinct reports across linked rounds', async () => {
+  const f = setup(testContext());
+  const sendReport = async (round: { readonly name: string; readonly review: string; readonly head: string; readonly address: string }, body: string, notes: string) => {
+    f.bd(['update', round.review, '--notes', notes]);
+    const { comment } = JSON.parse((await f.run(['agent', 'report', '--kind', 'done', '--head', round.head, '--file', f.input(body), '--json'],
+      { HC_TERMINAL_ID: round.address, BEADS_ACTOR: round.name })).stdout);
+    f.bd(['update', round.review, '--notes', 'Edited after sending']);
+    return { bead: round.review, name: round.name, head: round.head, report: comment, kind: 'done', body, notes };
+  };
+  const first = JSON.parse((await f.start()).stdout);
+  const original = await sendReport(first, 'Original evidence', 'Fix the locale key.');
+  const launched = f.state().find(({ address }) => address === first.address);
+  assert.ok(launched);
+  f.save(f.worker, { ...launched, status: { state: 'idle', app: 'codex' } });
+  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
+  const head = f.git(f.wt, 'rev-parse', 'HEAD');
+  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', head], f.env)).stdout);
+  const repaired = await sendReport(next, 'Repair evidence', 'The locale key is fixed.');
+
+  for (const sent of [original, repaired]) {
+    const pointer = (await f.run(['inbox','wait'])).stdout;
+    assert.equal(pointer, `task=${sent.bead} agent=${first.name} report=${sent.report} kind=done\n`);
+    const { stdout } = await f.run(['agent', 'result', first.name, '--report', sent.report, '--json']);
+    assert.deepEqual(JSON.parse(stdout), sent);
+    await f.run(['task', 'ack', sent.bead, '--report', sent.report]);
+    assert.deepEqual(f.history(sent.bead).filter(c => c.text.startsWith('event=acked')).map(c => [c.author, c.text]),
+      [[`o-${caller}`, `event=acked report=${sent.report}`]]);
+  }
+});
+
+test.each(['author', 'assignment', 'owner', 'unlinked', 'cycle'] as const)('exact reviewer result refuses an invalid prior round report: %s', async problem => {
+  const f = setup(testContext());
+  const { first, result } = await secondRound(f, false);
+  const next = JSON.parse(result.stdout);
+  const author = problem === 'author' || problem === 'cycle' ? 'r-other' : first.name;
+  f.bd(['comments', 'add', first.review, `event=report kind=done head=${first.head}\n\nDo not disclose`, '--actor', author]);
+  const report = f.history(first.review).at(-1);
+  assert.ok(report);
+  if (problem === 'assignment') f.bd(['update', first.review, '--assignee', 'r-other']);
+  if (problem === 'owner') f.bd(['update', first.review, '--set-metadata', 'session=t-other']);
+  if (problem === 'unlinked') f.bd(['update', next.review, '--set-metadata', 'review_previous=']);
+  if (problem === 'cycle') f.bd(['update', first.review, '--set-metadata', `review_previous=${first.review}`]);
+
+  const { stdout, stderr } = await f.run(['agent', 'result', first.name, '--report', String(report.id)], {}, 1);
+  assert.equal(stdout, '');
+  assert.match(stderr, /^error=report_mismatch\b/);
+  assert.doesNotMatch(stderr, /Do not disclose/);
+});
+
+test('reviewer findings do not replace an empty sent snapshot with later notes', async () => {
+  const f = setup(testContext());
+  const { review, name, address, head } = JSON.parse((await f.start()).stdout);
+  f.bd(['update', review, '--notes', '']);
+  await f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('No findings at this head.')],
+    { HC_TERMINAL_ID: address, BEADS_ACTOR: name });
+  f.bd(['update', review, '--notes', 'Later findings']);
+
+  assert.equal((await f.run(['agent', 'result', name])).stdout, 'No findings at this head.');
+});
+
 test('reviewer results leave reports pending until the owner explicitly acknowledges them', async () => {
   const ctx = testContext();
   const f = setup(ctx);
@@ -698,6 +777,40 @@ test('reviewer results leave reports pending until the owner explicitly acknowle
   assert.deepEqual([wake.bead, wake.status, wake.report], [out.review, 'blocked', blocked?.id]);
   await f.run(['agent', 'result', out.name], {}, 1);
   assert.equal(f.history(out.review).some((c) => c.text === `event=acked report=${blocked?.id}`), false);
+});
+
+for (const kind of ['question', 'failed']) {
+  test(`agent watch wakes on a reviewer ${kind} report`, async () => {
+    const f = setup(testContext());
+    const out = JSON.parse((await f.start()).stdout);
+    const launched = f.state().find(({ address }) => address === out.address);
+    assert.ok(launched);
+    f.save(f.worker, { ...launched, state: 'finished' });
+    f.bd(['comments', 'add', out.review, `event=report kind=${kind} head=${out.head}`, '--actor', out.name]);
+    const report = f.history(out.review).at(-1);
+    const wake = JSON.parse((await f.run(['agent', 'watch', out.name, '--json'])).stdout);
+    assert.deepEqual(wake, { name: out.name, bead: out.review, report: report?.id, status: kind });
+  });
+}
+
+test('agent report accepts the seven-character prefix of the pinned review head', async () => {
+  const f = setup(testContext());
+  const out = JSON.parse((await f.start()).stdout);
+  const head = f.git(out.worktree, 'rev-parse', 'HEAD').slice(0, 7);
+  const report = await f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('No findings.'), '--json'],
+    { BEADS_ACTOR: out.name, HC_TERMINAL_ID: out.address, ORCH_BEAD: out.review });
+  const recorded = JSON.parse(report.stdout);
+  assert.deepEqual([recorded.bead, recorded.kind, recorded.head], [out.review, 'done', head]);
+});
+
+test.each(['question', 'failed', 'blocked'])('agent result names a later reviewer %s after done', async kind => {
+  const f = setup(testContext());
+  const out = JSON.parse((await f.start()).stdout);
+  for (const report of ['done', kind]) {
+    f.bd(['comments', 'add', out.review, `event=report kind=${report} head=${out.head}\n\nEvidence`, '--actor', out.name]);
+  }
+  const result = await f.run(['agent', 'result', out.name], {}, 1);
+  assert.ok(result.stderr.includes('kind=' + kind), result.stderr);
 });
 
 test('reviewer findings refuse a finished reviewer with no done report', async () => {

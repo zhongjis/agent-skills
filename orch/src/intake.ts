@@ -1,9 +1,12 @@
-import { addressOf } from './conversation.ts';
+import { addressOf, callerId } from './conversation.ts';
+import { checkReviewPlanAuthor, parsePlan, recordedReviewAuthor, reviewPlan } from './review-plan.ts';
+import { plannedReviews } from './reviewer.ts';
+import { finding } from './findings.ts';
 import { gate } from './task-gate.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder } from './bd.ts';
+import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, isSessionTask, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder, workRoot } from './bd.ts';
 import type { BeadId, Bead, JsonObject } from './bd.ts';
-import { carriedInfo, CommandError, run, withLocks, sha256, readInput, requireOrchestrator, sections, uncertain, usage as taskUsage } from './exec.ts';
+import { carriedInfo, CommandError, executable, run, withLocks, sha256, readInput, requireOrchestrator, sections, uncertain, usage as taskUsage } from './exec.ts';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,11 +15,13 @@ import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { listTasks, readyTasks } from './session.ts';
 import { eventField, byCommentCreation, parseEvent } from './events.ts';
-import { modeOfEpic, requireAgyExclusive } from './launch.ts';
+import { assignedAgent, modeOfEpic, requireAgyExclusive, requireLiveAssignment } from './launch.ts';
 import { settle, reapCommand } from './settle.ts';
-import { encode } from './activity.ts';
+import { encode, maybeTerminal } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
 import { dispatchModes, emit, isDispatchMode, jsonFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+
+import { deliveries, finishLine, normalizeDelivery } from './delivery.ts';
 
 const handoffModes = ['plain', 'dispatch', 'watch', 'auto'] as const;
 type HandoffMode = typeof handoffModes[number];
@@ -24,26 +29,56 @@ type HandoffMode = typeof handoffModes[number];
 type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
-type Claim = { readonly worker: string; readonly mode?: DispatchMode };
-const deliveries = ['none', 'pr', 'local-squash'] as const;
 type Delivery = typeof deliveries[number];
-type Selection = { readonly mode?: DispatchMode; readonly delivery?: Delivery };
+type Selection = { readonly reviewPlan?: string; readonly mode?: DispatchMode; readonly delivery?: Delivery; readonly independentReview: boolean; readonly noCi: boolean };
+type InheritedAuthority = { readonly mode: DispatchMode; readonly delivery: Delivery };
+const defaultDelivery = { dispatch: 'local', watch: 'pr-ready', auto: 'released' } as const;
 
-function taskAuthority(existing: Bead | undefined, requested: Selection, fallback: DispatchMode) {
-  const saved = existing?.metadata;
-  const mode = saved?.['mode'] ?? requested.mode ?? fallback;
-  const endpoint = saved?.['delivery'] ?? requested.delivery ?? (mode === 'dispatch' ? 'none' : 'pr');
-  const delivery = deliveries.find(value => value === endpoint);
-  if (!isDispatchMode(mode) || !delivery
-    || (requested.mode && requested.mode !== mode) || (requested.delivery && requested.delivery !== delivery)) {
-    taskUsage('preserve the recorded task mode and delivery');
-  }
-  if (mode === 'dispatch' && delivery !== 'none') taskUsage('dispatch requires --delivery none');
-  if (mode === 'auto' && delivery === 'none') taskUsage('use --mode watch --delivery none for local work');
-  return { mode, delivery };
+function requireDispatchDelivery(mode: DispatchMode, delivery: string, independentReview: boolean): void {
+  if (mode !== 'dispatch') return;
+  if (delivery === 'local-squash') taskUsage('local-squash requires --mode watch or auto');
+  if (independentReview) taskUsage('independent review requires --mode watch or auto');
 }
 
-type ImportContext = ImportOptions & { readonly intake?: { readonly selection: Selection; readonly fallback: DispatchMode }; readonly epic: BeadId; readonly actor: string; readonly dispatch?: { readonly bead: BeadId; readonly mode: DispatchMode } };
+function taskAuthority(existing: Bead | undefined, requested: Selection, fallback: DispatchMode | InheritedAuthority) {
+  const saved = existing?.metadata;
+  function recover(key: 'mode' | 'delivery'): never {
+    if (saved?.[key] == null) taskUsage(`missing recorded ${key} for ${existing?.id}; supply the agreed --mode and --delivery`);
+    taskUsage(`invalid recorded ${key}; owning lead: bd update ${existing?.id} --set-metadata ${key}=<agreed-${key}>`);
+  }
+  const inherited = typeof fallback === 'string' ? undefined : fallback;
+  const expectedMode = inherited?.mode ?? requested.mode;
+  const expectedDelivery = inherited?.delivery ?? requested.delivery;
+  const mode = saved?.['mode'] ?? (existing ? requested.mode : expectedMode ?? fallback);
+  if (!isDispatchMode(mode)) recover('mode');
+  const savedDelivery = saved?.['delivery'] ?? undefined;
+  const rawDelivery = savedDelivery ?? (existing ? requested.delivery : expectedDelivery ?? defaultDelivery[mode]);
+  const endpoint = deliveries.find(value => value === rawDelivery);
+  if (!endpoint) recover('delivery');
+  const recorded = existing && reviewPlan(existing);
+  // A batch plan seeds its targets; a target's recorded plan survives reconciliation.
+  const plan = requested.reviewPlan && !(inherited && recorded) ? parsePlan(requested.reviewPlan) : recorded;
+  if (recorded && JSON.stringify(plan) !== JSON.stringify(recorded)) taskUsage('preserve the recorded review plan; use orch task amend-review');
+  if (plan && existing) checkReviewPlanAuthor(plan, recordedReviewAuthor(existing));
+  const independentReview = !!plan || requested.independentReview || saved?.['independent_review'] === 'yes';
+  requireDispatchDelivery(mode, endpoint, independentReview && !plan);
+  const delivery = normalizeDelivery(mode, endpoint);
+  if (!delivery) taskUsage(`invalid delivery ${endpoint} for mode ${mode}`);
+  if ((expectedMode && expectedMode !== mode) || (expectedDelivery && normalizeDelivery(mode, expectedDelivery) !== delivery)) {
+    taskUsage('preserve the recorded task mode and delivery');
+  }
+  return { mode, delivery: savedDelivery === undefined ? delivery : endpoint,
+    ...(independentReview && { independent_review: 'yes' }),
+    ...(plan && { review_plan: JSON.stringify(plan) }),
+    ...((requested.noCi || saved?.['no_ci'] === 'yes') && { no_ci: 'yes' }) };
+}
+
+function requireClaimAuthority(bead: Bead): void {
+  if (bead.metadata['mode'] === 'dispatch') requireDispatchDelivery('dispatch', field(bead.metadata, 'delivery'), bead.metadata['independent_review'] === 'yes' && !reviewPlan(bead));
+  finishLine(bead);
+}
+
+type ImportContext = ImportOptions & { readonly intake?: { readonly selection: Selection; readonly fallback: DispatchMode }; readonly epic: BeadId; readonly actor: string; readonly dispatch?: BeadId };
 
 async function ticket(tracker: string, ref: string): Promise<Ticket> {
   switch (tracker) {
@@ -143,12 +178,9 @@ async function attachToSession(bead: Bead, epic: Bead, context: ImportContext): 
   if (old.some((parent) => parent === context.adopt)) await addComment(bead.id, context.actor, `event=adopted from=${context.adopt}`);
 }
 
-async function claim(bead: Bead, key: string, { worker, mode }: Claim): Promise<BeadId> {
+async function claim(bead: Bead, key: string, worker: string): Promise<BeadId> {
   try {
-    await update(bead.id, { claim: true, actor: worker, set: {
-      ...(bead.metadata['key'] === key ? {} : { key }),
-      ...(mode === undefined || bead.metadata['mode'] === mode ? {} : { mode }),
-    } });
+    await update(bead.id, { claim: true, actor: worker, set: bead.metadata['key'] === key ? {} : { key } });
   } catch (error) {
     if (!(error instanceof CommandError)) throw error;
     throw new CommandError(`race: claim failed for ${bead.id}: ${error.message}`, error.code, '', { ...error.info, error: 'claim_failed' });
@@ -167,7 +199,7 @@ async function restoreFollowUp(before: Bead, actor: string): Promise<void> {
 }
 
 async function importLocked(input: Ticket, epic: Bead, context: ImportContext): Promise<{ readonly bead: BeadId; readonly created: boolean }> {
-  const expected = context.dispatch?.bead;
+  const expected = context.dispatch;
   const exact = await byRef(input.ref);
   if (expected !== undefined && exact?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13, '', { error: 'reference_identity_changed' });
   const drafts = context.blocker ? [] : (await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
@@ -181,7 +213,10 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   if (before) {
     requireUnclaimed(before);
     if (before.issueType === 'epic') throw new CommandError(`cannot import or adopt epic ${before.id}`, 1, '', { error: 'cannot_import_epic' });
-    if (context.worker && before.metadata['batch'] === true) throw new CommandError('batch parents are never claimed', 1, '', { error: 'cannot_claim_batch' });
+    if (context.dispatch) {
+      if (before.metadata['batch'] === true) throw new CommandError('batch parents are never claimed', 1, '', { error: 'cannot_claim_batch' });
+      requireClaimAuthority(before);
+    }
     await inspectParents(before, context);
   }
   const authority = context.intake
@@ -196,7 +231,7 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   }
   if (before && after.id !== before.id) throw new CommandError(`pull changed bead identity for ${before.id}`, 13, '', { error: 'pull_identity_changed' });
   if (before) {
-    // A pull replaces local metadata; restore the recorded playbook and landing target.
+    // A pull can replace local metadata; restore the recorded authority, playbook and landing target.
     const playbook = field(before.metadata, 'playbook');
     const target = field(before.metadata, 'target');
     const restore = {
@@ -222,16 +257,16 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   const [parent] = current.parents;
   const batch = parent && parent !== epic.id ? await show(parent) : undefined;
   if (!await isFirstDispatchReady(current, epic.id, batch)) throw new CommandError(`not ready: ${current.id}; no claim`, 1, '', { error: 'not_ready' });
-  const override = before?.metadata['mode'];
-  // A native pull can remove local metadata. Restore the task's own pre-pull mode as part of the claim.
-  const mode = context.dispatch && (isDispatchMode(override) ? override : context.dispatch.mode);
-  const bead = await claim(current, context.key, { worker: context.worker, ...(mode === undefined ? {} : { mode }) });
+  const bead = await claim(current, context.key, context.worker);
   return { bead, created };
 }
 
 function savedAuthority(task: Bead) {
   const mode = field(task.metadata, 'mode'), delivery = field(task.metadata, 'delivery');
-  return { ...(mode && { mode }), ...(delivery && { delivery }) };
+  const independentReview = field(task.metadata, 'independent_review'), noCi = field(task.metadata, 'no_ci');
+  const plan = reviewPlan(task);
+  return { ...(mode && { mode }), ...(delivery && { delivery }), ...(plan && { review_plan: JSON.stringify(plan) }),
+    ...(independentReview && { independent_review: independentReview }), ...(noCi && { no_ci: noCi }) };
 }
 
 type ImportFlags = Selection & { readonly key: string; readonly adopt?: string; readonly blocker: boolean; readonly json: boolean };
@@ -242,8 +277,11 @@ async function importTicket(flags: ImportFlags, url: string): Promise<void> {
   if (!flags.key || flags.key.startsWith('--')) taskUsage('missing value for --key');
   if (flags.adopt !== undefined && (!flags.adopt || flags.adopt.startsWith('--'))) taskUsage('missing value for --adopt');
   if (flags.adopt && !isBeadId(flags.adopt)) taskUsage('invalid adoption epic ID');
-  if (flags.blocker && (flags.mode || flags.delivery)) taskUsage('--mode or --delivery applies to session tasks, not --blocker imports');
+  if (flags.blocker && (flags.mode || flags.delivery || flags.independentReview || flags.reviewPlan || flags.noCi)) {
+    taskUsage('--mode, --delivery, --independent-review and --no-ci apply to session tasks, not --blocker imports');
+  }
   const tracker = url.startsWith('https://linear.app/') ? 'linear' : url.startsWith('https://github.com/') ? 'github' : 'jira';
+  const selection = await readPlan(flags);
   const input = await ticket(tracker, url);
   const key = normalizeKey(flags.key);
   const { actor, terminal } = await caller();
@@ -251,17 +289,17 @@ async function importTicket(flags: ImportFlags, url: string): Promise<void> {
   const { bead, created } = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
     return importLocked(input, await openEpic(epic, terminal), {
       key, worker: '', adopt: flags.adopt ?? '', blocker: flags.blocker, epic, actor,
-      ...(!flags.blocker && { intake: { selection: flags, fallback: (await modeOfEpic(epic, terminal)).mode } }),
+      ...(!flags.blocker && { intake: { selection, fallback: (await modeOfEpic(epic, terminal)).mode } }),
     });
   });
   emit(flags.json, { bead, key, created }, `bead=${bead}`);
 }
 
 // Caller holds the epic and database locks and has verified the epic owner.
-export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string; readonly bead: BeadId; readonly mode: DispatchMode }, epic: Bead, actor: string): Promise<BeadId> {
+export async function claimTrackerTaskLocked(input: { readonly tracker: Tracker; readonly url: string; readonly key: string; readonly worker: string; readonly bead: BeadId }, epic: Bead, actor: string): Promise<BeadId> {
   checkWorker(input.worker, input.key);
   const { bead } = await importLocked(await ticket(input.tracker, input.url), epic,
-    { key: input.key, worker: input.worker, epic: epic.id, actor, adopt: '', blocker: false, dispatch: input });
+    { key: input.key, worker: input.worker, epic: epic.id, actor, adopt: '', blocker: false, dispatch: input.bead });
   return bead;
 }
 
@@ -308,17 +346,18 @@ export async function refreshBatchParentLocked(parent: Bead, epic: Bead, source:
   if (held) throw new CommandError(`batch parent ${parent.id} is closed or held after refresh`, 1, '', { error: 'batch_not_ready' });
 }
 
-export async function claimLocalTaskLocked(bead: Bead, epic: BeadId, assignment: Claim): Promise<BeadId> {
+export async function claimLocalTaskLocked(bead: Bead, epic: BeadId, worker: string): Promise<BeadId> {
   const parent = bead.parents[0];
   const batch = parent && parent !== epic ? await show(parent) : undefined;
   if (!await isFirstDispatchReady(bead, epic, batch)) throw new CommandError(`not ready: ${bead.id}; no claim`, 1, '', { error: 'not_ready' });
   const key = field(bead.metadata, 'key');
   if (!intakeImportSlug(key)) throw new CommandError(`missing task key on ${bead.id}`, 1, '', { error: 'missing_task_key' });
-  checkWorker(assignment.worker, key);
+  checkWorker(worker, key);
   if (bead.ref && /^https:\/\/(linear\.app\/|github\.com\/)|\/browse\/[A-Z0-9]+-\d+$/.test(bead.ref)) {
     throw new CommandError('tracker work must be re-pulled before claim', 1, '', { error: 'tracker_refresh_required' });
   }
-  return claim(bead, key, isDispatchMode(bead.metadata['mode']) ? { worker: assignment.worker } : assignment);
+  requireClaimAuthority(bead);
+  return claim(bead, key, worker);
 }
 
 type Definition = {
@@ -381,7 +420,7 @@ async function putTask(def: Definition, placement: Placement): Promise<BeadId> {
 }
 
 async function saveTask(def: Definition, { parent, actor, ref, batch, existing, authority: own }: Placement, file: string): Promise<BeadId> {
-  const metadata = { key: def.key, ...own, ...(batch ? { batch: true } : {}) };
+  const metadata = { key: def.key, ...own, ...(own.review_plan && { review_plan: parsePlan(own.review_plan) }), ...(batch ? { batch: true } : {}) };
   const fields = { actor, title: def.title, acceptance: def.acceptance, designFile: file, body: def.description };
   let id: BeadId;
   if (existing) {
@@ -440,11 +479,12 @@ async function addTask(row: JsonObject, selection: Selection): Promise<void> {
       }
     }
     const authority = taskAuthority(existing, selection, (await modeOfEpic(epic, terminal)).mode);
-    for (const child of children.values()) taskAuthority(child, authority, authority.mode);
+    const childSelection = { ...selection, ...(authority.review_plan && { reviewPlan: authority.review_plan }), independentReview: authority.independent_review === 'yes', noCi: authority.no_ci === 'yes' };
+    const childAuthorities = targets.map(target => ({ target, authority: taskAuthority(children.get(target.key), childSelection, authority) }));
     const bead = await putTask(base, { parent: epic, actor, ref, batch: targets.length > 0, authority, ...(existing ? { existing } : {}) });
     if (previous.some((id) => id === adopt)) await addComment(bead, actor, `event=adopted from=${adopt}`);
     const ids: BeadId[] = [];
-    for (const target of targets) {
+    for (const { target, authority } of childAuthorities) {
       const child = children.get(target.key);
       ids.push(await putTask(target, { parent: bead, actor, authority, ...(child ? { existing: child } : {}) }));
     }
@@ -646,6 +686,10 @@ type HandoffFlags = ModeFlags<HandoffMode> & {
 
 const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, ## Acceptance and ## Design sections';
 
+async function readPlan(flags: Selection): Promise<Selection> {
+  return flags.reviewPlan === undefined ? flags : { ...flags, reviewPlan: JSON.stringify(parsePlan(await readInput(flags.reviewPlan))) };
+}
+
 async function addFromFile(values: Selection & { readonly json: boolean; readonly file: string; readonly key?: string }): Promise<void> {
   const body = await readInput(values.file);
   const doc = sections(body);
@@ -663,7 +707,7 @@ async function addFromFile(values: Selection & { readonly json: boolean; readonl
     return { key: slug(name), title: `${doc.title}: ${name}` };
   });
   await addTask({ title: doc.title, key: dispatchKey, description: doc.sections.get('description') ?? '',
-    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, values);
+    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, await readPlan(values));
 }
 
 async function followUpFromFile(values: { readonly file: string; readonly json: boolean }): Promise<void> {
@@ -691,8 +735,14 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
 }
 
 const documentFile = requiredFlag('Read the task document from a file or stdin (-).', 'path|-');
-const taskDelivery = { kind: 'enum', values: deliveries, optional: true, brief: 'Task endpoint. Defaults to none for dispatch and pr for supervised work.' } as const;
-const taskMode = { kind: 'enum', values: dispatchModes, optional: true, brief: "The task's own mode, overriding the epic default at intake." } as const;
+const authorityFlags = {
+  reviewPlan: stringFlag('Lead-selected reviewer, scopes, round limit and focus (JSON).', 'path'),
+  delivery: { kind: 'enum', values: deliveries, optional: true, brief: 'Finish line. Defaults to local for dispatch, pr-ready for watch and released for auto.' },
+  mode: { kind: 'enum', values: dispatchModes, optional: true, brief: "The task's own mode, overriding the epic default at intake." },
+  independentReview: { kind: 'boolean', default: false, withNegated: false, brief: 'Record that the task requires an independent review (watch or auto).' },
+  noCi: { kind: 'boolean', default: false, withNegated: false, brief: 'Record that the repository has no CI.' },
+} as const;
+const authorityUsage = '[--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci]';
 
 const importCommand = buildCommand({
   func: importTicket,
@@ -703,29 +753,85 @@ const importCommand = buildCommand({
       json: jsonFlag,
       blocker: { kind: 'boolean', default: false, brief: 'Import the ticket as a blocker.' },
       adopt: stringFlag('Epic ID authorizing adoption from another session.', 'epic'),
-      mode: taskMode, delivery: taskDelivery,
+      ...authorityFlags,
     },
   },
-  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.', ...usageLine('<tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--mode <dispatch|watch|auto>] [--delivery <none|pr|local-squash>] [--json]') },
+  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.', ...usageLine(`<tracker-url> --key <slug> [--blocker] [--adopt <epic>] ${authorityUsage} [--json]`) },
 });
 
 const addCommand = buildCommand({
   func: addFromFile,
   parameters: { flags: { json: jsonFlag,
     file: requiredFlag('Read a task definition from a file or stdin (-).', 'path|-'),
-    key: stringFlag('Dispatch key for the task.', 'slug'), mode: taskMode, delivery: taskDelivery } },
-  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine('--file <path|-> [--key <slug>] [--mode <dispatch|watch|auto>] [--delivery <none|pr|local-squash>] [--json]') },
+    key: stringFlag('Dispatch key for the task.', 'slug'), ...authorityFlags } },
+  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine(`--file <path|-> [--key <slug>] ${authorityUsage} [--json]`) },
+});
+
+const amendReviewCommand = buildCommand({
+  func: async (flags: { readonly reviewPlan: string; readonly file: string }, id: string) => {
+    const owner = await requireOrchestrator();
+    if (!isBeadId(id)) taskUsage('expected a task bead ID');
+    const reason = (await readInput(flags.file)).trim();
+    if (!reason) taskUsage('provide a reason in --file');
+    const after = parsePlan(await readInput(flags.reviewPlan));
+    const epic = await sessionId();
+    const actor = `o-${owner}`;
+    await withLocks({ session: owner, group: { kind: 'epic', id: epic } }, async () => {
+      await openEpic(epic, owner);
+      const task = await show(id);
+      const [parent] = task.parents;
+      const batch = parent && parent !== epic ? await show(parent) : undefined;
+      if (!isSessionTask(task, epic, batch)) {
+        throw new CommandError(`${id} is not an open task of ${epic}`, 1, '', { error: 'task_not_in_session' });
+      }
+      const before = reviewPlan(task);
+      if (!before) throw new CommandError(`${id} has no recorded review plan`, 1, '', { error: 'review_plan_missing' });
+      const open = (await plannedReviews(task)).find(review => review.status !== 'closed');
+      if (open) throw new CommandError(`review ${open.id} is still open`, 1, '', { error: 'review_open' });
+      checkReviewPlanAuthor(after, recordedReviewAuthor(task));
+      await update(id, { actor, set: { review_plan: JSON.stringify(after) } });
+      const comment = await addComment(id, actor, `event=review-plan-amended\n\n${JSON.stringify({ reason, before, after })}`);
+      console.log(`bead=${id} comment=${comment}`);
+    });
+  },
+  parameters: {
+    positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
+    flags: { reviewPlan: requiredFlag('Replacement review plan (JSON).', 'path'), file: requiredFlag('Reason for the amendment.', 'reason') },
+  },
+  docs: { brief: 'Amend the review plan as the owning lead.', ...usageLine('<task> --review-plan <path> --file <reason>') },
 });
 
 const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>({
   async func(flags: { readonly json: boolean }, id: string) {
     if (!isBeadId(id)) taskUsage('orch task show <task>');
+    const bead = await show(id);
+    const history = await comments(id);
+    if (bead.metadata['review_head'] || history.some(c => parseEvent(c)?.name === 'report')) {
+      const owner = (await workRoot(bead)).session;
+      if (!owner || owner !== callerId()) {
+        const denied = new CommandError('reports belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
+        const actor = process.env['BEADS_ACTOR'];
+        const address = process.env['HC_TERMINAL_ID'];
+        if (!owner || bead.status !== 'in_progress' || !actor || actor !== bead.assignee || !assignedAgent.test(actor)
+          || !isTerminalId(address) || !executable('hc')) throw denied;
+        const term = await maybeTerminal(address);
+        if (term?.address !== address || term.state !== 'live' || term.name !== actor || term.labels['orch'] !== owner
+          || term.labels['orch-consult']) throw denied;
+        const expectedRole = actor.startsWith('w-') ? 'worker' : 'reviewer';
+        const role = term.labels['orch-role'];
+        if (role !== undefined && role !== expectedRole) throw denied;
+        const assignment = await requireLiveAssignment(actor).catch((error: unknown) => {
+          if (error instanceof CommandError && error.info.error === 'not_assigned') throw denied;
+          throw error;
+        });
+        if (assignment.bead !== bead.id) throw denied;
+      }
+    }
     if (!flags.json) {
       emit(false, null, `${await show(id, 'raw')}\n`);
       return;
     }
-    const bead = await show(id);
-    const events = (await comments(id)).flatMap((comment) => {
+    const events = history.flatMap((comment) => {
       const event = parseEvent(comment);
       return event ? [{ ...Object.fromEntries(event.fields), id: comment.id, event: event.name,
         author: comment.author, created_at: comment.created_at, body: event.body }] : [];
@@ -779,7 +885,7 @@ const handoffCommand = buildCommand({
 export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
-    import: importCommand, add: addCommand, show: showCommand, ls: lsCommand,
-    log, ack, ask, answer, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
+    import: importCommand, add: addCommand, amendReview: amendReviewCommand, show: showCommand, ls: lsCommand,
+    log, ack, ask, answer, finding, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

@@ -1,6 +1,6 @@
 # Local land
 
-**Entry:** [Review before delivery](review-before-delivery.md) supplies the review rounds and claims audit, without a PR draft, publication release or bot fallback. A supervised local squash has completed review and cleared claims at worker head `H` for the agreed target. Keep the worker idle. This path never pushes.
+**Entry:** Set `report` to the audited report ID (planned: `done`). [Review before delivery](review-before-delivery.md) supplies the review rounds and claims audit, without a PR draft, publication release or bot fallback. A supervised local squash has completed review and cleared claims at worker head `H` for the agreed target. Keep the worker idle. This path never pushes.
 
 1. Run `orch task gate "$task" --json`. Require `head_sha` and `branch_tip` to equal the full reviewed `H`, `source_branch` and `target` both equal to the agreed landing branch (never the worker branch), `source_clean` to be true, `claims` to be clear for that head and target, and `holds` to be empty. Only recorded `auto` permits the supervisor to squash. In `watch` only the user squashes. Pin `target_tip` as full OID `T`. Hold on failed, stale or uncertain facts. The gate checks incoming paths for untracked and ignored collisions, including file/directory conflicts. Renew review or claims when affected.
 2. Use the agreed source checkout already on target, not the worker's checkout. Ensure no Git operation or other writer is active there. Leave hooks enabled. Never switch branches, stash or touch user work. In recorded `watch`, give the user the pinned commands and wait for the resulting commit. In recorded `auto`, run them yourself. Run a fresh gate immediately before the squash and require `target_tip=T`, `head_sha=branch_tip=H` and unchanged mode. Hold on any change.
@@ -42,7 +42,7 @@
 Log only after those checks pass.
 
 ```bash
-orch task log "$task" --event landed --field "target=$target" --field "head=$H" --field "parent=$T" --field "sha=$S"
+orch task log "$task" --event landed --field "report=$report" --field "target=$target" --field "head=$H" --field "parent=$T" --field "sha=$S"
 ```
 
 **Stop:** Route the recorded `landed` event to [Settle](settle.md). Otherwise preserve the hold or wait for the user's squash.

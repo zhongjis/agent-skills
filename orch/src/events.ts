@@ -1,15 +1,11 @@
 import { modeOf } from './flags.ts';
 import { bindingOf, isConversation } from './conversation.ts';
-import { activeEpics, comments, isBeadId, object, show } from './bd.ts';
+import { activeEpics, comments, isBeadId, object, ownsReceipt, show } from './bd.ts';
 import type { Bead, BeadComment, BeadId } from './bd.ts';
 import { existsSync } from 'node:fs';
 import { CommandError } from './exec.ts';
 import type { TerminalId } from './hc.ts';
 import { isActiveMode, offFence } from './session.ts';
-
-export function hasReport(history: readonly BeadComment[], report: string | undefined): boolean {
-  return history.some((comment) => comment.id === report && parseEvent(comment)?.name === 'report');
-}
 
 type Recorded = { readonly name: string; readonly fields: ReadonlyMap<string, string>; readonly body: string };
 
@@ -71,24 +67,30 @@ export async function currentReports(bead: BeadId, owner: TerminalId, name: stri
   return events.slice(last + 1).filter(e => {
     if (e.name !== 'report' || e.comment.author !== name) return false;
     const reported = e.fields.get('head') ?? '';
-    return !head || (reported.length >= 7 && head.startsWith(reported) && ['done', 'blocked'].includes(e.fields.get('kind') ?? ''));
+    return !head || (reported.length >= 7 && head.startsWith(reported) && ['done', 'blocked', 'question', 'failed'].includes(e.fields.get('kind') ?? ''));
   });
 }
 
-export function unreadReport(history: readonly BeadComment[], assignee: string, owner?: TerminalId, after?: ReadonlySet<string>) {
+export const reportKinds = ['ready-local', 'pushed', 'pr-opened', 'blocked', 'question', 'failed', 'done'] as const;
+
+export function wakesLead(task: Bead, kind: string | undefined) {
+  return !task.metadata['review_request'] && (!task.metadata['review_plan'] || ['done', 'question', 'failed', 'blocked'].includes(kind ?? ''));
+}
+
+export function unreadReports(history: readonly BeadComment[], assignee: string, owner: TerminalId | Bead | { worker: string }, after?: ReadonlySet<string>) {
   const suppressed = new Set(after);
   // Walk newest to oldest so an acknowledgement can suppress only an earlier report.
-  let report;
+  const reports = [];
   for (const comment of history.toReversed()) {
     const event = parseEvent(comment);
-    if (owner && comment.author === `o-${owner}` && event?.name === 'acked') {
+    if (event?.name === 'acked' && (typeof owner === 'string' ? comment.author === `o-${owner}` : 'worker' in owner ? comment.author === owner.worker : ownsReceipt(owner, comment.author))) {
       const acknowledged = event.fields.get('report');
       if (acknowledged !== undefined) suppressed.add(acknowledged);
     } else if (event?.name === 'report' && comment.author === assignee && !suppressed.has(comment.id)) {
-      report = { id: comment.id, kind: event.fields.get('kind') ?? '', head: event.fields.get('head') ?? '', pr: event.fields.get('pr') };
+      reports.push({ comment, id: comment.id, kind: event.fields.get('kind') ?? '', head: event.fields.get('head') ?? '', pr: event.fields.get('pr') });
     }
   }
-  return report;
+  return reports.reverse();
 }
 
 export type History = Awaited<ReturnType<typeof history>>;

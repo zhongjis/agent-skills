@@ -2,10 +2,10 @@
 
 **Entry:** Start checks or prepare an assignment report.
 
-1. Run named focused tests, including importers of affected modules, and touched-package lint and type checks. Run one check at a time; do not overlap checks and rebuilds. Keep hooks running. Run the named broad check once before publication; a required background check must finish and be read through exit.
-2. If a named check also fails on base, continue and report it as unrelated (in the PR body: “failed locally, not seen in CI”). If a hook prevents commit, report `blocked` with base evidence. Never skip or disable a named test or its hook.
-3. Exercise the named real surfaces. For a visual target, capture real-browser before/after screenshots, index them by target, and pin the after evidence to the reported head after the last production commit. Cite screenshot and long-answer paths outside the worktree; attach captures to the PR with `before-and-after` if required.
-4. A commit stales checks covering changed files, including consumed builds. Rerun invalidated named checks or mark the earlier head stale. Report exact commands, checked SHAs, original exit codes, saved outputs, failures and fixes. Include intentional retained resources.
+1. Follow written repository rules first. Otherwise, while working on each change or repair, run named focused tests, affected importers, touched lint/type checks and one test per affected service boundary. Serialize checks and rebuilds. Keep hooks enabled. Before merge CI runs the full set once; never duplicate locally unless the User asks. Without CI, incorporate latest target and run the full set once on the final commit. The gate reuses that result without rerunning. Read background checks through exit.
+2. Report failures reproduced on base as unrelated (“failed locally, not seen in CI” in PRs). If hooks block commits, report `blocked` with base evidence. Never skip named tests or hooks.
+3. Exercise named surfaces. For visual targets index real-browser before/after screenshots by target; pin after evidence to the reported head following production changes. Cite screenshots and long answers outside the worktree; attach required captures with `before-and-after`.
+4. Rerun checks invalidated by changed files or consumed builds, or mark earlier heads stale. Report exact commands, checked SHAs, original exits, outputs, failures, fixes and retained resources.
 5. Draft result and evidence and run `orch agent report --kind <kind> --head <sha> --file <path>`. Include PR identity when published. On refusal inspect `orch task show <task> --json`; report the mismatch. If unavailable, say the comment could not be written.
 
-**Stop:** Reported the milestone; end the turn with the head (and PR URL if applicable).
+**Stop:** Dispatch and planned tasks continue past progress. Yield on review requests, completion or escalation. Other supervised workers yield every milestone.

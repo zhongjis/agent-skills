@@ -6,6 +6,205 @@ import { test } from 'bun:test';
 import { actor, agentHarness, caller } from '../fixtures/agent.ts';
 import { setupSettlement, url } from '../fixtures/settle-github.ts';
 
+async function dispatch(delivery: string) {
+  const f = await setupSettlement(agentHarness(testContext()), { pr: !['local', 'pushed'].includes(delivery) });
+  f.bd(['update', f.bead, '--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=' + delivery]);
+  const terminal = f.state().find(t => t.name === f.name);
+  assert.ok(terminal);
+  const worker = { HC_TERMINAL_ID: terminal.address, BEADS_ACTOR: f.name };
+  const report = (kind: string, status = 0, { flags = [], head = f.tip, body = 'evidence' }: { flags?: string[]; head?: string; body?: string } = {}) =>
+    f.run(['agent', 'report', '--kind', kind, '--head', head, '--file', f.input(body), ...flags], worker, status);
+  const settle = (status = 0, flags: string[] = []) => f.run(['task', 'settle', f.bead, '--result', 'succeeded', ...flags], {}, status);
+  return { ...f, worker, report, settle };
+}
+
+test('dispatch local done checks clean HEAD; question, failed and blocked remain reports', async () => {
+  const f = await dispatch('local');
+  assert.match((await f.run(['agent', 'context'], f.worker)).stdout, /finish line: local/);
+  for (const kind of ['question', 'failed', 'blocked']) {
+    await f.report(kind);
+    const last = f.history(f.bead).at(-1);
+    assert.ok(last);
+    assert.match(last.text, new RegExp('kind=' + kind));
+  }
+  assert.match((await f.report('done', 1, { head: 'abcdef1' })).stderr, /HEAD/);
+  writeFileSync(join(f.wt, 'extra'), 'dirty');
+  assert.match((await f.report('done', 1)).stderr, /clean/);
+  rmSync(join(f.wt, 'extra'));
+  await f.report('done');
+  await f.settle();
+  assert.ok(existsSync(f.wt));
+});
+
+test.each(['pushed', 'pr-open'])('dispatch reports and settles %s without deleting branches', async line => {
+  const f = await dispatch(line);
+  const flags = line === 'pushed' ? [] : ['--pr', url];
+  assert.match((await f.report('done', 1, { flags, head: 'abcdef1' })).stderr, /head|tip/i);
+  await f.report('done', 0, { flags });
+  if (line === 'pushed') {
+    f.git(f.host.remote, 'update-ref', 'refs/heads/feature', 'main');
+    assert.match((await f.settle(1)).stderr, /tip/);
+    f.git(f.host.remote, 'update-ref', 'refs/heads/feature', f.tip);
+  } else {
+    f.prState.baseRefName = 'wrong'; f.host.save();
+    assert.match((await f.settle(1)).stderr, /target/);
+    f.prState.baseRefName = 'main'; f.host.save();
+  }
+  await f.settle();
+  assert.equal(f.status(), 'closed');
+  assert.equal(f.git(f.repo, 'rev-parse', 'feature'), f.tip);
+  assert.ok(f.upstream('feature'));
+});
+
+for (const line of ['pr-open', 'merged']) test('unreadable PR holds ' + line + ' settlement with exit 3', async () => {
+  const f = await dispatch(line);
+  delete f.host.db.prs[url]; f.host.save();
+  await f.report('done', 3, { flags: ['--pr', url] });
+  await f.settle(3);
+  assert.equal(f.status(), 'in_progress');
+});
+
+test('dispatch pr-ready verifies every reported PR without a lead receipt and waits for merge to settle', async () => {
+  const f = await dispatch('pr-ready');
+  const other = url.replace(/7$/, '8');
+  await f.report('pr-opened', 0, { flags: ['--pr', other] });
+  await f.report('done', 3, { flags: ['--pr', url] });
+  f.host.db.prs[other] = { ...f.prState, url: other, isDraft: true }; f.host.save();
+  assert.match((await f.report('done', 1, { flags: ['--pr', url] })).stderr, /draft/);
+  f.host.db.prs[other].isDraft = false; f.host.save();
+  await f.report('done', 0, { flags: ['--pr', url] });
+  await f.settle(1);
+  assert.equal(f.status(), 'in_progress');
+  f.squash();
+  f.host.db.prs[other] = { ...f.prState, url: other, state: 'CLOSED' }; f.host.save();
+  await f.settle(1);
+  f.host.db.prs[other].state = 'MERGED'; f.host.save();
+  await f.settle();
+  assert.equal(f.status(), 'closed');
+});
+
+for (const line of ['merged', 'released']) test('dispatch ' + line + ' needs merged PRs and any release proof', async () => {
+  const f = await dispatch(line);
+  const flags = ['--pr', url];
+  assert.match((await f.report('done', 1, { flags })).stderr, /merged/i);
+  f.squash();
+  if (line === 'released') {
+    assert.match((await f.report('done', 1, { flags })).stderr, /release/);
+    flags.push('--release', 'v1');
+    assert.match((await f.settle(1)).stderr, /release/);
+  }
+  await f.report('done', 0, { flags });
+  await f.settle(0, line === 'released' ? ['--file', f.input('Verified v1')] : []);
+  assert.equal(f.status(), 'closed');
+});
+
+test('dispatch landing needs a prior PR report, URL, merge proof and recorded destination', async () => {
+  const f = await dispatch('merged');
+  const flags = ['--pr', url];
+  f.squash();
+  assert.match((await f.report('done', 1)).stderr, /--pr/);
+  assert.match((await f.report('done', 1, { flags, body: ' ' })).stderr, /evidence/);
+  const other = url.replace(/7$/, '8');
+  f.host.db.prs[other] = { ...f.prState, url: other }; f.host.save();
+  assert.match((await f.report('done', 1, { flags: ['--pr', other] })).stderr, /pr-opened/);
+  f.prState.baseRefName = 'elsewhere'; f.host.save();
+  assert.match((await f.settle(1)).stderr, /target/);
+  f.prState.baseRefName = 'main'; f.prState.mergeCommit.oid = 'bad'; f.host.save();
+  await f.report('done', 3, { flags });
+  await f.settle(3);
+  f.prState.state = 'malformed'; f.host.save();
+  await f.report('done', 3, { flags });
+});
+
+test('dispatch pr-ready distinguishes unknown mergeability from confirmed conflict', async () => {
+  const f = await dispatch('pr-ready');
+  Object.assign(f.prState, { mergeable: 'UNKNOWN' }); f.host.save();
+  await f.report('done', 3);
+  Object.assign(f.prState, { mergeable: 'CONFLICTING' }); f.host.save();
+  assert.match((await f.report('done', 1)).stderr, /CONFLICTING/);
+});
+
+test.each(['foreign PR', 'wrong target', '--full-pass', '--release'])('dispatch done rejects %s', async reason => {
+  const f = await dispatch('pr-ready');
+  if (reason === 'wrong target') {
+    f.prState.baseRefName = 'wrong'; f.host.save();
+    assert.match((await f.report('done', 1)).stderr, /target/);
+  } else if (reason === 'foreign PR') {
+    const flags = ['--pr', url.replace('fixture/', 'other/')];
+    assert.match((await f.report('done', 1, { flags })).stderr, /not authorized/);
+  } else {
+    const flags = reason === '--release' ? [reason, 'proof'] : [reason];
+    assert.match((await f.report('done', 2, { flags })).stderr, /requires/);
+  }
+});
+
+test.each(['pr-open', 'pr-ready'])('dispatch accepts a matching early merge for %s', async line => {
+  const f = await dispatch(line);
+  f.squash();
+  await f.report('done');
+  await f.settle();
+});
+
+for (const line of ['pr-open', 'pr-ready']) {
+  test.each(['head', 'target'])(`dispatch ${line} rejects an early merge with a different %s`, async mismatch => {
+    const f = await dispatch(line);
+    f.squash();
+    if (mismatch === 'head') f.prState.headRefOid = 'a'.repeat(40);
+    else f.prState.baseRefName = 'wrong';
+    f.host.save();
+    assert.ok((await f.report('done', 1)).stderr.includes(mismatch));
+  });
+}
+
+test.each(['SUCCESS', 'SKIPPED', 'PENDING'])('dispatch pr-ready accepts full evidence with a %s review bot', async conclusion => {
+  const f = await dispatch('pr-ready');
+  f.bd(['update', f.bead, '--set-metadata', 'no_ci=yes']);
+  const pending = conclusion === 'PENDING';
+  f.host.db.checks = [{ name: 'CodeRabbit', slug: 'coderabbitai', status: pending ? 'IN_PROGRESS' : 'COMPLETED', conclusion: pending ? null : conclusion }];
+  f.host.save();
+  await f.report('done', 0, { flags: ['--pr', url, '--full-pass'] });
+});
+
+test.each(['optional', 'required'])('dispatch pr-ready distinguishes a pending %s bot check alongside green CI', async kind => {
+  const f = await dispatch('pr-ready');
+  f.host.db.checks = [
+    { name: 'test', slug: 'github-actions', status: 'COMPLETED', conclusion: 'SUCCESS' },
+    { name: 'CodeRabbit', slug: 'coderabbitai', status: 'IN_PROGRESS', conclusion: null },
+  ];
+  if (kind === 'required') {
+    f.host.db.rules = [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'CodeRabbit' }] } }];
+  }
+  f.host.save();
+  if (kind === 'required') assert.match((await f.report('done', 1)).stderr, /checks_not_green.*CodeRabbit=pending/);
+  else await f.report('done');
+});
+
+test('dispatch pr-ready rejects a bot-only check without a full run', async () => {
+  const f = await dispatch('pr-ready');
+  f.bd(['update', f.bead, '--set-metadata', 'no_ci=yes']);
+  f.host.db.checks = [{ name: 'CodeRabbit', slug: 'coderabbitai', status: 'COMPLETED', conclusion: 'SUCCESS' }];
+  f.host.save();
+  assert.match((await f.report('done', 1)).stderr, /checks/);
+});
+
+test('dispatch pr-ready no-CI full runs are per head and never replace real checks or approvals', async () => {
+  const f = await dispatch('pr-ready');
+  f.bd(['update', f.bead, '--set-metadata', 'no_ci=yes']);
+  const flags = ['--pr', url, '--full-pass'];
+  f.host.db.checks = []; f.host.save();
+  assert.match((await f.report('done', 1)).stderr, /checks/);
+  await f.report('pr-opened', 0, { flags });
+  await f.report('done');
+  f.prState.headRefOid = 'a'.repeat(40); f.host.save();
+  const head = f.prState.headRefOid;
+  assert.match((await f.report('done', 1, { head })).stderr, /checks/);
+  await f.report('done', 0, { flags, head });
+  f.host.db.protection = { required_approving_review_count: 1 }; f.host.save();
+  assert.match((await f.report('done', 1, { flags, head })).stderr, /approvals_missing/);
+  f.host.db.checks = [{ name: 'ci', slug: 'ci', status: 'COMPLETED', conclusion: 'FAILURE' }]; f.host.save();
+  assert.match((await f.report('done', 1, { flags, head })).stderr, /checks_not_green/);
+});
+
 test('settle closes the worker-claimed task after a squash merge and cleans up worktree, local and remote branch', async () => {
   const ctx = testContext();
   const f = await setupSettlement(agentHarness(ctx));
@@ -25,11 +224,11 @@ test('settle closes the worker-claimed task after a squash merge and cleans up w
   assert.equal(f.bd(['comments', f.bead, '--json']).match(/event=settled/g)?.length, 1);
 });
 
-test('settle verifies a stacked merge on the final target and rejects a merge on neither branch', async () => {
+test.each(['watch', 'auto'])('legacy %s/pr verifies the final stack target and rejects a merge on neither branch', async mode => {
   const f = await setupSettlement(agentHarness(testContext()));
   const parent = f.create('w-parent');
   f.bd(['update', parent, '--set-metadata', 'branch=parent', '--set-metadata', 'target=main']);
-  f.bd(['update', f.bead, '--set-metadata', 'target=parent']);
+  f.bd(['update', f.bead, '--set-metadata', 'target=parent', '--set-metadata', 'mode=' + mode]);
   f.git(f.repo, 'push', '-q', 'origin', 'main:parent');
   f.prState.baseRefName = 'parent';
   f.prState.state = 'MERGED';
@@ -38,6 +237,10 @@ test('settle verifies a stacked merge on the final target and rejects a merge on
   assert.match((await f.run(args, {}, 1)).stderr, /^error=pr_merge_not_on_target /);
   assert.equal(f.status(), 'in_progress');
   f.squash();
+  if (mode === 'auto') {
+    assert.match((await f.run(args, {}, 1)).stderr, /release_evidence_missing/);
+    args.push('--file', f.input('Release verified at merge SHA'));
+  }
   const result = JSON.parse((await f.run([...args, '--json'])).stdout);
   assert.equal(result.merged[0].target, 'main');
   assert.deepEqual(result.cleanup.pending, []);
@@ -114,6 +317,7 @@ test('settle refuses a task of another session', async () => {
 test('a succeeded local task without a PR closes but keeps its worktree and branch as the deliverable', async () => {
   const ctx = testContext();
   const f = await setupSettlement(agentHarness(ctx), { pr: false });
+  f.bd(['update', f.bead, '--set-metadata', 'delivery=none']);
   const out = await f.run(['task', 'settle', f.bead, '--result', 'succeeded']);
   assert.match(out.stdout, /cleanup done/);
   assert.equal(f.status(), 'closed');
@@ -178,7 +382,7 @@ test('settle pins the GitHub tip despite a rewritten transport, refuses replace-
   f.host.db.tip=orphan;f.host.save();
   assert.match((await f.run(args,{},1)).stderr,/not on GitHub/); assert.equal(f.status(),'in_progress');
   f.host.db.tip='a'.repeat(40); f.host.save();
-  assert.match((await f.run(args,{},1)).stderr,/not our ref|couldn't find remote ref/); assert.equal(f.status(),'in_progress');
+  assert.match((await f.run(args,{},3)).stderr,/not our ref|couldn't find remote ref/); assert.equal(f.status(),'in_progress');
   // Merge exists locally. The newer authoritative tip exists only in the transport's object store,
   // not at the advertised main ref. Fetching main, or skipping fetch on a merge cache hit, cannot work.
   f.host.db.tip=f.git(f.host.remote,'commit-tree',tree,'-p',sha,'-m','fresh authoritative tip'); f.host.save();

@@ -65,7 +65,12 @@ function installGlobalInterceptors(): void {
   };
   process.stdout.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
     const store = callScope.getStore();
-    if (store) { store.stdout += text(chunk); return true; }
+    if (store) {
+      store.stdout += text(chunk);
+      const callback = rest.at(-1);
+      if (typeof callback === 'function') callback();
+      return true;
+    }
     return (origStdoutWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
   }) as typeof process.stdout.write;
   process.stderr.write = ((chunk: string | Uint8Array, ...rest: unknown[]) => {
