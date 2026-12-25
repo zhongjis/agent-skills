@@ -1,12 +1,11 @@
-import { addressOf, callerId } from './conversation.ts';
+import { addressOf, callerId, withLocks, requireOrchestrator } from './conversation.ts';
 import { checkReviewPlanAuthor, parsePlan, recordedReviewAuthor, reviewPlan } from './review-plan.ts';
-import { plannedReviews } from './reviewer.ts';
-import { finding } from './findings.ts';
+import { finding, plannedReviews } from './findings.ts';
 import { gate } from './task-gate.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, isSessionTask, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder, workRoot } from './bd.ts';
 import type { BeadId, Bead, JsonObject } from './bd.ts';
-import { carriedInfo, CommandError, executable, run, withLocks, sha256, readInput, requireOrchestrator, sections, uncertain, usage as taskUsage } from './exec.ts';
+import { carriedInfo, CommandError, executable, run, sha256, readInput, sections, uncertain, usage as taskUsage } from './exec.ts';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,7 +17,7 @@ import { listTasks, readyTasks } from './session.ts';
 import { eventField, byCommentCreation, parseEvent } from './events.ts';
 import { assignedAgent, modeOfEpic, requireAgyExclusive, requireLiveAssignment } from './launch.ts';
 import { settle, reapCommand } from './settle.ts';
-import { encode, maybeTerminal } from './activity.ts';
+import { maybeTerminal } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
 import { dispatchModes, emit, isDispatchMode, jsonFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 

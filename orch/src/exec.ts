@@ -1,15 +1,11 @@
-import { currentOwner, checkBinding } from './conversation.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { delimiter, join, resolve } from 'node:path';
-import { callerTerminal, isTerminalId } from './hc.ts';
-import type { TerminalId } from './hc.ts';
-import { acquireLocks } from './lock.ts';
 
 export type ErrorInfo = { readonly error?: string; readonly next?: string };
 
@@ -82,7 +78,7 @@ export type RunOptions = {
   readonly signal?: AbortSignal | undefined;
 };
 
-const lockScope = new AsyncLocalStorage<{ readonly signal: AbortSignal; readonly children: Set<ChildProcess> }>();
+export const lockScope = new AsyncLocalStorage<{ readonly signal: AbortSignal; readonly children: Set<ChildProcess> }>();
 const fakeScope = new AsyncLocalStorage<ReadonlyMap<string, ToolFake> | undefined>();
 const exitScope = new AsyncLocalStorage<{ code: number }>();
 const commandLimit = new AsyncLocalStorage<{ ms: number; signal: AbortSignal }>();
@@ -204,53 +200,8 @@ export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-type LockScopes = {
-  readonly session?: string;
-  readonly transferFrom?: string;
-  readonly target?: { readonly repo: string; readonly branch: string };
-  readonly group?: { readonly kind: 'epic' | 'bead'; readonly id: string };
-  readonly repo?: string;
-  readonly exclusive?: string;
-};
-
-export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const { target, group, repo, exclusive } = scopes;
-  const session = scopes.session ?? currentOwner();
-  const owners = [...new Set([session, scopes.transferFrom].filter((id): id is string => !!id))].sort();
-  const names = [
-    ...(target ? [`target-${sha256(JSON.stringify([target.repo, target.branch]))}`] : []),
-    ...owners.map(id => `epic-${sha256(`session:${id}`)}`),
-    ...(group ? [`${group.kind}-${sha256(group.id)}`] : []),
-    ...(repo ? [`repo-${sha256(repo)}`] : []),
-    ...(exclusive ? [`exclusive-${sha256(exclusive)}`] : []),
-  ];
-  if (names.length === 0 || lockScope.getStore()) throw new CommandError('Specify all lock scopes in a single acquisition', 1, '', { error: 'invalid_lock_scope' });
-  const dir = join(stateDir(), 'locks');
-  await mkdir(dir, { recursive: true, mode: 0o700 });
-  const controller = new AbortController();
-  const children = new Set<ChildProcess>();
-  const terminationCodes = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as const;
-  const signals = Object.keys(terminationCodes).filter((signal): signal is keyof typeof terminationCodes => Object.hasOwn(terminationCodes, signal));
-  const onTermination = (signal: keyof typeof terminationCodes) => {
-    controller.abort(new CommandError(`interrupted by ${signal}`, terminationCodes[signal]));
-  };
-  for (const signal of signals) process.on(signal, onTermination);
-  let release: (() => void) | undefined;
-  try {
-    release = await acquireLocks(names.map((name) => join(dir, name)), controller.signal);
-    controller.signal.throwIfAborted();
-    const result = await lockScope.run({ signal: controller.signal, children }, async () => {
-      await checkBinding();
-      return action(controller.signal);
-    });
-    controller.signal.throwIfAborted();
-    return result;
-  } finally {
-    await Promise.all(Array.from(children, (child) => new Promise<void>((done) => child.once('close', () => done()))));
-    release?.();
-    for (const signal of signals) process.off(signal, onTermination);
-    controller.signal.throwIfAborted();
-  }
+export function git(args: readonly string[], options?: RunOptions): Promise<string> {
+  return run('git', args, options);
 }
 
 export function gh(args: readonly string[], options?: RunOptions): Promise<string> {
@@ -267,23 +218,6 @@ export function usage(message: string): never {
 
 export function uncertain(message: string, info: ErrorInfo = {}): never {
   throw new CommandError(`uncertain: ${message}`, exit.uncertain, '', info);
-}
-
-/** Ports detect-host.sh: refuse T3 Code first, then require a herdr-core terminal. */
-export function hostTerminal(): TerminalId {
-  if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: not supported yet (supported hosts: herdr)', exit.refused, '', { error: 'unsupported_host' });
-  const terminal = process.env['HC_TERMINAL_ID'];
-  if (!isTerminalId(terminal) || !executable('hc')) {
-    throw new CommandError('no supported orchestration host (supported hosts: herdr, inside a herdr-core terminal)', exit.refused, '', { error: 'no_host' });
-  }
-  return terminal;
-}
-
-/** Orchestrator-only commands refuse worker and reviewer terminals (labelled `orch=<owner>`). */
-export async function requireOrchestrator(): Promise<TerminalId> {
-  const terminal = hostTerminal();
-  if ((await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: a worker or reviewer cannot run this command');
-  return currentOwner() ?? terminal;
 }
 
 const inlineLimit = 200;

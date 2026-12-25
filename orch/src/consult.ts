@@ -1,4 +1,4 @@
-import { currentOwner, bindingOf, isConversation } from './conversation.ts';
+import { currentOwner, bindingOf, isConversation, hostTerminal, requireOrchestrator, withLocks } from './conversation.ts';
 import { mkdir, readFile, readdir, realpath, rename, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { assets } from './playbook.ts';
@@ -6,9 +6,9 @@ import { buildCommand } from '@stricli/core';
 import { effectiveStatus, encode, fleet, maybeTerminal, namedAgent, screenActivity } from './activity.ts';
 import type { Terminal } from './activity.ts';
 import { object } from './bd.ts';
-import { CommandError, exit, hostTerminal, requireOrchestrator, sha256, stateDir, uncertain, usage, withLocks } from './exec.ts';
+import { CommandError, exit, sha256, stateDir, uncertain, usage, git } from './exec.ts';
 import { emit, jsonFlag, modelFamilyFlags, readTextFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
-import { git, present, sourceCheckout } from './git-repo.ts';
+import { present, sourceCheckout } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { confirm, refused, requireAgyExclusive, savedSession, sessionOf, slot } from './launch.ts';

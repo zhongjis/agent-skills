@@ -1,16 +1,43 @@
+import { requireOrchestrator, withLocks } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
-import { addComment, field, isBeadId, ownsReceipt, show, workRoot, type Bead } from './bd.ts';
+import { addComment, field, isBeadId, ownsReceipt, show, workRoot, type Bead, metadataField, readBeads } from './bd.ts';
 import { history, taskPullRequests, type History } from './events.ts';
-import { readInput, requireOrchestrator, usage, withLocks } from './exec.ts';
+import { readInput, usage } from './exec.ts';
 import { requiredFlag, usageLine } from './flags.ts';
-import { callerTerminal } from './hc.ts';
+import { callerTerminal, type TerminalId } from './hc.ts';
 import { beadId, refused } from './launch.ts';
 import { landingWorker, requireReviewRecipient } from './records.ts';
 import { parseFindings, reviewPlan } from './review-plan.ts';
-import { plannedReviews } from './reviewer.ts';
 
 const workerOutcomes = ['fixed', 'listed', 'sent-to-lead'];
 const leadDecisions = ['fix', 'skip', 'defer'];
+
+export const sha = /^[0-9a-f]{40}$/;
+
+export async function plannedReviews(task: Bead) {
+  const root = await workRoot(task);
+  return (await readBeads(['list', '--all', '--limit', '0', ...metadataField('review_task', task.id)]))
+    .filter(r => r.metadata['review_request'] && r.metadata['review_task'] === task.id && r.metadata['scoped_epic'] === root.id);
+}
+
+/** Follow only owned, closed rounds of the same reviewer, nearest first. */
+export async function priorRounds(bead: Bead, owner: TerminalId): Promise<Bead[]> {
+  const rounds: Bead[] = [];
+  const name = bead.assignee;
+  let link = bead.metadata['review_previous'];
+  if (!isBeadId(link) || !/^r-/.test(name) || !sha.test(field(bead.metadata, 'review_head')) || bead.parents.length
+    || (await workRoot(bead)).session !== owner) return rounds;
+  const seen = new Set([bead.id]);
+  while (isBeadId(link) && !seen.has(link)) {
+    const prior = await show(link, 'optional');
+    if (prior?.id !== link || prior.assignee !== name || prior.status !== 'closed' || !sha.test(field(prior.metadata, 'review_head'))
+      || prior.parents.length || (await workRoot(prior)).session !== owner) break;
+    rounds.push(prior);
+    seen.add(link);
+    link = prior.metadata['review_previous'];
+  }
+  return rounds;
+}
 
 export async function submitted(review: Bead) {
   const head = field(review.metadata, 'review_head');

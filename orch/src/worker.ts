@@ -1,3 +1,4 @@
+import { withLocks, requireOrchestrator } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
 import { finishLine, normalizeDelivery, deliveries } from './delivery.ts';
 import { parseFindings } from './review-plan.ts';
@@ -7,8 +8,8 @@ import { loadPlaybook, savedPlaybook } from './playbook.ts';
 import { basename, join } from 'node:path';
 import { activeEpics, addComment, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, openEpic, readBeads, replaceNotes, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
-import { carriedInfo, CommandError, executable, withLocks, exit, readInput, requireOrchestrator, sections, uncertain, usage } from './exec.ts';
-import { assertValidRef, bindCheckoutIdentity, git, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
+import { carriedInfo, CommandError, executable, exit, readInput, sections, uncertain, usage, git } from './exec.ts';
+import { assertValidRef, bindCheckoutIdentity, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
 import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';

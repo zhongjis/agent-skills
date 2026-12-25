@@ -1,14 +1,15 @@
+import { plannedReviews } from './findings.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import timers from 'node:timers/promises';
 import { comments, type BeadId } from './bd.ts';
 import { effectiveStatus, maybeTerminal, namedAgent } from './activity.ts';
-import { bindingOf, identity, isConversation } from './conversation.ts';
+import { bindingOf, identity, isConversation, hostTerminal } from './conversation.ts';
 import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
-import { handOff, plannedReviews } from './reviewer.ts';
+import { handOff } from './reviewer.ts';
 import { callerTerminal } from './hc.ts';
 import { assignedAgent, slot } from './launch.ts';
 import { byCommentCreation, reportKinds, unreadReports } from './events.ts';
-import { CommandError, hostTerminal, run, setExitCode, usage, withCommandTimeout } from './exec.ts';
+import { CommandError, run, setExitCode, usage, withCommandTimeout } from './exec.ts';
 import { stringFlag, usageLine } from './flags.ts';
 import type { TerminalId } from './hc.ts';
 import { deliveries, lockWaiter, problem } from './notifications.ts';

@@ -6,27 +6,26 @@ import { buildCommand } from '@stricli/core';
 import { emit, jsonFlag, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { modelFlag } from './models.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
-import { submitted } from './findings.ts';
+import { submitted, sha, plannedReviews } from './findings.ts';
 import { reviewPlan } from './review-plan.ts';
 import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
-import { bindingOf, currentOwner, isConversation } from './conversation.ts';
+import { bindingOf, currentOwner, isConversation, withLocks, requireOrchestrator } from './conversation.ts';
 import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from './session.ts';
 import { addComment, activeEpics, workRoot, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
-import type { BeadId, Bead, BeadComment, MetaKey } from './bd.ts';
-import { CommandError, executable, run, withLocks, exit, readInput, requireOrchestrator, uncertain, usage } from './exec.ts';
-import { assertValidRef, git, present, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
+import type { BeadId, Bead, MetaKey } from './bd.ts';
+import { CommandError, executable, run, exit, readInput, uncertain, usage, git } from './exec.ts';
+import { assertValidRef, present, prepareDirenv, sourceCheckout, worktreeRoot } from './git-repo.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { encode, fleet, maybeTerminal, namedAgent, str } from './activity.ts';
+import { fleet, maybeTerminal, namedAgent, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
-import { history, byCommentCreation, currentReports, parseEvent } from './events.ts';
+import { history, currentReports, parseEvent } from './events.ts';
 import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, modeOfEpic, record, refused, requireAgyExclusive, resumeOf, saveSession, savedSession, sessionMode, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
 // orch agent start reviewer, round, result and close (docs/specs/orch-agent-consolidation.md). Review beads are parentless with
 // `session=<caller>`; the reviewer works in its own detached checkout pinned at the reviewed head.
 
-const sha = /^[0-9a-f]{40}$/;
 const basePin = /@([0-9a-f]{40})$/;
 
 async function commit(cwd: string, ref: string): Promise<string> {
@@ -220,12 +219,6 @@ type StartFlags = {
 };
 
 const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]';
-
-export async function plannedReviews(task: Bead) {
-  const root = await workRoot(task);
-  return (await readBeads(['list', '--all', '--limit', '0', ...metadataField('review_task', task.id)]))
-    .filter(r => r.metadata['review_request'] && r.metadata['review_task'] === task.id && r.metadata['scoped_epic'] === root.id);
-}
 
 async function pendingRequest(task: Bead) {
   const events = await history(task.id);
@@ -548,25 +541,6 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
       throw error;
     }
   });
-}
-
-/** Follow only owned, closed rounds of the same reviewer, nearest first. */
-export async function priorRounds(bead: Bead, owner: TerminalId): Promise<Bead[]> {
-  const rounds: Bead[] = [];
-  const name = bead.assignee;
-  let link = bead.metadata['review_previous'];
-  if (!isBeadId(link) || !/^r-/.test(name) || !sha.test(field(bead.metadata, 'review_head')) || bead.parents.length
-    || (await workRoot(bead)).session !== owner) return rounds;
-  const seen = new Set([bead.id]);
-  while (isBeadId(link) && !seen.has(link)) {
-    const prior = await show(link, 'optional');
-    if (prior?.id !== link || prior.assignee !== name || prior.status !== 'closed' || !sha.test(field(prior.metadata, 'review_head'))
-      || prior.parents.length || (await workRoot(prior)).session !== owner) break;
-    rounds.push(prior);
-    seen.add(link);
-    link = prior.metadata['review_previous'];
-  }
-  return rounds;
 }
 
 export function reviewReportNotes(encoded: string | undefined): string | undefined {

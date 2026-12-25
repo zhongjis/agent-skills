@@ -1,20 +1,20 @@
 import { reviewPlan } from './review-plan.ts';
 import { finishLine } from './delivery.ts';
 import { takeover } from './takeover.ts';
-import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBinding, type Settings } from './conversation.ts';
+import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBinding, type Settings, withLocks, requireOrchestrator, offFence } from './conversation.ts';
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
-import { CommandError, sha256, stateDir, executable, run, withLocks, inline, requireOrchestrator, usage } from './exec.ts';
+import { CommandError, sha256, stateDir, executable, run, inline, usage, git } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { constants, existsSync } from 'node:fs';
-import { git, githubRepoOf, sourceOrigins } from './git-repo.ts';
+import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { listener, prNotice, problem, resetDeliveries } from './notifications.ts';
 import { encode } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReports, wakesLead } from './events.ts';
+import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { agentFact, observeTerminals, watch, type TerminalFact } from './watch.ts';
@@ -22,18 +22,8 @@ import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeOf, ty
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
-export function isActiveMode(line: unknown): line is string {
-  if (typeof line !== 'string' || !/^event=mode [^\r\n]+$/.test(line)) return false;
-  const flags = eventField(line, 'flags');
-  return !!flags && flags !== '--off';
-}
-
 function sessionGroup(terminal: TerminalId) {
   return { group: { kind: 'epic', id: `session:${terminal}` } } as const;
-}
-
-export function offFence(terminal: TerminalId): string {
-  return join(stateDir(), 'sessions', `off-${sha256(terminal)}`);
 }
 
 function activePath(terminal: TerminalId): string {

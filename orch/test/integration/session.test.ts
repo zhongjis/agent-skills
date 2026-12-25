@@ -565,7 +565,7 @@ test('worker context refuses with an error code when no bead resolves or the ski
 test('kernel locks exclude other processes and release after the owner is killed', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
-  const url = new URL('../../src/exec.ts', import.meta.url).href;
+  const url = new URL('../../src/conversation.ts', import.meta.url).href;
   const scopes = { target: { repo: 'repo', branch: 'main' }, group: { kind: 'epic', id: 'e' }, repo: 'repo' };
   const source = `import { withLocks } from ${JSON.stringify(url)}; await withLocks(${JSON.stringify(scopes)}, async () => { console.log('entered'); await new Promise((done) => process.stdin.once('end', done).resume()); });`;
   const launch = () => spawn(process.execPath, ['-e', source], { env: f.env });
@@ -604,7 +604,7 @@ test('termination aborts an active subprocess and blocks further locked commands
   const effect = `import {writeFileSync} from 'node:fs'; process.on('SIGTERM', () => {}); writeFileSync(${JSON.stringify(child)}, String(process.pid)); process.kill(process.ppid, 'SIGTERM'); setTimeout(() => writeFileSync(${JSON.stringify(late)}, 'child'), 3_000);`;
   const url = new URL('../../src/exec.ts', import.meta.url).href;
   const after = `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(late)}, 'next command');`;
-  const source = `import {writeFile} from 'node:fs/promises'; import {run, withLocks} from ${JSON.stringify(url)};
+  const source = `import {writeFile} from 'node:fs/promises'; import {run} from ${JSON.stringify(url)}; import {withLocks} from ${JSON.stringify(new URL('../../src/conversation.ts', import.meta.url).href)};
 await withLocks({repo: 'repo'}, async () => {
   try { await run(process.execPath, ['-e', ${JSON.stringify(effect)}]); }
   finally { await writeFile(${JSON.stringify(cleanup)}, 'settled'); await run(process.execPath, ['-e', ${JSON.stringify(after)}]); }
@@ -619,7 +619,7 @@ await withLocks({repo: 'repo'}, async () => {
 });
 
 test('off fence uses the default home state root and ignores XDG', () => {
-  const result = spawnSync(process.execPath, ['-e', `import { offFence } from ${JSON.stringify(new URL('../../src/session.ts', import.meta.url).href)}; console.log(offFence('t-orch'));`], {
+  const result = spawnSync(process.execPath, ['-e', `import { offFence } from ${JSON.stringify(new URL('../../src/conversation.ts', import.meta.url).href)}; console.log(offFence('t-orch'));`], {
     env: { HOME: '/contract-home', XDG_STATE_HOME: '/ignored' }, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);

@@ -1,8 +1,8 @@
 import { field, object, type Bead } from './bd.ts';
 import { taskPullRequests, withPullRequest, type History } from './events.ts';
-import { CommandError, gh, uncertain } from './exec.ts';
+import { CommandError, gh, uncertain, git } from './exec.ts';
 import { evaluateOnce } from './gh-pr.ts';
-import { assertValidRef, git, githubRepoOf, sourceOrigins } from './git-repo.ts';
+import { assertValidRef, githubRepoOf, sourceOrigins } from './git-repo.ts';
 
 type OpenPr = Extract<Awaited<ReturnType<typeof evaluateOnce>>, { phase: 'pre_merge' }>;
 type Hold = { readonly code: string; readonly detail: string };

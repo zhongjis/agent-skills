@@ -1,10 +1,10 @@
-import { addressOf, bindingOf, isConversation } from './conversation.ts';
+import { addressOf, bindingOf, isConversation, withLocks } from './conversation.ts';
 import { access, constants, glob, open, realpath, stat } from 'node:fs/promises';
 import { delimiter, resolve } from 'node:path';
 import timers from 'node:timers/promises';
 import { activeEpics, addComment, workRoot, beads, comments, field, isBeadId, object, show, update } from './bd.ts';
 import type { Bead, BeadId } from './bd.ts';
-import { CommandError, executable, home, run, exit, uncertain, usage, withLocks } from './exec.ts';
+import { CommandError, executable, home, run, exit, uncertain, usage } from './exec.ts';
 import type { ErrorInfo } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';

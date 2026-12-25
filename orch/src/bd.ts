@@ -2,11 +2,10 @@ import { callerId, currentOwner, isConversation } from './conversation.ts';
 import { mkdtemp, rm, writeFile, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CommandError, run } from './exec.ts';
+import { CommandError, run, git } from './exec.ts';
 import type { RunOptions } from './exec.ts';
 import { callerTerminal, isTerminalId, hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { git } from './git-repo.ts';
 
 declare const beadIdentity: unique symbol;
 declare const commentIdentity: unique symbol;

@@ -1,9 +1,8 @@
 import { realpath } from 'node:fs/promises';
 import { dirname, basename, resolve } from 'node:path';
 import { object } from './bd.ts';
-import { CommandError } from './exec.ts';
+import { CommandError, git } from './exec.ts';
 import type { ErrorInfo, RunOptions } from './exec.ts';
-import { git } from './git-repo.ts';
 import { hc, isTerminalId, type TerminalId } from './hc.ts';
 
 export function refuse(message: string, code = 1, info?: ErrorInfo): never { throw new CommandError(message, code, '', info); }

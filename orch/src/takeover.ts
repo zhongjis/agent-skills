@@ -1,8 +1,8 @@
 import { buildCommand } from '@stricli/core';
 import { effectiveStatus, fleet, refuse } from './activity.ts';
 import { activeEpics, comments, isBeadId, metadataField, revisionOf, update, ownsReceipt, previousOwners, readBeads, show, type Bead, type BeadId } from './bd.ts';
-import { bindingOf, isConversation } from './conversation.ts';
-import { CommandError, requireOrchestrator, sha256, usage, withLocks } from './exec.ts';
+import { bindingOf, isConversation, requireOrchestrator, withLocks } from './conversation.ts';
+import { CommandError, sha256, usage } from './exec.ts';
 import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
 import type { TerminalId } from './hc.ts';
 

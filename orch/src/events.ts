@@ -1,11 +1,7 @@
-import { modeOf } from './flags.ts';
-import { bindingOf, isConversation } from './conversation.ts';
-import { activeEpics, comments, isBeadId, object, ownsReceipt, show } from './bd.ts';
+import { comments, isBeadId, object, ownsReceipt, show } from './bd.ts';
 import type { Bead, BeadComment, BeadId } from './bd.ts';
-import { existsSync } from 'node:fs';
 import { CommandError } from './exec.ts';
 import type { TerminalId } from './hc.ts';
-import { isActiveMode, offFence } from './session.ts';
 
 type Recorded = { readonly name: string; readonly fields: ReadonlyMap<string, string>; readonly body: string };
 
@@ -31,6 +27,12 @@ export function parseEvent({ text }: Pick<BeadComment, 'text'>): Recorded | unde
 export function eventField(text: string, key: string): string | undefined {
   const event = parseEvent({ text });
   return key === 'event' ? event?.name : event?.fields.get(key);
+}
+
+export function isActiveMode(line: unknown): line is string {
+  if (typeof line !== 'string' || !/^event=mode [^\r\n]+$/.test(line)) return false;
+  const flags = eventField(line, 'flags');
+  return !!flags && flags !== '--off';
 }
 
 export function commentStamp(timestamp: string): string {
@@ -98,31 +100,6 @@ export type History = Awaited<ReturnType<typeof history>>;
 export function orchestrator(event: { readonly comment: BeadComment }): boolean {
   return event.comment.author.startsWith('o-');
 }
-
-export async function owningSession(owner: TerminalId) {
-  if (existsSync(offFence(owner))) return;
-  const actor = `o-${owner}`;
-  const candidates = await activeEpics(owner);
-  if (isConversation(owner)) {
-    const settings = (await bindingOf(owner))?.settings;
-    const [epic] = candidates;
-    if (!settings || !epic) return;
-    return { epic, owner, actor, flags: modeOf(settings) || 'none', max: Number(settings.max ?? Infinity) };
-  }
-  const active = (await Promise.all(candidates.map(async (epic) => {
-    if (epic.status !== 'open') return;
-    const mode = (await history(epic.id)).findLast((event) => event.name === 'mode' && event.comment.author === actor);
-    const flags = mode?.fields.get('flags');
-    if (!mode || !flags || !isActiveMode(mode.comment.text.split('\n')[0])) return;
-    const rawMax = mode.fields.get('max') ?? 'none';
-    const max = rawMax === 'none' ? Infinity : Number(rawMax);
-    if (rawMax !== 'none' && (!/^[1-9]\d*$/.test(rawMax) || !Number.isSafeInteger(max))) throw new CommandError(`invalid max on ${epic.id}`, 1, '', { error: 'invalid_session_max' });
-    return { epic, owner, actor, flags, max };
-  }))).filter((session) => session !== undefined);
-  if (active.length > 1) throw new CommandError(`multiple active orchestration epics for ${owner}`, 1, '', { error: 'multiple_active_epics' });
-  return active[0];
-}
-export type Session = NonNullable<Awaited<ReturnType<typeof owningSession>>>;
 
 export async function taskFacts(id: string) {
   if (!isBeadId(id)) throw new CommandError('invalid task ID', 2);

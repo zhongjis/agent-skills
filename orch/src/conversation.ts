@@ -1,7 +1,9 @@
+import { acquireLocks } from './lock.ts';
+import { type ChildProcess } from 'node:child_process';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CommandError, executable, sha256, stateDir, withLocks } from './exec.ts';
+import { CommandError, executable, sha256, stateDir, exit, lockScope } from './exec.ts';
 import { callerTerminal, hc, isTerminalId, type TerminalId } from './hc.ts';
 import { type DispatchMode, isDispatchMode, modeOf } from './flags.ts';
 
@@ -135,4 +137,74 @@ export async function inConversation<T>(args: readonly string[], run: () => Prom
     await hc(['label', terminal, 'orch-owner=' + owner, 'orch-context=' + (record.settings ? 'orch:orchestrator' : '')]);
   });
   return existing ? current.run({ terminal, owner, creating: false }, run) : run();
+}
+
+type LockScopes = {
+  readonly session?: string;
+  readonly transferFrom?: string;
+  readonly target?: { readonly repo: string; readonly branch: string };
+  readonly group?: { readonly kind: 'epic' | 'bead'; readonly id: string };
+  readonly repo?: string;
+  readonly exclusive?: string;
+};
+
+export async function withLocks<T>(scopes: LockScopes, action: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const { target, group, repo, exclusive } = scopes;
+  const session = scopes.session ?? currentOwner();
+  const owners = [...new Set([session, scopes.transferFrom].filter((id): id is string => !!id))].sort();
+  const names = [
+    ...(target ? [`target-${sha256(JSON.stringify([target.repo, target.branch]))}`] : []),
+    ...owners.map(id => `epic-${sha256(`session:${id}`)}`),
+    ...(group ? [`${group.kind}-${sha256(group.id)}`] : []),
+    ...(repo ? [`repo-${sha256(repo)}`] : []),
+    ...(exclusive ? [`exclusive-${sha256(exclusive)}`] : []),
+  ];
+  if (names.length === 0 || lockScope.getStore()) throw new CommandError('Specify all lock scopes in a single acquisition', 1, '', { error: 'invalid_lock_scope' });
+  const dir = join(stateDir(), 'locks');
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const controller = new AbortController();
+  const children = new Set<ChildProcess>();
+  const terminationCodes = { SIGHUP: 129, SIGINT: 130, SIGQUIT: 131, SIGTERM: 143 } as const;
+  const signals = Object.keys(terminationCodes).filter((signal): signal is keyof typeof terminationCodes => Object.hasOwn(terminationCodes, signal));
+  const onTermination = (signal: keyof typeof terminationCodes) => {
+    controller.abort(new CommandError(`interrupted by ${signal}`, terminationCodes[signal]));
+  };
+  for (const signal of signals) process.on(signal, onTermination);
+  let release: (() => void) | undefined;
+  try {
+    release = await acquireLocks(names.map((name) => join(dir, name)), controller.signal);
+    controller.signal.throwIfAborted();
+    const result = await lockScope.run({ signal: controller.signal, children }, async () => {
+      await checkBinding();
+      return action(controller.signal);
+    });
+    controller.signal.throwIfAborted();
+    return result;
+  } finally {
+    await Promise.all(Array.from(children, (child) => new Promise<void>((done) => child.once('close', () => done()))));
+    release?.();
+    for (const signal of signals) process.off(signal, onTermination);
+    controller.signal.throwIfAborted();
+  }
+}
+
+/** Ports detect-host.sh: refuse T3 Code first, then require a herdr-core terminal. */
+export function hostTerminal(): TerminalId {
+  if (process.env['T3_MCP_URL']) throw new CommandError('T3 Code detected: not supported yet (supported hosts: herdr)', exit.refused, '', { error: 'unsupported_host' });
+  const terminal = process.env['HC_TERMINAL_ID'];
+  if (!isTerminalId(terminal) || !executable('hc')) {
+    throw new CommandError('no supported orchestration host (supported hosts: herdr, inside a herdr-core terminal)', exit.refused, '', { error: 'no_host' });
+  }
+  return terminal;
+}
+
+/** Orchestrator-only commands refuse worker and reviewer terminals (labelled `orch=<owner>`). */
+export async function requireOrchestrator(): Promise<TerminalId> {
+  const terminal = hostTerminal();
+  if ((await callerTerminal(terminal)).isWorker) throw new CommandError('role_denied: a worker or reviewer cannot run this command');
+  return currentOwner() ?? terminal;
+}
+
+export function offFence(terminal: TerminalId): string {
+  return join(stateDir(), 'sessions', `off-${sha256(terminal)}`);
 }

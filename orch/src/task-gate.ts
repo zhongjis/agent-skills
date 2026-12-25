@@ -1,3 +1,4 @@
+import { hostTerminal } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
 import { join } from 'node:path';
 import { history, orchestrator, requireUnpublished } from './events.ts';
@@ -6,7 +7,7 @@ import { refuse } from './activity.ts';
 import { reviewAudit } from './findings.ts';
 import { field, show, type Bead } from './bd.ts';
 import { finishLine } from './delivery.ts';
-import { CommandError, hostTerminal, uncertain } from './exec.ts';
+import { CommandError, uncertain } from './exec.ts';
 import { emit, isDispatchMode, jsonFlag, stringFlag, usageLine } from './flags.ts';
 import type { DispatchMode } from './flags.ts';
 import { githubRepoOf, present, sourceOrigins } from './git-repo.ts';

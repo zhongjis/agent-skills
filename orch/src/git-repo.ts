@@ -3,14 +3,9 @@ import fs, { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { json, object } from './bd.ts';
 import type { BeadId } from './bd.ts';
-import { CommandError, executable, home } from './exec.ts';
+import { CommandError, executable, home, git } from './exec.ts';
 import { refuse as refused } from './activity.ts';
 import { run } from './exec.ts';
-import type { RunOptions } from './exec.ts';
-
-export function git(args: readonly string[], options?: RunOptions): Promise<string> {
-  return run('git', args, options);
-}
 
 export async function present(path: string) {
   try { return await fs.lstat(path); }

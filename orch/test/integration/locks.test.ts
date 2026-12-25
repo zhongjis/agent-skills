@@ -1,16 +1,18 @@
 import assert from 'node:assert/strict';
+import { withLocks } from '../../src/conversation.ts';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { closeSync, constants, existsSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext, type Context } from '../fixtures/context.ts';
 import { test } from 'bun:test';
-import { sha256, withLocks } from '../../src/exec.ts';
+import { sha256 } from '../../src/exec.ts';
 import { flockNonBlocking } from '../../src/lock.ts';
 import { fixture } from '../fixtures/session.ts';
 
 const adapter = new URL('../../src/exec.ts', import.meta.url).href;
-const prelude = `import { withLocks, run, CommandError } from ${JSON.stringify(adapter)};`;
+const locks = new URL('../../src/conversation.ts', import.meta.url).href;
+const prelude = `import { run, CommandError } from ${JSON.stringify(adapter)}; import { withLocks } from ${JSON.stringify(locks)};`;
 const python = execFileSync('python3', ['-I', '-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim();
 const poll = { timeout: 5_000 };
 const waitForEOF = `await new Promise(done => process.stdin.once('end', done).resume());`;
