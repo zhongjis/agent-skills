@@ -6,7 +6,7 @@ Open the [interactive diagram](diagrams/orchestration-flow.html) to trace the su
 
 ## Choose who owns the work
 
-`/orchestrate-mode` activates cross-harness delegation for the conversation. With no task, it waits. Handle small changes directly and use native subagents for bounded exploration. Delegate tickets, evaluations and substantial investigations to workers. Start a work epic when dispatching the first worker.
+`/orchestrate-mode` activates cross-harness delegation for the conversation. With no task, it waits. Handle small changes and small tickets directly, and use native subagents for bounded exploration. Delegate substantial tickets, evaluations and investigations to workers. Start a work epic before working on any ticket or dispatching a worker, so tickets stay tracked whoever implements them.
 
 Only explicit invocation enables [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md). Reading a scenario or reference leaves mode unchanged. See [ADR 0004](adr/0004-orchestration-responsibilities.md) and the [glossary](../orch/GLOSSARY.md).
 

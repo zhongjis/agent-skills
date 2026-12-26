@@ -1,4 +1,4 @@
-420 skills/productivity/orchestrate-mode/SKILL.md
+430 skills/productivity/orchestrate-mode/SKILL.md
 220 skills/productivity/orchestrate-mode/references/writing-playbooks.md
 90 orch/contracts/council.md
 475 skills/productivity/orchestrate-mode/references/worker.md

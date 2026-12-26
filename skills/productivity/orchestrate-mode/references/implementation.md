@@ -2,7 +2,7 @@
 
 Extend the [shared definition](worker.md) for code changes. Use [Tickets](tickets.md) for remote intake.
 
-1. Keep all checkpoints for one agreed outcome on one local task bead with one worktree and one worker. Reuse existing tickets. Create missing tracker tickets only with `--track`. Do not build a PR stack for checkpoints. Split only agreed tasks or PRs. For adjacent small tasks (about ten files each or fewer) propose combining; record agreed or estimated PR count on the epic before launch.
+1. Keep all checkpoints for one agreed outcome on one local task bead with one worktree and one implementer. Reuse existing tickets. Create missing tracker tickets only with `--track`. Do not build a PR stack for checkpoints. Split only agreed tasks or PRs. For adjacent small tasks (about ten files each or fewer) propose combining; record agreed or estimated PR count on the epic before launch.
 2. Batch one repeated outcome by target. Use `land-pr-change` before splitting dependent changes; record the stack root, each layer's immediate base, landing target and repair owner in its own definition.
 
 | Section | Engineering details |

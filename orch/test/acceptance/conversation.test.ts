@@ -62,3 +62,19 @@ test('a replacement terminal settles the original worker and starts linked work 
   assert.deepEqual([delivery.mode, delivery.metadata.delivery], ['auto', 'released']);
   assert.deepEqual(new Set(JSON.parse(await run('epic','history','--json')).map((row: {id:string}) => row.id)), new Set([epic, second]));
 });
+
+test('a task the orchestrator does itself settles without a worker and closes its epic', async () => {
+  const f = agentFixture(testContext());
+  github(f);
+  f.bd(['close', f.epic]);
+  const host = f.state()[0]!;
+  writeFileSync(join(f.dir,'terminals.json'), JSON.stringify([{ ...host, labels: { ...host.labels, resume: 'codex --no-daemon resume thread-a' } }]));
+  const run = async (...args: string[]) => (await f.runIn(f.repo, args, { CODEX_THREAD_ID: 'thread-a', HC_TERMINAL_ID: caller })).stdout;
+  await run('mode','on','--mode','auto');
+  const { epic } = JSON.parse(await run('epic','start','--name','own-ticket','--json'));
+  const { bead } = JSON.parse(await run('task','add','--mode','auto','--delivery','local','--file', f.input('# Own ticket\n\n## Acceptance\nReleased.')));
+  assert.match(await run('epic','context'), /own-ticket/);
+  assert.match(await run('task','settle',bead,'--result','succeeded','--file', f.input('PR merged and verified in production.')), /cleanup done/);
+  const status = (id: string) => JSON.parse(f.bd(['show',id,'--json']))[0].status;
+  assert.deepEqual([status(bead), status(epic)], ['closed', 'closed']);
+});
