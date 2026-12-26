@@ -970,7 +970,7 @@ async function conversationContext(owner: TerminalId) {
   const header = settings ? `Orchestrator mode ON (orchestrate-mode). ${modeLine(settings)}\nRead ${join(process.env['ORCH_MODE_SKILL_DIR'] || join(skillsDir, 'orchestrate-mode'), 'SKILL.md')} and run orch --skill.\n` : '';
   try {
     const [epic] = await activeEpics(owner);
-    if (!epic) return header ? header + 'No open epic. Start one when work needs tracking.\n' : '';
+    if (!epic) return header ? header + 'No open epic. Start one before ticket or worker work.\n' : '';
     if (settings) return renderContext(epic.id, modeLine(settings), await contextTable(epic.id, await comments(epic.id)));
     const reviews = await openReviews(epic.id);
     return reviews.length ? renderReviews(epic.id, reviews) : '';

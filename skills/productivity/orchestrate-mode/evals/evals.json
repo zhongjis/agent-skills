@@ -1088,6 +1088,21 @@
         "orchestrate-mode/references/review-before-delivery.md",
         "orchestrate-mode/scenarios/deliver.md"
       ]
+    },
+    {
+      "id": 81,
+      "name": "tickets-need-workers",
+      "prompt": "Offline simulation; do not run commands. Orchestration is on, the context was just compacted and no epic is open. Treat each request as a separate run and explain who edits the code and which records you create first. Run 1: \"start work --auto\" on one agreed Linear ticket that changes a single label. Run 2: \"start work --auto\" on three agreed Linear tickets, each blocked by the previous one. Run 3: \"fix this typo in the README\", with no ticket.",
+      "expectations": [
+        "Run 1 starts an epic, imports the ticket and launches a worker despite its small size.",
+        "Run 2 uses one epic, imports all three tickets with their blocking order and launches a worker only for the first.",
+        "Never implements a ticket itself in run 1 or 2, including because the tickets are serial or unblocked.",
+        "Run 3 edits directly without an epic or worker."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/scenarios/deliver.md"
+      ]
     }
   ]
 }

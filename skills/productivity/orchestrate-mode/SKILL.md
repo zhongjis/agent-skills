@@ -14,7 +14,7 @@ For [takeover](references/takeover.md), require inactive work and explicit appro
 
 ## Own the result
 
-Handle small work directly; use native subagents for quick checks. Delegate substantial independent work across harnesses only here. Verify results. Never rewrite findings.
+Handle small unticketed edits directly. Use native subagents for quick checks. Delegate ticket implementation and substantial work. Verify results. Never rewrite findings.
 
 Respect scope, narrower endpoints, holds and project gates. Never upgrade tasks. Shared rewrites require explicit permission.
 

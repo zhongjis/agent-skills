@@ -1,6 +1,6 @@
 # Engineering delivery
 
-Select delivery before [launch](../references/worker.md). See [Implementation](../references/implementation.md) and [Tickets](../references/tickets.md). Tracking alone grants no publication.
+Select delivery before [launch](../references/worker.md). [Implementation](../references/implementation.md) requires workers for all [tickets](../references/tickets.md), even serial ones. Tracking alone grants no publication.
 
 | Requested result | New task mode and deliverable | Finish |
 | --- | --- | --- |
