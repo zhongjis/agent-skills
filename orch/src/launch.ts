@@ -346,7 +346,7 @@ export async function launch(l: Launch, owner: TerminalId, { prompt, context, la
     '--label', `orch=${owner}`, ...(epic ? ['--label', `orch-epic=${epic.id}`] : []), ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
     ...labels.flatMap(label => ['--label', label]),
     '--', 'env', ...(l.bead === undefined ? ['-u', 'BEADS_ACTOR', '-u', 'ORCH_BEAD'] : []),
-    `PATH=${process.env['PATH'] ?? ''}`, `AGENT_BROWSER_NAMESPACE=${l.name}`,
+    `PATH=${process.env['PATH'] ?? ''}`, `AGENT_BROWSER_NAMESPACE=${l.name}`, 'AGENT_BROWSER_IDLE_TIMEOUT_MS=300000',
     ...(l.bead === undefined ? [] : [`BEADS_ACTOR=${l.name}`, `ORCH_BEAD=${l.bead}`,
       `BEADS_DIR=${process.env['BEADS_DIR'] ?? ''}`, `BEADS_DOLT_SHARED_SERVER=${process.env['BEADS_DOLT_SHARED_SERVER'] ?? ''}`]), l.kind,
     ...(l.kind === 'codex' ? ['--no-daemon'] : []), ...resumeArgs(l.kind, l.session ?? ''), ...args,

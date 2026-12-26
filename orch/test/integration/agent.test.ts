@@ -445,7 +445,7 @@ test('stop exits 3 when the kill is not proven and removes a proven stop', async
 test('revive rebuilds the promptless resume argv for herdr-app and refuses a duplicate', async () => {
   const ctx = testContext();
   const f = setup(ctx);
-  const env = [`PATH=/shim dir:${f.bin}`, `ORCH_BEAD=${f.bead}`, `BEADS_DIR=${join(f.dir, '.beads')}`, `BEADS_ACTOR=${f.name}`];
+  const env = [`PATH=/shim dir:${f.bin}`, `AGENT_BROWSER_NAMESPACE=${f.name}`, 'AGENT_BROWSER_IDLE_TIMEOUT_MS=300000', `ORCH_BEAD=${f.bead}`, `BEADS_DIR=${join(f.dir, '.beads')}`, `BEADS_ACTOR=${f.name}`];
   const old = { ...f.term, state: 'finished', parent: 't-gone', argv: ['env', ...env, 'pi', 'bootstrap prompt'],
     labels: { ...f.term.labels, resume: 'env IGNORE=1 pi --session s-2', hibernated: '1', 'orch.in': 'stale', hibernate: 'ok', space: 'keep' } };
   f.save(old);
