@@ -331,7 +331,7 @@ export class TerminalWatch {
     const elapsed = this.#elapsed(target, { kind: 'quiet', key: `${fact.address}/${fact.created_ms}/${fact.fingerprint}`, start: now });
     const remaining = 15 * 60_000 - elapsed;
     if (remaining > 0) return Math.min(remaining, quietInterval);
-    const hint = lines.slice(-15).find((line) => /Goal blocked|❯ *\d+\./.test(line))?.trim();
+    const hint = lines.slice(-15).find((line) => /❯ *\d+\./.test(line))?.trim();
     return { reason: 'quiet', ...anchor, detail: `${Math.floor(elapsed / 60_000)}m${hint ? `: ${hint}` : ''}` };
   }
 

@@ -60,6 +60,15 @@ test('watch wakes after fifteen quiet minutes and resets on activity', () => {
   assert.notEqual(typeof result, 'number'); if (typeof result !== 'number') assert.equal(result.reason, 'quiet');
   assert.equal(typeof w.check(observation('working', 'new screen'), 900001), 'number');
 });
+test('quiet wakes ignore a restored Goal banner and still show a numbered chooser', () => {
+  const banner = 'Goal blocked (/goal resume)';
+  for (const [screen, detail] of [[banner, '15m'], [`${banner}\n❯ 2. Custom`, '15m: ❯ 2. Custom']] as const) {
+    const watch = checker();
+    const working = observation('working', screen);
+    watch.check(working, 0);
+    assert.deepEqual(watch.check(working, 900000), { reason: 'quiet', target: address, detail });
+  }
+});
 function fastClock(ctx: Context, fastSettle = false) {
   const sleep = timers.setTimeout;
   const now = performance.now.bind(performance);

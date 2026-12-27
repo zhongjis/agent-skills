@@ -27,4 +27,4 @@ Exits: 0 success/event; 1 refusal/blocked/failed/closed; 2 usage; 3 uncertain/bo
 
 ## Host quirks
 
-Inspect dialogs. Pi choosers are unsettled; interrupt and steer custom input. Idle can hide background work. Wait through compaction. Resume blocked goals natively. In Claude, scoped briefs replace `/code-review`. Leave the private handoff document for its recipient. Codex has no automatic compaction recovery; inspect any exact temporary checkout-trust entry before removal. Agy and Copilot lack compaction hooks. Copilot supports resume. Never grant persistent folder trust to clear a launch dialog.
+Inspect dialogs. Pi choosers are unsettled; interrupt and steer custom input. Idle can hide background work. Wait through compaction. In Claude, scoped briefs replace `/code-review`. Leave the private handoff document for its recipient. Codex has no automatic compaction recovery; inspect any exact temporary checkout-trust entry before removal. Agy and Copilot lack compaction hooks. Copilot supports resume. Never grant persistent folder trust to clear a launch dialog.
