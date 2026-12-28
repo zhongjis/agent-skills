@@ -8,7 +8,7 @@ import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
 import { handOff } from './reviewer.ts';
 import { callerTerminal } from './hc.ts';
 import { assignedAgent, slot } from './launch.ts';
-import { byCommentCreation, reportKinds, unreadReports } from './events.ts';
+import { byCommentCreation, parseEvent, reportKinds, unreadReports } from './events.ts';
 import { CommandError, run, setExitCode, usage, withCommandTimeout } from './exec.ts';
 import { stringFlag, usageLine } from './flags.ts';
 import type { TerminalId } from './hc.ts';
@@ -46,12 +46,23 @@ async function workerItems(worker: LandingWorker, idle: boolean) {
   if (!task.metadata['review_plan']) throw new CommandError('inbox requires a planned task', 1, '', { error: 'role_denied' });
   const pending: { key: string; pointer: string }[] = [];
   if (!idle) return { pending, work: true };
-  await handOff(worker, task);
   const reviews = await plannedReviews(task);
-  const results = await Promise.all(reviews.map(async r => ({ r, reports: unreadReports(
-    (await comments(r.id)).toSorted(byCommentCreation), r.assignee, { worker: worker.actor }) })));
+  const batch = await handOff(worker, task, reviews);
+  const results = await Promise.all(reviews.map(async r => {
+    const history = (await comments(r.id)).toSorted(byCommentCreation);
+    const reports = unreadReports(history, r.assignee, { worker: worker.actor });
+    const reported = history.some(c => c.author === r.assignee && parseEvent(c)?.name === 'report');
+    return { r, reports, reported };
+  }));
   const unread = results.flatMap(({ r, reports }) => reports.map(report => ({ r, report })))
     .sort((a,b) => byCommentCreation(a.report.comment,b.report.comment));
+  if (batch) {
+    const current = results.filter(({ r }) => r.metadata['review_request'] === batch.request);
+    if (!current.some(({ reports }) => reports.some(report => report.kind !== 'done'))
+      && batch.names.some(name => !current.some(({ r, reported }) => r.metadata['review_scope'] === name && reported))) {
+      return { pending, work: true };
+    }
+  }
   if (unread.length) {
     try { await slot(worker.owner); }
     catch (error) {

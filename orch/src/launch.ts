@@ -12,7 +12,7 @@ import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, namedAgent, s
 import type { Terminal } from './activity.ts';
 import { eventField } from './events.ts';
 import { dispatchModeOf, type DispatchMode } from './flags.ts';
-import { familyOfModel, fixedHarnessFamily, isFamily, isKind, modelFlag } from './models.ts';
+import { familyOfModel, fixedHarnessFamily, isFamily, isKind, modelArgs } from './models.ts';
 import type { Family, Kind } from './models.ts';
 export { encode } from './activity.ts';
 
@@ -116,7 +116,7 @@ export async function familyOf(term: Terminal, recorded?: { readonly bead: BeadI
   const kind = kindOf(term);
   const fixed = fixedHarnessFamily(kind);
   if (fixed) return fixed;
-  if (kind !== 'pi' && kind !== 'copilot') return undefined;
+  if (kind !== 'pi' && kind !== 'copilot' && kind !== 'grok') return undefined;
   let model = str(term.labels['model']);
   const session = /(?:^|\s)--session[= ]([a-zA-Z0-9_-]+)(?=\s|$)/.exec(str(term.labels['resume']))?.[1];
   if (!model && kind === 'pi' && session) {
@@ -139,7 +139,7 @@ export async function familyOf(term: Terminal, recorded?: { readonly bead: BeadI
   if (!/^[wr]-/.test(term.name)) return undefined;
   const bead = recorded ? recorded.bead : await currentBead(term.name, envOf(term, 'ORCH_BEAD'));
   const row = bead === undefined ? undefined : await show(bead, 'optional');
-  const id = row ? recordedModelArgs(kind, row.metadata)[1] : undefined;
+  const id = row && (field(row.metadata, 'reviewer') || field(row.metadata, 'agent_harness')) === kind ? field(row.metadata, 'model_id') : undefined;
   return id ? familyOfModel(id) : undefined;
 }
 
@@ -180,7 +180,7 @@ export async function slot(owner: TerminalId, name?: string, options?: { readonl
 export function recordedModelArgs(kind: string, metadata: Readonly<Record<string, unknown>>): readonly string[] {
   const id = field(metadata, 'model_id');
   const recorded = field(metadata, 'reviewer') || field(metadata, 'agent_harness');
-  return id && recorded === kind ? [modelFlag(kind), id] : [];
+  return recorded === kind ? modelArgs(kind, id || undefined, field(metadata, 'model_effort') || undefined) : [];
 }
 
 /** The pointer every bootstrap sends: the bead is the authority, later instructions are bead comments. */
@@ -200,6 +200,7 @@ export function resumeArgs(kind: string, session: string): readonly string[] {
   if (!sessionId.test(session)) refused(`invalid resume session ${JSON.stringify(session)}`, { error: 'resume_session_invalid' });
   switch (kind) {
     case 'pi': return ['--session', session];
+    case 'grok':
     case 'claude': return ['--resume', session];
     case 'agy': return [`--conversation=${session}`];
     case 'copilot': return [`--resume=${session}`];
@@ -215,7 +216,7 @@ export function resumeOf(term: Terminal) {
   const kind = program.split('/').at(-1) ?? '';
   const running = kindOf(term);
   if (running && kind && running !== kind) refused(`${term.name}: resume label names ${kind}, not ${running}`, { error: 'resume_kind_mismatch' });
-  const flags: Readonly<Record<string, string>> = { pi: '--session', claude: '--resume', agy: '--conversation', copilot: '--resume', codex: 'resume' };
+  const flags: Readonly<Record<string, string>> = { pi: '--session', grok: '--resume', claude: '--resume', agy: '--conversation', copilot: '--resume', codex: 'resume' };
   const flag = flags[kind] ?? refused(`${term.name}: finished without a resumable session label`, { error: 'resume_session_missing' });
   const at = parts.cmd.findIndex((w) => w === flag || w.startsWith(`${flag}=`));
   const session = at > 0 ? parts.cmd[at]?.slice(flag.length + 1) || parts.cmd[at + 1] : '';
@@ -344,6 +345,7 @@ export async function launch(l: Launch, owner: TerminalId, { prompt, context, la
   const space = str(parent.labels['space'] || parent.labels['herdr.space']);
   return runTerminal(l.name, ['--name', l.name, '--cwd', l.cwd, '--parent', address, '--outlive-parent',
     '--label', `orch=${owner}`, ...(epic ? ['--label', `orch-epic=${epic.id}`] : []), ...(context ? ['--label', `orch-context=${context}`] : []), ...(space ? ['--label', `space=${space}`] : []),
+    ...(l.kind === 'grok' && args[0] === '--model' ? ['--label', 'model=' + args[1]] : []),
     ...labels.flatMap(label => ['--label', label]),
     '--', 'env', ...(l.bead === undefined ? ['-u', 'BEADS_ACTOR', '-u', 'ORCH_BEAD'] : []),
     `PATH=${process.env['PATH'] ?? ''}`, `AGENT_BROWSER_NAMESPACE=${l.name}`, 'AGENT_BROWSER_IDLE_TIMEOUT_MS=300000',

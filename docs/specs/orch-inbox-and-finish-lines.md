@@ -204,7 +204,13 @@ Phase 3 depends on phase 1, because the worker needs an inbox to receive review 
 
 ### Flow
 
-At add/import, `--review-plan <path>` takes JSON with `harness`, `model`, unique scope names in `scopes`, a positive per-scope `rounds` limit and optional `focus`. Each `orch agent request-review` pins the next uncovered scope at HEAD. The worker’s inbox waiter launches after yield. Each planned reviewer reports a JSON array of `{id,text}` findings. Address outcomes and decisions with `orch task finding <review> --id <id> --outcome <choice> --file <reason>`.
+At add/import, `--review-plan <path>` takes a positive per-scope round limit and independent assignments. The lead chooses each model. Optional scope fields are `harness`, `effort`, `focus` and `confirmSameModelFamily`. Existing plans with shared harness/model and string scopes remain readable.
+
+```json
+{"rounds":2,"scopes":[{"name":"main","model":"gpt"},{"name":"visual","model":"claude"}]}
+```
+
+Resolve aliases and author permissions once at intake or amendment. Store the concrete settings per scope. Request all uncovered scopes against the same frozen HEAD before repairs. Launch independent reviewers as slots allow. Keep the requesting worker yielded during dispatch. Preserve each scope's actual harness and session across rounds. Hold landing until every scope covers the final head and findings are resolved. Each planned reviewer reports a JSON array of `{id,text}` findings. Address outcomes and decisions with `orch task finding <review> --id <id> --outcome <choice> --file <reason>`.
 
 1. The lead records the review plan with the task: reviewer harness and model, scopes, round limit and any special focus. The worker cannot change it. With no open review, the lead can replace an exhausted or unusable plan using `orch task amend-review <task> --review-plan <path> --file <reason>`. Preserve prior plans and findings.
 2. The worker finishes a commit, requests the review and ends its turn. Record the request even between one-shot waits. After 90 seconds without launch, alert the lead. `orch` starts the reviewer from the recorded plan and builds the brief from the task definition. The worker cannot add its own argument to the brief, so the review stays independent.

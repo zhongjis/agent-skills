@@ -72,14 +72,14 @@ test('reviewer launch exit 127 removes the dead terminal and releases the failed
   assert.ok(!failed.assignee);
 });
 
-test('reviewer start requires the kind and model the orchestrator chose', async () => {
+test('reviewer start requires a model and an explicit or configured harness', async () => {
   const f = setup(testContext());
   for (const flags of [['--harness', 'codex'], ['--model', 'gpt-6']]) {
     const out = await f.run(['agent', 'start', 'reviewer', '--task', f.task, ...flags], f.env, 2);
-    assert.match(out.stderr, /\nrun: orch agent start reviewer --help\n$/);
+    assert.match(out.stderr, /(?:run: |next=")orch agent start reviewer --help"?\n$/);
   }
   const help = (await f.run(['agent', 'start', 'reviewer', '--help'])).stdout;
-  assert.match(help, /--harness <harness> --model <id> \[--author <agent\|family>\]/);
+  assert.match(help, /\[--harness <harness>\] --model <id> \[--effort <level>\] \[--author <agent\|family>\]/);
   assert.equal(f.calls('run').length, 0);
 });
 
@@ -980,4 +980,37 @@ test('a failed conversation round never certifies cleanup of a retained checkout
   const rounds = JSON.parse(f.bd(['list','--all','--metadata-field','scoped_epic='+epic,'--json']));
   assert.equal(rounds.length, 2);
   for (const row of rounds) assert.equal(f.history(row.id).some(e => e.text.startsWith('event=reaped')), false);
+});
+
+test('Claude aliases respect scope, author policy and explicit effort', async () => {
+  const f = setup(testContext());
+  const dir = join(f.dir, 'home', 'orch');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'config.toml'), `
+[claude]
+harness = "claude"
+model = "claude-opus-5-6"
+effort = "medium"
+[claude.review.main]
+model = "claude-sonnet-5-6"
+effort = "high"
+[gemini]
+harness = "agy"
+model = "gemini-4-neon"
+enabled = false
+[review.visual]
+order = ["gemini", "claude"]
+allow_author = true
+optional = true
+`);
+  const cfg = JSON.parse((await f.run(['config', 'show'])).stdout);
+  assert.deepEqual(cfg.review.visual.order, ['gemini','claude']);
+  const start = ['agent','start','reviewer','--task',f.task];
+  assert.match((await f.run([...start,'--model','gemini'],f.env,1)).stderr, /alias_disabled/);
+  assert.match((await f.run([...start,'--model','claude'],f.env,1)).stderr, /same_family/);
+  assert.equal(f.calls('run').length, 0);
+  await f.run([...start,'--model','claude','--scope','visual'],f.env);
+  assert.deepEqual(f.calls('run').at(-1)!.slice(-6,-1), ['claude','--model','claude-opus-5-6','--effort','medium']);
+  await f.run([...start,'--model','claude','--scope','api','--confirm-same-model-family','--effort','low'],f.env);
+  assert.deepEqual(f.calls('run').at(-1)!.slice(-6,-1), ['claude','--model','claude-sonnet-5-6','--effort','low']);
 });

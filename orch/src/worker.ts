@@ -1,7 +1,7 @@
 import { withLocks, requireOrchestrator } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
 import { finishLine, normalizeDelivery, deliveries } from './delivery.ts';
-import { parseFindings } from './review-plan.ts';
+import { checkReviewPlanAuthor, reviewPlan, parseFindings } from './review-plan.ts';
 import { cleanHead, verifyPublication } from './publication.ts';
 import { requireReviewAudit } from './findings.ts';
 import { loadPlaybook, savedPlaybook } from './playbook.ts';
@@ -16,9 +16,10 @@ import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { history, reportKinds, requireUnpublished, taskPullRequests, withPullRequest } from './events.ts';
 import { emit, isDispatchMode, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
-import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, slot, stamp, withAssignmentLock } from './launch.ts';
+import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, savedSession, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
-import { modelFlag } from './models.ts';
+import { modelArgs } from './models.ts';
+import { resolveChoice } from './config.ts';
 import { selectModel } from './model-selection.ts';
 
 // orch agent start worker, agent report and task reap (docs/specs/orch-agent-consolidation.md).
@@ -131,7 +132,8 @@ type StartFlags = {
   readonly json: boolean;
   readonly task: string;
   readonly file?: string;
-  readonly harness: string;
+  readonly harness?: string;
+  readonly effort?: string;
   readonly model?: string;
   readonly resume?: string;
   readonly base?: string;
@@ -141,6 +143,19 @@ type StartFlags = {
   readonly name?: string;
 };
 
+async function workerChoice(flags: StartFlags, task: BeadId) {
+  if (!flags.resume) return resolveChoice(flags, 'worker');
+  const { metadata } = await show(task);
+  const saved = savedSession(metadata);
+  if (!saved || saved.session !== flags.resume) return resolveChoice(flags, 'worker');
+  const model = field(metadata, 'model_id');
+  const effort = field(metadata, 'model_effort');
+  if ((flags.harness && flags.harness !== saved.kind) || (flags.model && flags.model !== model) || (flags.effort && flags.effort !== effort)) {
+    usage('Resume with the recorded harness, model and effort or start a new session');
+  }
+  return { harness: saved.kind, ...(model && { model }), ...(effort && { effort }) };
+}
+
 async function start(flags: StartFlags): Promise<void> {
   const task = beadId(flags.task);
   const { file: taskFile, name, base: baseOverride, resume, target: targetOverride } = flags;
@@ -149,8 +164,10 @@ async function start(flags: StartFlags): Promise<void> {
   const playbook = flags.playbook === undefined ? undefined : await loadPlaybook(flags.playbook);
   const definition = taskFile === undefined ? undefined : sections(await readInput(taskFile)).sections;
   if (definition && !definition.get('acceptance')?.trim()) usage('--file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
-  const { kind, model } = selectModel(flags);
-  if (resume) resumeArgs(kind, resume);
+  if (resume) resumeArgs(flags.harness ?? 'pi', resume);
+  const choice = await workerChoice(flags, task);
+  const { kind, model } = selectModel(choice);
+  const { effort } = choice;
   const requested = name === undefined ? undefined : agentName(name);
   if (requested && !requested.startsWith('w-')) usage('worker names start with w-');
   const owner = await requireOrchestrator();
@@ -159,7 +176,10 @@ async function start(flags: StartFlags): Promise<void> {
   if (!executable(kind)) refused(`agent program ${kind} not found on PATH`, { error: 'agent_program_missing' });
   await withLocks({ session: owner, group: { kind: 'epic', id: pinned.id }, repo: await databaseLock(), ...(kind === 'agy' ? { exclusive: 'agy' } : {}) }, async () => {
     const epic = await openEpic(pinned.id, owner);
-    const repo = await sourceCheckout(field((await show(task)).metadata, 'repo') || field(epic.metadata, 'repo') || process.cwd());
+    const current = await show(task);
+    const repo = await sourceCheckout(field(current.metadata, 'repo') || field(epic.metadata, 'repo') || process.cwd());
+    const plan = reviewPlan(current);
+    if (plan) checkReviewPlanAuthor(plan, { harness: kind, model });
     await requireAgyExclusive(kind);
     await slot(owner);
     const worker = await claimUnlocked({ owner, epic, playbook, task, repo, base: baseOverride, delivery: flags.delivery, target: targetOverride, ...(requested ? { name: requested } : {}) });
@@ -212,11 +232,11 @@ async function start(flags: StartFlags): Promise<void> {
       ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),
       set: { repo, worktree, branch, base: pinnedBase, target, checkout_identity: identity,
         ...(playbook ? { playbook } : {}) } });
-    const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), l), args: model === undefined ? [] : [modelFlag(kind), model] });
+    const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), l), args: modelArgs(kind, model, effort) });
     const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
-    await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_harness: kind, ...(model === undefined ? {} : { model_id: model }) },
-      unset: model === undefined ? ['model_id', 'resume_kind', 'resume_session'] : ['resume_kind', 'resume_session'] });
+    await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_harness: kind, ...(effort && { model_effort: effort }), ...(model === undefined ? {} : { model_id: model }) },
+      unset: ['resume_kind', 'resume_session', ...(!model ? ['model_id' as const] : []), ...(!effort ? ['model_effort' as const] : [])] });
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
     if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent screen ${worker}`);
     await stamp(address, 'dispatched');
@@ -326,7 +346,8 @@ export const startWorker = buildCommand({
     flags: {
       task: requiredFlag('Task bead ID.', 'task'), json: jsonFlag,
       file: stringFlag('Read the task definition from a file or stdin (-).', 'path|-'),
-      harness: { kind: 'parsed', parse: String, default: 'pi', placeholder: 'harness', brief: 'Choose the worker harness.' },
+      harness: stringFlag('Choose the worker harness.', 'harness'),
+      effort: stringFlag('Override reasoning effort.', 'level'),
       model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
       resume: stringFlag('Resume the given agent session.', 'session'),
       base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded. Remote HEAD aliases require --target.', 'ref'),
@@ -336,7 +357,7 @@ export const startWorker = buildCommand({
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },
-  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]') },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]') },
 });
 
 export const reportCommand = buildCommand({

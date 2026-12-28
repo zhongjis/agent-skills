@@ -71,7 +71,7 @@ test('consult starts Pi with --model and its brief in one launch and records the
 test('consult requires a kind and model, refuses the caller family and starts Copilot', async () => {
   const f = setup();
   for (const flags of [['--harness', 'codex'], ['--model', 'gpt-6']]) {
-    assert.match((await f.run(['start', 'council', '--file', f.file, ...flags], {}, 2)).stderr, /\nrun: orch agent start council --help\n$/);
+    assert.match((await f.run(['start', 'council', '--file', f.file, ...flags], {}, 2)).stderr, /(?:run: |next=")orch agent start council --help"?\n$/);
   }
   for (const flags of [['--harness', 'claude', '--model', 'opus'], ['--harness', 'pi', '--model', 'anthropic/claude-x'], ['--harness', 'copilot', '--model', 'claude-sonnet-5.5']]) {
     assert.match((await f.attempt(flags, {}, 1)).stderr, /^error=same_family /);

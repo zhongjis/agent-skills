@@ -958,3 +958,74 @@ test('planned auto local squash lands and settles from an audited done report', 
   await f.settle();
   assert.equal(f.show(f.task).status,'closed');
 });
+
+test('worker defaults, independent overrides and unavailable routes resolve before launch', async () => {
+  for (const [flags, expected] of [
+    [[], ['pi', '--model', 'openai/gpt-6.3-astra', '--thinking', 'medium']],
+    [['--effort', 'high'], ['pi', '--model', 'openai/gpt-6.3-astra', '--thinking', 'high']],
+    [['--harness', 'codex'], ['codex', '--no-daemon', '-m', 'gpt-6.3-astra', '-c', 'model_reasoning_effort="medium"']],
+    [['--model', 'gemini'], ['grok', '--model', 'gemini-4-neon']],
+  ] as const) {
+    const f = setup(testContext());
+    const dir = join(f.dir, 'home', 'orch');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'config.toml'), '[worker.default]\nharness="pi"\nmodel="openai/gpt-6.3-astra"\neffort="medium"\n[gemini]\nharness="agy"\nmodel="gemini-4-neon"\n[[gemini.fallback]]\nharness="grok"\nmodel="gemini-4-neon"');
+    await f.start(flags, { AGENT_PGREP_AGY: '1' });
+    const argv = f.calls('run')[0]!;
+    assert.deepEqual(argv.slice(-expected.length - 1, -1), [...expected]);
+    assert.equal(f.show(f.task).metadata.agent_harness, expected[0]);
+  }
+});
+
+test('confirmed provider failure permits fallback but never overrides an explicit harness', async () => {
+  for (const explicit of [true, false]) {
+    const f = setup(testContext());
+    const dir = join(f.dir, 'home', 'orch');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'config.toml'), '[gemini]\nharness="grok"\nmodel="gemini-4-neon"\n[[gemini.fallback]]\nharness="agy"\nmodel="gemini-4-neon"');
+    f.tools.set('grok', () => ({ code: 1, stdout: '', stderr: 'Gemini Neon is not included in your weekly usage' }));
+    await f.start(['--model', 'gemini', ...(explicit ? ['--harness', 'grok'] : [])]);
+    const metadata = f.show(f.task).metadata;
+    assert.equal(metadata.agent_harness, explicit ? 'grok' : 'agy');
+    assert.equal(metadata.model_id, explicit ? 'gemini-4-neon' : 'gemini-4-neon-xhigh');
+    assert.equal(f.calls('run').length, 1);
+  }
+});
+
+test('resuming a saved Grok worker preserves its native model and effort over defaults', async () => {
+  const f = setup(testContext());
+  await f.start(['--harness', 'grok', '--model', 'gemini-4-neon', '--effort', 'medium']);
+  f.save();
+  f.bd(['update', f.task, '--set-metadata', 'resume_kind=grok', '--set-metadata', 'resume_session=old-session']);
+  await f.start(['--resume', 'old-session', '--harness', 'pi'], {}, 2);
+  await f.start(['--resume', 'old-session']);
+  assert.deepEqual(f.calls('run').at(-1)!.slice(-8, -1),
+    ['grok', '--resume', 'old-session', '--model', 'gemini-4-neon', '--reasoning-effort', 'medium']);
+});
+
+test('family aliases resolve independently of worker defaults and exact IDs bypass presets', async () => {
+  for (const [flags, expected] of [
+    [['--model','gpt'], ['codex','--no-daemon','-m','gpt-6','-c','model_reasoning_effort="medium"']],
+    [['--model','gpt','--harness','pi'], ['pi','--model','openai/gpt-6','--thinking','medium']],
+    [['--model','gpt-6'], ['codex','--no-daemon','-m','gpt-6']],
+  ] as const) {
+    const f = setup(testContext());
+    const dir = join(f.dir,'home','orch');
+    mkdirSync(dir);
+    writeFileSync(join(dir,'config.toml'), `
+[worker.default]
+harness = "pi"
+model = "openai/gpt-6"
+effort = "low"
+[gpt]
+harness = "codex"
+model = "gpt-6"
+effort = "medium"
+[[gpt.fallback]]
+harness = "pi"
+model = "openai/gpt-6"
+`);
+    await f.start(flags);
+    assert.deepEqual(f.calls('run')[0]!.slice(-expected.length - 1,-1), [...expected]);
+  }
+});

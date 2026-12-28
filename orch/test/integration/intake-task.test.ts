@@ -444,3 +444,34 @@ test.each([
   assert.match(result.stderr, /same_family/);
   assert.deepEqual(f.show(task)['metadata'], metadata);
 });
+
+test('review plan pins concrete scope settings and permissions across config edits', async () => {
+  const f = intakeFixture(testContext());
+  const dir = f.env['INTAKE_FIXTURE']!;
+  mkdirSync(join(dir, 'home/config/orch'), { recursive: true });
+  const config = 'home/config/orch/config.toml';
+  f.write(config, `
+[claude]
+harness="claude"
+model="claude-opus-5-6"
+effort="medium"
+[claude.review.main]
+model="claude-sonnet-5-6"
+effort="high"
+[review.visual]
+order=["claude"]
+allow_author=true
+optional=true
+`);
+  f.write('task.md', '# Audit\n## Acceptance\nName owner');
+  f.write('plan.json', JSON.stringify({ scopes: ['main','visual'].map(name => ({name, harness: 'claude', model: 'claude'})), rounds: 2 }));
+  const args = addArgs(dir);
+  const { bead } = JSON.parse(f.ok(await f.run([...args, '--review-plan', dir + '/plan.json'])));
+  f.write(config, '[claude]\nenabled=false');
+  f.ok(await f.run(args));
+  const row = f.show(bead)['metadata'] as { review_plan: unknown };
+  assert.deepEqual(row.review_plan, { rounds: 2, scopes: [
+    { name: 'main', harness: 'claude', model: 'claude-sonnet-5-6', effort: 'high' },
+    { name: 'visual', harness: 'claude', model: 'claude-opus-5-6', effort: 'medium', confirmSameModelFamily: true },
+  ] });
+});

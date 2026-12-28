@@ -11,7 +11,7 @@ type Terminal = Omit<Snapshot, 'parent'> & { parent?: string | null; delivered?:
 const ok = (stdout = ''): ToolResult => ({ code: 0, stdout, stderr: '' });
 const fail = (message: string, code = 1): ToolResult => ({ code, stdout: '', stderr: `${message}\n` });
 const print = (value: unknown) => ok(`${JSON.stringify(value)}\n`);
-const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex'] as const;
+const launchedAgents = ['pi', 'claude', 'agy', 'copilot', 'codex', 'grok'] as const;
 
 // Copilot 1.0.120's first-launch folder-trust dialog, captured live (`copilot -i hello` in an untrusted folder via
 // `hc run --bg`, then `hc read`); it reports idle at turn 0. After the trust key the fake stays idle with the dialog

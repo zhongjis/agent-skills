@@ -71,7 +71,7 @@ export function modeOf({ mode, track, max }: ModeFlags): string {
 }
 
 export const modelFamilyFlags = {
-  author: stringFlag('Avoid the model family of this agent or family (claude, gpt or gemini).', 'agent|family'),
+  author: stringFlag('Avoid the model family of this agent or family (claude, gpt, gemini or grok).', 'agent|family'),
   confirmSameModelFamily: { kind: 'boolean', default: false, withNegated: false, brief: 'Allow the model family that would otherwise be excluded.' },
 } as const;
 

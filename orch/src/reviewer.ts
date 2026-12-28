@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommand } from '@stricli/core';
 import { emit, jsonFlag, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
-import { modelFlag } from './models.ts';
+import { modelArgs } from './models.ts';
+import { resolveChoice, reviewType } from './config.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
 import { submitted, sha, plannedReviews } from './findings.ts';
-import { reviewPlan } from './review-plan.ts';
+import { assignments, reviewPlan } from './review-plan.ts';
 import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
 import { bindingOf, currentOwner, isConversation, withLocks, requireOrchestrator } from './conversation.ts';
 import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from './session.ts';
@@ -123,13 +124,13 @@ async function nextName(owner: TerminalId, slot: { readonly stem: string; readon
 }
 
 /** One launch path for every kind: the chosen model goes through the kind's model flag. */
-export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly role: 'reviewer' | 'council'; readonly prompt: string; readonly model: string; readonly max?: string | undefined; readonly assigned?: boolean; readonly question?: number; readonly parent?: TerminalId }) {
+export async function launchReviewer(l: Launch, owner: TerminalId, input: { readonly role: 'reviewer' | 'council'; readonly prompt: string; readonly model: string; readonly effort?: string | undefined; readonly max?: string | undefined; readonly assigned?: boolean; readonly question?: number; readonly parent?: TerminalId }) {
   await launchGuards(l, owner, 'max' in input ? { max: input.max } : undefined);
   const { role } = input;
   const address = await launch(l, owner, {
     ...(role === 'council' ? { labels: [`orch-consult=${input.question ?? 1}`, 'orch-role=council'] } : { context: 'orch:worker', labels: ['orch-role=reviewer'] }),
     ...(input.parent && { parent: input.parent }),
-    prompt: input.prompt, args: [modelFlag(l.kind), input.model],
+    prompt: input.prompt, args: modelArgs(l.kind, input.model, input.effort),
   });
   const result = await confirm(address, l, undefined, { assigned: input.assigned === true && l.session === undefined });
   if (l.bead !== undefined) await record(l.bead, owner, `event=dispatched agent=${l.name} terminal=${address} worktree=${l.cwd} kind=${l.kind} result=${result}`);
@@ -217,10 +218,10 @@ type StartFlags = {
   readonly json: boolean;
   readonly confirmSameModelFamily: boolean;
   readonly task?: string; readonly target?: string; readonly file?: string;
-  readonly harness: string; readonly model: string; readonly author?: string; readonly base?: string; readonly scope?: string;
+  readonly harness?: string; readonly effort?: string; readonly model: string; readonly author?: string; readonly base?: string; readonly scope?: string;
 };
 
-const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]';
+const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]';
 
 async function pendingRequest(task: Bead) {
   const events = await history(task.id);
@@ -244,49 +245,61 @@ export const requestReview = buildCommand({
         if (await submitted(r)) completed.push(r);
         else if (r.status !== 'closed') refused('review_open: review still open: ' + r.id);
       }
-      const scope = plan.scopes.find(s => !completed.some(r => r.metadata['review_scope'] === s && r.metadata['review_head'] === head))
-        ?? refused('all scopes already requested at ' + head);
-      const round = 1 + completed.filter(r => r.metadata['review_scope'] === scope).length;
-      if (round > plan.rounds) refused('review round limit reached for ' + scope);
-      const id = await addComment(task.id, worker.actor, 'event=review-request head=' + head + ' scope=' + scope + ' round=' + round);
+      const missing = assignments(plan).filter(s => !completed.some(r => r.metadata['review_scope'] === s.name && r.metadata['review_head'] === head));
+      const scope = missing[0]?.name ?? refused('all scopes already requested at ' + head);
+      const count = (name: string) => 1 + completed.filter(r => r.metadata['review_scope'] === name).length;
+      for (const s of missing) if (count(s.name) > plan.rounds) refused('review round limit reached for ' + s.name);
+      const round = count(scope);
+      const batch = plan.harness === undefined ? ' scopes=' + missing.map(s => s.name).join(',') : '';
+      const id = await addComment(task.id, worker.actor, 'event=review-request head=' + head + ' scope=' + scope + ' round=' + round + batch);
       console.log('request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
     });
   },
-  parameters: {}, docs: { brief: 'Request the next planned scope at the assigned HEAD.' },
+  parameters: {}, docs: { brief: 'Request planned review at the assigned HEAD.' },
 });
 
-export async function handOff(worker: LandingWorker, task: Bead) {
+export async function handOff(worker: LandingWorker, task: Bead, reviews: readonly Bead[]) {
   const plan = reviewPlan(task);
   if (!plan) throw new CommandError('inbox requires a planned task', 1, '', { error: 'role_denied' });
   const pending = await pendingRequest(task);
   if (!pending) return;
   const request = pending.comment.id;
-  if ((await plannedReviews(task)).some(r => r.metadata['review_request'] === request)) return;
-  const scope = plan.scopes.find(s => s === pending.fields.get('scope')) ?? refused('review_scope_unknown: unknown scope');
+  const names = [...new Set((pending.fields.get('scopes') ?? pending.fields.get('scope') ?? '').split(','))];
   const head = pending.fields.get('head') ?? '';
-  const round = Number(pending.fields.get('round'));
-  const handoff: Handoff = { worker, request, head, round, focus: ['Scope: ' + scope, plan.focus].filter(Boolean).join('\n') };
+  const batch = names.length > 1 ? { request, names } : undefined;
   try {
-    const last = await lastPlannedReview(task, { scope, harness: plan.harness, model: plan.model });
-    if (last) await continuePlanned(task.id, handoff, last);
-    else await start({ task: task.id, harness: plan.harness, model: plan.model, scope, json: false, confirmSameModelFamily: false }, handoff);
+    const choices = assignments(plan);
+    for (const scope of names) {
+      if (reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope)) continue;
+      const choice = choices.find(s => s.name === scope) ?? refused('review_scope_unknown: unknown scope');
+      const rounds = reviews.filter(r => r.metadata['review_scope'] === scope).sort(byRound);
+      const completed = [];
+      for (const r of rounds) if (await submitted(r)) completed.push(r);
+      if (completed.length >= plan.rounds) refused('review round limit reached for ' + scope, { error: 'review_round_limit' });
+      const handoff: Handoff = { worker, request, head, round: completed.length + 1,
+        focus: ['Scope: ' + scope, plan.focus, choice.focus].filter(Boolean).join('\n') };
+      /** The latest submitted review of a scope by the plan's reviewer. An amended harness or model has none and starts a new reviewer. */
+      const last = completed.at(-1);
+      if (last && (last.metadata['requested_model'] ?? last.metadata['model_id']) === choice.model
+        && (!choice.harness || last.metadata['reviewer'] === choice.harness)
+        && last.metadata['model_effort'] === choice.effort
+        && (!last.metadata['same_family'] || choice.confirmSameModelFamily)) {
+        await continuePlanned(task.id, handoff, last);
+      } else {
+        await start({ ...choice, task: task.id, scope, json: false, confirmSameModelFamily: choice.confirmSameModelFamily ?? false }, handoff);
+      }
+    }
   } catch (error) {
     // The request stays recorded, so the next poll retries it.
-    if (error instanceof CommandError && ['no_slot', 'reviewer_still_working'].includes(error.info.error ?? '')) return;
+    if (error instanceof CommandError && ['no_slot', 'reviewer_still_working'].includes(error.info.error ?? '')) return batch;
     if (!(error instanceof CommandError && error.code <= 128 || error instanceof Error && error.name === 'TimeoutError')) throw error;
     await addComment(task.id, worker.actor, 'event=report kind=failed head=' + head + ' request=' + request + '\n\nReview launch: ' + error.message);
+    return;
   }
+  return batch;
 }
 
 type Handoff = { readonly worker: LandingWorker; readonly request: string; readonly head: string; readonly round: number; readonly focus: string };
-
-/** The latest submitted review of a scope by the plan's reviewer. An amended harness or model has none and starts a new reviewer. */
-async function lastPlannedReview(task: Bead, by: { readonly scope: string; readonly harness: string; readonly model: string }): Promise<Bead | undefined> {
-  const rounds = (await plannedReviews(task)).filter(({ metadata: m }) =>
-    m['review_scope'] === by.scope && m['reviewer'] === by.harness && m['model_id'] === by.model).sort(byRound);
-  for (const review of rounds.toReversed()) if (await submitted(review)) return review;
-  return undefined;
-}
 
 /** Rechecks a recorded request under the session lock. Undefined when it was answered or withdrawn meanwhile. */
 async function claimRequest(id: BeadId, { worker, request, head }: Handoff): Promise<Bead | undefined> {
@@ -309,7 +322,8 @@ const launchFailure = (cause: unknown, handoff: Handoff | undefined) => handoff 
 async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
   const shape = `usage: orch agent start reviewer ${startUsage}`;
   if ((v.task === undefined) === (v.target === undefined) || (v.target !== undefined && !v.file) || (v.task !== undefined && v.base !== undefined)) usage(shape);
-  const selection = selectModel(v);
+  const choice = handoff && v.harness ? { ...v, harness: v.harness, allowAuthor: false } : await resolveChoice(v, reviewType(v.scope));
+  const selection = selectModel(choice);
   if (v.scope !== undefined && !/^[a-z0-9][a-z0-9_-]{0,15}$/.test(v.scope)) usage('--scope takes 1-16 of a-z 0-9 - _, starting with a letter or digit');
   const owner = handoff?.worker.owner ?? await requireOrchestrator();
   const [active] = await activeEpics(owner);
@@ -322,7 +336,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
     }
     if (task && reviewPlan(task) && !handoff) refused('review_request_required: use agent request-review for a planned task');
     if (handoff && task && !await claimRequest(task.id, handoff)) return;
-    const chosen = await selection.reviewAgainst({ ...v, role: 'reviewer', owner, task });
+    const chosen = await selection.reviewAgainst({ ...v, confirmSameModelFamily: v.confirmSameModelFamily || !!choice.allowAuthor, role: 'reviewer', owner, task });
     let name: string | undefined;
     let bead: BeadId | undefined;
     let checkout: { readonly repo: string; readonly worktree: string } | undefined;
@@ -363,7 +377,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
       const title = `Review ${task?.id ?? head.slice(0, 12)}`;
       epic = handoff && current ? current.id : await reviewEpicUnlocked(owner, { open: current, title, repo }, signal);
       bead = await createReview({ title: `${title} round ${handoff?.round ?? 1}`, design, owner, epic, metadata: {
-        session: owner, review_head: head, review_from: from, round: handoff?.round ?? 1, ...(handoff && { review_request: handoff.request }), worktree, repo, review_agent: name, ...modelMetadata(chosen),
+        session: owner, review_head: head, review_from: from, round: handoff?.round ?? 1, ...(handoff && { review_request: handoff.request }), worktree, repo, review_agent: name, ...modelMetadata(chosen), ...(v.model !== chosen.model && { requested_model: v.model }), ...(choice.effort && { model_effort: choice.effort }),
         scoped_epic: epic,
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}), ...(v.scope ? { review_scope: v.scope } : {}) } });
@@ -376,7 +390,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
         l,
       );
       const parent = handoff && await leadTerminal(owner);
-      const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, assigned: true, ...(parent && { parent }) });
+      const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, effort: choice.effort, assigned: true, ...(parent && { parent }) });
       if (handoff) return;
       if (chosen.warning) console.error(chosen.warning);
       console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family: chosen.family }));
@@ -607,7 +621,7 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
       if (term) await hc(['rm', term.address]);
       if (session) await instruct(`session=${session.session}`);
       else if (reopen) console.error(`warning: ${prev.name} saved no resumable session; starting a fresh reviewer`);
-      address = await launchReviewer({ ...l, ...(session && { session: session.session }) }, owner, { role: 'reviewer', prompt, model, ...(parent && { parent }) });
+      address = await launchReviewer({ ...l, ...(session && { session: session.session }) }, owner, { role: 'reviewer', prompt, model, effort: field(kept, 'model_effort') || undefined, ...(parent && { parent }) });
     }
     await stamp(address, 're-instructed');
     if (handoff) return;
@@ -733,7 +747,8 @@ export const startReviewer = buildCommand({
       target: stringFlag('Review a commit directly; requires --file.', 'commit'),
       file: stringFlag('Read the review brief from a file or stdin (-).', 'path|-'),
       base: stringFlag('Base ref for a standalone review.', 'ref'),
-      harness: requiredFlag('Reviewer harness.', 'harness'),
+      effort: stringFlag('Override reasoning effort.', 'level'),
+      harness: stringFlag('Reviewer harness.', 'harness'),
       model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),
       json: jsonFlag, ...modelFamilyFlags,
       scope: stringFlag('Split-review scope (module group or cross) appended to the reviewer name.', 'name'),

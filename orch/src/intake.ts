@@ -1,5 +1,5 @@
 import { addressOf, callerId, withLocks, requireOrchestrator } from './conversation.ts';
-import { checkReviewPlanAuthor, parsePlan, recordedReviewAuthor, reviewPlan } from './review-plan.ts';
+import { checkReviewPlanAuthor, parsePlan, pinPlan, recordedReviewAuthor, reviewPlan } from './review-plan.ts';
 import { finding, plannedReviews } from './findings.ts';
 import { gate } from './task-gate.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
@@ -510,7 +510,7 @@ async function addTask(row: JsonObject, selection: Selection): Promise<void> {
   console.log(JSON.stringify(result));
 }
 
-const kinds = { pi: 'pi', claude: 'claude', 'claude-code': 'claude', codex: 'codex', antigravity: 'agy', agy: 'agy', copilot: 'copilot' } as const;
+const kinds = { pi: 'pi', claude: 'claude', 'claude-code': 'claude', codex: 'codex', antigravity: 'agy', agy: 'agy', grok: 'grok', copilot: 'copilot' } as const;
 type Kind = (typeof kinds)[keyof typeof kinds];
 type Peer = { readonly tab: string; readonly terminal: TerminalId };
 type Pointers = { readonly actor: string; readonly tasks: readonly BeadId[]; readonly epic: BeadId | undefined };
@@ -705,7 +705,7 @@ const taskTitleUsage = 'file needs a "# Title" first line, then ## Description, 
 
 async function readPlan(flags: Selection): Promise<Selection> {
   return { ...flags,
-    ...(flags.reviewPlan !== undefined && { reviewPlan: JSON.stringify(parsePlan(await readInput(flags.reviewPlan))) }),
+    ...(flags.reviewPlan !== undefined && { reviewPlan: JSON.stringify(await pinPlan(await readInput(flags.reviewPlan))) }),
     ...(flags.repo !== undefined && { repo: await taskRepo(flags.repo) }) };
 }
 
@@ -802,7 +802,7 @@ const amendReviewCommand = buildCommand({
     if (!isBeadId(id)) taskUsage('expected a task bead ID');
     const reason = (await readInput(flags.file)).trim();
     if (!reason) taskUsage('provide a reason in --file');
-    const after = parsePlan(await readInput(flags.reviewPlan));
+    const after = await pinPlan(await readInput(flags.reviewPlan));
     const epic = await sessionId();
     const actor = `o-${owner}`;
     await withLocks({ session: owner, group: { kind: 'epic', id: epic } }, async () => {

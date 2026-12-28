@@ -7,7 +7,7 @@ import { requiredFlag, usageLine } from './flags.ts';
 import { callerTerminal, type TerminalId } from './hc.ts';
 import { beadId, refused } from './launch.ts';
 import { landingWorker, requireReviewRecipient } from './records.ts';
-import { parseFindings, reviewPlan } from './review-plan.ts';
+import { assignments, parseFindings, reviewPlan } from './review-plan.ts';
 
 const workerOutcomes = ['fixed', 'listed', 'sent-to-lead'];
 const leadDecisions = ['fix', 'skip', 'defer'];
@@ -68,7 +68,7 @@ export async function reviewAudit(task: Bead, events: History, head: string | un
   if (plan) {
     const epic = await workRoot(task);
     const { workers } = taskPullRequests(task, events);
-    const missing = new Set(plan.scopes);
+    const missing = new Set(assignments(plan).map(s => s.name));
     for (const review of await plannedReviews(task)) {
       const result = await submitted(review);
       if (!result) {

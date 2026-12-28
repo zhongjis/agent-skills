@@ -101,7 +101,7 @@ A **Work epic** with **Orchestrator mode** off, opened for standalone review and
 _Avoid_: Parentless review when referring to the epic.
 
 **Review plan**:
-The lead’s selection of harness, model, scopes, round limit and optional focus at task intake, amendable by the lead between reviews with a recorded reason. Its presence selects worker-run review and completion reporting.
+The lead’s per-scope selection of model, optional harness, effort and focus, with a round limit at task intake, amendable by the lead between reviews with a recorded reason. Its presence selects worker-run review and completion reporting.
 
 **Review round**:
 An assessment of one pinned version by a **Reviewer**. Later rounds of the same scope stay with that reviewer and normally cover only the changes since its last submitted review. A clarification about a previous verdict belongs to the existing conversation.

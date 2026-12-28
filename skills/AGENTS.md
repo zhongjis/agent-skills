@@ -14,6 +14,7 @@
 
 - Current user instructions take precedence over skill defaults. Preserve required safety and authorization checks.
 - Follow [ADR 0004](../docs/adr/0004-orchestration-responsibilities.md). Keep orchestration scenarios in the user-invoked `productivity/orchestrate-mode` skill. Mode defines supervision; the recorded finish line defines the delivery outcome and who may land. Default to returning verified results. Only explicit launch-only requests end at dispatch. The orchestrator selects one worker playbook or writes an assignment-specific one. See `../orch/AGENTS.md` for runtime instructions.
+- [Selection](productivity/orchestrate-mode/references/selection.md) owns reviewer preferences and family exceptions. Use configured reviewer order and author rules. Keep worker UI checks mandatory when disclosing an unavailable optional visual reviewer.
 - Keep the User’s executive summary format in [Briefs](productivity/orchestrate-mode/references/brief.md) and cover it in the mode evals.
 - Preserve each whole tree, including scripts, references, assets, licenses, fixtures, and test material.
 

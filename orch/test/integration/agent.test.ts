@@ -82,8 +82,10 @@ test('agent models lists each harness through its own command or names /model', 
     assert.deepEqual([row.harness, row.installed, row.listable, row.models], [kind, true, false, []]);
     assert.match(row.hint, new RegExp(`open ${kind} and run /model`));
   }
+  fake('grok', String.raw`console.log('Available models:\n  - default\n  * grok-4.7 (default)\n  - gemini-4-neon');`);
+  assert.deepEqual((await models('grok')).models, [{ id: 'grok-4.7', family: 'grok' }, { id: 'gemini-4-neon', family: 'gemini' }]);
   const all = JSON.parse((await f.run(['agent', 'models'])).stdout);
-  assert.deepEqual(all.map((row: { readonly harness: string }) => row.harness), ['pi', 'claude', 'codex', 'agy', 'copilot']);
+  assert.deepEqual(all.map((row: { readonly harness: string }) => row.harness), ['pi', 'claude', 'codex', 'agy', 'copilot', 'grok']);
 });
 
 test('agent status reports harness, model family, status, turn, bead and worktree', async () => {

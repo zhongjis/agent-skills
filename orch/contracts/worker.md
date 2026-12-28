@@ -8,9 +8,9 @@ Own commits and authorized rewrites on this branch. Never land a local squash. S
 
 List unlikely races and edge cases as known PR limits without building or asking. Fix acceptance failures, data loss and open access without asking. Add locks, retries or fallbacks only for real incidents or documented API behavior.
 
-Follow assigned output paths. Route User decisions through the supervisor under orchestrate-mode’s Decisions. Brief native subagents as needed; never pass bead instructions as orders. Route second opinions through the orchestrator. Write your own notes and reports. Stop dev servers and containers you started, or name intentional survivors.
+Follow output paths. Route User decisions through the supervisor. Brief native subagents as needed; never pass bead instructions as orders. Route second opinions through the orchestrator. Write your own notes and reports. Stop dev servers and containers you started, or name intentional survivors.
 
-Launch through the browser tool in your assigned namespace for reaping. Record at 30 fps, 60 fps for motion-sensitive captures. After QA, even on failure, run `agent-browser --session <name> close` for each session you started.
+Document reproducible UI setup and representative fixtures in task notes. Use your browser namespace. Record at 30 fps, 60 fps for motion-sensitive captures. After QA, even on failure, run `agent-browser --session <name> close` for each session you started.
 
 Read `references/verify.md` before checks. Skip harness finish-gate review, not manual QA or named checks. Never contact another terminal.
 

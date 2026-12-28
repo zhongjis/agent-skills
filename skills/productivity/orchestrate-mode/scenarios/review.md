@@ -8,7 +8,7 @@ Pin the version. Give each reviewer a self-contained read-only brief with intent
 
 ### Code changes
 
-Instruct the reviewer to use `axis-review` in the brief. Pin the branch range and head; the first round covers the whole branch, later rounds the delta from the last reviewed head. Supply before/after captures and the target for visual work. Require `file:line` evidence in the brief. Reviewers must not edit project files or post comments. Keep the same eligible reviewer per scope.
+Instruct the reviewer to use `axis-review` in the brief. Pin the branch range and head; the first round covers the whole branch, later rounds the delta from the last reviewed head. For UI changes launch eligible main and visual reviewers together. Supply captures, target and reproducible UI setup. Require `file:line` evidence in the brief. Reviewers must not edit project files or post comments. Keep the same eligible reviewer per scope.
 
 Complete the whole-branch review and at most one incremental round, unless the user sets another cap. Later findings can block only on unfinished earlier blockers or new regressions in the delta.
 
@@ -22,7 +22,7 @@ Hand off only the reviewed version. Review later edits before handoff, within th
 
 ## Select and collect
 
-The caller sets reviewer count and decides what to fix. [Select independent reviewers](../references/selection.md) and [run the review](../references/reviewer.md). Report dropouts and treat late answers as feedback only.
+Honor requested counts. The caller decides repairs. [Select independent reviewers](../references/selection.md) and [run the review](../references/reviewer.md). Continue with remaining reviewers. Report dropouts. Late answers are feedback only.
 
 ## Verify and judge findings
 

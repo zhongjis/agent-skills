@@ -15,13 +15,14 @@ import { confirm, refused, requireAgyExclusive, savedSession, sessionOf, slot } 
 import { isFamily, isKind } from './models.ts';
 import type { Family, Kind } from './models.ts';
 import { launchReviewer } from './reviewer.ts';
+import { resolveChoice } from './config.ts';
 import { selectModel } from './model-selection.ts';
 import { closeBrowser, removeTerm } from './resources.ts';
 import { readActiveSession } from './session.ts';
 import { eventField } from './events.ts';
 import { bounded, duration, follow } from './watch.ts';
 
-const consultName = /^c-(claude|codex|pi|agy|copilot)(?:-[1-9]\d*)?$/;
+const consultName = /^c-(claude|codex|pi|agy|grok|copilot)(?:-[1-9]\d*)?$/;
 const consultRoot = () => resolve(stateDir(), 'consults');
 const dirOf = (owner: TerminalId, name: string) => join(consultRoot(), name, sha256(owner));
 const answerPath = (dir: string, question: number) => join(dir, `answer-${question}.md`);
@@ -34,6 +35,7 @@ type Consult = {
   readonly excluded?: Family;
   readonly sameFamily?: boolean;
   readonly model: string;
+  readonly effort?: string;
   readonly head: string;
   readonly checkout: string;
   readonly repo: string;
@@ -51,13 +53,13 @@ async function readConsult(dir: string): Promise<Consult | undefined> {
     throw error;
   }
   if (!object(row)) refused(`invalid consult state in ${dir}`, { error: 'invalid_consult_state' });
-  const { kind, family, excluded, sameFamily, model, head, checkout, repo, question } = row;
-  if (!isKind(kind) || !(family === '' || isFamily(family)) || typeof model !== 'string'
+  const { kind, family, excluded, sameFamily, model, effort, head, checkout, repo, question } = row;
+  if (!isKind(kind) || !(family === '' || isFamily(family)) || typeof model !== 'string' || (effort !== undefined && typeof effort !== 'string')
     || (excluded !== undefined && !isFamily(excluded)) || (sameFamily !== undefined && typeof sameFamily !== 'boolean')
     || typeof head !== 'string' || typeof checkout !== 'string' || typeof repo !== 'string'
     || typeof question !== 'number' || !Number.isSafeInteger(question) || question < 1) refused(`invalid consult state in ${dir}`, { error: 'invalid_consult_state' });
   const saved = savedSession(row);
-  return { kind, family, model, head, checkout, repo, question,
+  return { kind, family, model, ...(effort && { effort }), head, checkout, repo, question,
     ...(excluded === undefined ? {} : { excluded }), ...(sameFamily === undefined ? {} : { sameFamily }),
     ...(saved ? { resume_kind: saved.kind, resume_session: saved.session } : {}) };
 }
@@ -96,10 +98,11 @@ async function sessionMax(owner: TerminalId): Promise<string | undefined> {
   return session && eventField(session.mode, 'max');
 }
 
-type StartFlags = { readonly json: boolean; readonly file: string; readonly harness: string; readonly model: string; readonly author?: string; readonly confirmSameModelFamily: boolean; readonly target?: string };
+type StartFlags = { readonly json: boolean; readonly file: string; readonly harness?: string; readonly effort?: string; readonly model: string; readonly author?: string; readonly confirmSameModelFamily: boolean; readonly target?: string };
 
 async function start(flags: StartFlags): Promise<void> {
-  const selection = selectModel(flags);
+  const choice = await resolveChoice(flags, 'council');
+  const selection = selectModel(choice);
   const owner = await requireOrchestrator();
   const brief = (await readTextFlag('brief', undefined, flags.file))?.trim() || usage('agent start council requires a non-empty --file');
   const chosen = await selection.reviewAgainst({ ...flags, role: 'council', owner });
@@ -134,7 +137,7 @@ async function start(flags: StartFlags): Promise<void> {
     await mkdir(state, { mode: 0o700 });
     const dir = await realpath(state);
     const checkout = join(dir, 'checkout');
-    const record: Consult = { kind: chosen.kind, family: chosen.family, model: chosen.model, head, checkout, repo, question: 1, excluded: chosen.excluded, sameFamily: chosen.sameFamily };
+    const record: Consult = { kind: chosen.kind, family: chosen.family, model: chosen.model, ...(choice.effort && { effort: choice.effort }), head, checkout, repo, question: 1, excluded: chosen.excluded, sameFamily: chosen.sameFamily };
     const answer = answerPath(state, record.question);
     const question = questionPath(dir, record.question);
     await mkdir(join(dir, 'questions'), { mode: 0o700 });
@@ -144,7 +147,7 @@ async function start(flags: StartFlags): Promise<void> {
     try {
       await addDetachedCheckout(repo, checkout, head);
       const launched = await launchReviewer({ name, cwd: checkout, kind: chosen.kind }, owner, {
-        role: 'council', prompt: await frame(record, { answer, question }), model: chosen.model, max,
+        role: 'council', prompt: await frame(record, { answer, question }), model: chosen.model, effort: choice.effort, max,
       });
       address = launched;
     } catch (error) {
@@ -271,7 +274,7 @@ export async function ask({ file, json }: { readonly file: string; readonly json
       try {
         if (created) await addDetachedCheckout(next.repo, next.checkout, next.head);
         await launchReviewer({ name, cwd: next.checkout, kind: resume.kind, session: resume.session }, owner, {
-          role: 'council', prompt: await frame(next, { answer, question }), model: next.model, max: await sessionMax(owner), question: next.question,
+          role: 'council', prompt: await frame(next, { answer, question }), model: next.model, effort: next.effort, max: await sessionMax(owner), question: next.question,
         });
       } catch (error) {
         if (!(error instanceof CommandError) || error.code === exit.uncertain) throw error;
@@ -363,8 +366,9 @@ export async function close({ json }: { readonly json: boolean }, name: string):
 
 export const startCouncil = buildCommand({ func: start, parameters: { flags: {
   file: requiredFlag('Read the brief from a file or stdin (-).', 'path|-'),
-  harness: requiredFlag('Agent harness.', 'harness'),
+  effort: stringFlag('Override reasoning effort.', 'level'),
+  harness: stringFlag('Agent harness.', 'harness'),
   model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),
   ...modelFamilyFlags,
   target: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'), json: jsonFlag,
-} }, docs: { brief: 'Pin a checkout and launch a council.', ...usageLine('--file <path|-> --harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]') } });
+} }, docs: { brief: 'Pin a checkout and launch a council.', ...usageLine('--file <path|-> [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]') } });

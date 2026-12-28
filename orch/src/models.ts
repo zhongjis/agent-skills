@@ -2,10 +2,10 @@ import { buildCommand } from '@stricli/core';
 import { CommandError, executable, run, usage } from './exec.ts';
 import { jsonFlag, stringFlag, usageLine } from './flags.ts';
 
-export type Family = 'claude' | 'gpt' | 'gemini';
-export const kinds = ['pi', 'claude', 'codex', 'agy', 'copilot'] as const;
+export type Family = 'claude' | 'gpt' | 'gemini' | 'grok';
+export const kinds = ['pi', 'claude', 'codex', 'agy', 'copilot', 'grok'] as const;
 export type Kind = (typeof kinds)[number];
-const families: readonly Family[] = ['claude', 'gpt', 'gemini'];
+const families: readonly Family[] = ['claude', 'gpt', 'gemini', 'grok'];
 const excludedProviders = new Set(['opencode', 'opencode-go', 'llama-swap']);
 
 export function isFamily(value: unknown): value is Family { return families.some((family) => family === value); }
@@ -22,14 +22,30 @@ export function fixedHarnessFamily(kind: string): Family | undefined {
 
 export function familyOfModel(model: string): Family {
   const [provider = '', id = model] = model.toLowerCase().split(/\/(.*)/);
-  return id.includes('gpt') ? 'gpt' : id.includes('gemini') || provider.startsWith('google') ? 'gemini' : 'claude';
+  return id.startsWith('grok-') ? 'grok' : id.includes('gpt') ? 'gpt' : id.includes('gemini') || provider.startsWith('google') ? 'gemini' : 'claude';
 }
 
 /** The launch flag that selects a model, per agent kind. */
 export const modelFlag = (kind: string) => kind === 'codex' ? '-m' : '--model';
 
+export const efforts = ['low', 'medium', 'high', 'xhigh'];
+
+export function modelArgs(kind: string, model?: string, effort?: string): string[] {
+  const args = model ? [modelFlag(kind), model] : [];
+  if (effort === undefined) return args;
+  if (!efforts.includes(effort)) usage('Use --effort low, medium, high or xhigh');
+  switch (kind) {
+    case 'pi': return [...args, '--thinking', effort];
+    case 'codex': return [...args, '-c', 'model_reasoning_effort="' + effort + '"'];
+    case 'grok': return [...args, '--reasoning-effort', effort];
+    case 'claude': return [...args, '--effort', effort];
+    case 'agy': if (model === 'gemini-4-neon-' + effort) return args;
+  }
+  return usage('Unsupported effort for ' + kind + ' and ' + model);
+}
+
 type Model = { readonly id: string; readonly family: Family; readonly name?: string };
-type Models = { readonly harness: Kind; readonly installed: boolean; readonly listable: boolean; readonly models: readonly Model[]; readonly hint?: string };
+type Models = { readonly harness: Kind; readonly installed: boolean; readonly listable: boolean; readonly models: readonly Model[]; readonly unavailable?: boolean; readonly hint?: string };
 
 const model = (id: string, name?: string): Model => ({ id, family: familyOfModel(id), ...(name ? { name } : {}) });
 const interactive = (kind: Kind, alias = '') =>
@@ -70,6 +86,18 @@ const listers: Readonly<Partial<Record<Kind, { readonly args: readonly string[];
     },
     hint: 'codex debug models (experimental) failed or returned unreadable output: open codex and run /model to see its models, then pass the model ID with --model',
   },
+  grok: {
+    args: ['models'],
+    parse: (out) => {
+      const rows = out.split('Available models:')[1]?.split('\n') ?? [];
+      const found = rows.flatMap(line => {
+        const id = /^\s*[-*]\s+((?:gemini|claude|gpt|grok)-[\w.-]+)(?:\s|$)/.exec(line)?.[1];
+        return id ? [model(id)] : [];
+      });
+      return found.length ? found : undefined;
+    },
+    hint: 'Check grok models or /model and sign in. Listing a model does not confirm quota.',
+  },
   agy: {
     args: ['models'],
     // Signed in, one model per line: `<id> <friendly name>`; skip blank lines and the progress line.
@@ -94,7 +122,12 @@ export async function listModels(harness: Kind): Promise<Models> {
   let out: string;
   try { out = await run(harness, lister.args); }
   catch (error) {
-    if (error instanceof CommandError) return { harness, installed, listable: false, models: [], hint: lister.hint };
+    if (error instanceof CommandError) {
+      if (/invalid_grant|authentication failed|please sign in|not logged in|quota exceeded|rate limit exceeded|not included in your weekly usage/i.test(error.message)) {
+        return { harness, installed, listable: false, models: [], hint: lister.hint, unavailable: true };
+      }
+      return { harness, installed, listable: false, models: [], hint: lister.hint };
+    }
     throw error;
   }
   const models = lister.parse(out);

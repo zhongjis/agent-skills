@@ -24,6 +24,7 @@ const sources = {
   codex: 'CODEX_THREAD_ID',
   claude: 'CLAUDE_CODE_SESSION_ID',
   pi: 'PI_SESSION_ID',
+  grok: 'GROK_SESSION_ID',
   agy: 'ANTIGRAVITY_CONVERSATION_ID',
   copilot: 'COPILOT_AGENT_SESSION_ID',
 };

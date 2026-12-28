@@ -214,18 +214,28 @@ export async function problem(events: readonly BeadComment[], owner: TerminalId,
     if (request) {
       if (Date.now() - Date.parse(request.created_at) < launchGrace) return;
       const reviews = await readBeads(['list', '--all', '--limit', '0', ...metadataField('review_task', task.id)]);
-      const review = reviews.find(r => r.metadata['review_request'] === request.id);
+      const batch = reviews.filter(r => r.metadata['review_request'] === request.id);
       const key = 'review:' + request.id;
-      if (!review) return listener(fact.address) === 'active'
+      if (!batch.length) return listener(fact.address) === 'active'
         ? { reason: 'review_not_launched', key } as const : { reason: 'review_no_waiter', key } as const;
-      const history = (await comments(review.id)).toSorted(byCommentCreation);
-      const [report] = unreadReports(history, review.assignee, { worker: agent });
-      if (report) {
+      const states = await Promise.all(batch.map(async review => {
+        const history = (await comments(review.id)).toSorted(byCommentCreation);
+        const [report] = unreadReports(history, review.assignee, { worker: agent });
+        const active = review.status !== 'closed' && !history.some(c => c.author === review.assignee && parseEvent(c)?.name === 'report');
+        return { review, report, active };
+      }));
+      if (states.some(s => s.active)) return;
+      const scopes = parseEvent(request)?.fields.get('scopes')?.split(',');
+      if (scopes?.some(name => !batch.some(r => r.metadata['review_scope'] === name))) {
+        return { reason: 'review_not_launched', key } as const;
+      }
+      for (const { review, report } of states) {
+        if (!report) continue;
         if (Date.now() - Date.parse(report.comment.created_at) < launchGrace) return;
         if (deliveries(fact.address).due('report:' + review.id + ':' + report.id, false)) {
           return { reason: 'review_not_delivered', key: key + ':' + report.id } as const;
         }
-      } else if (review.status !== 'closed' && !history.some(c => c.author === review.assignee && parseEvent(c)?.name === 'report')) return;
+      }
     }
     for (const c of recent) {
       const event = parseEvent(c);

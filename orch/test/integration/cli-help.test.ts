@@ -93,6 +93,7 @@ test('CLI help refuses an unknown noun or verb as a usage error', async () => {
 });
 
 const usageLines = [
+  'orch config show [--json]',
   'orch mode on [--name slug] [--mode dispatch|watch|auto] [--track] [--clear-track] [--max n] [--clear-max] [--json]',
   'orch inbox wait [--deliver <command>]',
   'orch mode resume',
@@ -140,11 +141,11 @@ const usageLines = [
   'orch gh status commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json]',
   'orch gh watch pr (<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]',
   'orch gh watch commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json]',
-  'orch agent start worker --task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]',
+  'orch agent start worker --task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]',
   'orch task finding <review> --id <id> --outcome <choice> --file <path|->',
   'orch agent request-review',
-  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) --harness <harness> --model <id> [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]',
-  'orch agent start council --file <path|-> --harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]',
+  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]',
+  'orch agent start council --file <path|-> [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]',
 ] as const;
 
 /** The route words of a usage line: everything after `orch` up to the first argument or flag. */

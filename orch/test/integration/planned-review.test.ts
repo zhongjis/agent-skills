@@ -308,3 +308,37 @@ test('a planned round waits while its reviewer is still working', async () => {
   assert.equal(f.history(f.task).some(c => c.text.includes('kind=failed')), false);
   assert.equal(f.reviews().length, 1);
 }, 20000);
+
+test('one request launches separate main and visual reviewers at the same head', async () => {
+  const f = planned();
+  f.bd(['comments','add',f.epic,'event=mode flags=--watch max=2','--actor',actor]);
+  const scopes = [
+    { name: 'main', harness: 'codex', model: 'gpt-6', effort: 'high' },
+    { name: 'visual', harness: 'grok', model: 'gemini-4-neon', focus: 'Exercise the UI' },
+  ];
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({ scopes, rounds: 2 })]);
+  await f.run(request, f.env);
+  const waiting = f.run(['inbox','wait'], f.env);
+  try {
+    await testContext().waitFor(() => assert.equal(f.calls('run').length, 2), { timeout: 7000 });
+    const reviews = JSON.parse(f.bd(['list','--all','--metadata-field','review_task=' + f.task,'--json']));
+    assert.equal(reviews.length, 2);
+    for (const { metadata: m } of reviews) {
+      const scope = scopes.find(s => s.name === m.review_scope)!;
+      assert.deepEqual([m.review_head,m.reviewer,m.model_id,m.model_effort], [f.head,scope.harness,scope.model,scope.effort]);
+    }
+  } finally { f.save(); await waiting; }
+}, 15000);
+
+test('the lead can explicitly confirm a same-family scope in a plan', async () => {
+  const f = planned();
+  const scopes = [{ name: 'main', harness: 'claude', model: 'claude-opus-5-6', confirmSameModelFamily: true }];
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({ scopes, rounds: 1 })]);
+  await f.run(request, f.env);
+  const waiting = f.run(['inbox','wait'], f.env);
+  try {
+    await testContext().waitFor(() => assert.ok(f.calls('label').length), { timeout: 7000 });
+    const [review] = JSON.parse(f.bd(['list','--all','--metadata-field','review_task=' + f.task,'--json']));
+    assert.equal(review.metadata.same_family, true);
+  } finally { f.save(); await waiting; }
+}, 15000);

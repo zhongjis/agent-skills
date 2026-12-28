@@ -1,3 +1,4 @@
+import { config } from './config.ts';
 import { inbox } from './inbox.ts';
 import { inConversation } from './conversation.ts';
 import { ArgumentParseError, buildApplication, buildRouteMap, run, text_en } from '@stricli/core';
@@ -15,7 +16,7 @@ const documentation = {
 const root = buildRouteMap({
   docs: { brief: 'Orchestrate agent workers across Git worktrees and beads tasks. Run orch --skill for the command guide.' },
   routes: {
-    epic: epicRoutes, mode: modeRoutes, inbox,
+    epic: epicRoutes, mode: modeRoutes, inbox, config,
     task: taskRoutes,
     agent: agentRoutes,
     gh: buildRouteMap({ docs: { brief: 'Observe pull requests and Actions runs.' }, routes: { status, watch } }),

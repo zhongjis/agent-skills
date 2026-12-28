@@ -1,12 +1,12 @@
 # orch: Herdr command map
 
-Use `--help`. `orch doctor` checks tools and assets. Starts require Herdr and `hc`; no T3 Code. Councils need no Beads database.
+Use `--help`. `orch doctor` checks tools and assets. Starts require Herdr and `hc`. Councils need no Beads database.
 
 ## Entities
 
 - **Epic:** `mode on|off|status` controls conversation settings. Epics auto-close; see `epic history`. Takeover requires inactive work and explicit approval. `epic status` lists attention items; `epic context` restores supervision.
 - **Task:** add/import pin mode and `--delivery local|local-squash|pushed|pr-open|pr-ready|merged|released`. Use `--review-plan <path>` for worker reviews, `--no-ci` without CI, `--repo <path>` for a repository other than the epic's. Files: Title, Description, Acceptance, Design, optional Targets. `task gate` checks exact-head readiness (`task log --event ready --field full=pass` for recorded no-CI). Released settlement needs `task settle --file <evidence>`.
-- **Agent:** worker start needs `--playbook <name|absolute-path>`; restarts reuse it. `agent context` shows assignment and finish line; fallback is read-only. Dispatch `pr-ready --no-ci` needs `agent report --full-pass` on `pr-opened` or `done` with full `--head` and `--pr`. Dispatch `released` needs `--kind done --release <single-line-evidence>`. `agent send` resumes saved conversations; inactive assignments stay read-only. Close before another review round. Council answers survive close. See `agent status self` and `agent models`. `--confirm-same-model-family` accepts a match with `--author`.
+- **Agent:** worker start needs `--playbook <name|absolute-path>`; restarts reuse it. `agent context` shows assignment and finish line; fallback is read-only. Dispatch `pr-ready --no-ci` needs `agent report --full-pass` on `pr-opened` or `done` with full `--head` and `--pr`. Dispatch `released` needs `--kind done --release <single-line-evidence>`. `agent send` resumes saved conversations; inactive assignments stay read-only. Reuse reviewers across rounds. See `config show` for aliases and `agent models` for IDs. Override `--harness` and `--effort`. `--confirm-same-model-family` accepts a match with `--author`.
 - **GitHub:** `gh status` reads snapshots; `gh watch` observes PRs and exact-commit Actions. Use canonical URLs. Readiness, merge and deployment differ.
 
 ## Inbox
@@ -17,7 +17,7 @@ See the [inbox reference](../references/inbox.md) for setup, exits and pointers 
 
 ## Worker review
 
-At verified HEAD run `orch agent request-review` and yield, even between one-shot waits. Read `orch agent result <name> --report <id>`, then `orch task ack <review> --report <id>`. Per finding run `orch task finding <review> --id <id> --outcome <choice> --file <reason>`. Fix clear in-scope bugs (`fixed`); list unlikely limits (`listed`). Use `sent-to-lead` for data deletion, cross-task, contract, scope, conflict or rejection, and whenever the reviewer tags `widen` or `ticket`; yield for decision. Record required fixes. Repeat for every scope at final HEAD. Report `question` with review ID for blocked, failed or questioning reviewers or exhausted rounds. Follow `references/publish.md` for remote work.
+At verified HEAD run `orch agent request-review` and yield, even between one-shot waits. Read `orch agent result <name> --report <id>`, then `orch task ack <review> --report <id>`. Collect all scopes before repairs. Per finding run `orch task finding <review> --id <id> --outcome <choice> --file <reason>`. Fix clear in-scope bugs (`fixed`); list unlikely limits (`listed`). Use `sent-to-lead` for data deletion, cross-task, contract, scope, conflict or rejection, and whenever the reviewer tags `widen` or `ticket`; yield for decision. Record required fixes. Repeat for every scope at final HEAD. Report `question` with review ID for blocked, failed or questioning reviewers or exhausted rounds. Follow `references/publish.md` for remote work.
 
 ## Trust and exits
 

@@ -63,3 +63,11 @@ A council works on a detached snapshot without a bead. Close deletes the private
 When a harness supplies a usable session label, `orch agent close` saves the conversation. Use `orch agent send <name> --file <question>` for all three roles. An inactive worker or closed reviewer answers in the conversation only. Read it with `orch agent screen <name>`. A council returns its next answer through `orch agent result`. A missing session or ambiguous assignment prevents automatic recovery.
 
 If cleanup removed the checkout, a conversation can use an empty directory at the original worker or reviewer path. Closing removes only the same empty directory. No branch or write authority returns with it. Close a reviewer conversation before using `orch agent round <name> --target <head>` to recreate the checkout and assess a new version. For worker repairs, verify the assignment is active and still authorizes the change.
+
+## Model routing and UI review
+
+[Routing settings](specs/orch-epic-and-entity-naming.md#model-routing-and-review) supply worker defaults, family aliases and ordered alternatives. Inspect them with `orch config show`. Start a worker with the usual task, base and playbook. Override model, harness or effort independently. For example, `--model claude` uses Opus by default and Sonnet for main reviewers. Exact IDs bypass alias presets. Use `orch agent models` to discover IDs. Listings do not prove access. Skip known outages and check first-turn failures before replacing a session.
+
+The lead selects reviewers in configured order. UI changes use a separate visual session at the same commit, even if its family matches the author. Disclose unavailable optional visual review before intake. Worker QA remains required. The worker records startup instructions and representative data in task notes. The visual reviewer runs the pinned app independently, exercises interactions and records screenshots in review notes. Collect both results before repairs. [Plans](specs/orch-inbox-and-finish-lines.md#flow) preserve separate sessions and findings per scope. Legacy string scopes still dispatch sequentially.
+
+Grok Build supports interactive starts and resume. The harness owns folder trust settings. Use manual watches on Grok and a verified worker adapter for planned reviews.

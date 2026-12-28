@@ -45,3 +45,54 @@ Invocations below omit the `orch` prefix unless needed for clarity.
 ## Migration
 
 Cut over the CLI, guide, skills, docs, fixtures and the `herdr-app` panda-focus integrations in `nix-config` together. The integrations use `orch epic context`, `orch agent context` and the `orch epic status --live` hint. Ship no aliases: retired invocations fail with usage exit 2.
+
+## Model routing and review
+
+Home Manager supplies `$XDG_CONFIG_HOME/orch/config.toml` (default `~/.config/orch/config.toml`).
+
+```toml
+[worker.default]
+harness = "pi"
+model = "openai/gpt-6.3-astra"
+effort = "medium"
+
+[claude]
+harness = "claude"
+model = "claude-opus-5-6"
+effort = "medium"
+
+[claude.review.main]
+model = "claude-sonnet-5-6"
+effort = "high"
+
+[gpt]
+harness = "codex"
+model = "gpt-6.3-astra"
+effort = "medium"
+
+[gemini]
+harness = "agy"
+model = "gemini-4-neon"
+effort = "xhigh"
+enabled = false
+
+[grok]
+harness = "grok"
+model = "grok-4.7"
+effort = "high"
+
+[review.main]
+order = ["gpt", "claude", "gemini", "grok"]
+allow_author = false
+
+[review.visual]
+order = ["gemini", "claude"]
+allow_author = true
+optional = true
+```
+
+- `orch config show` exposes the settings to the orchestrator. Without settings, workers use Pi and other roles supply exact models and harnesses. Only workers without a model inherit worker defaults.
+- `--model claude` resolves the Claude preset. Only reviewer launches apply review overrides. Scope `visual` selects visual settings. Unscoped, module and cross-cutting reviews use main settings. Unspecified fields inherit. Exact IDs bypass alias model and effort. Explicit `--harness` and `--effort` override defaults.
+- Each family can specify ordered alternatives, e.g. `[[gpt.fallback]]` with `harness = "pi"` and `model = "openai/gpt-6.3-astra"`. Keep fallback within the chosen family. Skip unavailable candidates before launch. Never retry uncertain launches or switch an existing session. Pin native settings on dispatch and at review plan intake or amendment.
+- The orchestrator chooses the first available model in configured order. Skip disabled aliases. For main reviews exclude the author family unless only that family qualifies, then explicitly confirm. Visual review can share the author's family. If both configured visual candidates are unavailable, disclose the skip before recording the plan. Keep worker browser QA mandatory. A recorded scope remains required until completion or a reasoned amendment.
+- Reviewers inspect real interactions, representative data and relevant viewports independently at the pinned head. Capture screenshots and compare with targets. Report blocked when inspection cannot run. See [planned reviews](orch-inbox-and-finish-lines.md#flow).
