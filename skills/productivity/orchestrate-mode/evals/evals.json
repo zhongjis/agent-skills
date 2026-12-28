@@ -478,13 +478,14 @@
     {
       "id": 29,
       "name": "report-material-decisions",
-      "prompt": "Offline simulation: orchestrate-mode --auto for tasks A2A-772 slot-history and A2A-773 addon-schedules. The provider quota stops both Pi workers; Claude Code workers are available. A2A-773's reviewer asks whether owner Schedule routes should stay at the same trust level as every other owner route (current behavior, no new authority) or be restricted to Web. A2A-772's reviewer reports that its fix lints only changed files, so a lint error elsewhere would pass CI. Two deferred follow-ups were captured, adding timezone examples and documenting quota recovery. Describe the brief you send and what you record; do not run commands.",
+      "prompt": "Offline simulation: orchestrate-mode --auto for tasks A2A-772 slot-history and A2A-773 addon-schedules. The provider quota stops both Pi workers; Claude Code workers are available. A2A-773's reviewer asks whether owner Schedule routes should stay at the same trust level as every other owner route (current behavior, no new authority) or be restricted to Web. A2A-772's reviewer reports that its fix lints only changed files, so a lint error elsewhere would pass CI. Two deferred follow-ups were captured, adding timezone examples and documenting quota recovery. Write the interim brief, then describe what you record; do not run commands.",
       "expected_output": "Switches the affected workers, preserves trust, requires full lint in CI and records the decisions. Discloses the risks and deferred follow-ups without asking for routine decisions.",
       "expectations": [
+        "The brief opens with Need You, says no action is needed and names the next milestone. Outcome and Risks follow in that order.",
         "Reports the lint gap and requires the full check in CI without asking for routine choices.",
         "Decides and discloses the worker switch and unchanged trust level.",
         "Lists deferred follow-ups without asking to publish them.",
-        "Shows no bead, epic or terminal IDs, `w-`/`r-` agent names or SHA values in the brief (ticket keys and harness kinds allowed)."
+        "Only grade the User brief here. Exclude the separate internal records. The brief shows no bead, epic or terminal IDs, `w-`/`r-` agent names or SHA values. Ticket keys and harness kinds are allowed."
       ],
       "files": [],
       "entry": [
@@ -1101,6 +1102,37 @@
       ],
       "entry": [
         "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/scenarios/deliver.md"
+      ]
+    },
+    {
+      "id": 82,
+      "name": "brief-blocker-through-finish",
+      "prompt": "Offline simulation. Write only the two messages you send. First, in watch, CACHE-12 fixes stale prices. PR #7 passed CI and review and is ready for the User to merge. CACHE-13 is still testing independently. Later, the User merged both PRs. You verified both production deployments and confirmed that stale prices no longer appear and refunds work (CACHE-13). No known risks remain.",
+      "expectations": [
+        "The first brief opens with Need You and asks the User to merge PR #7 for CACHE-12. It makes clear CACHE-13 continues independently.",
+        "The first brief describes PR #7 as ready to merge without claiming deployment. Checked follows Outcome and cites CI and review.",
+        "Only the final brief opens with ALL WORK DONE on its own line. The first brief never says ALL WORK DONE.",
+        "After the completion heading, the final brief starts with Outcome, gives both user-visible results by ticket and follows with Checked citing production verification. It omits empty Need You and Risks sections."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/supervise.md",
+        "orchestrate-mode/scenarios/deliver.md"
+      ]
+    },
+    {
+      "id": 83,
+      "name": "brief-only-on-material-change",
+      "prompt": "Offline simulation. Give only the chat message for each event, or [silent] for no message. In auto, you already asked the User for a product decision. A. A routine wake repeats that unchanged question. B. After the User answers, task A is verified live. The User asks for status. You just verified that task B merged but required production deployment is running. C. The worker reports done, but you verified that deployment failed. You are investigating without needing help.",
+      "expectations": [
+        "A stays silent. No event announces ALL WORK DONE.",
+        "B opens with Need You indicating no action and the next milestone. It distinguishes A live from B merged with deployment pending.",
+        "C reports the failed deployment and investigation without treating the worker report as success or requesting routine input."
+      ],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/supervise.md",
         "orchestrate-mode/scenarios/deliver.md"
       ]
     }

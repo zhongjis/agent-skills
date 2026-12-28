@@ -32,4 +32,4 @@ Keep acceptance and supervision here. Commit to worker branches only when assign
 
 ## Report delivery
 
-Give verified outcomes, PRs, checks, release state, decisions and retained resources by task and ticket. Explain changed PR counts. Keep logs in Beads. Use `orch epic status --summary` for requested totals and `--live` for live status. When settled, give the result and stay in mode.
+Use the [executive brief](../references/brief.md). Explain PR count changes and disclose retained resources. Use `orch epic status --summary` for requested totals and `--live` for status. Send the completion brief only after all agreed tasks settle successfully. Stay in mode.

@@ -52,7 +52,7 @@ A restart without `--playbook` reuses the saved text, even after the custom file
 
 Use `orch epic context` to check delivery. Keep `orch epic watch` unless a verified harness adapter runs `orch inbox wait`. Read each pointer with `orch agent result <name> --report <id>` before acknowledging that ID. `orch epic status` lists unread reports even without a listener.
 
-Record blocking questions with `orch task ask`. Ask the User in a normal message, not a panel, and end the turn. Only affected work waits. Report decisions, meaningful changes and verified results. Handle routine wakes and repeated reports silently. Turning mode off ends delivery supervision, not running workers or already-open reviews.
+Record blocking questions with `orch task ask`. Ask the User in a normal message, not a panel, and end the turn. Only affected work waits. [Briefs](../skills/productivity/orchestrate-mode/references/brief.md) lead with **Need You** for decisions and actions only the User can take. When work continues without User input, the brief names the next milestone. Once all agreed work is verified, the final brief opens with **ALL WORK DONE** on its own line, followed by **Outcome**. Omit empty sections. Handle routine wakes and repeated reports silently. Turning mode off ends delivery supervision, not running workers or already-open reviews.
 
 ## Recover conversations and work
 

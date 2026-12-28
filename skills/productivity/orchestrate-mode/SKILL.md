@@ -46,4 +46,6 @@ Record `orch task ask`. Hold only affected work. Other workers continue and repo
 
 For task definitions and review findings, list unlikely races and edge cases as known PR limits without building or asking. Fix acceptance failures, data loss or open access without asking. Add locks, retries or fallbacks only for real incidents or documented API behavior.
 
-Lead with decisions in the User’s language. Report milestones, blockers, handoffs and verified outcomes by task. Verify status live.
+## Briefs
+
+Use the [executive brief](references/brief.md) for milestones, blockers, handoffs, requested status and verified completion. Keep routine wakes silent. Verify status live.

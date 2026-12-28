@@ -2,7 +2,7 @@
 
 **Entry:** A supervised task starts, a local wake arrives, or the User changes or pauses work.
 
-Handle routine wakes silently. Group outcomes, risks and checks by task. Recheck named agents, PRs and releases live before reporting status. Use ticket keys in User briefs. Keep operational IDs, agent names and SHAs in Beads unless needed.
+Stay silent on unchanged wakes. Report new blockers immediately, including failed verification. Recheck named agents, PRs and releases live before reporting status. Use the [executive brief](brief.md) for material updates.
 
 1. Report initial wave and prerequisites once. Follow `orch epic context` for inbox or manual watch. Watch only unplanned PRs. If stopped in background, resume in foreground. Inspect the target and screen on wake. Use [Delivery](../scenarios/deliver.md) for engineering events and [Investigate](../scenarios/investigate.md#collect) for findings. Quiet wakes are check-ins; idle, done and hibernated do not prove success.
 2. Read the assigned actor's report with its head SHA and evidence via `orch agent result` or the exact comment in `orch task show`. Match the wake's bead and report. Verify evidence at the destination. Route by event.
@@ -18,7 +18,7 @@ Handle routine wakes silently. Group outcomes, risks and checks by task. Recheck
 
 ## Decisions
 
-Apply [Decisions](../SKILL.md#decisions) in every mode. Resolve remaining in-scope choices with available tools. Record decisions beyond the definition with `orch task answer --by orchestrator` and disclose tradeoffs. List deferred findings without asking to publish.
+Apply [Decisions](../SKILL.md#decisions) in every mode. Resolve remaining in-scope choices with available tools. Record decisions beyond the definition with `orch task answer --by orchestrator` and disclose tradeoffs. Disclose deferred follow-ups without asking to publish.
 
 Check pending questions for duplicates; acknowledge reports and preserve the original hold. Use recorded wording, one decision per question, recommendation first. Repeat only for changed decisions or requested status. Match the User’s direct reply to the exact open question. Record `orch task answer --by user` before acting. On stale refusal retain the hold and tell the User what changed.
 
