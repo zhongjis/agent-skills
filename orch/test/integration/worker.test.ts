@@ -21,7 +21,7 @@ function setup(ctx: Context, key = 'ship', extra: readonly string[] = []) {
   const task = f.bd(['create', 'Ship it', '--silent', '--parent', f.epic, '--design', 'Use $skill:verify', '--metadata', JSON.stringify({ key, mode: 'watch', delivery: 'pr' }), ...extra]);
   const root = join(realpathSync(join(f.dir, 'home')), '.herdr', 'worktrees', 'repo');
   const show = (id: string) => JSON.parse(f.bd(['show', id, '--json']))[0];
-  const start = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => f.run(['agent', 'start', 'worker', '--task', task, ...(flags.includes('--playbook') ? [] : ['--playbook', 'feature']), ...(flags.includes('--base') ? [] : ['--base', 'main']), ...flags], env, status);
+  const start = (flags: readonly string[] = [], env: NodeJS.ProcessEnv = {}, status = 0) => f.run(['agent', 'start', 'worker', ...(status === 0 ? ['--json'] : []), '--task', task, ...(flags.includes('--playbook') ? [] : ['--playbook', 'feature']), ...(flags.includes('--base') ? [] : ['--base', 'main']), ...flags], env, status);
   return { ...f, task, root, show, start, fast: fastClock(f.dir) };
 }
 
@@ -434,7 +434,7 @@ test('worker start can pin a commit and record a different landing branch', asyn
 test('worker start keeps the recorded mode and legacy delivery', async () => {
   const f = setup(testContext());
   const own = f.input('# Own mode\n\n## Acceptance\n- Done.\n');
-  const { bead: override } = JSON.parse((await f.run(['task', 'add', '--file', own, '--mode', 'dispatch'])).stdout);
+  const { bead: override } = JSON.parse((await f.run(['task', 'add', '--json', '--file', own, '--mode', 'dispatch'])).stdout);
   await f.start();
   await f.run(['agent', 'start', 'worker', '--task', override, '--playbook', 'feature', '--base', 'main']);
   f.bd(['comments', 'add', f.epic, 'event=mode flags=--auto max=none', '--actor', actor]);
@@ -785,7 +785,7 @@ test('task ls --ready and worker start share batch child eligibility', async () 
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), task);
   assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
   assert.match((await f.run(['agent', 'start', 'worker', '--task', held, '--playbook', 'feature', '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
-  const out = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', task, '--playbook', 'feature', '--base', 'main'])).stdout);
+  const out = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', task, '--playbook', 'feature', '--base', 'main'])).stdout);
   assert.equal(out.name, 'w-target-batch');
 });
 

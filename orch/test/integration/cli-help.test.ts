@@ -57,7 +57,7 @@ test('CLI help prints the requested mutating verb usage without dispatching', as
 
 test('CLI short help resolves agent and PR verbs', async () => {
   for (const [args, usage] of [
-    [['agent', 'kill', 'w-example', '-h'], /^USAGE\n  orch agent kill <name> \[--json\]\n/],
+    [['agent', 'kill', 'w-example', '-h'], /^USAGE\n  orch agent kill <name> \[--json \| --text\]\n/],
     [['gh', 'watch', 'pr', '-h'], /^USAGE\n  orch gh watch pr .*--until/],
   ] as const) {
     const out = await run(args);
@@ -93,59 +93,59 @@ test('CLI help refuses an unknown noun or verb as a usage error', async () => {
 });
 
 const usageLines = [
-  'orch config show [--json]',
-  'orch mode on [--name slug] [--mode dispatch|watch|auto] [--track] [--clear-track] [--max n] [--clear-max] [--json]',
+  'orch config show [--json | --text]',
+  'orch mode on [--name slug] [--mode dispatch|watch|auto] [--track] [--clear-track] [--max n] [--clear-max] [--json] [--text]',
   'orch inbox wait [--deliver <command>]',
   'orch mode resume',
-  'orch mode off [--json]',
-  'orch mode status [--json]',
-  'orch epic takeover <epic> [--approve <digest>] [--json]',
-  'orch epic history [--json]',
-  'orch epic start --name <slug> [--mode <dispatch|watch|auto>] [--max <n> | --clear-max] [--track | --clear-track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json]',
-  'orch epic stop [--json]',
-  'orch epic status [<epic>] [--live | --summary | --all] [--json]',
-  'orch epic watch [--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]',
-  'orch epic context [--json]',
-  'orch doctor [--json]',
-  'orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--repo <path>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci] [--json]',
-  'orch task add --file <path|-> [--key <slug>] [--repo <path>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci] [--json]',
-  'orch task amend-review <task> --review-plan <path> --file <reason>',
-  'orch task show <task> [--json]',
-  'orch task ls [--ready] [--epic <id>] [--json]',
-  'orch task log <task> --event <event> [--field <key=value>]… [--file <path|->] [--json]',
-  'orch task ack <task> --report <report-id> [--json]',
-  'orch task ask <task> --file <path|-> [--json]',
-  'orch task answer <task> --by <user|orchestrator> [--question <id>] --file <path|-> [--json]',
-  'orch task gate <task> [--pr <url>] [--json]',
-  'orch task settle <task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]',
-  'orch task reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]',
-  'orch task follow-up --file <path|-> [--json]',
-  'orch task handoff --file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json]',
-  'orch agent context [--json]',
-  'orch agent notes --file <path|-> [--json]',
-  'orch agent report --kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json]',
-  'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json]',
-  'orch agent ls [--role <worker|reviewer|council>] [--json]',
-  'orch agent watch <name> [--timeout <dur>] [--json]',
-  'orch agent result <name> [--report <report-id>] [--json]',
-  'orch agent close <name> [--json]',
-  'orch agent status <name> [--json]',
-  'orch agent screen <name> [--lines <n>] [--json]',
-  'orch agent send <name> --file <path|-> [--clear | --handoff] [--ack <report-id>] [--json]',
-  'orch agent compact <name> [--file <path|->] [--json]',
-  'orch agent interrupt <name> [--json]',
-  'orch agent kill <name> [--json]',
-  'orch agent revive <name> [--json]',
-  'orch agent models [--harness <harness>] [--json]',
-  'orch gh status pr (<pr> | --task <task>) [--repo <owner/name>] [--json]',
-  'orch gh status commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json]',
-  'orch gh watch pr (<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]',
-  'orch gh watch commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json]',
-  'orch agent start worker --task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]',
-  'orch task finding <review> --id <id> --outcome <choice> --file <path|->',
-  'orch agent request-review',
-  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]',
-  'orch agent start council --file <path|-> [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]',
+  'orch mode off [--json] [--text]',
+  'orch mode status [--json] [--text]',
+  'orch epic takeover <epic> [--approve <digest>] [--json | --text]',
+  'orch epic history [--json] [--text]',
+  'orch epic start --name <slug> [--mode <dispatch|watch|auto>] [--max <n> | --clear-max] [--track | --clear-track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json | --text]',
+  'orch epic stop [--json | --text]',
+  'orch epic status [<epic>] [--live | --summary | --all] [--json | --text]',
+  'orch epic watch [--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json | --text]',
+  'orch epic context',
+  'orch doctor [--json | --text]',
+  'orch task import <tracker-url> --key <slug> [--blocker] [--adopt <epic>] [--repo <path>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci] [--json | --text]',
+  'orch task add --file <path|-> [--key <slug>] [--repo <path>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci] [--json | --text]',
+  'orch task amend-review <task> --review-plan <path> --file <reason> [--json | --text]',
+  'orch task show <task> [--json | --text]',
+  'orch task ls [--ready] [--epic <id>] [--json | --text]',
+  'orch task log <task> --event <event> [--field <key=value>]… [--file <path|->] [--json | --text]',
+  'orch task ack <task> --report <report-id> [--json | --text]',
+  'orch task ask <task> --file <path|-> [--json | --text]',
+  'orch task answer <task> --by <user|orchestrator> [--question <id>] --file <path|-> [--json | --text]',
+  'orch task gate <task> [--pr <url>] [--json | --text]',
+  'orch task settle <task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json | --text]',
+  'orch task reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json | --text]',
+  'orch task follow-up --file <path|-> [--json | --text]',
+  'orch task handoff --file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json | --text]',
+  'orch agent context',
+  'orch agent notes --file <path|-> [--json | --text]',
+  'orch agent report --kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json | --text]',
+  'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]',
+  'orch agent ls [--role <worker|reviewer|council>] [--json | --text]',
+  'orch agent watch <name> [--timeout <dur>] [--json | --text]',
+  'orch agent result <name> [--report <report-id>] [--json | --text]',
+  'orch agent close <name> [--json | --text]',
+  'orch agent status <name> [--json | --text]',
+  'orch agent screen <name> [--lines <n>]',
+  'orch agent send <name> --file <path|-> [--clear | --handoff] [--ack <report-id>] [--json | --text]',
+  'orch agent compact <name> [--file <path|->] [--json | --text]',
+  'orch agent interrupt <name> [--json | --text]',
+  'orch agent kill <name> [--json | --text]',
+  'orch agent revive <name> [--json | --text]',
+  'orch agent models [--harness <harness>] [--json | --text]',
+  'orch gh status pr (<pr> | --task <task>) [--repo <owner/name>] [--json | --text]',
+  'orch gh status commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json | --text]',
+  'orch gh watch pr (<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json | --text]',
+  'orch gh watch commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json | --text]',
+  'orch agent start worker --task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json | --text]',
+  'orch task finding <review> --id <id> --outcome <choice> --file <path|-> [--json | --text]',
+  'orch agent request-review [--json | --text]',
+  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json | --text]',
+  'orch agent start council --file <path|-> [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json | --text]',
 ] as const;
 
 /** The route words of a usage line: everything after `orch` up to the first argument or flag. */
@@ -223,5 +223,50 @@ test('retired forms fail with structured usage errors before dispatch', async ()
     const { error } = JSON.parse(out.stderr);
     assert.equal(error.code, 'usage');
     assert.match(error.next, /--help$/);
+  }
+});
+
+test('every structured route offers both formats and raw protocols reject both', async () => {
+  const raw = new Set(['agent context', 'epic context', 'agent screen', 'mode resume', 'inbox wait']);
+  for (const line of usageLines) {
+    const args = route(line);
+    const structured = !raw.has(args.join(' '));
+    for (const flag of ['--text','--json']) {
+      assert.equal(line.includes(flag), structured, line);
+      if (!structured) {
+        const out = await run([...args, flag]);
+        assert.equal(out.status, 2, line);
+        assert.match(out.stderr, /No flag registered/, line);
+      }
+    }
+    if (structured) {
+      const out = await run([...args, '--json', '--text']);
+      assert.equal(out.status, 2, line);
+      assert.equal(out.stdout, '');
+      assert.equal(JSON.parse(out.stderr).error.code, 'usage');
+    }
+  }
+  for (const flag of ['--text','--json']) {
+    const out = spawnSync(process.execPath, [fileURLToPath(cli), '--skill', flag], { env: { PATH: '' }, encoding: 'utf8' });
+    assert.equal(out.status, 2);
+    assert.equal(out.stdout, '');
+  }
+});
+
+test('agent defaults and overrides cover both results and errors without a TTY', async () => {
+  const call = (args: string[], env: NodeJS.ProcessEnv = {}) => runInProcess(['config','show',...args],
+    { cwd: process.cwd(), env: { HOME: '/nonexistent/orch-cli-home', PATH: '', ...env } });
+  const human = await call([]);
+  assert.match(human.stdout, /^# No config/);
+  const machine = await call(['--json']);
+  assert.deepEqual(JSON.parse(machine.stdout), {});
+  assert.deepEqual(await call([], { HC_TERMINAL_ID: 't1', CI: '1' }), human);
+  for (const key of ['CODEX_TOOL_CALL_ID', 'CODEX_THREAD_ID', 'CLAUDE_CODE_SESSION_ID', 'PI_SESSION_ID',
+    'COPILOT_AGENT_SESSION_ID', 'ANTIGRAVITY_CONVERSATION_ID', 'GROK_SESSION_ID']) {
+    const env = { [key]: 'sample' };
+    assert.deepEqual(await call([], env), machine, key);
+    assert.deepEqual(await call(['--text'], env), human, key);
+    assert.equal(JSON.parse((await call(['--bad'], env)).stderr).error.code, 'usage');
+    assert.deepEqual(await call(['--text', '--bad'], env), await call(['--bad']));
   }
 });

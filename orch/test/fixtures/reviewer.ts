@@ -34,7 +34,7 @@ console.log(JSON.stringify({ from, head: arg('--head'), mode: 'full', range: fro
   const root = join(realpathSync(join(f.dir, 'home')), '.herdr', 'worktrees', 'repo');
   const show = (id: string) => JSON.parse(f.bd(['show', id, '--json']))[0];
   const start = (flags: readonly string[] = [], status = 0) =>
-    f.run(['agent', 'start', 'reviewer', '--task', task, ...(flags.includes('--harness') ? [] : codex), ...flags], env, status);
+    f.run(['agent', 'start', 'reviewer', ...(status === 0 ? ['--json'] : []), '--task', task, ...(flags.includes('--harness') ? [] : codex), ...flags], env, status);
   return { ...f, env, codex, task, worker, root, show, start };
 }
 
@@ -43,7 +43,7 @@ export function modeOffSetup(ctx: Context, options?: { readonly real?: boolean }
   const f = setup(ctx, options);
   f.bd(['close', f.task, '--actor', 'w-topic']);
   f.bd(['comments', 'add', f.epic, 'event=mode flags=--off max=none', '--actor', actor]);
-  const startReview = (fault?: string, exit = 0) => f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', f.git(f.repo, 'rev-parse', 'main'),
+  const startReview = (fault?: string, exit = 0) => f.runIn(f.repo, ['agent', 'start', 'reviewer', ...(exit === 0 ? ['--json'] : []), '--target', f.git(f.repo, 'rev-parse', 'main'),
     '--file', f.input('Review the plan.'), '--author', 'claude', ...f.codex], { ...f.env, ...(fault ? { AGENT_FAULT: fault } : {}) }, exit);
   return { ...f, startReview };
 }

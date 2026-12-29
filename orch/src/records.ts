@@ -10,7 +10,7 @@ import { history, parseEvent, requireUnpublished, taskPullRequests } from './eve
 import { requireAssignmentActor, requireLiveAssignment, withAssignmentLock } from './launch.ts';
 import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
-import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 export async function followUp(title: string, body: string): Promise<BeadId> {
   const caller = await callerTerminal(hostTerminal());
@@ -237,24 +237,24 @@ export const log = buildCommand({
     flags: {
       event: requiredFlag('Event kind: note, queued, blocked, ready, claims or landed.', 'event'),
       field: { kind: 'parsed', variadic: true, default: [], placeholder: 'key=value', parse: String, brief: 'Event field. Repeat for each field.' },
-      file: stringFlag(bodyFile.brief, bodyFile.placeholder), json: jsonFlag,
+      file: stringFlag(bodyFile.brief, bodyFile.placeholder), ...outputFlags,
     },
     positional: { kind: 'tuple', parameters: [taskArgument] },
   },
-  docs: { brief: 'Record an event on a task.', ...usageLine('<task> --event <event> [--field <key=value>]… [--file <path|->] [--json]') },
+  docs: { brief: 'Record an event on a task.', ...usageLine('<task> --event <event> [--field <key=value>]… [--file <path|->] [--json | --text]') },
 });
 
 export const ack = buildCommand({
   func: (flags: JsonFlags & { report: string }, task: string) => taskRecord(task, { verb: 'ack', ...flags }),
-  parameters: { flags: { json: jsonFlag, report: requiredFlag('Report comment ID.', 'report-id') },
+  parameters: { flags: { ...outputFlags, report: requiredFlag('Report comment ID.', 'report-id') },
     positional: { kind: 'tuple', parameters: [taskArgument] } },
-  docs: { brief: 'Acknowledge a report on the task.', ...usageLine('<task> --report <report-id> [--json]') },
+  docs: { brief: 'Acknowledge a report on the task.', ...usageLine('<task> --report <report-id> [--json | --text]') },
 });
 
 export const ask = buildCommand({
   func: (flags: AskFlags, task: string) => taskRecord(task, { verb: 'ask', ...flags }),
-  parameters: { flags: { file: bodyFile, json: jsonFlag }, positional: { kind: 'tuple', parameters: [taskArgument] } },
-  docs: { brief: 'Block a task on a question for the user.', ...usageLine('<task> --file <path|-> [--json]') },
+  parameters: { flags: { file: bodyFile, ...outputFlags }, positional: { kind: 'tuple', parameters: [taskArgument] } },
+  docs: { brief: 'Block a task on a question for the user.', ...usageLine('<task> --file <path|-> [--json | --text]') },
 });
 
 export const answer = buildCommand({
@@ -264,9 +264,9 @@ export const answer = buildCommand({
       file: { ...bodyFile, brief: 'Read the answer from a file or stdin (-); without --question, a file with ## Question and ## Answer sections.' },
       question: stringFlag('Open question ID or its panel comment ID. Omit to record an orchestrator decision.', 'id'),
       by: { kind: 'enum', values: answerAuthors, brief: 'Answer author: user or orchestrator.' },
-      json: jsonFlag,
+      ...outputFlags,
     },
     positional: { kind: 'tuple', parameters: [taskArgument] },
   },
-  docs: { brief: 'Answer a task’s open question, or record an orchestrator decision.', ...usageLine('<task> --by <user|orchestrator> [--question <id>] --file <path|-> [--json]') },
+  docs: { brief: 'Answer a task’s open question, or record an orchestrator decision.', ...usageLine('<task> --by <user|orchestrator> [--question <id>] --file <path|-> [--json | --text]') },
 });

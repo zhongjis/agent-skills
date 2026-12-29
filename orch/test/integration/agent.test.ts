@@ -29,7 +29,7 @@ test('agent models lists each harness through its own command or names /model', 
     f.tools.delete(kind);
     writeFileSync(join(f.bin, kind), `#!${process.execPath}\n${script}`, { mode: 0o755 });
   };
-  const models = async (kind: string) => JSON.parse((await f.run(['agent', 'models', '--harness', kind])).stdout);
+  const models = async (kind: string) => JSON.parse((await f.run(['agent', 'models', '--json', '--harness', kind])).stdout);
   fake('pi', `if (process.argv[2] !== '--list-models') process.exit(2);\nconsole.log('provider model context\\nfixture gpt-mini 16K\\ngoogle-vertex flash 32K\\nopencode sonnet 16K\\nopencode-go fast 16K\\nllama-swap local 16K');`);
   assert.deepEqual(await models('pi'), { harness: 'pi', installed: true, listable: true,
     models: [{ id: 'fixture/gpt-mini', family: 'gpt' }, { id: 'google-vertex/flash', family: 'gemini' }] });
@@ -84,7 +84,8 @@ test('agent models lists each harness through its own command or names /model', 
   }
   fake('grok', String.raw`console.log('Available models:\n  - default\n  * grok-4.7 (default)\n  - gemini-4-neon');`);
   assert.deepEqual((await models('grok')).models, [{ id: 'grok-4.7', family: 'grok' }, { id: 'gemini-4-neon', family: 'gemini' }]);
-  const all = JSON.parse((await f.run(['agent', 'models'])).stdout);
+  assert.match((await f.run(['agent','models','--harness','grok'])).stdout, /^grok\n +Model +Family\n +grok-4.7 +grok/);
+  const all = JSON.parse((await f.run(['agent', 'models', '--json'])).stdout);
   assert.deepEqual(all.map((row: { readonly harness: string }) => row.harness), ['pi', 'claude', 'codex', 'agy', 'copilot', 'grok']);
 });
 
@@ -172,7 +173,7 @@ test('steer records the full instruction once and delivers only a pointer', asyn
   const ctx = testContext();
   const f = setup(ctx);
   const text = 'Long instructions ; $(false)\nprivate second line';
-  const out = JSON.parse((await f.run(['agent', 'send', f.name, '--file', f.input(text)])).stdout);
+  const out = JSON.parse((await f.run(['agent', 'send', '--json', f.name, '--file', f.input(text)])).stdout);
   const [comment] = f.history(f.bead);
   assert.deepEqual(out, { address: f.term.address, result: 'working', instruction: comment?.id });
   assert.ok(f.calls('send')[0]?.at(-1)?.includes(String(out.instruction)));
@@ -341,7 +342,7 @@ test('steer revives a finished resumable agent first and removes the old termina
   const f = setup(ctx);
   const old = { ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'pi --session s1' } };
   f.save(old);
-  const out = JSON.parse((await f.run(['agent', 'send', f.name, '--file', f.input('resume the fix')])).stdout);
+  const out = JSON.parse((await f.run(['agent', 'send', '--json', f.name, '--file', f.input('resume the fix')])).stdout);
   const replacement = f.state().find(({ address }) => address === out.address);
   assert.ok(replacement);
   assert.ok(replacement.argv.join(' ').includes('pi --session s1'));
@@ -451,7 +452,7 @@ test('revive rebuilds the promptless resume argv for herdr-app and refuses a dup
   const old = { ...f.term, state: 'finished', parent: 't-gone', argv: ['env', ...env, 'pi', 'bootstrap prompt'],
     labels: { ...f.term.labels, resume: 'env IGNORE=1 pi --session s-2', hibernated: '1', 'orch.in': 'stale', hibernate: 'ok', space: 'keep' } };
   f.save(old);
-  const address = JSON.parse((await f.run(['agent', 'revive', old.address], noTerminal)).stdout).address;
+  const address = JSON.parse((await f.run(['agent', 'revive', '--json', old.address], noTerminal)).stdout).address;
   const replacement = f.state().find((s) => s.address === address);
   assert.deepEqual(replacement?.argv, ['env', ...env, 'pi', '--session', 's-2']);
   assert.deepEqual(replacement?.labels, { orch: caller, 'orch-context': 'orch:worker', space: 'keep', hibernate: 'ok' });
@@ -478,7 +479,7 @@ test('revive resumes Codex from its resume label and refuses a label for another
   assert.match((await f.run(['agent', 'revive', f.term.address], noTerminal, 1)).stderr, /resume_kind_mismatch/);
   assert.equal(f.calls('run').length, 0);
   f.save({ ...f.term, state: 'finished', labels: { ...f.term.labels, resume: 'codex --no-daemon resume 01a29800-e516-7b91-b542-ae094a9dec07' } });
-  const address = JSON.parse((await f.run(['agent', 'revive', f.term.address], noTerminal)).stdout).address;
+  const address = JSON.parse((await f.run(['agent', 'revive', '--json', f.term.address], noTerminal)).stdout).address;
   assert.deepEqual(f.state().find((s) => s.address === address)?.argv.slice(-4), ['codex', '--no-daemon', 'resume', '01a29800-e516-7b91-b542-ae094a9dec07']);
   assert.match(f.history(f.bead).at(-1)?.text ?? '', new RegExp(`^event=rebound agent=w-agent terminal=${address}$`));
 });
@@ -567,7 +568,7 @@ test('a closed worker resumes its saved session in its checkout on the next send
   const meta = JSON.parse(f.bd(['show', f.bead, '--json']))[0].metadata;
   assert.deepEqual([meta.resume_kind, meta.resume_session], ['pi', 's-closed']);
   assert.match((await f.run(['agent', 'send', f.name, '--clear', '--file', f.input('continue')], {}, 2)).stderr, /is closed/);
-  const out = JSON.parse((await f.run(['agent', 'send', f.name, '--file', f.input('continue')])).stdout);
+  const out = JSON.parse((await f.run(['agent', 'send', '--json', f.name, '--file', f.input('continue')])).stdout);
   const replacement = f.state().find(({ address }) => address === out.address);
   assert.deepEqual([replacement?.cwd, replacement?.argv.slice(-4, -1)], [realpathSync(f.wt), ['pi', '--session', 's-closed']]);
   assert.match(f.history(f.bead).at(-1)?.text ?? '', new RegExp(`^event=rebound agent=${f.name} terminal=${out.address}$`));
@@ -719,7 +720,7 @@ for (const status of ['open', 'blocked', 'closed']) {
       assert.equal(f.calls('run').length, 0);
       f.bd(['update', f.bead, '--set-metadata', 'worktree=' + project]);
     }
-    const out = await f.run(['agent', 'send', f.name, '--file', f.input('Explain your findings')]);
+    const out = await f.run(['agent', 'send', '--json', f.name, '--file', f.input('Explain your findings')]);
     assert.match(out.stderr, new RegExp(`warning: bead ${f.bead} is ${status}`));
     const term = f.state().find(t => t.address === JSON.parse(out.stdout).address);
     assert.equal(term?.cwd, realpathSync(status === 'closed' ? project : f.wt));
@@ -728,12 +729,12 @@ for (const status of ['open', 'blocked', 'closed']) {
     if (status === 'closed') {
       assert.ok(term);
       f.save({ ...term, state: 'finished', labels: { ...term.labels, resume: 'pi --session saved-conversation' } });
-      const follow = await f.run(['agent', 'send', f.name, '--file', f.input('Explain again')]);
+      const follow = await f.run(['agent', 'send', '--json', f.name, '--file', f.input('Explain again')]);
       const next = f.state().find(t => t.address === JSON.parse(follow.stdout).address);
       assert.ok(next);
       assert.deepEqual(next.argv.slice(-3, -1), ['--session', 'saved-conversation']);
       f.save({ ...next, state: 'finished', labels: { ...next.labels, resume: 'pi --session saved-conversation' } });
-      const revived = await f.run(['agent', 'revive', next.address], noTerminal);
+      const revived = await f.run(['agent', 'revive', '--json', next.address], noTerminal);
       assert.deepEqual(f.state().find(t => t.address === JSON.parse(revived.stdout).address)?.argv.slice(-2), ['--session', 'saved-conversation']);
       assert.ok(existsSync(project));
       await f.run(['agent', 'close', f.name]);

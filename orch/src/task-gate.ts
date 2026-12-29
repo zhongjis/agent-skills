@@ -8,7 +8,7 @@ import { reviewAudit } from './findings.ts';
 import { field, show, type Bead } from './bd.ts';
 import { finishLine } from './delivery.ts';
 import { CommandError, uncertain } from './exec.ts';
-import { emit, isDispatchMode, jsonFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, isDispatchMode, outputFlags, stringFlag, usageLine } from './flags.ts';
 import type { DispatchMode } from './flags.ts';
 import { githubRepoOf, present, sourceOrigins } from './git-repo.ts';
 import { readinessHolds } from './publication.ts';
@@ -182,8 +182,8 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
 export const gate = buildCommand({
   func: taskGate,
   parameters: {
-    flags: { pr: stringFlag('The active PR to check when the task has several.', 'url'), json: jsonFlag },
+    flags: { pr: stringFlag('The active PR to check when the task has several.', 'url'), ...outputFlags },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Check pre-merge facts, including the recorded PR or local squash target. Never merges.', ...usageLine('<task> [--pr <url>] [--json]') },
+  docs: { brief: 'Check pre-merge facts, including the recorded PR or local squash target. Never merges.', ...usageLine('<task> [--pr <url>] [--json | --text]') },
 });

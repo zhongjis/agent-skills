@@ -6,7 +6,7 @@ import { buildCommand, buildRouteMap } from '@stricli/core';
 import type { Command, CommandContext } from '@stricli/core';
 import { runOrch } from '../../src/app.ts';
 import { CommandError } from '../../src/exec.ts';
-import { readTextFlag, textFlags } from '../../src/flags.ts';
+import { outputFlags, readTextFlag, textFlags } from '../../src/flags.ts';
 import { runInProcess } from '../fixtures/orch-driver.ts';
 import { commandTimeout } from '../fixtures/timeout.ts';
 
@@ -88,7 +88,7 @@ test('CLI PR wait help includes a generated usage line and flag briefs', async (
 test('CLI agent kill help keeps the public verb-first syntax', async () => {
   const out = await run(['agent', 'kill', 'w-x', '--help']);
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^USAGE\n  orch agent kill <name> \[--json\]\n/);
+  assert.match(out.stdout, /^USAGE\n  orch agent kill <name> \[--json \| --text\]\n/);
 });
 
 test('CLI --skill prints the embedded guide', () => {
@@ -123,11 +123,11 @@ test('CLI error envelope names a stable code, message, next command and retry sa
       { code: 'usage', exit: 2, message: 'bad "value"', next: 'orch claim check --help', retry: false }],
   ] as const;
   for (const [error, status, text, json] of cases) {
-    const command = buildCommand({ parameters: { flags: { json: { kind: 'boolean', default: false, brief: 'JSON.' } } }, docs: { brief: 'Fail.' }, func() {
+    const command = buildCommand({ parameters: { flags: outputFlags }, docs: { brief: 'Fail.' }, func() {
       throw error;
     } });
     const io = streams();
-    assert.equal(await runOrch(['claim', 'check'], io, withRoute('claim', 'check', command)), status);
+    assert.equal(await runOrch(['claim', 'check', '--text'], io, withRoute('claim', 'check', command)), status);
     assert.deepEqual(io.read(), { stdout: '', stderr: text });
     const jsonIo = streams();
     assert.equal(await runOrch(['claim', 'check', '--json'], jsonIo, withRoute('claim', 'check', command)), status);

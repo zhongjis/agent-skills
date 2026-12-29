@@ -18,7 +18,7 @@ import { activeEpics, workRoot, children, field, show, metadataField, readBeads,
 import { modelFlag, models } from './models.ts';
 import { currentReports, wakesLead } from './events.ts';
 import { CommandError, executable, readInput, uncertain, usage } from './exec.ts';
-import { emit, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
@@ -89,12 +89,11 @@ async function statusOfAgent({ json }: Output, target: string): Promise<void> {
   else console.log(Object.entries(facts).filter(([key]) => key !== 'address').map(([key, value]) => `${key}=${encode(String(value))}`).join(' '));
 }
 
-async function readScreen({ lines, json }: { readonly lines: string; readonly json: boolean }, target: string): Promise<void> {
+async function readScreen({ lines }: { readonly lines: string }, target: string): Promise<void> {
   if (!/^[1-9]\d*$/.test(lines)) usage('--lines takes a positive number');
   const term = await readable(target) ?? refused(`agent ${target} not found`, { error: 'agent_not_found' });
   const text = await hc(['read', term.address, '--lines', String(Math.min(Number(lines), 500))]);
-  if (json) emit(true, { name: term.name, text });
-  else process.stdout.write(text);
+  process.stdout.write(text);
 }
 
 const live = (term: Terminal) => term.state === 'live';
@@ -108,7 +107,7 @@ const savedLabels = (term: Terminal) => Object.entries(term.labels).flatMap(([k,
 async function send(flags: SendFlags, target: string): Promise<void> {
   if (flags.clear && flags.handoff) usage('--clear and --handoff are mutually exclusive');
   if (target.startsWith('c-')) {
-    if (flags.ack !== undefined || flags.clear || flags.handoff) usage('council follow-ups take only --file and --json');
+    if (flags.ack !== undefined || flags.clear || flags.handoff) usage('council follow-ups take only --file and output flags');
     return council.ask(flags, target);
   }
   const file = flags.file;
@@ -150,7 +149,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       if (ack !== undefined) await record(bead, owner, `event=acked report=${encode(ack)}`);
       await stamp(address, 're-instructed');
       const result = { address, result: 'working', instruction };
-      emit(flags.json, result, flags.handoff ? `agent ${name}: handed off` : JSON.stringify(result));
+      emit(flags.json, result, flags.handoff ? `agent ${name}: handed off` : `Sent to ${name} at ${address} (instruction ${instruction})`);
     };
     // A question about completed work must not supersede its report.
     const event = inactive ? 'conversation' : 're-instructed';
@@ -388,7 +387,7 @@ async function kill({ json }: Output, term: Terminal): Promise<void> {
 }
 
 /** herdr-app revives an `orch-context=orch:worker` terminal by address and uses the returned address. */
-async function revive(target: string): Promise<void> {
+async function revive({ json }: Output, target: string): Promise<void> {
   if (target === 'self') refused('self is only accepted by agent status', { error: 'self_requires_status' });
   if (!executable('hc')) refused('hc not found on PATH', { error: 'hc_missing' });
   const caller = callerId();
@@ -437,7 +436,7 @@ async function revive(target: string): Promise<void> {
     }
     await record(bead, owner, `event=rebound agent=${name} terminal=${next}`);
     await hc(['rm', old.address]);
-    console.log(JSON.stringify({ address: next }));
+    emit(json, { address: next }, `Revived ${name} at ${next}`);
   });
 }
 
@@ -601,63 +600,63 @@ export const routes = buildRouteMap({
     round: roundCommand,
     ls: buildCommand({
       func: listAgents,
-      parameters: { flags: { role: { kind: 'enum', values: ['worker', 'reviewer', 'council'], optional: true, brief: 'Filter by role.' }, json: jsonFlag } },
-      docs: { brief: 'List owned agents and recoverable assignments.', ...usageLine('[--role <worker|reviewer|council>] [--json]') },
+      parameters: { flags: { role: { kind: 'enum', values: ['worker', 'reviewer', 'council'], optional: true, brief: 'Filter by role.' }, ...outputFlags } },
+      docs: { brief: 'List owned agents and recoverable assignments.', ...usageLine('[--role <worker|reviewer|council>] [--json | --text]') },
     }),
     watch: buildCommand({
       func: watchAgent,
-      parameters: { positional: subject, flags: { timeout: stringFlag('Return pending after this duration.', 'dur'), json: jsonFlag } },
-      docs: { brief: 'Wait for a report or answer.', ...usageLine('<name> [--timeout <dur>] [--json]') },
+      parameters: { positional: subject, flags: { timeout: stringFlag('Return pending after this duration.', 'dur'), ...outputFlags } },
+      docs: { brief: 'Wait for a report or answer.', ...usageLine('<name> [--timeout <dur>] [--json | --text]') },
     }),
     result: buildCommand({
       func: result,
-      parameters: { positional: subject, flags: { report: stringFlag('Read the report with this exact ID.', 'report-id'), json: jsonFlag } },
-      docs: { brief: 'Read evidence without acknowledging reports.', ...usageLine('<name> [--report <report-id>] [--json]') },
+      parameters: { positional: subject, flags: { report: stringFlag('Read the report with this exact ID.', 'report-id'), ...outputFlags } },
+      docs: { brief: 'Read evidence without acknowledging reports.', ...usageLine('<name> [--report <report-id>] [--json | --text]') },
     }),
     close: buildCommand({
       func: closeAgent,
-      parameters: { positional: subject, flags: { json: jsonFlag } },
-      docs: { brief: 'Release the agent and save its harness session; agent send or agent round resumes it. Worker claims, worktrees and branches are retained.', ...usageLine('<name> [--json]') },
+      parameters: { positional: subject, flags: { ...outputFlags } },
+      docs: { brief: 'Release the agent and save its harness session; agent send or agent round resumes it. Worker claims, worktrees and branches are retained.', ...usageLine('<name> [--json | --text]') },
     }),
     status: buildCommand({
       func: statusOfAgent,
-      parameters: { positional: subject, flags: { json: { kind: 'boolean', default: false, brief: 'Print agent facts as JSON.' } } },
-      docs: { brief: 'Inspect activity and result availability. Use self for the caller.', ...usageLine('<name> [--json]') },
+      parameters: { positional: subject, flags: { ...outputFlags } },
+      docs: { brief: 'Inspect activity and result availability. Use self for the caller.', ...usageLine('<name> [--json | --text]') },
     }),
     screen: buildCommand({
       func: readScreen,
-      parameters: { positional: subject, flags: { json: jsonFlag, lines: { kind: 'parsed', parse: String, default: '60', placeholder: 'n', brief: 'Read this many lines (maximum = 500).' } } },
-      docs: { brief: 'Read the agent screen.', ...usageLine('<name> [--lines <n>] [--json]') },
+      parameters: { positional: subject, flags: { lines: { kind: 'parsed', parse: String, default: '60', placeholder: 'n', brief: 'Read this many lines (maximum = 500).' } } },
+      docs: { brief: 'Read the agent screen.', ...usageLine('<name> [--lines <n>]') },
     }),
     send: buildCommand({
       func: send,
       parameters: { positional: subject, flags: {
-        json: jsonFlag, file: requiredFlag('Read instructions from a file or stdin (-).', 'path|-'),
+        ...outputFlags, file: requiredFlag('Read instructions from a file or stdin (-).', 'path|-'),
         clear: { kind: 'boolean', default: false, brief: 'Clear history before sending.' },
         handoff: { kind: 'boolean', default: false, brief: 'Summarize history and send in a fresh context.' },
         ack: stringFlag('Acknowledge a report after confirmed delivery.', 'report-id'),
       } },
-      docs: { brief: 'Send instructions or resume a saved conversation. Inactive assignments remain read-only.', ...usageLine('<name> --file <path|-> [--clear | --handoff] [--ack <report-id>] [--json]') },
+      docs: { brief: 'Send instructions or resume a saved conversation. Inactive assignments remain read-only.', ...usageLine('<name> --file <path|-> [--clear | --handoff] [--ack <report-id>] [--json | --text]') },
     }),
     compact: buildCommand({
       func: compact,
-      parameters: { positional: subject, flags: { file: stringFlag('Read the one-line compaction prompt (what the summary must preserve) from a file or stdin (-).', 'path|-'), json: jsonFlag } },
-      docs: { brief: 'Compact the active context.', ...usageLine('<name> [--file <path|->] [--json]') },
+      parameters: { positional: subject, flags: { file: stringFlag('Read the one-line compaction prompt (what the summary must preserve) from a file or stdin (-).', 'path|-'), ...outputFlags } },
+      docs: { brief: 'Compact the active context.', ...usageLine('<name> [--file <path|->] [--json | --text]') },
     }),
     interrupt: buildCommand({
       func: interrupt,
-      parameters: { positional: subject, flags: { json: jsonFlag } },
-      docs: { brief: 'Interrupt the active turn.', ...usageLine('<name> [--json]') },
+      parameters: { positional: subject, flags: { ...outputFlags } },
+      docs: { brief: 'Interrupt the active turn.', ...usageLine('<name> [--json | --text]') },
     }),
     kill: buildCommand({
       func: async (flags: Output, name: string) => kill(flags, await owned(name, await requireOrchestrator(), /^[wrc]-/)),
-      parameters: { positional: subject, flags: { json: jsonFlag } },
-      docs: { brief: 'Remove the process and resume data. Keep the assignment and checkout.', ...usageLine('<name> [--json]') },
+      parameters: { positional: subject, flags: { ...outputFlags } },
+      docs: { brief: 'Remove the process and resume data. Keep the assignment and checkout.', ...usageLine('<name> [--json | --text]') },
     }),
     revive: buildCommand({
-      func: (_flags: Record<never, never>, target: string) => revive(target),
-      parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'name', brief: 'Agent name.', parse: String }] }, flags: { json: jsonFlag } },
-      docs: { brief: 'Resume a finished agent with saved resume data.', ...usageLine('<name> [--json]') },
+      func: revive,
+      parameters: { positional: { kind: 'tuple', parameters: [{ placeholder: 'name', brief: 'Agent name.', parse: String }] }, flags: { ...outputFlags } },
+      docs: { brief: 'Resume a finished agent with saved resume data.', ...usageLine('<name> [--json | --text]') },
     }),
     models,
   },

@@ -1,7 +1,7 @@
 import timers from 'node:timers/promises';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { CommandError, setExitCode, usage } from './exec.ts';
-import { stringFlag, jsonFlag, usageLine } from './flags.ts';
+import { stringFlag, outputFlags, usageLine } from './flags.ts';
 import { conditions, evaluateOnce, github, loadCache, resolveRepo, resolveTarget, WaitError, Watcher, withWatcherLock } from './gh-pr.ts';
 import type { Until } from './gh-pr.ts';
 import { readRuns, resolveCommit } from './gh-runs.ts';
@@ -99,13 +99,13 @@ export const status = buildRouteMap({
   routes: {
     pr: buildCommand({
       func: (flags: Omit<PrFlags, 'until' | 'interval' | 'timeout'>, pr?: string) => observe({ phase: 'pr', ...flags, ...(pr === undefined ? {} : { pr }) }, false),
-      parameters: { positional: prArgument, flags: { task: taskFlag, repo: repoFlag, json: jsonFlag } },
-      docs: { brief: 'Read one head-pinned PR snapshot.', ...usageLine('(<pr> | --task <task>) [--repo <owner/name>] [--json]') },
+      parameters: { positional: prArgument, flags: { task: taskFlag, repo: repoFlag, ...outputFlags } },
+      docs: { brief: 'Read one head-pinned PR snapshot.', ...usageLine('(<pr> | --task <task>) [--repo <owner/name>] [--json | --text]') },
     }),
     commit: buildCommand({
       func: (flags: Omit<CommitFlags, 'interval' | 'timeout'>, commit: string) => observe({ phase: 'commit', ...flags, commit }, false),
-      parameters: { positional: shaArgument, flags: { repo: repoFlag, workflow: workflowFlag, json: jsonFlag } },
-      docs: { brief: 'Read the Actions runs of one commit.', ...usageLine('<sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json]') },
+      parameters: { positional: shaArgument, flags: { repo: repoFlag, workflow: workflowFlag, ...outputFlags } },
+      docs: { brief: 'Read the Actions runs of one commit.', ...usageLine('<sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json | --text]') },
     }),
   },
 });
@@ -118,14 +118,14 @@ export const watch = buildRouteMap({
       parameters: { positional: prArgument, flags: {
         task: taskFlag, repo: repoFlag,
         until: { kind: 'enum', values: conditions, optional: true, brief: 'PR condition (default ready). Merged PRs return their merge SHA.' },
-        ...waitFlags, json: jsonFlag,
+        ...waitFlags, ...outputFlags,
       } },
-      docs: { brief: 'Watch PR activity until a condition, closure or merge.', ...usageLine('(<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json]') },
+      docs: { brief: 'Watch PR activity until a condition, closure or merge.', ...usageLine('(<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json | --text]') },
     }),
     commit: buildCommand({
       func: (flags: CommitFlags, commit: string) => observe({ phase: 'commit', ...flags, commit }, true),
-      parameters: { positional: shaArgument, flags: { repo: repoFlag, workflow: workflowFlag, ...waitFlags, json: jsonFlag } },
-      docs: { brief: 'Watch the Actions runs of one commit.', ...usageLine('<sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json]') },
+      parameters: { positional: shaArgument, flags: { repo: repoFlag, workflow: workflowFlag, ...waitFlags, ...outputFlags } },
+      docs: { brief: 'Watch the Actions runs of one commit.', ...usageLine('<sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json | --text]') },
     }),
   },
 });

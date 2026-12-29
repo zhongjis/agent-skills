@@ -18,7 +18,7 @@ import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, t
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { agentFact, observeTerminals, watch } from './watch.ts';
-import { dispatchModes, emit, isDispatchMode, jsonFlag, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
+import { dispatchModes, emit, isDispatchMode, outputFlags, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -63,7 +63,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
 const workerRoleFiles = { worker: 'contracts/worker.md', reviewer: 'contracts/reviewer.md' } as const;
-const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n> | --clear-max] [--track | --clear-track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json]';
+const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n> | --clear-max] [--track | --clear-track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json | --text]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -414,7 +414,7 @@ async function stop({ json }: JsonFlags): Promise<void> {
   });
 }
 
-const statusUsage = '[<epic>] [--live | --summary | --all] [--json]';
+const statusUsage = '[<epic>] [--live | --summary | --all] [--json | --text]';
 const eventPattern = /^event=[a-z-]+( |$)/;
 const skillsDir = resolve(import.meta.dirname, '../../skills/productivity');
 
@@ -831,20 +831,18 @@ async function workerContext() {
     ...(dependencies.length ? ['\nDEPENDENCIES AND LINKED INPUTS', ...dependencies.map(({ type, id, title, status }) => `${type} ${id}: ${title} [${status}]`)] : []),
     ...section('OPEN QUESTION', open), ...section('DECISIONS', named('decided')), ...section('FINDING DECISIONS', named('finding-decision')), ...section('RE-INSTRUCTIONS', instructions),
     ...section('CONVERSATION', kind === 'fallback' ? named('conversation').filter(mine) : [])].join('\n');
-  return { context: `${preface}\n\n${fields.join('\n')}\n\n${task.replace(/\n+$/, '')}\n`, assignment: kind };
+  return `${preface}\n\n${fields.join('\n')}\n\n${task.replace(/\n+$/, '')}\n`;
 }
 
 function requireHc(): void {
   if (!executable('hc')) throw new CommandError('hc is not on PATH', 1, '', { error: 'hc_missing' });
 }
 
-async function agentContext({ json }: JsonFlags): Promise<void> {
+async function agentContext(): Promise<void> {
   requireHc();
   // A worker acts on this text, so a failure refuses with the error envelope; the compaction hooks drop a non-zero result.
   try {
-    const view = await workerContext();
-    if (json) emit(true, view);
-    else process.stdout.write(view.context);
+    process.stdout.write(await workerContext());
   } catch (error) {
     if (error instanceof SyntaxError || (error instanceof Error && 'syscall' in error)) {
       throw new CommandError(`worker context unavailable: ${error.message}`, 1, '', { error: 'worker_context_unavailable' });
@@ -853,7 +851,7 @@ async function agentContext({ json }: JsonFlags): Promise<void> {
   }
 }
 
-async function epicContext({ json }: JsonFlags): Promise<void> {
+async function epicContext(): Promise<void> {
   requireHc();
   try {
     const context = await orchestratorContext();
@@ -863,12 +861,11 @@ async function epicContext({ json }: JsonFlags): Promise<void> {
       : 'No verified inbox adapter: keep orch epic watch running while work is open.';
     const health = isTerminalId(owner) ? listenerLine(listener(owner)) : '';
     const text = context && context.replace('\n', '\n' + guidance + '\n' + health + '\n');
-    if (json) emit(true, { context: text ?? null });
-    else if (text) process.stdout.write(text);
+    if (text) process.stdout.write(text);
   } catch (error) {
     // Session startup/compaction must still succeed when context is unavailable.
     if (error instanceof CommandError || error instanceof SyntaxError
-      || (error instanceof Error && 'syscall' in error)) return emit(json, { context: null });
+      || (error instanceof Error && 'syscall' in error)) return;
     throw error;
   }
 }
@@ -876,12 +873,12 @@ async function epicContext({ json }: JsonFlags): Promise<void> {
 /** `orch agent context`: the worker's and reviewer's startup and recovery read. */
 export const agentContextCommand = buildCommand({
   func: agentContext,
-  parameters: { flags: { json: jsonFlag } },
-  docs: { brief: 'Print a worker or reviewer’s live assignment, or a read-only launch fallback.', ...usageLine('[--json]') },
+  parameters: {},
+  docs: { brief: 'Print a worker or reviewer’s live assignment, or a read-only launch fallback.' },
 });
 
 /** `orch doctor`: a root meta command. */
-export const doctorCommand = buildCommand({ func: doctor, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'Check required tools and helper paths.', ...usageLine('[--json]') } });
+export const doctorCommand = buildCommand({ func: doctor, parameters: { flags: { ...outputFlags } }, docs: { brief: 'Check required tools and helper paths.', ...usageLine('[--json | --text]') } });
 
 function modeLine(settings: Settings | null) {
   return settings ? `event=mode flags=${encode(modeOf(settings) || 'none')} max=${settings.max ?? 'none'}` : 'event=mode flags=--off max=none';
@@ -932,12 +929,12 @@ export const modeRoutes = buildRouteMap({
   routes: {
     on: buildCommand({
       func: ({ json, name, ...settings }: Defaults & JsonFlags & { readonly name?: string }) => changeMode(settings, json, name),
-      parameters: { flags: { name: stringFlag('Name the pane after the work.', 'slug'), ...defaultFlags, json: jsonFlag } },
+      parameters: { flags: { name: stringFlag('Name the pane after the work.', 'slug'), ...defaultFlags, ...outputFlags } },
       docs: { brief: 'Enable orchestration without creating an epic.' },
     }),
     off: buildCommand({
       func: ({ json }: JsonFlags) => changeMode(null, json),
-      parameters: { flags: { json: jsonFlag } },
+      parameters: { flags: { ...outputFlags } },
       docs: { brief: 'Disable coordination without changing existing assignments.' },
     }),
     resume: buildCommand({
@@ -959,7 +956,7 @@ export const modeRoutes = buildRouteMap({
         emit(json, { owner, settings, listening: state === 'active', ...(state !== 'active' && state !== 'absent' ? { listener: state } : {}) }, (isConversation(owner) ? modeLine(settings) : 'No conversation binding.')
           + '\n' + listenerLine(state));
       },
-      parameters: { flags: { json: jsonFlag } },
+      parameters: { flags: { ...outputFlags } },
       docs: { brief: 'Show local conversation settings.' },
     }),
   },
@@ -994,7 +991,7 @@ export const routes = buildRouteMap({
         }
         emit(json, rows, rows.toSorted(byCreation).map(row => `${row.id} ${row.status} ${row.title}`).join('\n'));
       },
-      parameters: { flags: { json: jsonFlag } },
+      parameters: { flags: { ...outputFlags } },
       docs: { brief: 'List current and completed epics of the caller.' },
     }),
     start: buildCommand({
@@ -1006,12 +1003,12 @@ export const routes = buildRouteMap({
           related: stringFlag('Completed predecessor epic.', 'epic'),
           source: stringFlag('Planning reference recorded as the new epic\'s source.', 'ref'),
           from: stringFlag('Link an active handoff task.', 'handoff'),
-          json: jsonFlag,
+          ...outputFlags,
         },
       },
       docs: { brief: 'Start or update the orchestration epic.', ...usageLine(startUsage) },
     }),
-    stop: buildCommand({ func: stop, parameters: { flags: { json: jsonFlag } }, docs: { brief: 'End the active orchestration epic.', ...usageLine('[--json]') } }),
+    stop: buildCommand({ func: stop, parameters: { flags: { ...outputFlags } }, docs: { brief: 'End the active orchestration epic.', ...usageLine('[--json | --text]') } }),
     status: buildCommand<JsonFlags & {
       readonly live: boolean; readonly summary: boolean; readonly all: boolean;
     }, readonly [string?]>({
@@ -1027,7 +1024,7 @@ export const routes = buildRouteMap({
         flags: {
           live: { kind: 'boolean', default: false, brief: 'Include live agent state.' },
           summary: { kind: 'boolean', default: false, brief: 'Summarize progress and outcomes.' },
-          json: jsonFlag,
+          ...outputFlags,
           all: { kind: 'boolean', default: false, brief: 'Show every active epic; do not specify an epic.' },
         },
       },
@@ -1042,15 +1039,15 @@ export const routes = buildRouteMap({
           timeout: stringFlag('Stop waiting after this duration (default unit: seconds).', 'dur'),
           after: { kind: 'parsed', variadic: true, default: [], placeholder: 'comment-id', parse: String, brief: 'Defer this report comment for this invocation.' },
           once: { kind: 'boolean', default: false, brief: 'Check once without waiting.' },
-          json: jsonFlag,
+          ...outputFlags,
         },
       },
-      docs: { brief: 'Wait for epic, agent or task activity.', ...usageLine('[--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json]') },
+      docs: { brief: 'Wait for epic, agent or task activity.', ...usageLine('[--agent <name>]… [--task <id>]… [--timeout <dur>] [--after <comment-id>]… [--once] [--json | --text]') },
     }),
     context: buildCommand({
       func: epicContext,
-      parameters: { flags: { json: jsonFlag } },
-      docs: { brief: 'Print the orchestrator recovery context for the active epic.', ...usageLine('[--json]') },
+      parameters: {},
+      docs: { brief: 'Print the orchestrator recovery context for the active epic.' },
     }),
   },
 });

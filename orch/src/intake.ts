@@ -19,7 +19,7 @@ import { assignedAgent, modeOfEpic, requireAgyExclusive, requireLiveAssignment }
 import { settle, reapCommand } from './settle.ts';
 import { maybeTerminal } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
-import { dispatchModes, emit, isDispatchMode, jsonFlag, modeFlags, modeOf, type DispatchMode, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { dispatchModes, emit, isDispatchMode, outputFlags, modeFlags, modeOf, type DispatchMode, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
 import { deliveries, finishLine, normalizeDelivery } from './delivery.ts';
 
@@ -461,7 +461,7 @@ async function saveTask(def: Definition, { parent, actor, ref, batch, existing, 
   return id;
 }
 
-async function addTask(row: JsonObject, selection: Selection): Promise<void> {
+async function addTask(row: JsonObject, selection: Selection, json: boolean): Promise<void> {
   const base = definition(row);
   const ref = textField(row, 'external_ref', '').trim();
   const adopt = textField(row, 'adopt', '');
@@ -507,7 +507,7 @@ async function addTask(row: JsonObject, selection: Selection): Promise<void> {
     }
     return { bead, targets: ids };
   });
-  console.log(JSON.stringify(result));
+  emit(json, result, [`Task ${result.bead}`, ...result.targets.map(id => `  Target ${id}`)].join('\n'));
 }
 
 const kinds = { pi: 'pi', claude: 'claude', 'claude-code': 'claude', codex: 'codex', antigravity: 'agy', agy: 'agy', grok: 'grok', copilot: 'copilot' } as const;
@@ -622,7 +622,7 @@ async function recordCut(id: BeadId, peer: Peer, pointers: Pointers): Promise<vo
   await update(id, { actor: pointers.actor, unset: ['orch_intent'] });
 }
 
-async function handoff(input: JsonObject, mode: HandoffMode): Promise<void> {
+async function handoff(input: JsonObject, mode: HandoffMode, json: boolean): Promise<void> {
   const name = textField(input, 'slug');
   const title = textField(input, 'title');
   const description = textField(input, 'description');
@@ -683,7 +683,7 @@ async function handoff(input: JsonObject, mode: HandoffMode): Promise<void> {
     }
     throw new CommandError(`unknown-state: handoff ${id} did not show a working top-level peer after 60s`, 1, '', { error: 'handoff_peer_timeout' });
   });
-  console.log(JSON.stringify(result));
+  emit(json, result, `Handed off ${result.bead} to ${result.tab} at ${result.terminal}`);
 }
 
 async function saveProof(id: BeadId, actor: string, peer: Peer): Promise<void> {
@@ -735,7 +735,7 @@ async function addFromFile(values: Selection & { readonly json: boolean; readonl
     return { key: slug(name), title: `${doc.title}: ${name}` };
   });
   await addTask({ title: doc.title, key: dispatchKey, description: doc.sections.get('description') ?? '',
-    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, await readPlan(values));
+    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, await readPlan(values), values.json);
 }
 
 async function followUpFromFile(values: { readonly file: string; readonly json: boolean }): Promise<void> {
@@ -755,7 +755,7 @@ async function handoffFromFile(values: HandoffFlags): Promise<void> {
   if (!key) taskUsage(taskTitleUsage);
   const kind = values.harness;
   try {
-    await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags }, values.mode);
+    await handoff({ slug: key, title, description: body, tasks: values.task ?? [], ...(kind ? { kind } : {}), flags }, values.mode, values.json);
   } catch (error) {
     if (error instanceof CommandError && /unknown-state|peer.*(verified|top-level|start)|ambiguous handoff|launch connection lost|cannot open tab/.test(error.message)) uncertain(error.message, carriedInfo(error, 'uncertain'));
     throw error;
@@ -779,25 +779,25 @@ const importCommand = buildCommand({
     positional: { kind: 'tuple', parameters: [{ placeholder: 'tracker-url', brief: 'Tracker ticket URL.', parse: String }] },
     flags: {
       key: requiredFlag('Dispatch key for the task.', 'slug'),
-      json: jsonFlag,
+      ...outputFlags,
       blocker: { kind: 'boolean', default: false, brief: 'Import the ticket as a blocker.' },
       adopt: stringFlag('Epic ID authorizing adoption from another session.', 'epic'),
       ...authorityFlags,
     },
   },
-  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.', ...usageLine(`<tracker-url> --key <slug> [--blocker] [--adopt <epic>] ${authorityUsage} [--json]`) },
+  docs: { brief: 'Import a ticket from Linear, Jira or GitHub.', ...usageLine(`<tracker-url> --key <slug> [--blocker] [--adopt <epic>] ${authorityUsage} [--json | --text]`) },
 });
 
 const addCommand = buildCommand({
   func: addFromFile,
-  parameters: { flags: { json: jsonFlag,
+  parameters: { flags: { ...outputFlags,
     file: requiredFlag('Read a task definition from a file or stdin (-).', 'path|-'),
     key: stringFlag('Dispatch key for the task.', 'slug'), ...authorityFlags } },
-  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine(`--file <path|-> [--key <slug>] ${authorityUsage} [--json]`) },
+  docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine(`--file <path|-> [--key <slug>] ${authorityUsage} [--json | --text]`) },
 });
 
 const amendReviewCommand = buildCommand({
-  func: async (flags: { readonly reviewPlan: string; readonly file: string }, id: string) => {
+  func: async (flags: { readonly reviewPlan: string; readonly file: string; readonly json: boolean }, id: string) => {
     const owner = await requireOrchestrator();
     if (!isBeadId(id)) taskUsage('expected a task bead ID');
     const reason = (await readInput(flags.file)).trim();
@@ -820,14 +820,14 @@ const amendReviewCommand = buildCommand({
       checkReviewPlanAuthor(after, recordedReviewAuthor(task));
       await update(id, { actor, set: { review_plan: JSON.stringify(after) } });
       const comment = await addComment(id, actor, `event=review-plan-amended\n\n${JSON.stringify({ reason, before, after })}`);
-      console.log(`bead=${id} comment=${comment}`);
+      emit(flags.json, { bead: id, comment }, `bead=${id} comment=${comment}`);
     });
   },
   parameters: {
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
-    flags: { reviewPlan: requiredFlag('Replacement review plan (JSON).', 'path'), file: requiredFlag('Reason for the amendment.', 'reason') },
+    flags: { ...outputFlags, reviewPlan: requiredFlag('Replacement review plan (JSON).', 'path'), file: requiredFlag('Reason for the amendment.', 'reason') },
   },
-  docs: { brief: 'Amend the review plan as the owning lead.', ...usageLine('<task> --review-plan <path> --file <reason>') },
+  docs: { brief: 'Amend the review plan as the owning lead.', ...usageLine('<task> --review-plan <path> --file <reason> [--json | --text]') },
 });
 
 const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>({
@@ -857,8 +857,15 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
       }
     }
     if (!flags.json) {
-      emit(false, null, `${await show(id, 'raw')}\n`);
-      return;
+      const lines = [`${bead.id}  ${bead.title}`, `Status  ${bead.status}    Assignee  ${bead.assignee || 'unassigned'}`];
+      for (const [label, value] of [['Mode', bead.metadata['mode']], ['Delivery', bead.metadata['delivery']],
+        ['Branch', bead.metadata['branch']], ['Target', bead.metadata['target']], ['Worktree', bead.metadata['worktree']],
+        ['Model', bead.metadata['model_id']], ['Parent', bead.parent], ['Source', bead.ref],
+        ['Description', bead.description], ['Acceptance', bead.acceptance], ['Design', bead.design], ['Notes', bead.notes]]) {
+        if (value) lines.push(`\n${label}\n${value}`);
+      }
+      if (history.length) lines.push('\nHistory', ...history.map(c => `${c.created_at}  ${c.author}  ${c.id}\n${c.text}`));
+      return emit(false, null, lines.join('\n'));
     }
     const events = history.flatMap((comment) => {
       const event = parseEvent(comment);
@@ -872,8 +879,8 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
       description: bead.description, acceptance: bead.acceptance, design: bead.design, notes: bead.notes,
       metadata: bead.metadata, events });
   },
-  parameters: { flags: { json: jsonFlag }, positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } },
-  docs: { brief: 'Show the task bead and its recorded events.', ...usageLine('<task> [--json]') },
+  parameters: { flags: { ...outputFlags }, positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } },
+  docs: { brief: 'Show the task bead and its recorded events.', ...usageLine('<task> [--json | --text]') },
 });
 
 const lsCommand = buildCommand({
@@ -889,15 +896,15 @@ const lsCommand = buildCommand({
   },
   parameters: { flags: {
     ready: { kind: 'boolean', default: false, brief: 'List only first-dispatchable tasks.' },
-    epic: stringFlag('Epic to inspect (default = current epic).', 'id'), json: jsonFlag,
+    epic: stringFlag('Epic to inspect (default = current epic).', 'id'), ...outputFlags,
   } },
-  docs: { brief: 'List the epic\'s tasks and their status, or only the dispatchable ones.', ...usageLine('[--ready] [--epic <id>] [--json]') },
+  docs: { brief: 'List the epic\'s tasks and their status, or only the dispatchable ones.', ...usageLine('[--ready] [--epic <id>] [--json | --text]') },
 });
 
 const followUpCommand = buildCommand({
   func: followUpFromFile,
-  parameters: { flags: { file: documentFile, json: jsonFlag } },
-  docs: { brief: 'File a deferred follow-up discovered from the caller’s unique live assignment.', ...usageLine('--file <path|-> [--json]') },
+  parameters: { flags: { file: documentFile, ...outputFlags } },
+  docs: { brief: 'File a deferred follow-up discovered from the caller’s unique live assignment.', ...usageLine('--file <path|-> [--json | --text]') },
 });
 
 const handoffCommand = buildCommand({
@@ -905,10 +912,10 @@ const handoffCommand = buildCommand({
   parameters: { flags: {
     file: documentFile,
     task: { ...stringFlag('Source task bead ID; repeat for each task.', 'task'), variadic: true },
-    json: jsonFlag, harness: stringFlag('Agent harness for the handoff peer.', 'harness'),
+    ...outputFlags, harness: stringFlag('Agent harness for the handoff peer.', 'harness'),
     ...modeFlags(handoffModes, 'plain', 'plain (default): a plain peer agent; dispatch, watch or auto: a peer orchestrator in that mode.'),
   } },
-  docs: { brief: 'Hand work off to a verified peer agent.', ...usageLine('--file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json]') },
+  docs: { brief: 'Hand work off to a verified peer agent.', ...usageLine('--file <path|-> [--task <task>]… [--harness <harness>] [--mode <plain|dispatch|watch|auto>] [--max <n>] [--track] [--json | --text]') },
 });
 
 export const routes = buildRouteMap({

@@ -20,6 +20,12 @@
 - `gh status` and `gh watch` keep Python-compatible text errors.
 - Runtime: Bun, shipped as a `bun build --compile` binary. Outside the binary it needs `bd` (at least 1.3.4, with 1.4.2 required for takeover) and `hc` from the caller's `PATH`, `/bin/sh` for the reap `reference-transaction` hook (`src/settle.ts`), and `python3` for marked-process scanning (`src/resources.ts`) and uncommon HTML entity decoding (`src/gh-pr.ts`).
 
+## CLI output
+
+- Use shared `outputFlags` and `emit` for structured results. [Output rules](../docs/specs/orch-epic-and-entity-naming.md#output-formats) govern overrides, errors and raw interfaces.
+- Choose the format centrally in `src/app.ts`. Treat harness markers as presentation hints only. Never use them to authorize actions.
+- Require explicit formats in scripts and migrate parsers before changing defaults. Cover both renderings and preserve exit codes and side effects. [CLI contract tests](test/integration/cli-help.test.ts) check all routes.
+
 ## Work Guidance
 
 - Never write to the live beads database or the real home in verification.

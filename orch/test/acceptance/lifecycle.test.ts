@@ -18,7 +18,7 @@ test('offline v3 lifecycle dispatches a Linear bug, reviews it, waits on its PR 
   f.interposeBd(`if (args[0] === 'linear' && args[1] === 'pull' && args[2] === 'DEMO-9') console.log('{"stats":{"skipped":0}}');
 else process.stdout.write(bd(...args));`);
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), bead);
-  const { address, branch, name, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'bug-fix', '--base', 'main'])).stdout);
+  const { address, branch, name, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', bead, '--playbook', 'bug-fix', '--base', 'main'])).stdout);
   const worker = f.state().find(term => term.address === address);
   assert.ok(worker);
   const context = await f.run(['agent', 'context'], { HC_TERMINAL_ID: address, ORCH_BEAD: bead, BEADS_ACTOR: name });
@@ -31,7 +31,7 @@ else process.stdout.write(bd(...args));`);
   writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
 const base = execFileSync('git', ['merge-base', 'main', ${JSON.stringify(head)}], {cwd:process.argv[2],encoding:'utf8'}).trim();
 console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0o755 });
-  const review = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--task', bead, '--harness', 'codex', '--model', 'gpt-6', '--author', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
+  const review = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--json', '--task', bead, '--harness', 'codex', '--model', 'gpt-6', '--author', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
   await f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('No blockers.')], { HC_TERMINAL_ID: review.address, ORCH_BEAD: review.review, BEADS_ACTOR: review.name });
   assert.match((await f.run(['agent', 'result', review.name])).stdout, /No blockers/);
   await f.run(['agent', 'close', review.name]);
@@ -68,8 +68,8 @@ test('supervised local squash settles and reaps without an origin', async () => 
   const f = agentFixture(testContext());
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   await f.run(['epic', 'start', '--name', 'local']);
-  const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'auto', '--delivery', 'local-squash', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
-  const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'feature', '--base', 'main', '--delivery', 'local-squash'])).stdout);
+  const { bead } = JSON.parse((await f.run(['task', 'add', '--json', '--mode', 'auto', '--delivery', 'local-squash', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
+  const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', bead, '--playbook', 'feature', '--base', 'main', '--delivery', 'local-squash'])).stdout);
   const worker = f.state().find(t => t.address === address);
   assert.ok(worker);
   f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
@@ -108,9 +108,9 @@ test('offline v3 lifecycle covers local-only task delivery and a standalone revi
       f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
       await f.run(['epic', 'start', '--name', 'local']);
       const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
-      const { bead } = JSON.parse((await f.run(['task', 'add', '--mode', 'watch', '--delivery', 'none', '--file', taskFile])).stdout);
+      const { bead } = JSON.parse((await f.run(['task', 'add', '--json', '--mode', 'watch', '--delivery', 'none', '--file', taskFile])).stdout);
       assert.ok(bead);
-      const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--task', bead, '--playbook', 'feature', '--base', 'main'])).stdout);
+      const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', bead, '--playbook', 'feature', '--base', 'main'])).stdout);
       const worker = f.state().find(term => term.address === address);
       assert.ok(worker);
       assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].metadata.mode, 'watch');
@@ -123,7 +123,7 @@ test('offline v3 lifecycle covers local-only task delivery and a standalone revi
       writeFileSync(diff, `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');
 const base = execFileSync('git', ['merge-base', 'main', ${JSON.stringify(head)}], {cwd:process.argv[2],encoding:'utf8'}).trim();
 console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0o755 });
-      const rev = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--task', bead, '--harness', 'codex', '--model', 'gpt-6', '--author', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
+      const rev = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--json', '--task', bead, '--harness', 'codex', '--model', 'gpt-6', '--author', 'claude'], { ORCH_REVIEW_DIFF: diff })).stdout);
       await f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('Clean local branch.')], { HC_TERMINAL_ID: rev.address, ORCH_BEAD: rev.review, BEADS_ACTOR: rev.name });
       assert.match((await f.run(['agent', 'result', rev.name])).stdout, /Clean local branch/);
       await f.run(['agent', 'close', rev.name]);
@@ -137,7 +137,7 @@ console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0
       // A standalone review without an open epic opens one with orchestrator mode off; it closes with the review.
       f.bd(['close', f.epic]);
       const mainHead = f.git(f.repo, 'rev-parse', 'main');
-      const standalone = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', mainHead, '--file', f.input('Audit main.'), '--harness', 'codex', '--model', 'gpt-6', '--author', 'claude'])).stdout);
+      const standalone = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--json', '--target', mainHead, '--file', f.input('Audit main.'), '--harness', 'codex', '--model', 'gpt-6', '--author', 'claude'])).stdout);
       const [epic, ...others] = JSON.parse(f.bd(['list', '--type', 'epic', '--metadata-field', `session=${caller}`, '--status', 'open', '--json']));
       assert.deepEqual([others, f.metadata(standalone.review)['scoped_epic']], [[], epic.id]);
       await f.run(['agent', 'report', '--kind', 'done', '--head', mainHead, '--file', f.input('No findings.')], { HC_TERMINAL_ID: standalone.address, ORCH_BEAD: standalone.review, BEADS_ACTOR: standalone.name });

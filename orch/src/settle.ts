@@ -18,7 +18,7 @@ import { cleanResources, inside, planResources, removeTerm } from './resources.t
 import { requireUnpublished, taskFacts } from './events.ts';
 import { closeReviewUnlocked } from './reviewer.ts';
 import { closeEpicIfDoneUnlocked } from './session.ts';
-import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, stringFlag, usageLine } from './flags.ts';
 
 const gitAt=(cwd:string,...args:string[])=>git(args,{cwd}).then(s=>s.trimEnd());
 async function succeeds(effect:Promise<string>, missing=1) {
@@ -700,11 +700,11 @@ export const settle = buildCommand({
       result: { kind: 'enum', values: settleResults, brief: 'Task result.' },
       file: stringFlag('Read evidence from a file or stdin (-).', 'path|-'),
       dryRun: { kind: 'boolean', default: false, withNegated: false, brief: 'Check and preview settlement without changing anything.' },
-      json: jsonFlag,
+      ...outputFlags,
     },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Pushed and open PR deliveries keep the branch. Later finish lines require verified merges; released also needs --file evidence.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json]') },
+  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Pushed and open PR deliveries keep the branch. Later finish lines require verified merges; released also needs --file evidence.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json | --text]') },
 });
 
 const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;
@@ -719,8 +719,8 @@ export const reapCommand = buildCommand({
       keepRemote: { kind: 'boolean', optional: true, withNegated: false, brief: 'Keep the remote branch; requires --full and excludes --ported.' },
       ported: stringFlag('Verify changes were ported to this checkout before cleanup; requires --full.', 'checkout'),
       dryRun: { kind: 'boolean', default: false, withNegated: false, brief: 'Check and preview cleanup without changing anything.' },
-      json: jsonFlag,
+      ...outputFlags,
     },
   },
-  docs: { brief: 'Clean up only the task branch and its resources. Merged cleanup requires a clean checkout and local and remote tips contained in a merged PR head or landing branch.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json]') },
+  docs: { brief: 'Clean up only the task branch and its resources. Merged cleanup requires a clean checkout and local and remote tips contained in a merged PR head or landing branch.', ...usageLine('<task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json | --text]') },
 });

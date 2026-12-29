@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, renameSync, rmdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
@@ -36,7 +36,7 @@ test('reviewer start --task resolves bare HEAD from the source checkout', async 
   const original = f.git(f.repo, 'rev-parse', 'HEAD');
   f.bd(['update', f.task, '--set-metadata', 'base=HEAD']);
 
-  const { review } = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--task', f.task, ...f.codex], { ORCH_REVIEW_DIFF: reviewDiff })).stdout);
+  const { review } = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--json', '--task', f.task, ...f.codex], { ORCH_REVIEW_DIFF: reviewDiff })).stdout);
   const bead = f.show(review);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['HEAD', original]);
 });
@@ -48,7 +48,7 @@ test('reviewer start --task keeps the HEAD@sha pin after source HEAD moves', asy
   f.bd(['update', f.task, '--set-metadata', `base=HEAD@${original}`]);
   f.git(f.repo, 'checkout', '-q', '--detach', 'feature');
 
-  const { review } = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--task', f.task, ...f.codex], { ORCH_REVIEW_DIFF: reviewDiff })).stdout);
+  const { review } = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--json', '--task', f.task, ...f.codex], { ORCH_REVIEW_DIFF: reviewDiff })).stdout);
   const bead = f.show(review);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['HEAD', original]);
 });
@@ -101,7 +101,7 @@ test('same-family retry keeps the open epic and the confirmed reviewer across ro
   const refusal = await f.runIn(f.repo, args, f.env, 1);
   assert.match(refusal.stderr, /^error=same_family .*next=".*--confirm-same-model-family/);
   assert.equal(f.show(f.epic).status, 'open');
-  const retry = await f.runIn(f.repo, [...args, '--confirm-same-model-family'], f.env);
+  const retry = await f.runIn(f.repo, [...args, '--json', '--confirm-same-model-family'], f.env);
   assert.match(retry.stderr, /^warning=same_family author=gpt reviewer=gpt/m);
   const first = JSON.parse(retry.stdout);
   assert.deepEqual([f.show(first.review).metadata.scoped_epic, f.show(first.review).metadata.same_family], [f.epic, true]);
@@ -111,7 +111,7 @@ test('same-family retry keeps the open epic and the confirmed reviewer across ro
   const launched = f.state().find(({ address }) => address === first.address);
   assert.ok(launched);
   f.save({ ...launched, state: 'finished' });
-  const next = await f.run(['agent', 'round', first.name, '--target', first.head, ...f.codex], f.env);
+  const next = await f.run(['agent', 'round', '--json', first.name, '--target', first.head, ...f.codex], f.env);
   const metadata = f.show(JSON.parse(next.stdout).review).metadata;
   assert.deepEqual([metadata.model_id, metadata.review_excluded, metadata.same_family], ['gpt-6', 'gpt', true]);
   assert.doesNotMatch(next.stderr, /warning=same_family/);
@@ -138,7 +138,7 @@ test('reviewer start answers the captured Copilot folder-trust dialog once and c
   const f = setup(testContext());
   const clock = join(f.dir, 'fast-clock.mjs');
   writeFileSync(clock, "import timers from 'node:timers/promises';timers.setTimeout=async()=>{};");
-  const out = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--task', f.task, '--harness', 'copilot', '--model', 'gpt-6'],
+  const out = JSON.parse((await f.run(['agent', 'start', 'reviewer', '--json', '--task', f.task, '--harness', 'copilot', '--model', 'gpt-6'],
     { ...f.env, BUN_OPTIONS: `--preload=${clock}`, AGENT_FAULT: 'copilot-trust' })).stdout);
   assert.deepEqual(f.calls('keys').map((call) => call.slice(2)), [[out.address, '1']]);
   assert.match(f.history(out.review).find((c) => c.text.startsWith('event=dispatched'))?.text ?? '', new RegExp(`terminal=${out.address} .*result=working$`));
@@ -163,7 +163,7 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   f.save(f.worker, { ...launched, status: { state: 'idle', app: 'copilot' } });
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const next = JSON.parse((await f.run(['agent', 'round', out.name, '--target', head], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', out.name, '--target', head], f.env)).stdout);
   assert.equal(next.address, out.address);
   assert.deepEqual([f.show(next.review).metadata.reviewer, f.show(next.review).metadata.model_id], ['copilot', 'gpt-6']);
   assert.match(f.calls('send').at(-1)?.at(-1) ?? '', new RegExp(next.review));
@@ -172,7 +172,7 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   const live = f.state().find(({ address }) => address === out.address);
   assert.ok(live);
   f.save(f.worker, { ...live, state: 'finished', status: { state: 'done', app: 'copilot' }, labels: { ...live.labels, resume: 'copilot --resume=copilot-session' } });
-  const reviveOut = (await f.run(['agent', 'revive', out.name])).stdout;
+  const reviveOut = (await f.run(['agent', 'revive', '--json', out.name])).stdout;
   const revived = JSON.parse(reviveOut);
   assert.deepEqual(Object.keys(revived), ['address']);
   const replacement = f.state().find(({ address }) => address === revived.address);
@@ -196,7 +196,7 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
 
   // A steer of the finished reviewer relaunches it with the recorded model.
   f.save(f.worker, { ...replacement, state: 'finished', status: { state: 'done', app: 'copilot' }, labels: { ...replacement.labels, resume: 'copilot --resume=copilot-session' } });
-  const steered = JSON.parse((await f.run(['agent', 'send', out.name, '--file', f.input('Check the tests too.')])).stdout);
+  const steered = JSON.parse((await f.run(['agent', 'send', '--json', out.name, '--file', f.input('Check the tests too.')])).stdout);
   const relaunched = f.state().find(({ address }) => address === steered.address);
   assert.deepEqual(relaunched?.argv.slice(-6, -1), ['copilot', '--resume=copilot-session', '--model', 'gpt-6', '-i']);
   assert.ok(relaunched?.argv.includes(`ORCH_BEAD=${next.review}`));
@@ -255,7 +255,7 @@ test('standalone reviewer uses the caller’s terminal family without querying i
     return next();
   });
   const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.input('Review the plan.'), ...f.codex];
-  const out = JSON.parse((await f.runIn(f.repo, args, f.env)).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, [...args, '--json'], f.env)).stdout);
   assert.equal(f.show(out.review).metadata.review_excluded, 'claude');
 });
 
@@ -275,7 +275,7 @@ test('worker-named top-level reviewer caller with no terminal model does not que
 test('standalone reviewer resolves a named author from the caller’s fleet', async () => {
   const f = setup(testContext());
   const args = ['agent', 'start', 'reviewer', '--target', 'HEAD', '--file', f.input('Review the plan.'), ...f.codex, '--author', f.worker.name];
-  const out = JSON.parse((await f.runIn(f.repo, args, f.env)).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, [...args, '--json'], f.env)).stdout);
   assert.equal(f.show(out.review).metadata.review_excluded, 'claude');
 });
 
@@ -307,7 +307,7 @@ test('round accepts the exact recorded pair without an excluded family', async (
   const launched = f.state().find(({ address }) => address === first.address);
   assert.ok(launched);
   f.save(f.worker, { ...launched, state: 'finished' });
-  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', first.head, ...f.codex], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', first.head, ...f.codex], f.env)).stdout);
   assert.equal(f.show(next.review).metadata.model_id, 'gpt-6');
   assert.equal(f.show(next.review).metadata.review_excluded, undefined);
 });
@@ -347,7 +347,7 @@ test('a review recorded without a model continues its round only with an explici
   assert.equal(f.show(first.review).status, 'in_progress');
   assert.match((await f.run([...args, '--harness', 'codex'], f.env, 2)).stderr, /--harness and --model go together/);
   assert.match((await f.run([...args, '--harness', 'claude', '--model', 'opus'], f.env, 1)).stderr, /^error=same_family .*--confirm-same-model-family/);
-  const next = JSON.parse((await f.run([...args, '--harness', 'codex', '--model', 'gpt-6'], f.env)).stdout);
+  const next = JSON.parse((await f.run([...args, '--json', '--harness', 'codex', '--model', 'gpt-6'], f.env)).stdout);
   assert.deepEqual(f.state().find(({ address }) => address === next.address)?.argv.slice(-5, -1), ['codex', '--no-daemon', '-m', 'gpt-6']);
   const bead = f.show(next.review);
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model, bead.metadata.model_id, bead.metadata.review_previous], ['codex', 'gpt', 'gpt-6', first.review]);
@@ -373,7 +373,7 @@ test('round resumes a finished legacy reviewer with the newly selected model', a
   assert.ok(launched);
   f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: 'pi --session review-session' } });
   const args = ['agent', 'round', first.name, '--target', first.head, '--harness', 'pi', '--model', 'openai/gpt-next'];
-  const next = JSON.parse((await f.run(args, f.env)).stdout);
+  const next = JSON.parse((await f.run([...args, '--json'], f.env)).stdout);
   assert.deepEqual(f.state().find(({ address }) => address === next.address)?.argv.slice(-6, -1), ['pi', '--session', 'review-session', '--model', 'openai/gpt-next']);
 });
 
@@ -382,7 +382,7 @@ test('reviewer start --target without an open epic opens a mode-off epic that cl
   const f = setup(ctx);
   f.bd(['close', f.epic, '--force']);
   const head = f.git(f.repo, 'rev-parse', 'HEAD');
-  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the plan in docs/plan.md.'), '--author', 'claude', ...f.codex], f.env)).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--json', '--target', head, '--file', f.input('Review the plan in docs/plan.md.'), '--author', 'claude', ...f.codex], f.env)).stdout);
   const bead = f.show(out.review);
   assert.equal(bead.parent, undefined);
   assert.equal(bead.metadata.session, caller);
@@ -403,7 +403,7 @@ test('reviewer start records the declared base and range for a standalone target
   const ctx = testContext();
   const f = setup(ctx);
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', head, '--file', f.input('Review the change.'), '--base', 'main', '--author', 'claude', ...f.codex], f.env)).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--json', '--target', head, '--file', f.input('Review the change.'), '--base', 'main', '--author', 'claude', ...f.codex], f.env)).stdout);
   const bead = f.show(out.review);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['main', f.git(f.repo, 'rev-parse', 'main')]);
 });
@@ -477,7 +477,7 @@ async function secondRound(f: ReturnType<typeof setup>, rewrite: boolean, status
   if (rewrite) f.git(f.wt, 'commit', '--amend', '--allow-empty', '-qm', 'rebased change');
   else f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  return { first, head, result: await f.run(['agent', 'round', first.name, '--target', head], f.env, status) };
+  return { first, head, result: await f.run(['agent', 'round', ...(status === 0 ? ['--json'] : []), first.name, '--target', head], f.env, status) };
 }
 
 test('reviewer round requires a target and accepts a base only when repinning', async () => {
@@ -506,7 +506,7 @@ test('reviewer round closes the old bead, claims the next and sends the incremen
   f.save(f.worker, { ...launched, status: { state: 'idle', app: 'codex' } });
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', head], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head], f.env)).stdout);
   assert.deepEqual([next.address, next.from, next.head], [first.address, first.head, head]);
   assert.equal(f.show(first.review).status, 'closed');
   const bead = f.show(next.review);
@@ -526,7 +526,7 @@ test('reviewer round resumes a finished reviewer with its recorded kind, model a
   f.save(f.worker, { ...launched, state: 'finished', labels: { ...launched.labels, resume: 'pi --session review-session' } });
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', head], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head], f.env)).stdout);
   assert.deepEqual(f.calls('run').slice(1).map(call => call.slice(-6, -1)), [['pi', '--session', 'review-session', '--model', 'openai/gpt-6']]);
   assert.equal(f.calls('send').length, 0);
   assert.ok(!f.state().some(({ address }) => address === first.address));
@@ -583,7 +583,7 @@ test('reviewer round --repin uses the moved remote base after a rebase without u
   f.git(f.wt, 'fetch', '-q', '--no-write-fetch-head', '--refmap=', 'origin', 'main');
   f.git(f.wt, 'rebase', '--keep-empty', moved);
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', head, '--repin'], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head, '--repin'], f.env)).stdout);
   const bead = f.show(next.review);
   assert.deepEqual([bead.metadata.round, bead.metadata.review_head, bead.metadata.review_from, bead.metadata.review_base_ref], [2, head, moved, 'origin/main']);
   assert.equal(f.git(f.repo, 'rev-parse', 'main'), original);
@@ -605,13 +605,13 @@ test('reviewer round --repin --base HEAD resolves the base from the source check
   assert.match((await f.run(args, f.env, 1)).stderr, /no review base ref/);
   assert.match((await f.run([...args, '--base', 'missing-base'], f.env, 1)).stderr, /^error=invalid_commit message="not a commit: missing-base/);
   assert.equal(f.show(first.review).status, 'in_progress');
-  const next = JSON.parse((await f.run([...args, '--base', 'HEAD'], f.env)).stdout);
+  const next = JSON.parse((await f.run([...args, '--json', '--base', 'HEAD'], f.env)).stdout);
   assert.deepEqual([f.show(next.review).metadata.review_from, f.show(next.review).metadata.review_base_ref], [original, 'HEAD']);
   const live = f.state().find(({ address }) => address === next.address);
   assert.ok(live);
   f.save(f.worker, { ...live, status: { state: 'idle', app: 'codex' } });
   f.git(f.repo, 'checkout', '-q', '--detach', first.head);
-  const moved = JSON.parse((await f.run(['agent', 'round', next.name, '--target', head, '--repin'], f.env)).stdout);
+  const moved = JSON.parse((await f.run(['agent', 'round', '--json', next.name, '--target', head, '--repin'], f.env)).stdout);
   assert.equal(f.show(moved.review).metadata.review_from, first.head);
 });
 
@@ -708,7 +708,7 @@ test('exact reviewer result reads and acknowledges distinct reports across linke
   f.save(f.worker, { ...launched, status: { state: 'idle', app: 'codex' } });
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', head], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head], f.env)).stdout);
   const repaired = await sendReport(next, 'Repair evidence', 'The locale key is fixed.');
 
   for (const sent of [original, repaired]) {
@@ -847,7 +847,7 @@ test('a closed reviewer resumes its saved session in a recreated checkout on the
   assert.ok(!existsSync(first.worktree));
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', head], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head], f.env)).stdout);
   assert.deepEqual(f.calls('run').at(-1)?.slice(-6, -1), ['pi', '--session', 'review-session', '--model', 'openai/gpt-6']);
   assert.equal(f.git(first.worktree, 'rev-parse', 'HEAD'), head);
   const bead = f.show(next.review);
@@ -958,7 +958,7 @@ test('a mode-off review survives compaction and closed questions without authori
     await f.run(['agent', 'close', first.name]);
     assert.equal(existsSync(first.worktree), false);
   }
-  const next = JSON.parse((await f.run(['agent', 'round', first.name, '--target', first.head], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', first.head], f.env)).stdout);
   assert.equal(f.show(next.review).metadata.round, 2);
 });
 
@@ -967,7 +967,7 @@ test('a failed conversation round never certifies cleanup of a retained checkout
   f.bd(['close', f.epic]);
   const env = { PI_SESSION_ID: 'scope' };
   await f.run(['mode', 'on'], env);
-  const first = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--target', f.git(f.repo,'rev-parse','main'),
+  const first = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--json', '--target', f.git(f.repo,'rev-parse','main'),
     '--file', f.input('Review work.'), '--author','claude', ...f.codex], env)).stdout);
   const launched = f.state().find(t => t.address === first.address);
   assert.ok(launched);
@@ -1003,7 +1003,9 @@ order = ["gemini", "claude"]
 allow_author = true
 optional = true
 `);
-  const cfg = JSON.parse((await f.run(['config', 'show'])).stdout);
+  const text = (await f.run(['config', 'show'])).stdout;
+  assert.equal(text, readFileSync(join(dir, 'config.toml'), 'utf8'));
+  const cfg = JSON.parse((await f.run(['config', 'show', '--json'])).stdout);
   assert.deepEqual(cfg.review.visual.order, ['gemini','claude']);
   const start = ['agent','start','reviewer','--task',f.task];
   assert.match((await f.run([...start,'--model','gemini'],f.env,1)).stderr, /alias_disabled/);

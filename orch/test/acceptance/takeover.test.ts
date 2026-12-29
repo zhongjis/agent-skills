@@ -16,7 +16,7 @@ test('only an approved inactive epic transfers, preserving task authority and pr
   const source = JSON.parse((await f.run(['mode', 'on', '--json'], a)).stdout).owner;
   const destination = JSON.parse((await f.run(['mode','on','--mode','auto','--max','2','--json'], b)).stdout).owner;
   const { epic } = JSON.parse((await f.runIn(f.repo, ['epic','start','--name','work','--json'], a)).stdout);
-  const task = JSON.parse((await f.runIn(f.repo,['task','add','--file',f.input('# Inactive work\n\n## Acceptance\nLocal only.')],a)).stdout).bead;
+  const task = JSON.parse((await f.runIn(f.repo,['task','add','--json','--file',f.input('# Inactive work\n\n## Acceptance\nLocal only.')],a)).stdout).bead;
   const take = ['epic','takeover',epic,'--json'];
   const blocked = async (args = take) => assert.match((await f.run(args,b,1)).stderr,/takeover_blocked/);
   await blocked();

@@ -75,7 +75,10 @@ export const modelFamilyFlags = {
   confirmSameModelFamily: { kind: 'boolean', default: false, withNegated: false, brief: 'Allow the model family that would otherwise be excluded.' },
 } as const;
 
-export const jsonFlag = { kind: 'boolean', default: false, withNegated: false, brief: 'Print one JSON value on stdout instead of text.' } as const;
+export const outputFlags = {
+  json: { kind: 'boolean', default: false, withNegated: false, brief: 'Force a single JSON value. Agents already receive JSON.' },
+  text: { kind: 'boolean', optional: true, withNegated: false, brief: 'Print human-readable text (default otherwise).' },
+} as const;
 
 /** The one `--json` rule: exactly one JSON value on stdout; otherwise the verb's text, if it has any. */
 export function emit(json: boolean, value: unknown, text?: string): void {

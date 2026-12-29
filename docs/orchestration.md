@@ -4,6 +4,12 @@
 
 Open the [interactive diagram](diagrams/orchestration-flow.html) to trace the supervised PR path and standalone second opinions.
 
+## Reading command output
+
+Run `orch config show` in a shell to see the configured TOML. Detected agents receive JSON automatically. Use `--text` for a human view or `--json` when parsing results, for example `orch config show --json | jq .review`. A shell inside an agent may inherit its output preference. Check exit status separately from stdout.
+
+The [raw interfaces](specs/orch-epic-and-entity-naming.md#output-formats) take neither flag. Use `orch task show <id> --json` for structured task data. The default human view includes freeform history. For the original Beads array use `bd show <id> --json` within the same access boundaries.
+
 ## Choose who owns the work
 
 `/orchestrate-mode` activates cross-harness delegation for the conversation. With no task, it waits. Handle small changes and small tickets directly, and use native subagents for bounded exploration. Delegate substantial tickets, evaluations and investigations to workers. Start a work epic before working on any ticket or dispatching a worker, so tickets stay tracked whoever implements them.

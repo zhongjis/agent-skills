@@ -26,7 +26,7 @@ test('task add files create idempotent batch children with inherited long fields
   const ctx = testContext();
   const f = intakeFixture(ctx), description = 'Body\n'.repeat(10000);
   f.write('task.md', `# Audit\n## Description\n${description}\n## Acceptance\nName owner\n## Design\nDo not deploy\n## Targets\n- eu\n- us`);
-  const args = ['task', 'add', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`];
+  const args = ['task', 'add', '--json', '--file', `${f.env['INTAKE_FIXTURE']}/task.md`];
   const first: unknown = JSON.parse(f.ok(await f.run(args))); assert.ok(object(first));
   assert.deepEqual(JSON.parse(f.ok(await f.run(args))), first);
   const targets = first['targets']; assert.ok(Array.isArray(targets)); assert.equal(targets.length, 2);
@@ -64,6 +64,10 @@ test('task show JSON projects task fields and only parsed events', async () => {
   f.beads('comments', 'add', id, 'event=report kind=ready-local head=abcdef0\n\nReady for review', '--actor', 'w-audit');
   const report = records(f.beads('comments', id, '--json')).find((row) => String(row['text']).startsWith('event=report'));
   assert.ok(report);
+  const text = f.ok(await f.run(['task', 'show', id]));
+  assert.ok(text.startsWith(id + '  Audit'));
+  assert.match(text, /Acceptance\nName owner/);
+  assert.match(text, /Freeform comment/);
   const value: unknown = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
   assert.ok(object(value));
   assert.deepEqual(Object.keys(value).toSorted(), ['acceptance', 'assignee', 'closed_at', 'created_at', 'dependencies', 'description', 'design', 'events',
@@ -264,7 +268,7 @@ test('task show refuses a missing bead with the bead_not_found envelope', async 
   assert.deepEqual(JSON.parse(out.stderr), { error: { code: 'bead_not_found', exit: 1, message: 'Issue not-a-bead not found', next: 'bd history not-a-bead', retry: false } });
 });
 
-const addArgs = (dir: string | undefined) => ['task', 'add', '--file', `${dir}/task.md`];
+const addArgs = (dir: string | undefined) => ['task', 'add', '--json', '--file', `${dir}/task.md`];
 
 for (const [title, key, override] of [
   ['Slugkit: strip diacritics in slugify', 'slugkit-strip-diacritics-in', []],
@@ -310,7 +314,7 @@ test('task add refuses a derived key collision without redefining the existing b
   f.write('task.md', `# ${conflicting}\n## Acceptance\nWorks`);
   const out = await f.run(addArgs(f.env['INTAKE_FIXTURE']));
   assert.equal(out.status, 1, out.stderr);
-  assert.match(out.stderr, /^error=task_key_conflict /);
+  assert.equal(JSON.parse(out.stderr).error.code, 'task_key_conflict');
   for (const value of [id, title, conflicting]) assert.ok(out.stderr.includes(value), out.stderr);
   assert.equal(f.show(id)['title'], title);
 });
@@ -321,7 +325,8 @@ test('task add rejects an oversized combined batch key before creating any beads
   f.write('task.md', '# Audit\n## Acceptance\nWorks\n## Targets\n- production');
   const out = await f.run([...addArgs(f.env['INTAKE_FIXTURE']), '--key', 'abcdefghijklmnopqrst']);
   assert.equal(out.status, 2, out.stderr);
-  assert.match(out.stderr, /error=usage.*target \\"production\\".*30/);
+  assert.equal(JSON.parse(out.stderr).error.code, 'usage');
+  assert.match(JSON.parse(out.stderr).error.message, /target "production".*30/);
   assert.equal(records(f.beads('list', '--all', '--json')).length, 1);
 });
 
@@ -402,7 +407,7 @@ test('batch refresh preserves a target’s amended plan', async () => {
   f.write('original.json', JSON.stringify(oldPlan));
   f.write('plan.json', JSON.stringify(newPlan));
   f.write('reason.md', 'Include CLI review for this target.');
-  const add = ['task', 'add', '--file', `${dir}/batch.md`, '--review-plan', `${dir}/original.json`];
+  const add = ['task', 'add', '--json', '--file', `${dir}/batch.md`, '--review-plan', `${dir}/original.json`];
   const { targets: [target] } = JSON.parse(f.ok(await f.run(add)));
   f.ok(await f.run(['task', 'amend-review', target, '--review-plan', `${dir}/plan.json`, '--file', `${dir}/reason.md`]));
 

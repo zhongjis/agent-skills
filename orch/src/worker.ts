@@ -15,7 +15,7 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { history, reportKinds, requireUnpublished, taskPullRequests, withPullRequest } from './events.ts';
-import { emit, isDispatchMode, jsonFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, isDispatchMode, outputFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, savedSession, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelArgs } from './models.ts';
@@ -240,7 +240,9 @@ async function start(flags: StartFlags): Promise<void> {
     await record(task, owner, `event=dispatched agent=${worker} terminal=${address} worktree=${encode(worktree)} kind=${kind} result=${result}`);
     if (result !== 'working') uncertain(`agent ${worker} launched as ${address} but its first turn is ${result}; read it with orch agent screen ${worker}`);
     await stamp(address, 'dispatched');
-    console.log(JSON.stringify({ role: 'worker', harness: kind, task, name: worker, address, worktree, branch, base, result }));
+    emit(flags.json, { role: 'worker', harness: kind, task, name: worker, address, worktree, branch, base, result },
+      [`Started ${worker} for ${task} at ${address}`, `  Harness   ${kind}`, `  Model     ${model ?? 'default'}`,
+        `  Effort    ${effort ?? 'default'}`, `  Branch    ${branch} (base ${base})`, `  Worktree  ${worktree}`].join('\n'));
   });
 }
 
@@ -336,15 +338,15 @@ export const notesCommand = buildCommand({
       emit(json, { bead: id }, id);
     });
   },
-  parameters: { flags: { file: requiredFlag('Read the whole notepad from a file or stdin (-).', 'path|-'), json: jsonFlag } },
-  docs: { brief: 'Replace the notepad on the caller’s unique live assignment.', ...usageLine('--file <path|-> [--json]') },
+  parameters: { flags: { file: requiredFlag('Read the whole notepad from a file or stdin (-).', 'path|-'), ...outputFlags } },
+  docs: { brief: 'Replace the notepad on the caller’s unique live assignment.', ...usageLine('--file <path|-> [--json | --text]') },
 });
 
 export const startWorker = buildCommand({
   func: start,
   parameters: {
     flags: {
-      task: requiredFlag('Task bead ID.', 'task'), json: jsonFlag,
+      task: requiredFlag('Task bead ID.', 'task'), ...outputFlags,
       file: stringFlag('Read the task definition from a file or stdin (-).', 'path|-'),
       harness: stringFlag('Choose the worker harness.', 'harness'),
       effort: stringFlag('Override reasoning effort.', 'level'),
@@ -357,7 +359,7 @@ export const startWorker = buildCommand({
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },
-  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json]') },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json | --text]') },
 });
 
 export const reportCommand = buildCommand({
@@ -370,7 +372,7 @@ export const reportCommand = buildCommand({
     release: stringFlag('Release evidence.', 'evidence'),
     replaces: stringFlag('URL of the previous pull request replaced by --pr.', 'url'),
     file: requiredFlag('Read the report from a file or stdin (-).', 'path|-'),
-    json: jsonFlag,
+    ...outputFlags,
   } },
-  docs: { brief: 'Record progress on the caller’s unique live assignment.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json]') },
+  docs: { brief: 'Record progress on the caller’s unique live assignment.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json | --text]') },
 });

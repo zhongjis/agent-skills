@@ -1,6 +1,6 @@
 import { config } from './config.ts';
 import { inbox } from './inbox.ts';
-import { inConversation } from './conversation.ts';
+import { agentCaller, inConversation } from './conversation.ts';
 import { ArgumentParseError, buildApplication, buildRouteMap, run, text_en } from '@stricli/core';
 import type { CommandContext, RouteMap, StricliProcess } from '@stricli/core';
 import { routes as agentRoutes } from './agent.ts';
@@ -24,29 +24,47 @@ const root = buildRouteMap({
   },
 });
 
-function helpHint(root: RouteMap<CommandContext>, args: readonly string[]): string {
+function commandInfo(root: RouteMap<CommandContext>, args: readonly string[]) {
   const prefix = ['orch'];
   let target = root;
+  let structured: boolean | undefined;
   // Stricli's error callbacks do not receive the resolved route prefix.
   for (const input of args) {
     const entry = target.getAllEntries().find(({ name, aliases }) =>
       input === name.original || input === name['convert-camel-to-kebab'] || aliases.includes(input));
     if (!entry) break;
     prefix.push(entry.name['convert-camel-to-kebab']);
-    if (!('getAllEntries' in entry.target)) break;
+    if (!('getAllEntries' in entry.target)) {
+      structured = !!entry.target.parameters.flags?.['json'];
+      break;
+    }
     target = entry.target;
   }
-  return `run: ${prefix.join(' ')} --help`;
+  return { hint: `run: ${prefix.join(' ')} --help`, structured, depth: prefix.length - 1 };
 }
 
 export async function runOrch(args: readonly string[], streams: CommandContext['process'], routes = root): Promise<number> {
-  const hint = helpHint(routes, args);
+  const { hint, structured, depth } = commandInfo(routes, args);
   // `gh status` and `gh watch` keep the Python pr-wait error output; every other verb reports the error envelope.
   const plain = args[0] === 'gh' && (args[1] === 'status' || args[1] === 'watch');
-  const json = args.some((arg) => arg === '--json' || /^--json=(?:true|t|yes|y|on|1)$/i.test(arg));
+  const end = args.indexOf('--');
+  const options = end < 0 ? args : args.slice(0, end);
+  const explicit = options.find(arg => arg === '--json' || arg.startsWith('--json='));
+  const text = options.some(arg => arg === '--text' || arg.startsWith('--text='));
+  const auto = structured !== false && !explicit && !text && agentCaller();
+  const json = auto || explicit === '--json' || /^--json=(?:true|t|yes|y|on|1)$/i.test(explicit ?? '');
+  const argv = auto && structured ? [...args.slice(0, depth), '--json', ...args.slice(depth)] : args;
   const parseFailure = (message: string) => json
     ? formatEnvelope(envelope(new CommandError(message, 2), hint.slice(5)), true)
     : `${message}\n${hint}`;
+  if (structured === false && (explicit || text)) {
+    streams.stderr.write(parseFailure('No flag registered for ' + (explicit ? '--json' : '--text')) + '\n');
+    return 2;
+  }
+  if (structured && explicit && text) {
+    streams.stderr.write(parseFailure('--json and --text are mutually exclusive') + '\n');
+    return 2;
+  }
   const app = buildApplication(routes, {
     name: 'orch',
     scanner: { caseStyle: 'allow-kebab-for-camel' },
@@ -67,7 +85,7 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
   });
   // Keep the raw code off process.exitCode until after mapping Stricli's negatives.
   const io: StricliProcess = { stdout: streams.stdout, stderr: streams.stderr };
-  try { await inConversation(args, () => run(app, args, { process: io })); }
+  try { await inConversation(args, () => run(app, argv, { process: io })); }
   catch (error) {
     const failure = envelope(error);
     streams.stderr.write(formatEnvelope(failure, json) + '\n');

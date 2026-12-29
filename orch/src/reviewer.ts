@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommand } from '@stricli/core';
-import { emit, jsonFlag, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { modelArgs } from './models.ts';
 import { resolveChoice, reviewType } from './config.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
@@ -221,7 +221,7 @@ type StartFlags = {
   readonly harness?: string; readonly effort?: string; readonly model: string; readonly author?: string; readonly base?: string; readonly scope?: string;
 };
 
-const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json]';
+const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json | --text]';
 
 async function pendingRequest(task: Bead) {
   const events = await history(task.id);
@@ -231,7 +231,7 @@ async function pendingRequest(task: Bead) {
 }
 
 export const requestReview = buildCommand({
-  func: async () => {
+  func: async ({ json }: { json: boolean }) => {
     const worker = landingWorker(await callerTerminal());
     await withLocks({ session: worker.owner }, async () => {
       const task = await assignedTask(worker);
@@ -252,10 +252,10 @@ export const requestReview = buildCommand({
       const round = count(scope);
       const batch = plan.harness === undefined ? ' scopes=' + missing.map(s => s.name).join(',') : '';
       const id = await addComment(task.id, worker.actor, 'event=review-request head=' + head + ' scope=' + scope + ' round=' + round + batch);
-      console.log('request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
+      emit(json, { request: id, scope, head, round, scopes: batch ? missing.map(s => s.name) : [scope] }, 'request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
     });
   },
-  parameters: {}, docs: { brief: 'Request planned review at the assigned HEAD.' },
+  parameters: { flags: { ...outputFlags } }, docs: { brief: 'Request planned review at the assigned HEAD.', ...usageLine('[--json | --text]') },
 });
 
 export async function handOff(worker: LandingWorker, task: Bead, reviews: readonly Bead[]) {
@@ -393,7 +393,8 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
       const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, effort: choice.effort, assigned: true, ...(parent && { parent }) });
       if (handoff) return;
       if (chosen.warning) console.error(chosen.warning);
-      console.log(JSON.stringify({ role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family: chosen.family }));
+      emit(v.json, { role: 'reviewer', review: bead, name, address, worktree, head, harness: chosen.kind, family: chosen.family },
+        `Started ${name} for ${bead} at ${address}\n  Model     ${chosen.model} on ${chosen.kind}\n  Head      ${head}\n  Worktree  ${worktree}`);
     } catch (cause) {
       const error = launchFailure(cause, handoff);
       if (error instanceof CommandError && error.code !== exit.uncertain) {
@@ -479,7 +480,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     if (selection && recordedModel && (selection.kind !== recordedKind || selection.model !== recordedModel)) {
       refused(`${prev.bead.id} records ${recordedKind} ${recordedModel}; a round keeps the reviewer's kind and model`, { error: 'review_model_recorded' });
     }
-    await advance({ owner, prev, target, covered: prev.head, range: flags.repin ? 'full' : 'incremental', base: flags.base, epic: pinnedEpic,
+    await advance({ owner, prev, target, json: flags.json, covered: prev.head, range: flags.repin ? 'full' : 'incremental', base: flags.base, epic: pinnedEpic,
       ...(selection && !recordedModel ? { choose: async () => {
         const task = prev.task ? await show(beadId(prev.task)) : undefined;
         return selection.reviewAgainst({ ...flags, role: 'reviewer', owner, task, excluded: isFamily(excluded) ? excluded : undefined });
@@ -505,6 +506,7 @@ async function continuePlanned(id: BeadId, handoff: Handoff, last: Bead): Promis
 }
 
 type NextRound = {
+  readonly json?: boolean;
   readonly owner: TerminalId;
   /** The reviewer's latest round: it holds the name, checkout, model and saved session. */
   readonly prev: Review;
@@ -626,7 +628,8 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
     await stamp(address, 're-instructed');
     if (handoff) return;
     if (chosen?.warning) console.error(chosen.warning);
-    console.log(JSON.stringify({ role: 'reviewer', review: bead, name: prev.name, address, head, from: base }));
+    emit(input.json ?? false, { role: 'reviewer', review: bead, name: prev.name, address, head, from: base },
+      `Round ${n} for ${prev.name} at ${address} (${bead})\n  Range  ${base}..${head}`);
   } catch (cause) {
     const error = launchFailure(cause, handoff);
     if (error instanceof CommandError && error.code !== exit.uncertain) {
@@ -750,7 +753,7 @@ export const startReviewer = buildCommand({
       effort: stringFlag('Override reasoning effort.', 'level'),
       harness: stringFlag('Reviewer harness.', 'harness'),
       model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),
-      json: jsonFlag, ...modelFamilyFlags,
+      ...outputFlags, ...modelFamilyFlags,
       scope: stringFlag('Split-review scope (module group or cross) appended to the reviewer name.', 'name'),
     },
   },
@@ -763,12 +766,12 @@ export const roundCommand = buildCommand({
     positional: reviewPositionals,
     flags: {
       target: requiredFlag('Commit to review next.', 'commit'),
-      json: jsonFlag, ...modelFamilyFlags,
+      ...outputFlags, ...modelFamilyFlags,
       repin: { kind: 'boolean', default: false, brief: 'Review the full range again after a rewrite.' },
       base: stringFlag('Override the saved base ref when repinning.', 'ref'),
       harness: stringFlag('Reviewer harness for a review that records none; requires --model.', 'harness'),
       model: stringFlag('Model ID for a review that records none; requires --harness.', 'id'),
     },
   },
-  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json]') },
+  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]') },
 });

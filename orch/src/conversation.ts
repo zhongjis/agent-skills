@@ -29,6 +29,11 @@ const sources = {
   copilot: 'COPILOT_AGENT_SESSION_ID',
 };
 
+// Presentation hint only. Identity and authorization still require their own checks.
+export function agentCaller(): boolean {
+  return !!process.env['CODEX_TOOL_CALL_ID'] || Object.values(sources).some(key => !!process.env[key]);
+}
+
 export function identity() {
   const present = Object.entries(sources).filter(([, key]) => process.env[key]);
   if (present.length > 1) throw new CommandError('multiple harness session IDs; isolate the caller', 1, '', { error: 'identity_ambiguous' });

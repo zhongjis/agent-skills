@@ -257,7 +257,7 @@ test('after takeover the new work belongs only to the destination', async () => 
   assert.equal(transferred.metadata['session'], owner);
   assert.equal(transferred.metadata['previous_owners'], previous);
   f.save({ ...f.read(), terminalStates: {}, beads: [transferred, task, review], comments: { ...f.read().comments, task: [report('7')] } });
-  assert.match((await f.run(['epic','status','epic'], destination)).stdout, /review: report waiting/);
+  assert.match((await f.run(['epic','status','epic','--text'], destination)).stdout, /review: report waiting/);
   assert.doesNotMatch((await f.run(['epic','status','epic','--json'], destination)).stdout, /"comment":"3"/);
   assert.match((await f.run(wait, destination)).stdout, /task=review agent=r-one report=5/);
   for (const [env, expected] of [[source, 1], [destination, 0]] as const) {

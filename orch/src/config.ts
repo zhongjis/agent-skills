@@ -4,7 +4,7 @@ import { TOML } from 'bun';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { object } from './bd.ts';
 import { executable, home, usage } from './exec.ts';
-import { jsonFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, usageLine } from './flags.ts';
 import { agyActive, refused } from './launch.ts';
 import { efforts, familyOfModel, fixedHarnessFamily, isFamily, isKind, listModels, modelArgs, type Family, type Kind } from './models.ts';
 
@@ -29,12 +29,12 @@ function validate(choice: Choice, family?: Family) {
     || (fixedHarnessFamily(harness) ?? family) !== family)) usage(`Provide a compatible harness and exact ${family} model in orch/config.toml`);
 }
 
-function settings(): Settings {
+function readSettings() {
   const path = join(process.env['XDG_CONFIG_HOME'] || join(home(), '.config'), 'orch/config.toml');
-  let raw: unknown;
-  try { raw = TOML.parse(readFileSync(path, 'utf8')); }
+  let raw: unknown, text: string;
+  try { text = readFileSync(path, 'utf8'); raw = TOML.parse(text); }
   catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { settings: {} as Settings, text: `# No config at ${path}. Workers default to Pi.` };
     return usage(`Cannot read ${path}: ${String(error)}`);
   }
   if (!object(raw)) usage(`Invalid ${path}`);
@@ -62,15 +62,18 @@ function settings(): Settings {
     if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length || !order.every(k => isFamily(k) && raw[k])
       || typeof allow_author !== 'boolean' || (optional !== undefined && typeof optional !== 'boolean')) usage('Invalid review.' + type + ' policy');
   }
-  return raw as Settings;
+  return { settings: raw as Settings, text };
 }
 
 export const config = buildRouteMap({
   docs: { brief: 'Inspect model settings.' },
   routes: { show: buildCommand({
-    func: () => { console.log(JSON.stringify(settings())); },
-    parameters: { flags: { json: jsonFlag } },
-    docs: { brief: 'Show configured aliases, worker defaults and review preferences.', ...usageLine('[--json]') },
+    func: ({ json }: { json: boolean }) => {
+      const { settings, text } = readSettings();
+      emit(json, settings, text);
+    },
+    parameters: { flags: { ...outputFlags } },
+    docs: { brief: 'Show configured aliases, worker defaults and review preferences.', ...usageLine('[--json | --text]') },
   }) },
 });
 
@@ -92,7 +95,7 @@ type Resolved = { harness: Kind; model?: string; effort?: string; allowAuthor?: 
 export async function resolveChoice(input: Choice & { model: string }, role: Review | 'council'): Promise<Resolved & Target>;
 export async function resolveChoice(input: Choice, role: 'worker'): Promise<Resolved>;
 export async function resolveChoice(input: Choice, role: Role): Promise<Resolved> {
-  const cfg = settings();
+  const { settings: cfg } = readSettings();
   const defaults = role === 'worker' ? cfg.worker?.default : undefined;
   const review = role === 'main' || role === 'visual' ? role : undefined;
   const allowAuthor = review && cfg.review?.[review]?.allow_author;

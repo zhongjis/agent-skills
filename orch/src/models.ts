@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { CommandError, executable, run, usage } from './exec.ts';
-import { jsonFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, stringFlag, usageLine } from './flags.ts';
 
 export type Family = 'claude' | 'gpt' | 'gemini' | 'grok';
 export const kinds = ['pi', 'claude', 'codex', 'agy', 'copilot', 'grok'] as const;
@@ -134,13 +134,22 @@ export async function listModels(harness: Kind): Promise<Models> {
   return models ? { harness, installed, listable: true, models } : { harness, installed, listable: false, models: [], hint: lister.hint };
 }
 
-async function modelsCommand({ harness: kind }: { harness?: string; json: boolean }): Promise<void> {
+async function modelsCommand({ harness: kind, json }: { harness?: string; json: boolean }): Promise<void> {
   if (kind !== undefined && !isKind(kind)) usage('usage: orch agent models [--harness <harness>]');
-  console.log(JSON.stringify(kind === undefined ? await Promise.all(kinds.map(listModels)) : await listModels(kind)));
+  const result = kind === undefined ? await Promise.all(kinds.map(listModels)) : await listModels(kind);
+  if (json) return emit(true, result);
+  const groups = Array.isArray(result) ? result : [result];
+  emit(false, null, groups.map(group => {
+    const title = group.harness + (group.installed ? '' : ' (not installed)');
+    if (!group.models.length) return title + '\n  ' + (group.hint ?? 'No models available');
+    const width = Math.max(...group.models.map(m => m.id.length), 5);
+    return [title, '  ' + 'Model'.padEnd(width) + '  Family',
+      ...group.models.map(m => '  ' + m.id.padEnd(width) + '  ' + m.family + (m.name ? '  ' + m.name : ''))].join('\n');
+  }).join('\n\n'));
 }
 
 export const models = buildCommand({
   func: modelsCommand,
-  parameters: { flags: { harness: stringFlag('Filter by agent harness.', 'harness'), json: jsonFlag } },
-  docs: { brief: 'List the models each agent harness can start with.', ...usageLine('[--harness <harness>] [--json]') },
+  parameters: { flags: { harness: stringFlag('Filter by agent harness.', 'harness'), ...outputFlags } },
+  docs: { brief: 'List the models each agent harness can start with.', ...usageLine('[--harness <harness>] [--json | --text]') },
 });

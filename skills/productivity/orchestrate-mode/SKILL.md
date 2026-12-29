@@ -8,13 +8,13 @@ disable-model-invocation: true
 
 `/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Except on handoff, run `orch mode on --name <work>`. Default new conversations to watch; retain omitted settings otherwise. Without work, omit `--name`, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
+Outside handoff run `orch mode on --name <work>`. Default new conversations to watch; retain omitted settings otherwise. Without work, omit `--name`, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
 
 For [takeover](references/takeover.md), require inactive work and explicit approval.
 
 ## Own the result
 
-Handle small work directly, but track every ticket in an epic; use native subagents for quick checks. Delegate substantial independent work across harnesses only here. Verify results. Never rewrite findings.
+Handle small work directly. Track every ticket in an epic. Use native subagents for quick checks. Delegate substantial independent work across harnesses only here. Verify results. Never rewrite findings.
 
 Respect scope, narrower endpoints, holds and project gates. Never upgrade tasks. Shared rewrites require explicit permission.
 
@@ -22,11 +22,13 @@ Respect scope, narrower endpoints, holds and project gates. Never upgrade tasks.
 - `watch` supervises delivery. The User lands unless explicitly delegating `merged` or `released`.
 - `auto` grants gated landing and required release operations through production verification within the finish line, subject to Decisions.
 
-Own the result until verified or blocked, except explicit launch-only requests. Answers and tested commits use `watch` with `local`. Retain local branches.
+Continue to verification or blocker unless explicitly launch-only. Answers and tested commits use `watch` with `local`. Retain local branches.
+
+Agents get JSON. Use `--json` in scripts, `--text` for people.
 
 ## Routing
 
-Read only the matching scenario; reading never activates mode.
+Read matching scenario without changing mode.
 
 - [Ask](scenarios/ask.md): second opinions.
 - [Plan](scenarios/plan.md): independent proposals.
@@ -44,8 +46,8 @@ Even in `auto`, ask the User first only for data deletion, downtime, spending mo
 
 Record `orch task ask`. Hold only affected work. Other workers continue and report independently. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
 
-For task definitions and review findings, list unlikely races and edge cases as known PR limits without building or asking. Fix acceptance failures, data loss or open access without asking. Add locks, retries or fallbacks only for real incidents or documented API behavior.
+In definitions and reviews, list unlikely races and edge cases as PR limits without building or asking. Fix acceptance failures, data loss or open access without asking. Add locks, retries or fallbacks only for real incidents or documented API behavior.
 
 ## Briefs
 
-Use the [executive brief](references/brief.md) for milestones, blockers, handoffs, requested status and verified completion. Keep routine wakes silent. Verify status live.
+Use [executive briefs](references/brief.md) for milestones, blockers, handoffs, requested status and verified completion. Keep routine wakes silent. Verify status live.

@@ -3,7 +3,7 @@ import { buildCommand } from '@stricli/core';
 import { addComment, field, isBeadId, ownsReceipt, show, workRoot, type Bead, metadataField, readBeads } from './bd.ts';
 import { history, taskPullRequests, type History } from './events.ts';
 import { readInput, usage } from './exec.ts';
-import { requiredFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, requiredFlag, usageLine } from './flags.ts';
 import { callerTerminal, type TerminalId } from './hc.ts';
 import { beadId, refused } from './launch.ts';
 import { landingWorker, requireReviewRecipient } from './records.ts';
@@ -87,7 +87,7 @@ export async function reviewAudit(task: Bead, events: History, head: string | un
     }
     for (const scope of missing) holds.push({ code: 'review_missing', detail: scope + ' at ' + (head ?? 'unknown') });
   }
-  return { holds, evidence: plan ? { findings } : {}, lines: findings.map(f => JSON.stringify(f)) };
+  return { holds, evidence: plan ? { findings } : {}, lines: findings.map(f => `finding ${f.review}/${f.id} [${f.scope}] ${f.outcome}  ${f.text}`) };
 }
 
 export async function requireReviewAudit(task: Bead, events: History, heads: readonly (string | undefined)[]) {
@@ -97,9 +97,9 @@ export async function requireReviewAudit(task: Bead, events: History, heads: rea
   }
 }
 
-type Choice = { readonly id: string; readonly outcome: string; readonly file: string };
+type Choice = { readonly json: boolean; readonly id: string; readonly outcome: string; readonly file: string };
 export const finding = buildCommand({
-  func: async ({ id, outcome, file }: Choice, key: string) => {
+  func: async ({ id, outcome, file, json }: Choice, key: string) => {
     const caller = await callerTerminal();
     const worker = caller.isWorker ? landingWorker(caller) : undefined;
     const owner = worker?.owner ?? await requireOrchestrator();
@@ -122,12 +122,12 @@ export const finding = buildCommand({
       const event = !worker ? 'finding-decision' : outcome === 'sent-to-lead' ? 'report kind=question head=' + result.head : 'finding';
       const receipt = 'event=' + event + ' review=' + key + ' finding=' + id + ' outcome=' + outcome;
       const comment = await addComment(target, worker?.actor ?? 'o-' + owner, receipt + '\n\n' + reason);
-      console.log('comment=' + comment + ' ' + receipt);
+      emit(json, { comment, review: key, finding: id, outcome }, 'comment=' + comment + ' ' + receipt);
     });
   },
   parameters: {
     positional: { kind: 'tuple', parameters: [{ placeholder: 'review', brief: 'Review bead ID.', parse: String }] },
-    flags: { id: requiredFlag('Finding ID.', 'id'), outcome: requiredFlag('Worker: fixed, listed, sent-to-lead. Lead: fix, skip, defer.', 'choice'), file: requiredFlag('Reason.', 'path|-') },
+    flags: { ...outputFlags, id: requiredFlag('Finding ID.', 'id'), outcome: requiredFlag('Worker: fixed, listed, sent-to-lead. Lead: fix, skip, defer.', 'choice'), file: requiredFlag('Reason.', 'path|-') },
   },
-  docs: { brief: 'Record a finding outcome or lead decision.', ...usageLine('<review> --id <id> --outcome <choice> --file <path|->') },
+  docs: { brief: 'Record a finding outcome or lead decision.', ...usageLine('<review> --id <id> --outcome <choice> --file <path|-> [--json | --text]') },
 });

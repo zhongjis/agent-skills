@@ -3,7 +3,7 @@ import { effectiveStatus, fleet, refuse } from './activity.ts';
 import { activeEpics, comments, isBeadId, metadataField, revisionOf, update, ownsReceipt, previousOwners, readBeads, show, type Bead, type BeadId } from './bd.ts';
 import { bindingOf, isConversation, requireOrchestrator, withLocks } from './conversation.ts';
 import { CommandError, sha256, usage } from './exec.ts';
-import { emit, jsonFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, stringFlag, usageLine } from './flags.ts';
 import type { TerminalId } from './hc.ts';
 
 function held(reason: string): never {
@@ -88,7 +88,12 @@ export const takeover = buildCommand<{ approve?: string; json: boolean }, readon
       const { summary, approval, revision, owners } = await inspect(id, source, destination);
       if (approve === undefined) {
         const preview = { ...summary, approval, warning: 'Read the parties, tasks and permissions to the user. Obtain explicit approval before transfer.' };
-        return emit(json, preview, JSON.stringify(preview, null, 2));
+        return emit(json, preview, [
+          `Transfer ${id} · ${summary.title}`, `From  ${source}`, `To    ${destination}`,
+          `Mode  ${summary.settings.mode}  Track ${summary.settings.track}  Max ${summary.settings.max ?? 'none'}`,
+          ...summary.tasks.map(t => `  ${t.id}  ${t.title}  ${t.status}  ${t.mode ?? '-'}  ${t.delivery ?? '-'}  ${t.target ?? '-'}`),
+          preview.warning, `Approval digest  ${approval}`,
+        ].join('\n'));
       }
       if (approve !== approval) held('preview changed; request fresh user approval');
       try {
@@ -101,7 +106,7 @@ export const takeover = buildCommand<{ approve?: string; json: boolean }, readon
       emit(json, { ...summary, transferred: true }, `Transferred ${id} from ${source} to ${destination}`);
     });
   },
-  parameters: { flags: { approve: stringFlag('Preview digest after explicit user approval.', 'digest'), json: jsonFlag },
+  parameters: { flags: { approve: stringFlag('Preview digest after explicit user approval.', 'digest'), ...outputFlags },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'epic', brief: 'Inactive work epic.', parse: String }] } },
-  docs: { brief: 'Preview or approve transfer of inactive work.', ...usageLine('<epic> [--approve <digest>] [--json]') },
+  docs: { brief: 'Preview or approve transfer of inactive work.', ...usageLine('<epic> [--approve <digest>] [--json | --text]') },
 });

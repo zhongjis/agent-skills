@@ -7,7 +7,7 @@ import { effectiveStatus, encode, fleet, maybeTerminal, namedAgent, screenActivi
 import type { Terminal } from './activity.ts';
 import { object } from './bd.ts';
 import { CommandError, exit, sha256, stateDir, uncertain, usage, git } from './exec.ts';
-import { emit, jsonFlag, modelFamilyFlags, readTextFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, modelFamilyFlags, readTextFlag, requiredFlag, stringFlag, usageLine } from './flags.ts';
 import { present, sourceCheckout, worktrees, addDetachedCheckout } from './git-repo.ts';
 import { hc } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -370,5 +370,5 @@ export const startCouncil = buildCommand({ func: start, parameters: { flags: {
   harness: stringFlag('Agent harness.', 'harness'),
   model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),
   ...modelFamilyFlags,
-  target: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'), json: jsonFlag,
-} }, docs: { brief: 'Pin a checkout and launch a council.', ...usageLine('--file <path|-> [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json]') } });
+  target: stringFlag('Pin this commit (default: caller HEAD).', 'commit-ish'), ...outputFlags,
+} }, docs: { brief: 'Pin a checkout and launch a council.', ...usageLine('--file <path|-> [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json | --text]') } });

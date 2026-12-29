@@ -12,6 +12,12 @@ Callers learn two names for the same thing: the CLI calls an epic a â€œsession,â
 
 Use `orch <entity> <action> [variant] [subject]`. An entity is tracked by ID and has a lifecycle `orch` owns: `epic`, `task`, or `agent`. Worker, reviewer and council stay variants of `agent start`. `gh` observes external services. `inbox wait [--deliver <command>]` observes recipient items; `agent result <name> --report <id>` reads one. Neither observation namespace creates an entity. Meta commands such as `doctor` and `--skill` live at the root.
 
+## Output formats
+
+Structured commands default to text for humans and unknown callers, and one JSON value on stdout for detected agents. A harness session variable or Codex tool call ID signals an agent. Redirects and Herdr terminal IDs alone do not. `--text` and `--json` override detection and are mutually exclusive. Scripts parsing a result must choose explicitly. Preserve JSON schemas and exit semantics. Diagnostics go to stderr. Errors use the selected format, including usage failures. Warnings may accompany an error. Some commands return a result even on nonzero exit.
+
+`--skill`, `agent context`, `epic context`, `agent screen`, `mode resume` and `inbox wait` preserve their native content or hook protocols and reject both flags. Human output can be silent for mutations without a useful receipt.
+
 ## Implementation Decisions
 
 Invocations below omit the `orch` prefix unless needed for clarity.
