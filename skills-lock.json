@@ -22,8 +22,8 @@
       "sourceType": "github"
     },
     "archify": {
-      "commit": "0533457447cf40c351ac2a1744ab642053b88a01",
-      "computedHash": "fd04c61ec2090e0cec23f45547bf7ed00a38e965893a531e55c2dd99a612e866",
+      "commit": "4e9bcf344738873b4ae4601aee8be5a47262ddfa",
+      "computedHash": "d46a1d456279b15daa4b670284880be842328ffdb2885c59efc45a90bfcf49f5",
       "skillPath": "archify/SKILL.md",
       "source": "tt-a1i/archify",
       "sourceType": "github"
@@ -113,8 +113,8 @@
       "sourceType": "github"
     },
     "impeccable": {
-      "commit": "160d91b474822861cdc0613f3d5d65738c2d97ac",
-      "computedHash": "aa961604eb0ff06cbb77a93957b8cdf3d250a9effcd76ef034f8504ef668a340",
+      "commit": "627cccb231eb9d83bd38ef8bcdbbae0fca7d3048",
+      "computedHash": "d62a3e1c2444b2a21e23bb47384fe38b615616cecafe6026aea2fb78f0b8ed1a",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
       "source": "pbakaus/impeccable",
       "sourceType": "github"

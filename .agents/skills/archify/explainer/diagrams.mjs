@@ -2,16 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
+import { Worker } from 'node:worker_threads';
+import { canInlineStage, checkerPath } from '../renderers/shared/artifact-stages.mjs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { validateSchema } from '../renderers/shared/validator.mjs';
 import { malformedTextDiagnostics } from '../renderers/shared/engineering-profiles.mjs';
-import { textUnits, SEMANTIC_SIGIL_FOOTPRINT } from '../renderers/shared/utils.mjs';
-import { minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
+import { textUnits } from '../renderers/shared/utils.mjs';
+import { CARD_TEXT_INSET, minimumNodeTextWidth } from '../renderers/shared/text-fit.mjs';
 import { recordDiagnostic, throwDiagnosticError, withIsolatedDiagnosticRecording } from '../renderers/shared/diagnostics.mjs';
 import { createOwnedTempDirectory } from '../renderers/shared/owned-temp-directory.mjs';
 import { jointEditList } from '../renderers/shared/repair-text.mjs';
 import { parseInline } from './inline.mjs';
+import { NATIVE_DIAGRAM_TYPES } from '../renderers/shared/diagram-types.mjs';
 
 const runFile = promisify(execFile);
 const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,21 +22,13 @@ const skillRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 // and serialized specs keep their authored geometry. Entries expire with the spec.
 const automaticLayouts = new WeakMap();
 const shorthandLocations = new WeakMap();
-const TYPES = new Set(['architecture', 'workflow', 'sequence', 'dataflow', 'lifecycle', 'erd', 'class', 'tree', 'timeline', 'waterfall']);
+const TYPES = new Set(NATIVE_DIAGRAM_TYPES);
 const MAX_SPEC_BYTES = 4 * 1024 * 1024;
 const MAX_FIRST_PARALLEL_SPEC_BYTES = 1024 * 1024;
 const MAX_PARALLEL_SPEC_BYTES = 2 * 1024 * 1024;
 const MAX_DIAGRAM_BYTES = 32 * 1024 * 1024;
 const ID = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
 const ROLES = new Set(['frontend', 'backend', 'database', 'cloud', 'security', 'messagebus', 'external']);
-const GROUP_LENS = {
-  en: { 'viewer.lens.title': 'Compare groups', 'viewer.lens.instruction': 'Choose a group to highlight.' },
-  'zh-CN': { 'viewer.lens.title': '比较分组', 'viewer.lens.instruction': '选择一个分组以高亮对应元素。' },
-  'zh-TW': { 'viewer.lens.title': '比較分組', 'viewer.lens.instruction': '選擇一個分組以反白對應元素。' },
-  es: { 'viewer.lens.title': 'Comparar grupos', 'viewer.lens.instruction': 'Elige un grupo para resaltarlo.' },
-  ko: { 'viewer.lens.title': '그룹 비교', 'viewer.lens.instruction': '강조할 그룹을 선택하세요.' },
-  ar: { 'viewer.lens.title': 'مقارنة المجموعات', 'viewer.lens.instruction': 'اختر مجموعةً لتمييز عناصرها.' },
-};
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const freezeBytes = bytes => ({ sha256: hash(bytes), bytes: bytes.length, contentBase64: bytes.toString('base64') });
 
@@ -272,9 +267,8 @@ export function compileExplainerDiagram(diagramType, rows, {
         else expect(entry, 2, 3, 'api | API | backend');
         rowMap[`/${diagramType === 'architecture' ? 'components' : 'nodes'}/${nodes.length}`] = entry.context.line;
         const node = { id: safeId(entry.parts[0], entry.context), label: entry.parts[1], type: entry.parts[2] || 'backend' };
-        // Wide enough that the label stays centred between the corner icon and the opposite edge;
-        // a narrower node drops the label below the icon, out of line with its neighbours.
-        const labelWidth = Math.ceil(Math.max(textUnits(node.label) * 6.8 + 12, minimumNodeTextWidth(node.label, 11) + 2 * (SEMANTIC_SIGIL_FOOTPRINT + 2)));
+        // Reserve the same leading column as the native workflow card.
+        const labelWidth = Math.ceil(Math.max(textUnits(node.label) * 6.8 + 12, minimumNodeTextWidth(node.label, 11) + CARD_TEXT_INSET));
         if (diagramType === 'workflow' && labelWidth > 92) node.width = labelWidth;
         // A question is a decision point: the native decision mark tells it apart from a step.
         if (diagramType === 'workflow' && /[?？]$/u.test(node.label)) node.icon = 'decision';
@@ -820,12 +814,66 @@ function changesPreview(svg, changes, semantic, context) {
   });
 }
 
-async function nativeProcess(script, args, options) {
+// Synchronous layout and geometry checks must remain interruptible. Share a
+// worker across the two stages, renewing the original deadline at the handoff.
+const NATIVE_TIMEOUT = 120_000;
+
+async function runDiagramWorker(renderer, input, output, options, checking) {
+  const worker = new Worker(new URL('./diagram-worker.mjs', import.meta.url), {
+    workerData: { renderer, input, output, cwd: options.cwd, maxBuffer: options.maxBuffer },
+    env: options.env, execArgv: [],
+  });
+  let timer;
+  let timedOut = false;
   try {
-    const result = await runFile(process.execPath, [script, ...args], { cwd: options.cwd || skillRoot, maxBuffer: MAX_DIAGRAM_BYTES,
-      timeout: 120000, env: { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ARCHIFY_QUALITY_PROFILE: options.quality,
-        ...(options.repoRoot ? { ARCHIFY_REPO_ROOT: path.resolve(options.repoRoot) } : {}) } });
-    return result;
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        reject(new Error('Native diagram tool timed out.'));
+      }, NATIVE_TIMEOUT);
+      worker.once('error', reject);
+      worker.once('exit', code => reject(new Error(`Native diagram worker exited without a result (${code}).`)));
+      worker.on('message', result => {
+        if (result === 'diagram-check') {
+          checking();
+          timer.refresh();
+        } else if (!result || result.status === 0) resolve(result);
+        else reject(Object.assign(new Error('Native diagram tool failed.'), result));
+      });
+    });
+  } finally {
+    clearTimeout(timer);
+    if (timedOut) {
+      // A worker blocked inside synchronous git verification cannot settle
+      // terminate() until that child returns; unref and terminate in background.
+      worker.unref();
+      void worker.terminate().catch(() => {});
+    } else {
+      await worker.terminate();
+    }
+  }
+}
+
+async function nativeDiagram(type, input, output, { repoRoot, quality, cwd }, checking) {
+  const renderer = path.join(skillRoot, 'renderers', type, `render-${type}.mjs`);
+  const env = { ...process.env, ARCHIFY_DIAGNOSTIC_FORMAT: 'json', ARCHIFY_QUALITY_PROFILE: quality,
+    ...(repoRoot ? { ARCHIFY_REPO_ROOT: path.resolve(repoRoot) } : {}) };
+  const options = { cwd, maxBuffer: MAX_DIAGRAM_BYTES, timeout: NATIVE_TIMEOUT, env };
+  try {
+    let rendered = false;
+    const markRendered = () => {
+      rendered = true;
+      checking();
+    };
+    if (canInlineStage(renderer, env)) {
+      const result = await runDiagramWorker(renderer, input, output, options, markRendered);
+      if (result) return result;
+    }
+    if (!rendered) {
+      await runFile(process.execPath, [renderer, input, output], options);
+      checking();
+    }
+    return await runFile(process.execPath, [checkerPath, output], options);
   } catch (error) {
     let native;
     for (const output of [error.stdout, error.stderr]) { try { native = JSON.parse(output); if (native.diagnostics) break; } catch {} }
@@ -1076,26 +1124,20 @@ export async function prepareExplainerDiagrams(document, {
         // input. Referenced standalone specs retain their own locale defaults.
         const translations = candidate.meta?.translations || {};
         const hasTranslations = Object.keys(translations).length > 0;
-        const customKinds = Object.keys(translations).some(key => key.startsWith('viewer.kind.'));
         const pageDefaultLocale = document.diagram_type === 'explainer' ? 'zh-CN' : 'en';
         const effectiveLocale = candidate.meta?.locale ?? document.meta?.locale ?? (inline && hasTranslations ? pageDefaultLocale : undefined);
         const inheritedLocale = inline && candidate.meta?.locale === undefined && effectiveLocale !== undefined
           ? { locale: effectiveLocale } : {};
-        const lensKey = effectiveLocale ? Object.keys(GROUP_LENS).find(key => key.toLowerCase() === effectiveLocale.toLowerCase()) : undefined;
-        const lensDefaults = inline && customKinds
-          ? GROUP_LENS[lensKey] || (effectiveLocale?.toLowerCase().startsWith('zh') ? GROUP_LENS['zh-CN'] : GROUP_LENS.en)
-          : null;
-        const mergedTranslations = lensDefaults ? { ...lensDefaults, ...translations } : candidate.meta?.translations;
-        const spec = { ...candidate, meta: { ...candidate.meta, ...inheritedLocale, ...(mergedTranslations ? { translations: mergedTranslations } : {}), output: 'diagram.html', quality_profile: quality } };
+        const spec = { ...candidate, meta: { ...candidate.meta, ...inheritedLocale, output: 'diagram.html', quality_profile: quality } };
         const nativeContext = { ...specContext, blockContext, original, rendered: spec, external,
           shorthand: candidate === original ? shorthand : shorthandFor(candidate) };
         try { validateSchema(block.diagramType, spec); } catch (error) { rethrowNative(error, nativeContext, 'diagram-schema'); }
         fs.writeFileSync(input, JSON.stringify(spec), { flag: 'wx' });
         let stage = 'diagram-render';
         try {
-          await nativeProcess(path.join(skillRoot, 'renderers', block.diagramType, `render-${block.diagramType}.mjs`), [input, output], { repoRoot, quality, cwd: directory });
-          stage = 'diagram-check';
-          const checked = await nativeProcess(path.join(skillRoot, 'scripts/check-render-output.mjs'), [output], { repoRoot, quality, cwd: directory });
+          const checked = await nativeDiagram(block.diagramType, input, output, { repoRoot, quality, cwd: directory }, () => {
+            stage = 'diagram-check';
+          });
           let check;
           try { check = JSON.parse(checked.stdout); } catch { fail(blockContext, 'diagram-check-receipt', 'Native checker returned no structured receipt.', 'Rerun the native diagram check.'); }
           if (check.ok === false) throw Object.assign(new Error('Native diagram check failed.'), { nativeResult: check });
