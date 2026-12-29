@@ -1,8 +1,8 @@
 {
   "skills": {
     "agent-browser": {
-      "commit": "6f516b390e09c927c3eac499e5909ed00573f1aa",
-      "computedHash": "a0dfac7503f69bcf529b2660fc79964064c4f179eb65695904ddc45fc0d99d20",
+      "commit": "e461e8e92fc8b90d1952259f52b0351045ee6594",
+      "computedHash": "36cf8ad2cbff53497cd8d3033903cd1f4221f89d26c1c975a7fef01a2e630172",
       "skillPath": "skills/agent-browser/SKILL.md",
       "source": "vercel-labs/agent-browser",
       "sourceType": "github"
@@ -85,8 +85,8 @@
       "sourceType": "github"
     },
     "domain-modeling": {
-      "commit": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
-      "computedHash": "0309daaa3e5520b6a1d9c8496bb20284c478748148910730294311ee5690e364",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "e528181cc3ef908ba6267c47ec9877d4ac904fa5e74e7fdd106d4b067a687116",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -106,8 +106,8 @@
       "sourceType": "github"
     },
     "huashu-design": {
-      "commit": "4fdb28a1177b205e9033938de3c9fc5dc167e095",
-      "computedHash": "c19e75dee299c917c12976518de4f9713d5413c1bdb00cb192ac57a78c0b7c81",
+      "commit": "ba83cc2e3b6554b353edda6bc1cf2254a1c697f7",
+      "computedHash": "a6df05a2260954dea2ff9164e80152c35dbe54d65e1c6dabfacf50f86e1c1760",
       "skillPath": "SKILL.md",
       "source": "alchaincyf/huashu-design",
       "sourceType": "github"
@@ -120,8 +120,8 @@
       "sourceType": "github"
     },
     "improve-codebase-architecture": {
-      "commit": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
-      "computedHash": "5d69191136d3a0d622ff3a4a07dfa96ec286326380946b8a5e335d5cb6f6b8bc",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "a29257203a34853650b57382c47021713d7124401f57e8c7c7e5347a0fbd9455",
       "skillPath": "skills/engineering/improve-codebase-architecture/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -141,8 +141,8 @@
       "sourceType": "github"
     },
     "lark-doc": {
-      "commit": "c5fbf1a52df77d5cb9cac2b1501770b2fb9af7d2",
-      "computedHash": "1323881a7ec6a09345e82929efdbca516f15b41421eef30d5e1e0f29f0e0f8a8",
+      "commit": "c1a2a8afdbabd612be2294feb862a0f8277203f4",
+      "computedHash": "830d6f08369136b6959a0d52dd04c70a255793e22e3a021d411b7cc3504c167d",
       "skillPath": "skills/lark-doc/SKILL.md",
       "source": "larksuite/cli",
       "sourceType": "github"
@@ -162,15 +162,15 @@
       "sourceType": "github"
     },
     "lark-wiki": {
-      "commit": "c5fbf1a52df77d5cb9cac2b1501770b2fb9af7d2",
-      "computedHash": "d0497ef3a8ff645e3fe22fa1cdd92f090760a5cd605e91d05e06b5da70a5f06e",
+      "commit": "c1a2a8afdbabd612be2294feb862a0f8277203f4",
+      "computedHash": "8d9c43cb00630f3f0bae23a2447bb6a535ecfd0ff41efb738b0b2359f12f40eb",
       "skillPath": "skills/lark-wiki/SKILL.md",
       "source": "larksuite/cli",
       "sourceType": "github"
     },
     "last30days": {
-      "commit": "f9dadcaf1797cf5ed38f2c1eb50841f37c2d46c7",
-      "computedHash": "228a6bf1b800b9c07311b50ea46adc0f79a26583b586d86bcf16f6c8d8bf7254",
+      "commit": "d95277f2d684b4004383158cd71772e82dfd5cdb",
+      "computedHash": "477d7f43d71f1f4841eecc3d0491ec627c3e633c28734e422f404617735a86af",
       "skillPath": "skills/last30days/SKILL.md",
       "source": "mvanhorn/last30days-skill",
       "sourceType": "github"
@@ -197,8 +197,8 @@
       "sourceType": "github"
     },
     "obsidian-cli": {
-      "commit": "1c3f6df5683588e39b12462a75d1d0fcf550f955",
-      "computedHash": "c50a6a32f35be2656fcae1b1ead19fd8ef228fcd89b852d4d8b9f9b93b975a1c",
+      "commit": "43d0e1faa2c671b07264cfd5e2406d6f5745eba5",
+      "computedHash": "d1bfed43c6b7bcac876c5f24ebead8b39f1b3de4bf80abd34017a2fad01375a7",
       "skillPath": "plugins/obsidian/skills/obsidian-cli/SKILL.md",
       "source": "kepano/obsidian-skills",
       "sourceType": "github"
@@ -239,15 +239,15 @@
       "sourceType": "github"
     },
     "remove-deadcode": {
-      "commit": "a0317eff8e70058c1c4d422c0535169b1c1c3b03",
-      "computedHash": "1b67ec270f926f0074828fab8c5cbebb5e43a9109eae2f347df75113653682bc",
+      "commit": "d54e724b9b383f0b7dbb9a2b1d851634e51bbe1f",
+      "computedHash": "0d9b66d6269d0489167c3ff65ee2f343794d13a7c235e244f92d6be3b6cc6d40",
       "skillPath": ".agents/skills/remove-deadcode/SKILL.md",
       "source": "code-yeongyu/oh-my-openagent",
       "sourceType": "github"
     },
     "setup-matt-pocock-skills": {
-      "commit": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
-      "computedHash": "0d2b7c2a7568994b4243ed68a3c00e21997fe961907830a8a3a22e6dfa7b1a23",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "9374516d587925001361f819bf849fbd023255deaf8b0b33d1e26fc2f1b50d05",
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -260,9 +260,9 @@
       "sourceType": "github"
     },
     "shell-expert": {
-      "commit": "fba5be185cdee0eab74851763b508728c2658c4d",
-      "computedHash": "cdbb800d246e7ace6af8b9e496d1bb3048ef4c733fd05d9dbcededefcea4982a",
-      "skillPath": "tools-plugin/skills/shell-expert/SKILL.md",
+      "commit": "191530573849f3a4f9f7e84c2b6230551927e22c",
+      "computedHash": "3af95f5f1572aa36b5a14f11ba8d12f86ae56b7d98cd7f2b9922def58b8b6202",
+      "skillPath": "plugins/tools-plugin/skills/shell-expert/SKILL.md",
       "source": "laurigates/claude-plugins",
       "sourceType": "github"
     },
@@ -281,8 +281,8 @@
       "sourceType": "github"
     },
     "teach": {
-      "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
-      "computedHash": "31bb3eed09dd2787e290e933def99fbf7d65044a29119c224af47c01404ab228",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "6bc7be78af568fde6118b80731e3499ce6a7ee031ecb8c135218dbb26406dee0",
       "skillPath": "skills/productivity/teach/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -316,8 +316,8 @@
       "sourceType": "github"
     },
     "wayfinder": {
-      "commit": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
-      "computedHash": "1759f6f809537f973152b04fef4f4391fae0cf488051426af68c247e1a7f3e11",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "06a01b840b54691c52a158e4f6da070eb7442743c6c7bb202ad39b5ccf312c10",
       "skillPath": "skills/engineering/wayfinder/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"
@@ -330,8 +330,8 @@
       "sourceType": "github"
     },
     "wizard": {
-      "commit": "5da0a4333732cf4228a9a8cdb3559d0032ae96ef",
-      "computedHash": "08ebb4c1058bfc03cf75cce43c11291868d73c2b2371eaebed219d8ce45acd57",
+      "commit": "558baad362af1352fb24c7998d758ba15ed8d581",
+      "computedHash": "54d1fd71fbe6492a4c9ad929804cbccb4ba26564229b47d5b29e321513aced41",
       "skillPath": "skills/engineering/wizard/SKILL.md",
       "source": "mattpocock/skills",
       "sourceType": "github"

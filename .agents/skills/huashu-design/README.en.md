@@ -29,19 +29,25 @@ npx skills add alchaincyf/huashu-design
 
 > 📣 **Now MIT-licensed.** As of 2026-05-14 this skill is fully open-source under the [MIT License](LICENSE) — free for personal **and** commercial use, no authorization required. ([what changed](#license))
 
-> 🆕 **3.4: a new way to think about app prototypes, plus App Store screenshots.** We walked through all 90 finalists of the last two App Store Awards and distilled eight interface paradigms (each with a specimen): decide what the thing your app manages looks like in the real world, then draw screens. New App Store screenshot module (1320×2868, panoramas, break-the-frame, search-result preview). References are now measured, not paraphrased — borrow one layer (the mechanism), never the whole look — and your result is put side by side with the reference afterwards. Wherever a UI needs an image it gets a real one: runtimes with native image generation (Codex, Doubao, WorkBuddy) generate directly; Claude Code and DeepSeek Harness borrow a local Codex or an image API key you provide. No more emoji or grey placeholders.
+> 🆕 **4.1: pictures first, layout second.** Web pages, apps and decks now start from a picture list, and the pictures are in hand before any layout: your own material, openly licensed photos and video, or image generation. A draft with no real picture at all gets a red flag from the design check. Three picture-led full-page skeletons ship with the web module, with scroll-driven motion already written (swap the scene, open up from a detail to the full view), so lightweight models can edit instead of starting blank. [See it work](#41-showcase)
+
+> **4.0: strong models get room, small models get a ladder.** The main file and the handbooks were rewritten. Only outcomes are fixed (facts are right, assets are real, you pick the direction, text is readable, the agent has looked at its own screenshots); how to get there is up to the model. If a blank page is a bad start, one command hands over three finished specimens and a screen-by-screen worksheet. Conflicting, duplicated and unused rules are gone. Start, draft check and wrap-up take one command each. Editable decks are now written as native PPTX, with charts you can edit in PowerPoint; image search shows a numbered contact sheet before downloading; animations are silent unless you ask for sound.
+
+> **3.4: a new way to think about app prototypes, plus App Store screenshots.** We walked through all 90 finalists of the last two App Store Awards and distilled eight interface paradigms (each with a specimen): decide what the thing your app manages looks like in the real world, then draw screens. New App Store screenshot module (1320×2868, panoramas, break-the-frame, search-result preview). References are now measured, not paraphrased — borrow one layer (the mechanism), never the whole look — and your result is put side by side with the reference afterwards. Wherever a UI needs an image it gets a real one: runtimes with native image generation (Codex, Doubao, WorkBuddy) generate directly; Claude Code and DeepSeek Harness borrow a local Codex or an image API key you provide. No more emoji or grey placeholders.
 
 > **3.1: Xiaohongshu (RED) carousels.** Eight layout paradigms for 3:4 image sets — specimen journal, product notebook, index, panorama strip, daily paper, trading cards, vertical blank, area infographic — and every specimen doubles as an editable template. One command slices the pages and checks type size, overflow, text across panorama seams and overlapping text. [See the specimens](#design-direction-advisor)
 
 > **3.0: bolder directions, and projects that stop looking alike.** Six thumbnails first, then the three strongest become real designs; the style library grows to 84 (new App and Chinese & East Asian sections), each with a specimen; reference works are screenshotted before they are borrowed from; plus a facts-only design check and a "look ledger" that remembers what you've already shipped. [How it works](#core-mechanics)
 
-[See it work](#30-showcase) · [Install](#install) · [What it does](#what-it-does) · [How it works](#core-mechanics) · [vs. Claude Design](#vs-claude-design)
+[See it work](#41-showcase) · [Install](#install) · [What it does](#what-it-does) · [How it works](#core-mechanics) · [vs. Claude Design](#vs-claude-design)
 
 > 📖 **Note for English readers**: this skill is built by a Chinese-speaking developer. The skill's agent prompts (`SKILL.md`, `references/*.md`) are in Chinese but the agent is bilingual — works fine with English tasks. The demos below are the English parallel versions; the Chinese ones are in the default [Chinese README](README.md).
 >
 > 📖 **致中文读者**：这个 skill 由花叔（@AlchainHust）开发。一句话能让 agent 在 3–30 分钟内交付**产品发布动画 / 可点击 App 原型 / 可编辑 PPT / 印刷级信息图**。完整中文介绍见 [README.md](README.md)（默认中文）。
 
 </div>
+
+> 🌐 **Official Guide, Examples & Quick Install**: [English Guide →](https://www.huasheng.ai/en/skills/huashu-design/?utm_source=github&utm_medium=readme&utm_campaign=huashu-design) | [中文指南 →](https://www.huasheng.ai/skills/huashu-design/?utm_source=github&utm_medium=readme&utm_campaign=huashu-design)
 
 ---
 
@@ -57,9 +63,43 @@ npx skills add alchaincyf/huashu-design
 
 ---
 
+## 4.1 Showcase
+
+First drafts, one run each, by Claude Opus 5.6 with 4.1; the author didn't touch them up. The briefs gave content and facts, no pictures. (Briefs and on-page copy are in Chinese.)
+
+### Web · Webb telescope, five years on
+
+An introduction page a planetarium could show to parents with children. The first screen is Hubble's Pillars of Creation; wipe it with a finger and Webb's view of the same sky appears underneath.
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-webb.gif" width="100%" alt="Webb telescope page: wipe away the Hubble photo to reveal what Webb sees"></p>
+<p align="center"><sub>Photos: NASA, ESA, CSA, STScI; Hubble image NASA, ESA and the Hubble Heritage Team; clean-room photo NASA/Chris Gunn. A practice piece, not affiliated with these organizations.</sub></p>
+
+### App · The Met in two hours, eight works
+
+You look at details first and tap when one makes you stop; eight picks become one route. The interface has no colour of its own: it takes the colour of the work you are looking at. Every image is a public-domain original from the museum's open collection.
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-met.gif" width="300" alt="Met app: look at details, pick eight, get one route"></p>
+<p align="center"><sub>Images: The Met Collection API, public domain. A practice piece, not affiliated with The Met.</sub></p>
+
+### Web · Weather Station No. 10
+
+A page for a small mountain guesthouse. Drag tonight's temperature in the city and see whether you need a coat up there; scroll, and the same place goes from night to seven in the morning.
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-station.gif" width="100%" alt="Weather Station No. 10: drag the temperature, scroll from night to morning"></p>
+<p align="center"><sub>The guesthouse is fictional and the pictures are AI-generated.</sub></p>
+
+### Deck · pilot review for a grocery pickup business
+
+A 15-minute talk for the boss: one conclusion per slide, with text and charts as native PowerPoint objects.
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-deck.jpg" width="100%" alt="Four slides from the pilot review deck"></p>
+<p align="center"><sub>Company and figures are test data; photos are AI-generated and labelled as illustrations on the slides.</sub></p>
+
+---
+
 ## 3.0 Showcase
 
-All made with 3.0. The first five are picked from 6 fresh prompts run for the launch: one sentence each, the agent picked the direction, the author didn't step in. The last two are the version that won the third blind round, and a real project the author built with it after release. (Prompts and on-page copy are in Chinese.)
+All made with 3.0. The first four are picked from 6 fresh prompts run for the launch: one sentence each, the agent picked the direction, the author didn't step in. The last two are the version that won the third blind round, and a real project the author built with it after release. (Prompts and on-page copy are in Chinese.)
 
 ### Web · *Thirty-six Views of Mount Fuji* online exhibition
 
@@ -73,14 +113,6 @@ A chapter on Prussian blue follows, based on the Met's spectral research; all 46
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v3.0.0/case-hokusai-prussian-blue.jpg" width="100%" alt="Prussian blue chapter"></p>
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v3.0.0/case-hokusai-all-46.jpg" width="60%" alt="All 46 prints"></p>
-
-### App · Mingji (birding log)
-
-> "Make a prototype of a birding log App"
-
-The real-world reference was CapWords, a 2025 Apple Design Award winner; `ref_board.py` screenshotted it into a reference board before any design started. What it borrowed: "peel a sticker out of a photo". Every bird is segmented from a real Wikimedia photo and stuck into a year-long notebook; the call waveforms are computed from real recordings.
-
-<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v3.0.0/case-mingji-birding-app.jpg" width="75%" alt="Mingji birding app board"></p>
 
 ### App · What's for dinner (home recipes)
 
@@ -135,6 +167,8 @@ Not sure how to start? Watch Huashu's recorded getting-started tutorial for huas
 npx skills add alchaincyf/huashu-design
 ```
 
+> **One source**: install only from `alchaincyf/huashu-design` on GitHub. Skills with the same name under other accounts are not published by me, and I have not reviewed them.
+
 **DeepSeek Harness**: this repo is also a DSH plugin. `dsh plugin --profile desktop add github:alchaincyf/huashu-design` (use `web` for the web app), then restart DSH. Remove with `dsh plugin --profile desktop remove huashu-design`.
 
 > **Verify after install**: this skill is more than a single SKILL.md — the `references/`, `assets/`, `scripts/`, and `demos/` subdirectories hold 430+ referenced recipes, scripts, and asset files that the skill depends on. After installing, check the install path (e.g. `~/.claude/skills/huashu-design/`); if you only see SKILL.md and none of those subdirectories, your `skills` CLI is too old (≤1.5.15 had a bug that synced only the single file, fixed in 1.5.19). Upgrade and reinstall:
@@ -146,7 +180,7 @@ npx skills add alchaincyf/huashu-design
 > If it's still wrong after upgrading, fall back to a `git clone` install — clone the repo into any skills directory:
 >
 > ```bash
-> git clone https://github.com/alchaincyf/huashu-design.git ~/.claude/skills/huashu-design
+> git clone --depth 1 https://github.com/alchaincyf/huashu-design.git ~/.claude/skills/huashu-design
 > ```
 
 Then just talk to Claude Code:
@@ -177,7 +211,7 @@ No buttons, no panels, no Figma plugin. Agent-agnostic — drops into Claude Cod
 | Capability | Deliverable | Typical time |
 |---|---|---|
 | Interactive prototype (App / Web) | Single-file HTML · real iPhone bezel · clickable · Playwright-verified | 10–15 min |
-| Slide decks | HTML deck (browser presentation) + editable PPTX (text frames preserved) | 15–25 min |
+| Slide decks | Native editable PPTX (text and charts), or an HTML deck (browser presentation, PDF included) | 15–25 min |
 | Motion design | MP4 (25fps / 60fps interpolation) + GIF (palette-optimized) + BGM | 8–12 min |
 | Design variations | 3+ side-by-side · Tweaks live params · cross-dimension exploration | 10 min |
 | Infographic / data viz | Print-quality typography · exports to PDF/PNG/SVG | 10 min |
@@ -220,9 +254,9 @@ Stage + Sprite time-slice model · `useTime` / `useSprite` / `interpolate` / `Ea
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/c3-motion-design-en.gif" width="100%"></p>
 
-### HTML Slides → Editable PPTX
+### Slides: native PPTX or HTML deck
 
-HTML decks for browser presentation · `html2pptx.js` reads DOM computed styles and translates each element into real PowerPoint objects · exports are **actual text frames**, not image-bed fakes.
+If it will be edited in PowerPoint or WPS, the deck is written as native PPTX: real text frames, native charts with editable data, speaker notes on every slide. If it will be presented live and visuals come first, it is an HTML deck with a PDF. Already have an HTML design and want an editable copy? `pptx_from_rendered.py` converts it element by element from rendered coordinates.
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/c2-slides-pptx-en.gif" width="100%"></p>
 
@@ -244,11 +278,9 @@ Concept/intent (highest weight; a score ≤5 caps the total at 6.0) + philosophi
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/c6-expert-review-en.gif" width="100%"></p>
 
-### Junior Designer Workflow
+### It stops twice
 
-No heroic one-shot attempts: start with assumptions + placeholders + reasoning, show it to the user early, then iterate. Fixing a misunderstanding early is 100× cheaper than fixing it late.
-
-<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/w2-junior-designer-en.gif" width="100%"></p>
+Up to three questions at the start, then three directions for you to choose from. Everything else runs straight through to the polished version, and decisions made for you are listed as assumptions at delivery. Say "skip the directions, just finish it" and it does not stop at all.
 
 ### Core Asset Protocol · 5-step hard process
 
@@ -286,7 +318,7 @@ A 13-page HTML deck, **done entirely with huashu-design**:
 - `/slides/slide-06b-darwin-flow.html` · a contrast case of two completely independent visual languages
 - `/slides/slide-03b-deepseek-cover.html` · AI slop vs the real-designer point of view, side by side
 
-For the cinematic patterns in detail, see `references/cinematic-patterns.md`.
+For story skeletons, storyboards and camera moves, see `references/motion-craft.md`.
 
 ---
 
@@ -320,7 +352,7 @@ Triggered when the brief is too vague to execute (rebuilt in 3.0):
 
 - One round of questions, asking for references up front (name / logo / brand colors / sites you like)
 - Fetch the real images the content needs (public domain / royalty-free) before designing
-- **Three logics, two candidates each — six in total**: ① Best designer (two designers of different temperament, thinking from scratch the way they would) ② Real-world reference (two award-winning works **in the same medium** — apps for an app, publications for a deck; `scripts/ref_board.py` screenshots them so the agent actually looks before extracting grid, type ratios and color proportions) ③ Seconds roulette (`date +%S` picks one style from the matching section and one from the Chinese & East Asian section; the agent opens its specimen first)
+- **Three logics, two candidates each — six in total**: ① Best designer (two designers of different temperament, thinking from scratch the way they would) ② Real-world reference (two award-winning works **in the same medium** — apps for an app, publications for a deck; `scripts/ref_board.py` screenshots them so the agent actually looks before extracting grid, type ratios and color proportions) ③ Seconds roulette (`scripts/style.py --draw` picks one style from the matching section and one from the Chinese & East Asian section, skipping looks you shipped recently; the agent opens its specimen first)
 - **Six candidates → three full designs**: strong on its own, different from each other, not a repeat of your recent projects. The other three come along as described alternates
 - **You never pick a style from words alone** — it stops once the designs are on the table
 - Backed by a **92-style HTML-native library**, each with a specimen image and source (`assets/style-specimens/`) — ammunition, not dogma
@@ -335,15 +367,13 @@ Why: we ran three rounds of blind before/after tests on fixed briefs (internal).
 - **Design check**: `scripts/design_lint.py` only measures checkable facts — broken images, unreadably small text, low contrast, console errors are red; habitual template chrome (uppercase eyebrows, "A · B · C" chains) is yellow; `compare` and `ledger check` catch reskins and repeats. Whether it looks good is your call; it gives no score
 - All of this lives only on your machine in `~/.huashu-design/`, never ships with the skill; delete the folder to forget everything
 
-### Junior Designer Workflow
+### What is fixed, what is not
 
-The default working mode across every task:
+Models keep getting better, and a skill should not become their ceiling. So there are two kinds of rules:
 
-- Send the full question set in one batch, wait for all answers before moving
-- Write assumptions + placeholders + reasoning comments directly into the HTML
-- Show it to the user early (even if just gray blocks)
-- Fill in real content → variations → Tweaks — show at each of these three steps
-- Manually eyeball the browser with Playwright before delivery
+- **Narrow bridges fix outcomes only**: verify facts, use real brand assets, let the user pick from three directions, invent no data, keep text readable, look at your own screenshots before handing over. The same for every model
+- **Everything else is reference**: handbooks, style library, specimens and scripts save detours. A model with a better idea follows its own idea and does not have to read the handbooks first
+- **The steady track**: for small models, agents that cannot see images, or a flat first draft, `hd.py steady` picks three specimens that differ as much as possible, plus a screen-by-screen worksheet. Start from something good instead of a blank page
 
 ### Fact Verification First (Principle #0)
 
@@ -399,7 +429,7 @@ huashu-design/
 ├── SKILL.md                 # Main doc (read by agent, Chinese)
 ├── README.md                # Chinese README (default)
 ├── README.en.md             # English README (this file)
-├── test-prompts.json        # Manual smoke-test prompts (8)
+├── test-prompts.json        # Manual smoke-test prompts
 ├── assets/                  # Starter Components
 │   ├── animations.jsx       # Stage + Sprite + Easing + interpolate
 │   ├── ios_frame.jsx        # iPhone 15 Pro bezel
@@ -408,14 +438,16 @@ huashu-design/
 │   ├── browser_window.jsx
 │   ├── deck_stage.js        # HTML deck engine
 │   ├── deck_index.html      # Multi-file deck assembler
+│   ├── pptx_kit.py          # Native PPTX helper: CJK fonts, full-bleed crops, native charts, notes
 │   ├── design_canvas.jsx    # Side-by-side variation display
-│   ├── showcases/           # 24 prebuilt samples (8 scenes × 3 styles, index in INDEX.md)
 │   ├── style-specimens/     # Specimens for all 92 styles (html source + jpg) and section overviews; the xhs/ ones double as templates
-│   └── bgm-*.mp3            # 6 scene-specific background tracks
+│   └── bgm-*.mp3            # 6 scene-specific background tracks (not installed; fetched on first use)
 ├── references/              # Drill-down docs by task (Chinese)
-│   ├── animation-pitfalls.md
+│   ├── motion-craft.md      # How a film is told and moves: skeletons, storyboard, easing, camera
+│   ├── motion-hyperframes.md / motion-stage.md / motion-audio.md  # Two render routes, and sound
 │   ├── directions.md        # Three directions: six candidates → pick three
 │   ├── polish-loop.md       # Polish loop: per-screen screenshots, look, revise once
+│   ├── runtimes.md          # Per-agent differences; the start command prints the matching section
 │   ├── steady-track.md      # Steady track: specimen start, screen outline, form menu
 │   ├── design-styles.md     # 92 HTML-native styles (web 20 + deck 20 + infographic 20 + app 12 + Chinese & East Asian 12 + Xiaohongshu 8)
 │   ├── modules/             # Web / deck / infographic / Xiaohongshu / App Store screenshots / motion module manuals
@@ -434,6 +466,7 @@ huashu-design/
 │   ├── appstore_render.py   # App Store screenshots → upload-ready images + search preview + checks
 │   ├── convert-formats.sh   # MP4 → 60fps + GIF
 │   ├── add-music.sh         # MP4 + BGM
+│   ├── get-bgm.sh           # Fetch a built-in BGM track on demand
 │   ├── export_deck_pdf.mjs
 │   ├── export_deck_pptx.mjs
 │   ├── html2pptx.js
@@ -441,6 +474,11 @@ huashu-design/
 │   ├── polish.py            # Polish loop: per-screen shots, polish log
 │   ├── learn.py             # Taste experience read/write
 │   ├── ref_board.py         # Screenshot reference works into a board
+│   ├── hd.py                # One entry point: start / drafts / finish / steady
+│   ├── style.py             # Pull one style by number, or draw the seconds roulette
+│   ├── steady.py            # Steady track: three specimens + worksheet
+│   ├── fetch_images.py      # Openly licensed photos: contact sheet first, then download
+│   ├── pptx_preview.py      # PPTX to per-slide PNGs + fact check
 │   ├── capabilities.py      # Detect local capabilities (image gen, sibling skills, Node, ffmpeg)
 │   ├── verify.py
 │   └── tests/               # pytest regression (python3 -m pytest scripts/tests/ -q)
@@ -508,3 +546,5 @@ Huasheng is an AI-native coder, independent developer, and AI content creator. N
 For collaborations or sponsored content, DM on any of the above.
 
 <p align="center"><img src="https://raw.githubusercontent.com/alchaincyf/alchaincyf/main/assets/follow.svg" width="100%" alt="Follow Huashu: WeChat 花叔 · Bilibili 花叔v · Xiaohongshu 花叔"></p>
+
+**More from Huashu:** [Bird Album](https://birdalbum.com/?utm_source=github&utm_medium=readme&utm_campaign=footer-huashu-design), an illustration of every bird species · [Sea Album](https://seaalbum.com/en/?utm_source=github&utm_medium=readme&utm_campaign=footer-huashu-design), sea creatures by color and type · [All projects](https://www.huasheng.ai/works/?utm_source=github&utm_medium=readme&utm_campaign=footer-huashu-design)

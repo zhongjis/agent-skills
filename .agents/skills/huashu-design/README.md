@@ -1,4 +1,4 @@
-<sub>🌐 <b>中文</b> · <a href="README.en.md">English</a></sub>
+<p align="right">🌐 <b>中文</b> · <a href="README.en.md"><b>English README →</b></a></p>
 
 <div align="center">
 
@@ -11,13 +11,10 @@
 [![Agent-Agnostic](https://img.shields.io/badge/Agent-Agnostic-blueviolet)](https://skills.sh)
 [![Skills](https://img.shields.io/badge/skills.sh-Compatible-green)](https://skills.sh)
 
-<!-- BOOK-PROMO-START 《图解Agent Skills》京东横幅，2026-12-21下线 -->
-<a href="https://item.jd.com/14829817.html"><img src="https://raw.githubusercontent.com/alchaincyf/alchaincyf/main/assets/book-agent-skills-jd-c.jpg" alt="纸质书《图解Agent Skills：让AI记住你的工作方式》已上市，点击去京东购买" width="100%"></a>
-<!-- BOOK-PROMO-END -->
-
 <br>
 
-**在你的 agent 里打一句话，拿回一份能交付的设计。**
+**在你的 agent 里打一句话，拿回一份能交付的设计。**<br>
+<sub>Say one sentence to your agent, get back a design you can ship: launch animations, clickable app prototypes, editable decks, print-grade infographics.</sub>
 
 <br>
 
@@ -31,21 +28,27 @@
 npx skills add alchaincyf/huashu-design
 ```
 
-跨 agent 通用——Claude Code、Cursor、Codex、OpenClaw、Hermes 都能装。
+跨 agent 通用——Claude Code、Cursor、Codex、OpenClaw、Hermes 都能装。<br><sub>Works in any agent that supports skills: Claude Code, Cursor, Codex, OpenClaw, Hermes.</sub>
 
 > 📣 **已改为 MIT 协议。** 自 2026-05-14 起本 skill 完全开源（[MIT License](LICENSE)），个人和**商用都免费**，无需事先授权。原「个人使用免费、企业商用需授权」的条款已作废。([查看变更](#license))
 
-> 🆕 **3.5：微信小程序来了，设计完能交给 WorkBuddy 做成真小程序。** 新增小程序模块，按 2026 年 11 月的微信规格设计（胶囊、导航栏、tabBar、5:4 转发卡片、主包 2MB），每个方向先想清楚它从哪被打开：群聊卡片、扫码，还是「最近使用」。定稿后一条命令导出交付包：750 宽逐屏截图、app.json 骨架、设计参数和体检。在 WorkBuddy 里可以接着把它做成原生小程序，实测 Hy4 flash 照交付包做出 6 页，主流程能点通。另外新增展示板组件（三种构图）、断网可开的离线打包，截图和体检脚本在 WorkBuddy 里也能直接跑。
+> 🆕 **4.1：先有画面，再排版。** 网页、App、PPT 都改成先列图单、把图拿到手，再动手做版式：你给的素材、开放许可的照片和视频、AI 生图都算。整份稿子一张真图都没有，体检会亮红灯。网页多了三份以画面为主的整页骨架，滚动换画面、从局部拉到全景这类动效已经写好，轻量模型可以直接在上面改。[看案例](#41-案例)
 
-> 🆕 **3.4：App 原型换了一套想法，新增 App Store 宣传图。** 走查两届 App Store Awards 的 90 个入围作品，提炼出八条界面范式（各带样张）：先定「这个 App 管的事在现实里长什么样」，再画屏。新增商店宣传图模块（1320×2868，连幅、破框、搜索结果预览）。参考改成「看原图、量数字、借一层不借一身」，做完和参照并排对回去。界面里该是图的地方放真的图：自带生图的环境（Codex、豆包、WorkBuddy）直接生成，Claude Code、DeepSeek Harness 借本机 Codex 或你给的生图 API，不再用 emoji 和占位块顶替。
+> **4.0：强模型放开手脚，轻量模型有台阶可上。** 主文件和手册重写了一遍：只有结果是死的（事实对、资产真、方向由你选、字读得见、交之前亲眼看过），怎么做到交给模型自己；不想从白纸开始的，一条命令拿到三份做到位的样张和逐屏填空表。互相打架、重复、没人用的规则清掉了。开工、初稿体检、收工各只要一条命令；可编辑 PPT 改成直接写原生 PPTX，图表能在 PowerPoint 里右键改数据；找图先出带编号的候选总览，看过再下载；动画默认不带声音。
+
+> **3.5：微信小程序来了，设计完能交给 WorkBuddy 做成真小程序。** 新增小程序模块，按 2026 年 11 月的微信规格设计（胶囊、导航栏、tabBar、5:4 转发卡片、主包 2MB），每个方向先想清楚它从哪被打开：群聊卡片、扫码，还是「最近使用」。定稿后一条命令导出交付包：750 宽逐屏截图、app.json 骨架、设计参数和体检。在 WorkBuddy 里可以接着把它做成原生小程序，实测 Hy4 flash 照交付包做出 6 页，主流程能点通。另外新增展示板组件（三种构图）、断网可开的离线打包，截图和体检脚本在 WorkBuddy 里也能直接跑。
+
+> **3.4：App 原型换了一套想法，新增 App Store 宣传图。** 走查两届 App Store Awards 的 90 个入围作品，提炼出八条界面范式（各带样张）：先定「这个 App 管的事在现实里长什么样」，再画屏。新增商店宣传图模块（1320×2868，连幅、破框、搜索结果预览）。参考改成「看原图、量数字、借一层不借一身」，做完和参照并排对回去。界面里该是图的地方放真的图：自带生图的环境（Codex、豆包、WorkBuddy）直接生成，Claude Code、DeepSeek Harness 借本机 Codex 或你给的生图 API，不再用 emoji 和占位块顶替。
 
 > **3.1：新增小红书图文。** 一组 3:4 竖图的八种范式——标本志、贴纸本、索引、长卷、日报、集换卡、留白、信息图，每个样张同时是能直接改的模板；一条命令切成成图，顺手查字号、出界、长卷跨缝和压字。[看样张](#设计方向顾问)
 
 > **3.0：三个方向更敢，项目之间也不再长一个样。** 先出六张缩略图再挑三版做成真稿；风格库扩到 84 种（新增 App、中文与东亚两个分区），每种都有样张；参照作品先截图再动手；带一个只量事实的设计体检，和一本记住你做过什么样子的外观账本。[详见核心机制](#核心机制)
 
-[看效果](#30-案例) · [安装](#装上就能用) · [能做什么](#能做什么) · [核心机制](#核心机制) · [和 Claude Design 的关系](#和-claude-design-的关系)
+[看效果](#41-案例) · [安装](#装上就能用) · [能做什么](#能做什么) · [核心机制](#核心机制) · [和 Claude Design 的关系](#和-claude-design-的关系)
 
 </div>
+
+> 🌐 **官方图文指南 & 安装速查**：[中文指南 →](https://www.huasheng.ai/skills/huashu-design/?utm_source=github&utm_medium=readme&utm_campaign=huashu-design) ｜ [English Guide →](https://www.huasheng.ai/en/skills/huashu-design/?utm_source=github&utm_medium=readme&utm_campaign=huashu-design)
 
 ---
 
@@ -61,9 +64,47 @@ npx skills add alchaincyf/huashu-design
 
 ---
 
-## 3.0 案例
+<a name="41-案例"></a>
 
-下面这些都是 3.0 跑出来的。前五个是从发布时新跑的 6 道题里挑的，每道只给一句话需求，方向是 agent 自己挑的，作者没插手；后两个一个是第三轮盲选赢下来的那版，一个是发布后作者拿它做的真实项目。
+## 4.1 案例 · Showcase
+
+Claude Opus 5.6 用 4.1 各做一次的初稿，作者没有修过。需求只给了内容和事实，没有给图。
+
+### 网页 · 韦伯望远镜五周年
+
+天文馆给带孩子来的家长看的介绍页。首屏上面一层是哈勃拍的创生之柱，用手擦开，底下是韦伯看到的同一片天。
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-webb.gif" width="100%" alt="韦伯望远镜介绍页：用手擦开哈勃的照片，露出韦伯拍的创生之柱"></p>
+<p align="center"><sub>照片：NASA、ESA、CSA、STScI；哈勃照片来自 NASA、ESA 与哈勃遗产团队；洁净室照片 NASA/Chris Gunn。练习作品，与上述机构无关。</sub></p>
+
+### App · 大都会博物馆，两小时看八件
+
+先看一件件藏品的局部，想停就点一下；挑完八处，连成一条线。界面没有自己的颜色，看哪件就是哪件的颜色。用的都是馆方开放的公共领域藏品原图。
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-met.gif" width="300" alt="大都会博物馆 App：看藏品局部，挑八处，连成一条参观路线"></p>
+<p align="center"><sub>藏品图片：The Met Collection API，公共领域。练习作品，与大都会博物馆无关。</sub></p>
+
+### 网页 · 十号气象站
+
+一家山里小民宿的朋友圈页面。拖一下今晚杭州的气温，就知道站里要不要穿外套；往下滚，同一个地方从夜里走到早上七点。
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-station.gif" width="100%" alt="十号气象站：拖动气温、从深夜滚到清晨"></p>
+<p align="center"><sub>民宿是虚构的，画面由 AI 生成。</sub></p>
+
+### PPT · 生鲜自提点试点汇报
+
+给老板讲 15 分钟的汇报，每页一个结论，文字和图表都是 PowerPoint 原生对象。
+
+<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v4.1.0/case-4.1-deck.jpg" width="100%" alt="试点汇报 PPT 四页"></p>
+<p align="center"><sub>公司和数据是测试用的，照片由 AI 生成，页面上标了「示意图」。</sub></p>
+
+---
+
+<a name="30-案例"></a>
+
+## 3.0 案例 · Showcase
+
+下面这些都是 3.0 跑出来的。前四个是从发布时新跑的 6 道题里挑的，每道只给一句话需求，方向是 agent 自己挑的，作者没插手；后两个一个是第三轮盲选赢下来的那版，一个是发布后作者拿它做的真实项目。
 
 ### 网页 · 《富岳三十六景》线上展
 
@@ -77,14 +118,6 @@ npx skills add alchaincyf/huashu-design
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v3.0.0/case-hokusai-prussian-blue.jpg" width="100%" alt="一种进口的蓝：普鲁士蓝章节"></p>
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v3.0.0/case-hokusai-all-46.jpg" width="60%" alt="全四十六幅作品墙"></p>
-
-### App · 鸣迹（观鸟记录）
-
-> 「做一个观鸟记录 App 的原型」
-
-现实参照找的是拿了 2025 年苹果设计奖的 CapWords，`ref_board.py` 先把它截成参考板，agent 亲眼看过再动手。借来的是「从照片里撕下一张贴纸」：每只鸟都从 Wikimedia 的真实照片里分割出来，贴进一年的本子里，叫声波形是拿真实录音算的。
-
-<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v3.0.0/case-mingji-birding-app.jpg" width="75%" alt="鸣迹：听到一只鸟，撕下一张贴纸"></p>
 
 ### App · 今晚吃啥（家常菜谱）
 
@@ -121,7 +154,9 @@ npx skills add alchaincyf/huashu-design
 
 ---
 
-## 📺 新手教程（花叔亲录）
+<a name="-新手教程花叔亲录"></a>
+
+## 📺 新手教程（花叔亲录） · Video tutorial (in Chinese)
 
 不知道怎么用？看花叔录的 huashu-design 上手教程：
 
@@ -133,11 +168,15 @@ npx skills add alchaincyf/huashu-design
 
 ---
 
-## 装上就能用
+<a name="装上就能用"></a>
+
+## 装上就能用 · Install
 
 ```bash
 npx skills add alchaincyf/huashu-design
 ```
+
+> **唯一来源**：只认GitHub上的`alchaincyf/huashu-design`。其他账号下的同名skill不是我发布的，内容我没有核对过。
 
 > **装完先自检**：这个 skill 不只是 SKILL.md 一个文件，`references/`、`assets/`、`scripts/`、`demos/` 四个子目录里有 430+ 个被引用的配方、脚本、素材文件，缺一不可。装完看一眼安装目录（如 `~/.claude/skills/huashu-design/`），如果只有 SKILL.md、没有那几个子目录，说明你的 `skills` CLI 版本太旧（≤1.5.15 有个只同步单文件的 bug，已在 1.5.19 修复）。升级后再装一次即可：
 >
@@ -148,7 +187,7 @@ npx skills add alchaincyf/huashu-design
 > 升级后仍异常，就用 `git clone` 兜底安装，把仓库克隆到任意 skills 目录即可：
 >
 > ```bash
-> git clone https://github.com/alchaincyf/huashu-design.git ~/.claude/skills/huashu-design
+> git clone --depth 1 https://github.com/alchaincyf/huashu-design.git ~/.claude/skills/huashu-design
 > ```
 
 ### 在 WorkBuddy 等 agent 里装
@@ -184,7 +223,9 @@ dsh plugin --profile desktop add github:alchaincyf/huashu-design
 
 ---
 
-## Star 趋势
+<a name="star-趋势"></a>
+
+## Star 趋势 · Star history
 
 <p align="center">
   <a href="https://star-history.com/#alchaincyf/huashu-design&Date">
@@ -194,13 +235,15 @@ dsh plugin --profile desktop add github:alchaincyf/huashu-design
 
 ---
 
-## 能做什么
+<a name="能做什么"></a>
+
+## 能做什么 · What it does
 
 | 能力 | 交付物 | 典型耗时 |
 |------|--------|----------|
 | 交互原型（App / Web） | 单文件 HTML · 真 iPhone bezel · 可点击 · Playwright 验证 | 10–15 min |
-| 演讲幻灯片 | HTML deck（浏览器演讲）+ 可编辑 PPTX（文本框保留） | 15–25 min |
-| 时间轴动画 | MP4（25fps / 60fps 插帧）+ GIF（palette 优化）+ BGM | 8–12 min |
+| 演讲幻灯片 | 原生可编辑 PPTX（文字、图表都能改）或 HTML deck（浏览器演讲，自动出 PDF） | 15–25 min |
+| 时间轴动画 | MP4（25fps / 60fps 插帧）+ GIF（palette 优化）· 默认无声，要配乐音效说一声 | 8–12 min |
 | 设计变体 | 3+ 并排对比 · Tweaks 实时调参 · 跨维度探索 | 10 min |
 | 信息图 / 可视化 | 印刷级排版 · 可导 PDF/PNG/SVG | 10 min |
 | 小红书图文 / 封面 | 3:4 一组图（≤18 张）· 8 种范式模板 · 长卷连续滑动 · 一条命令切图并体检 | 10–15 min |
@@ -210,7 +253,9 @@ dsh plugin --profile desktop add github:alchaincyf/huashu-design
 
 ---
 
-## Demo 画廊
+<a name="demo-画廊"></a>
+
+## Demo 画廊 · Demo gallery
 
 ### 设计方向顾问
 
@@ -240,9 +285,9 @@ Stage + Sprite 时间片段模型 · `useTime` / `useSprite` / `interpolate` / `
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/c3-motion-design.gif" width="100%"></p>
 
-### HTML Slides → 可编辑 PPTX
+### 幻灯片：原生 PPTX 或 HTML deck
 
-HTML deck 浏览器演讲 · `html2pptx.js` 读 DOM 的 computedStyle 逐元素翻译成 PowerPoint 对象 · 导出的是**真文本框**，PPT 里双击即可编辑。
+要在 PowerPoint / WPS 里改的，直接写原生 PPTX：真文本框、能右键「编辑数据」的原生图表、每页带讲稿备注。要现场讲、视觉和动效优先的，做 HTML deck，自动出 PDF；已经有 HTML 视觉稿又想要能改的，`pptx_from_rendered.py` 按渲染后的坐标逐元素转成 PowerPoint 对象。
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/c2-slides-pptx.gif" width="100%"></p>
 
@@ -264,11 +309,9 @@ HTML deck 浏览器演讲 · `html2pptx.js` 读 DOM 的 computedStyle 逐元素�
 
 <p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/c6-expert-review.gif" width="100%"></p>
 
-### Junior Designer 工作流
+### 只停两次
 
-不闷头做大招：先写 assumptions + placeholders + reasoning，尽早 show 给你，再迭代。理解错了早改比晚改便宜 100 倍。
-
-<p align="center"><img src="https://github.com/alchaincyf/huashu-design/releases/download/v2.0/w2-junior-designer.gif" width="100%"></p>
+开工最多三问，三个方向摆出来等你选，其余一口气做到打磨完成。替你定的事写成假设，交付时一条条列出来。你说「不用选方向，直接做完」，它就一次都不停。
 
 ### 品牌资产协议 5 步硬流程
 
@@ -278,7 +321,9 @@ HTML deck 浏览器演讲 · `html2pptx.js` 读 DOM 的 computedStyle 逐元素�
 
 ---
 
-## Showcase · 2.0 时期的真实案例
+<a name="showcase--20-时期的真实案例"></a>
+
+## Showcase · 2.0 时期的真实案例 · 2.0-era cases
 
 ### 鹦鹉进化史网站 · 设计方向顾问三套逻辑实战（2.0）
 
@@ -306,11 +351,13 @@ HTML deck 浏览器演讲 · `html2pptx.js` 读 DOM 的 computedStyle 逐元素�
 - `/slides/slide-06b-darwin-flow.html` · 完全独立视觉语言的对照案例
 - `/slides/slide-03b-deepseek-cover.html` · AI slop vs 真实设计师视角的对比页
 
-详细 cinematic patterns 见 `references/cinematic-patterns.md`。
+骨架、分镜和镜头怎么定见 `references/motion-craft.md`。
 
 ---
 
-## 核心机制
+<a name="核心机制"></a>
+
+## 核心机制 · How it works
 
 ### 品牌资产协议
 
@@ -332,7 +379,7 @@ A/B 测试（v1 vs v2，各跑 6 agent）：**v2 的稳定性方差比 v1 低 5 
 
 - 先对话澄清 + 主动索要参考（名字 / logo / 品牌色 / 喜欢的参考站），只问一轮
 - 取齐内容必需的真图（公共领域 / 免版权，脚本一键抓），再开工
-- **三套逻辑各出两个候选，共六个**：① 最佳设计师（两位气质不同的设计师，用他们的思维从头做）② 现实参照（两件**同媒介**的获奖作品——做 App 找 App、做 deck 找出版物；`scripts/ref_board.py` 先截图亲眼看，再拆网格、字号比和色彩比例）③ 秒数轮盘（`date +%S` 取秒，在产出形态对应的分区和中文东亚分区各抽一号，先看样张再动手）
+- **三套逻辑各出两个候选，共六个**：① 最佳设计师（两位气质不同的设计师，用他们的思维从头做）② 现实参照（两件**同媒介**的获奖作品——做 App 找 App、做 deck 找出版物；`scripts/ref_board.py` 先截图亲眼看，再拆网格、字号比和色彩比例）③ 秒数轮盘（`scripts/style.py --draw` 在产出形态对应的分区和中文东亚分区各抽一条，自动避开你最近交付的同类，先看样张再动手）
 - **六个候选 → 挑三版做完整稿**：单看够好、彼此不一样、不撞你最近的项目；没选上的三个作为备选告诉你，看中哪个再做
 - **绝不让你在没看到视觉时盲选风格**——摆出来就停，看着选
 - 底层是 **92 种 HTML 原生风格库**，每种配一张样张和源码（`assets/style-specimens/`），作弹药，不是教条
@@ -343,19 +390,17 @@ A/B 测试（v1 vs v2，各跑 6 agent）：**v2 的稳定性方差比 v1 低 5 
 
 - **经验**：`scripts/learn.py` 开工前带出你说过的品味原话（「太素了」「A 的结构加 C 的颜色」）和过去的教训，收工时把值得记的记下来；记录前会告诉你，不想记可以拒绝
 - **外观账本**：每次交付记一笔「长什么样」（底色、色板、字体、版式骨架，连同项目名和所在路径），下个项目主动避开——单个项目看都不错、放在一起却长得像，这种单调靠它管
-- **打磨环**：`scripts/polish.py` 把页面按原尺寸逐屏截图，模型看着自己的截图改一轮再交；它会报「连续几屏只有文字和框」这类事实，打磨记录空着也会提醒。轻量模型或脚本报警时走稳妥轨道（`references/steady-track.md`）：从样张改起、先写逐屏稿、每屏从形式菜单里挑
+- **打磨环**：`scripts/polish.py` 把页面按原尺寸逐屏截图，模型看着自己的截图改一轮再交；它会报「连续几屏只有文字和框」这类事实，打磨记录空着也会提醒
 - **设计体检**：`scripts/design_lint.py` 只量能核对的事实——图裂了、字小到读不了、对比度不够、控制台报错是红灯；全大写小标签、「A · B · C」这类顺手的模板装饰是黄灯；三版是不是换皮、和最近的项目撞没撞，`compare` 和 `ledger check` 来查。好不好看归你判断，它不打分
 - 这些记录只存在你本机的 `~/.huashu-design/`，不随 skill 分发，删掉文件夹就全部忘记
 
-### Junior Designer 工作流
+### 什么是死的，什么是活的
 
-默认工作模式，贯穿所有任务：
+模型在变强，skill 不该变成天花板。所以规则分两种：
 
-- 开工前 show 问题清单一次性发给用户，等批量答完再动手
-- HTML 里先写 assumptions + placeholders + reasoning comments
-- 尽早 show 给用户（哪怕只是灰色方块）
-- 填充实际内容 → variations → Tweaks 这三步分别再 show 一次
-- 交付前用 Playwright 肉眼过一遍浏览器
+- **窄桥只管结果**：事实先核实、品牌用真资产、三个方向由你选、不编数据、字读得见、交之前看过自己的截图。哪家模型都一样
+- **其余都是参考**：手册、风格库、样张、脚本用来省弯路。模型有更好的想法就按它的做，不用先把手册读全
+- **稳妥轨道**：轻量模型、看不了图、第一稿平庸时，`hd.py steady` 挑三份彼此拉得开的样张当起点，配一张逐屏填空表，从好东西改起，不从白纸硬写
 
 ### 反 AI slop 规则
 
@@ -365,7 +410,9 @@ A/B 测试（v1 vs v2，各跑 6 agent）：**v2 的稳定性方差比 v1 低 5 
 
 ---
 
-## 和 Claude Design 的关系
+<a name="和-claude-design-的关系"></a>
+
+## 和 Claude Design 的关系 · vs. Claude Design
 
 我大方承认：品牌资产协议的哲学是从 Claude Design 流传出来的提示词里偷师的。那份提示词反复强调**好的高保真设计不是从白纸开始，而是从已有的设计上下文长出来**。这个原则是 65 分作品和 90 分作品的分水岭。
 
@@ -384,7 +431,9 @@ Claude Design 是**更好的图形工具**，huashu-design 是**让图形工具�
 
 ---
 
-## 安全与数据流
+<a name="安全与数据流"></a>
+
+## 安全与数据流 · Security & data flow
 
 核心链路（设计→渲染→MP4/PDF/PPTX导出）**100%本地运行，零网络零key**。云能力（豆包TTS配音、AI看片评审）全部隔离在 `scripts/cloud/`，完全可选：用你自己的key、只发对应厂商官方API、首次调用需 `--yes` 显式确认。无telemetry，没有任何数据发往作者服务器。3.0 新增的本机记录（品味经验、外观账本）只写在 `~/.huashu-design/`，从不上传；参考板只在你让 agent 截参考作品时访问那些网址。全部出站域名、密钥处理、删除边界的穷举声明见 [SECURITY.md](SECURITY.md)，欢迎用你的agent对着代码逐条核验。
 
@@ -400,14 +449,16 @@ Claude Design 是**更好的图形工具**，huashu-design 是**让图形工具�
 
 ---
 
-## 仓库结构
+<a name="仓库结构"></a>
+
+## 仓库结构 · Repository structure
 
 ```
 huashu-design/
 ├── SKILL.md                 # 主文档（给 agent 读）
 ├── README.md                # 中文 README（默认，本文件）
 ├── README.en.md             # 英文 README
-├── test-prompts.json        # 手动冒烟提示词（8 条）
+├── test-prompts.json        # 手动冒烟提示词
 ├── assets/                  # Starter Components
 │   ├── animations.jsx       # Stage + Sprite + Easing + interpolate
 │   ├── ios_frame.jsx        # iPhone 15 Pro bezel
@@ -416,16 +467,19 @@ huashu-design/
 │   ├── browser_window.jsx
 │   ├── deck_stage.js        # HTML 幻灯片引擎
 │   ├── deck_index.html      # 多文件 deck 拼接器
+│   ├── pptx_kit.py          # 原生 PPTX 的小工具：中文字体、满版裁切图、原生图表、备注
 │   ├── design_canvas.jsx    # 并排变体展示
-│   ├── showcases/           # 24 个预制样例（8 场景 × 3 风格，索引见 INDEX.md）
 │   ├── style-specimens/     # 92 种风格的样张（html 源码 + jpg）与分区总览；xhs/ 的样张同时是模板；paradigm/ 是 8 条 App 界面范式
+│   ├── picture-pages/       # 三份以画面为主的网页整页骨架和滚动动效
 │   ├── appstore/            # App Store 宣传图模板
-│   └── bgm-*.mp3            # 6 首场景化背景音乐
+│   └── bgm-*.mp3            # 6 首场景化背景音乐（不随安装下载，首次用到时自动取）
 ├── references/              # 按任务深入读的子文档
-│   ├── animation-pitfalls.md
+│   ├── motion-craft.md      # 动画怎么讲怎么动：骨架表、分镜、缓动、镜头
+│   ├── motion-hyperframes.md / motion-stage.md / motion-audio.md  # 两条渲染路线和声音
 │   ├── directions.md        # 三方向：六个候选 → 挑三版
 │   ├── polish-loop.md       # 打磨环：逐屏截图、看图、改一轮
 │   ├── steady-track.md      # 稳妥轨道：样张起步、逐屏稿、形式菜单
+│   ├── runtimes.md          # 各家 agent 环境的差异，开工命令自动打印对应一节
 │   ├── design-styles.md     # 92 种 HTML 原生风格库（网页 20 + PPT 20 + 信息图 20 + App 12 + 中文与东亚 12 + 小红书 8）
 │   ├── modules/             # 网页 / deck / 信息图 / 小红书 / App Store 宣传图 / 动画 六个模块手册
 │   ├── app-paradigms.md     # App 界面八条范式：两届 App Store Awards 入围作品的拆解与取图 id
@@ -434,7 +488,12 @@ huashu-design/
 │   ├── critique-guide.md
 │   ├── video-export.md
 │   └── ...
-├── scripts/                 # 导出工具链
+├── scripts/                 # 工具链
+│   ├── hd.py                # 统一入口：start 开工 / drafts 初稿体检 / finish 收工 / steady 稳妥轨道
+│   ├── style.py             # 风格库按编号取一条，或抽秒数轮盘
+│   ├── steady.py            # 稳妥轨道的起点：三份样张＋逐屏填空表
+│   ├── fetch_images.py      # 开放许可真图：先出候选总览，看过再下载
+│   ├── pptx_preview.py      # PPTX 逐页出图＋事实检查
 │   ├── render-video.js      # HTML → MP4
 │   ├── xhs_render.py        # 小红书图文 → 3:4 成图 + 体检
 │   ├── appstore_shots.py    # 拉真实 App 的商店截图拼成参考板
@@ -443,6 +502,7 @@ huashu-design/
 │   ├── appstore_render.py   # App Store 宣传图 → 可上传成图 + 搜索结果预览 + 体检
 │   ├── convert-formats.sh   # MP4 → 60fps + GIF
 │   ├── add-music.sh         # MP4 + BGM
+│   ├── get-bgm.sh           # 按需下载内置 BGM
 │   ├── export_deck_pdf.mjs
 │   ├── export_deck_pptx.mjs
 │   ├── html2pptx.js
@@ -458,7 +518,9 @@ huashu-design/
 
 ---
 
-## 起源
+<a name="起源"></a>
+
+## 起源 · Origin story
 
 Anthropic 发布 Claude Design 那天我玩到凌晨四点。几天之后发现自己再也没点开过它，不是它不好——它是这个赛道目前最成熟的产品——是我宁愿让 agent 在终端里帮我干活，也不愿意打开任何图形界面。
 
@@ -468,7 +530,9 @@ Anthropic 发布 Claude Design 那天我玩到凌晨四点。几天之后发现�
 
 ---
 
-## 用 huashu-design 做的产品
+<a name="用-huashu-design-做的产品"></a>
+
+## 用 huashu-design 做的产品 · Built with huashu-design
 
 **[FanBox · Coding Agent 的驾驶舱](https://github.com/alchaincyf/fanbox)** 的三套界面皮肤，就是用 huashu-design 设计的。指挥 Claude Code / Codex 干活，看清它碰过的每个文件、每一行改动。
 
@@ -476,7 +540,9 @@ Anthropic 发布 Claude Design 那天我玩到凌晨四点。几天之后发现�
 
 ---
 
-## 社区翻译版本
+<a name="社区翻译版本"></a>
+
+## 社区翻译版本 · Translations
 
 社区维护的翻译版本。翻译质量与各版本 license 条款由对应维护者负责，使用前请先确认。
 
@@ -518,3 +584,5 @@ Anthropic 发布 Claude Design 那天我玩到凌晨四点。几天之后发现�
 合作咨询、自媒体约稿 → 以上任一平台私信花生即可。
 
 <p align="center"><img src="https://raw.githubusercontent.com/alchaincyf/alchaincyf/main/assets/follow.svg" width="100%" alt="关注花叔：公众号「花叔」· B站「花叔v」· 小红书「花叔」"></p>
+
+**花叔的其他作品**：[Bird Album 鸟类图鉴](https://birdalbum.com/zh/?utm_source=github&utm_medium=readme&utm_campaign=footer-huashu-design)，世界上每一种鸟一张插画 · [Sea Album 海洋生物图鉴](https://seaalbum.com/zh/?utm_source=github&utm_medium=readme&utm_campaign=footer-huashu-design)，按颜色和类别认海洋生物 · [全部作品](https://www.huasheng.ai/works/?utm_source=github&utm_medium=readme&utm_campaign=footer-huashu-design)
