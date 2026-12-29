@@ -2,11 +2,11 @@
 
 Start one waiter per lead or planned worker terminal. Preserve `BEADS_ACTOR`, `ORCH_BEAD`, `PATH`, `HOME`, Beads configuration, `HC_TERMINAL_ID`, and its one harness ID: `CLAUDE_CODE_SESSION_ID`, `PI_SESSION_ID`, `CODEX_THREAD_ID`, or `ANTIGRAVITY_CONVERSATION_ID`.
 
-Set `ORCH_INBOX_VERIFIED=1` only after live verification, in the **lead harness process's environment** (inherited by its `orch epic context` calls). Setting it only in the hook, extension subprocess, waiter, or delivery executable does not verify the lead. The declaration chooses inbox versus manual watch; status reports listener health separately. A verified adapter without a live waiter is “between waits or stopped”. Keep manual `orch epic watch` on unverified harnesses or when the adapter cannot be made healthy. Workers own planned PR watches.
+After live verification, set `ORCH_INBOX_VERIFIED=1` in the lead harness so `orch epic context` inherits it. Setting it only in child processes cannot verify the lead. Status separately reports listener health, including “between waits or stopped”. Keep manual `orch epic watch` for unverified or persistently unhealthy adapters. Workers own planned PR watches.
 
 ## Waiter protocol
 
-For every wait, set `ORCH_INBOX_PID` to the harness PID, not the hook, waiter, or delivery executable PID. `orch inbox wait` writes one stdout line on delivery: `task=<id> agent=<name> report=<URL-encoded-id> kind=<kind>`. The pointer never contains report text. Read stdout and exit status separately. The statuses below apply to waiting, not `--help`.
+Always set `ORCH_INBOX_PID` to the harness PID. Read exit status separately from the single stdout pointer `task=<id> agent=<name> report=<URL-encoded-id> kind=<kind>`. Never include report text. Only `kind=terminal_error` appends `count=<n>`, starting at one and increasing on status or normalized screen changes before delivery. Exit codes exclude `--help`.
 
 | Exit | Meaning and action |
 | --- | --- |
@@ -25,11 +25,11 @@ For a planned worker, keep the waiter outside the worker’s background jobs. It
 
 ## Harness recipes
 
-All recipes pass the harness PID as `ORCH_INBOX_PID` on every wait, including restarts. Supervise detached waiters too: report failures and restart after a delay per the protocol.
+Supervise detached waiters too. Report failures and restart after a delay.
 
 - **Claude Code:** Use `SessionStart` and `Stop` hooks with `asyncRewake: true` to run `orch inbox wait`. Only on waiter exit 0 **with a pointer**, emit the pointer as hook output and exit **2** to wake Claude. On empty success, 4, or 5, exit 0 without a wake. Restart failed waits after a delay inside the hook per the protocol, without waiting for another turn. Never pass the waiter's usage exit 2 through as a hook wake. `Stop` starts the next wait after a turn. Set a long explicit hook timeout; Claude discards timed-out hook output. Test idle expiry: if it strands the listener, cancel the waiter just before expiry and emit an intentional no-items wake so the next `Stop` rearms it.
 - **Pi:** The extension runs one-shot waits for the recipient. On a pointer, call `pi.sendMessage` with `triggerTurn: true` and `deliverAs: "followUp"`, then wait again. On 4, delay before trying again while the session lives (or rearm on mode/work activity); neither stop permanently nor spin. On 5, defer to the existing waiter. Restart failed waits after a delay per the protocol; stop on teardown or empty success.
 - **Codex:** Start a detached `--deliver` waiter from the session hook. The executable calls `codex queue --thread "$CODEX_THREAD_ID" --message "$1"` and returns that command's status. Start and resume Codex with `--no-daemon`.
 - **agy:** Start a detached `--deliver` waiter from the session hook. The executable calls `agy agentapi send-message "$ANTIGRAVITY_CONVERSATION_ID" "$1"` and returns that command's status. This path is unverified; keep manual watch until live verification shows it reaches the open lead session.
 
-On lead resume or compaction run `orch mode resume` to replay unacknowledged reports. Delivery is not acknowledgement: for `report=-`, inspect status. Otherwise decode the ID, read `orch agent result <name> --report <id>`, and acknowledge with `orch task ack <task> --report <id>` or `orch agent send --ack <id>`. Workers acknowledge only their own review beads, never steer. Idle reminders repeat after 15 minutes.
+On lead resume or compaction run `orch mode resume` to replay unacknowledged reports. Delivery is not acknowledgement: for `report=-`, inspect status. Otherwise decode the ID, read `orch agent result <name> --report <id>`, and acknowledge with `orch task ack <task> --report <id>` or `orch agent send --ack <id>`. Workers acknowledge only their own review beads, never steer. The inbox delivers a terminal error once, when the lead is idle and the agent is still blocked or in error. Recovery resets the count. Other idle reminders repeat after 15 minutes.

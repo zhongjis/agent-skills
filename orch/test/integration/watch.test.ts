@@ -277,20 +277,17 @@ test('watch --once immediately wakes on a finished standalone terminal', async (
 test('watch --once immediately wakes on a blocked or error terminal and stays quiet on working', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
-  for (const status of ['blocked', 'error']) {
+  for (const [status, wake] of [['blocked', true], ['error', false], ['working', false], ['error', true]] as const) {
     f.save({ ...f.read(),
       terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: status }, turn: 2, labels: { orch: terminal }, screen: 'Prompt?' }],
       beads: [sessionEpic], comments: { epic: [watchMode] },
     });
     const out = await f.run(['epic', 'watch', '--once']);
-    assert.equal(out.status, 0, out.stderr);
-    assert.match(out.stdout, new RegExp(`^wake settled w-task status=${status} turn=2`));
+    if (wake) {
+      assert.equal(out.status, 0, out.stderr);
+      assert.match(out.stdout, new RegExp(`^wake settled w-task status=${status} turn=2`));
+    } else assert.deepEqual(out, { status: 4, stdout: '', stderr: '' });
   }
-  f.save({ ...f.read(),
-    terminals: [{ address, name: 'w-task', created_ms: 1, state: 'live', status: { state: 'working' }, turn: 2, labels: { orch: terminal }, screen: 'Working' }],
-    beads: [sessionEpic], comments: { epic: [watchMode] },
-  });
-  assert.deepEqual(await f.run(['epic', 'watch', '--once']), { status: 4, stdout: '', stderr: '' });
 });
 
 test.serial('watch --task also watches the assigned worker terminal and wakes when it settles', async () => {

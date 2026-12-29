@@ -59,7 +59,7 @@ Home Manager supplies `$XDG_CONFIG_HOME/orch/config.toml` (default `~/.config/or
 ```toml
 [worker.default]
 harness = "pi"
-model = "openai/gpt-6.3-astra"
+model = "cliproxyapi/gpt-6.3-astra"
 effort = "medium"
 
 [claude]

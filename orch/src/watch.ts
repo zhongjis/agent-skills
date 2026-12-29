@@ -84,6 +84,7 @@ export async function observeTerminals(session: TerminalId | undefined, targets:
     return observe(terminal['address'], signal, session);
   });
   const live = new Set(observed.flatMap(({ fact }) => fact?.state === 'live' && fact.name ? [fact.name] : []));
+  deliveries(session).recover(observed.flatMap(row => row.fact ? [row.fact] : []));
   return idleObservations(session, observed.filter(({ fact }) => !fact?.name || fact.state === 'live' || !live.has(fact.name)));
 }
 

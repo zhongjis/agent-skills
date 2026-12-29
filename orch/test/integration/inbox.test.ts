@@ -138,18 +138,22 @@ test.serial('status respects Pi background work and waits 15 minutes for unknown
   } finally { Date.now = now; }
 });
 
-test('restarted epic watch suppresses the same error but wakes on a different error', async () => {
+const idleLead = { [terminal]: { state: 'live', status: 'idle', labels: {} } };
+
+test('restarted epic watch shares one terminal error with the inbox until recovery', async () => {
   const error = { ...agent, status: 'error', screen: 'first' };
-  const f = sessionFixture(testContext(), { beads: [epic, task], comments: { epic: [mode], task: history }, terminals: [error] });
+  const f = sessionFixture(testContext(), { beads: [epic, task], comments: { epic: [mode], task: history }, terminals: [error], terminalSnapshots: idleLead });
   const watch = ['epic','watch','--once'];
   assert.match((await f.run(watch)).stdout, /first/);
   assert.equal((await f.run(watch)).status, 4);
   f.save({ ...f.read(), terminals: [{ ...error, screen: 'second' }] });
-  assert.match((await f.run(watch)).stdout, /second/);
+  assert.equal((await f.run(watch)).status, 4);
   const path = cache(f.dir);
   const times = JSON.parse(readFileSync(path, 'utf8'));
   writeFileSync(path, JSON.stringify(Object.fromEntries(Object.keys(times).map(key => [key, Date.now() - 900001]))));
-  assert.match((await f.run(watch)).stdout, /second/);
+  assert.equal((await f.run(watch)).status, 4);
+  f.save({ ...f.read(), terminals: [{ ...agent, status: 'working' }] });
+  assert.equal((await f.run(watch)).status, 4);
   f.save({ ...f.read(), terminals: [{ ...error, screen: 'third' }] });
   assert.match((await f.run(wait)).stdout, /kind=terminal_error/);
   assert.equal((await f.run(watch)).status, 4);
@@ -195,9 +199,24 @@ test('a busy lead gets new reports but only an idle lead gets the 15-minute remi
   assert.match((await f.run(wait)).stdout, /report=2/);
 });
 
-test('a busy lead is not reminded of a terminal error older than 15 minutes', async () => {
+test('one-shot waits count changed error snapshots and rearm after recovery', async () => {
   const error = { ...agent, status: 'error', screen: 'first' };
   const f = sessionFixture(testContext(), { beads: [epic, task], comments: { task: history }, terminals: [error] });
+  for (const [id, screen] of [['6','first'], ['7','first'], ['8','second']] as const) {
+    f.save({ ...f.read(), terminals: [{ ...error, screen }], comments: { task: [...history, report(id)] } });
+    assert.match((await f.run(wait)).stdout, new RegExp('report=' + id));
+  }
+  f.save({ ...f.read(), terminalSnapshots: idleLead, comments: { task: history }, terminals: [{ ...error, screen: 'second' }] });
+  assert.match((await f.run(wait)).stdout, /kind=terminal_error count=2\n$/);
+  f.save({ ...f.read(), terminals: [{ ...agent, status: 'working' }], comments: { task: [...history, report('9')] } });
+  assert.match((await f.run(wait)).stdout, /report=9/);
+  f.save({ ...f.read(), terminals: [error], comments: { task: history } });
+  assert.match((await f.run(wait)).stdout, /kind=terminal_error count=1\n$/);
+});
+
+test('a busy lead is not reminded of a terminal error older than 15 minutes', async () => {
+  const error = { ...agent, status: 'error', screen: 'first' };
+  const f = sessionFixture(testContext(), { beads: [epic, task], comments: { task: history }, terminals: [error], terminalSnapshots: idleLead });
   assert.match((await f.run(wait)).stdout, /kind=terminal_error/);
   const path = cache(f.dir);
   const key = Object.keys(JSON.parse(readFileSync(path, 'utf8'))).find(k => k.startsWith('error:'));
@@ -329,6 +348,26 @@ function detached(f: ReturnType<typeof fixture>, env: NodeJS.ProcessEnv = {}) {
   return Bun.spawn([process.execPath, join(import.meta.dir, '../../src/cli.ts'), ...wait, '--deliver','deliver'],
     { cwd: f.dir, env: { ...f.env, ...env }, stderr: 'pipe', timeout: 25000 });
 }
+
+test('detached waiter drops recovered errors and delivers only persistent failures when the lead becomes idle', async () => {
+  const other = { ...task, id: 'other', assignee: 'w-other' };
+  const blocked = { ...agent, address: 't-other', name: 'w-other', status: 'blocked' };
+  const f = fixture(testContext(), { beads: [epic, task, other], comments: { task: history, other: history },
+    terminals: [{ ...agent, status: 'error' }, blocked] });
+  writeFileSync(join(f.bin, 'deliver'), `#!${process.execPath}
+import { appendFileSync } from 'node:fs';
+appendFileSync('sent', process.argv[2] + '\\n');
+`, { mode: 0o755 });
+  const child = detached(f);
+  try {
+    const sent = join(f.dir, 'sent');
+    await until(f.dir, () => existsSync(join(f.dir, 'subscribed')));
+    assert.ok(!existsSync(sent));
+    f.save({ ...f.read(), terminalSnapshots: idleLead, terminalScreens: { 't-other': 'changed' }, terminals: [{ ...agent, status: 'working' }, blocked] });
+    await until(f.dir, () => existsSync(sent));
+    assert.equal(readFileSync(sent, 'utf8'), 'task=other agent=w-other report=- kind=terminal_error count=2\n');
+  } finally { child.kill(); await child.exited; }
+});
 
 test('usage and role errors are fatal even with --deliver', async () => {
   const f = sessionFixture(testContext(), { terminalLabels: { orch: 't-lead' } });

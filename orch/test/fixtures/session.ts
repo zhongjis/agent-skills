@@ -282,7 +282,7 @@ export function sessionFixture(ctx: Context, seed: Partial<FixtureState> = {}) {
         if (target === 't-gone') return fail('unknown terminal', 3);
         if (state.terminals) {
           const entry = state.terminals.find(({ address, name }) => address === target || name === target);
-          if (command === 'get' && target === callEnv['HC_TERMINAL_ID']) return json({ address: target, state: 'live', labels: {} });
+          if (command === 'get' && target === callEnv['HC_TERMINAL_ID']) return json({ address: target, state: 'live', labels: {}, ...state.terminalSnapshots?.[target] as object });
           if (!entry) return fail('unknown terminal', 3);
           if (command === 'read') { initialReadSeen = true; onInitialRead?.(); }
           return command === 'get' ? json(entry) : ok(`${entry.screen ?? ''}\n`);

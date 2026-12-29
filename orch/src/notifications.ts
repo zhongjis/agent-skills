@@ -104,16 +104,41 @@ export function deliveries(owner: TerminalId) {
       for (const key of times.keys()) if (key.startsWith('report:')) times.delete(key);
       save();
     }),
+    recover: (facts: readonly TerminalFact[]) => access((times, save) => {
+      const before = times.size;
+      for (const fact of facts) {
+        if (!['working', 'idle', 'done'].includes(fact.status)) continue;
+        const key = errorKey(fact);
+        times.delete(key);
+        for (const k of times.keys()) if (k.startsWith(`pending:${key}:`)) times.delete(k);
+      }
+      if (times.size !== before) save();
+    }),
+    errorCount: (key: string, snapshot: string) => access((times, save) => {
+      if (times.has(key)) return;
+      const prefix = `pending:${key}:`;
+      const previous = [...times.keys()].find(k => k.startsWith(prefix));
+      const count = previous ? times.get(previous) ?? 0 : 0;
+      if (previous === prefix + snapshot) return count;
+      if (previous) times.delete(previous);
+      times.set(prefix + snapshot, count + 1);
+      save();
+      return count + 1;
+    }),
     prune: (pending: Set<string>, worker = false) => access((times, save) => {
       const before = times.size;
       const now = Date.now();
       for (const [key, time] of times) {
+        if (key.startsWith('pending:')) {
+          if (!pending.has(key.slice('pending:'.length, key.lastIndexOf(':')))) times.delete(key);
+          continue;
+        }
         const lifetime = key.startsWith('pr-read:') ? prInterval : worker || /^(error|notice):/.test(key) ? reminder : 0;
         if (!pending.has(key) && now - time >= lifetime) times.delete(key);
       }
       if (times.size < before) save();
     }),
-    due: (key: string, idle = true) => access(times => due(times.get(key), idle)),
+    due: (key: string, idle = true) => access(times => due(times.get(key), idle && !key.startsWith('error:'))),
     record: (key: string) => access((times, save) => {
       times.set(key, Date.now());
       save();
@@ -149,9 +174,13 @@ export function deliveries(owner: TerminalId) {
   };
 }
 
+function errorKey(fact: TerminalFact) {
+  return `error:${fact.address}:${fact.created_ms}`;
+}
+
 export function terminalError(fact: TerminalFact) {
   if (fact.status === 'blocked' || fact.status === 'error') {
-    return `error:${fact.address}:${fact.created_ms}:${fact.status}:${fact.fingerprint}`;
+    return errorKey(fact);
   }
 }
 

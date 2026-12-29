@@ -2,7 +2,7 @@ import { plannedReviews } from './findings.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import timers from 'node:timers/promises';
 import { comments, type BeadId } from './bd.ts';
-import { effectiveStatus, maybeTerminal, namedAgent } from './activity.ts';
+import { type TerminalFact, effectiveStatus, maybeTerminal, namedAgent } from './activity.ts';
 import { bindingOf, identity, isConversation, hostTerminal } from './conversation.ts';
 import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
 import { handOff } from './reviewer.ts';
@@ -15,12 +15,14 @@ import type { TerminalId } from './hc.ts';
 import { deliveries, lockWaiter, problem } from './notifications.ts';
 import { agentFact, bounded, follow, observeBeads, observeTerminals } from './watch.ts';
 
+type Pending = { key: string; pointer: string; error?: TerminalFact };
+
 async function items(owner: TerminalId, signal: AbortSignal, inbox: Map<BeadId, number>) {
   const rows = await observeBeads([], { session: owner, caller: owner, inbox, after: new Set(), signal });
   const assigned = rows.filter(row => row.history !== undefined).filter(row => assignedAgent.test(row.assignee));
   const reports = assigned.flatMap(row => row.reports.map(report => ({ row, report })))
     .sort((a, b) => byCommentCreation(a.report.comment, b.report.comment));
-  const pending = reports.map(({ row, report }) => {
+  const pending: Pending[] = reports.map(({ row, report }) => {
     const kind = reportKinds.find(k => k === report.kind) ?? 'unknown';
     return { key: `report:${row.fact.id}:${report.id}`,
       pointer: `task=${row.fact.id} agent=${row.assignee} report=${encodeURIComponent(report.id)} kind=${kind}` };
@@ -34,8 +36,12 @@ async function items(owner: TerminalId, signal: AbortSignal, inbox: Map<BeadId, 
       const fact = agentFact(observations, row.assignee);
       if (fact === null) continue;
       const issue = await problem(row.history, owner, { task: row.task, agent: row.assignee, fact, updated: row.updated });
-      if (issue) pending.push({ key: issue.reason === 'terminal_error' ? issue.key : `${row.fact.id}:${issue.key}`,
-        pointer: `task=${row.fact.id} agent=${row.assignee} report=- kind=${issue.reason}` });
+      if (!issue) continue;
+      const pointer = `task=${row.fact.id} agent=${row.assignee} report=- kind=${issue.reason}`;
+      if (issue.reason === 'terminal_error' && fact) {
+        const count = deliveries(owner).errorCount(issue.key, fact.status + fact.fingerprint);
+        pending.push({ key: issue.key, pointer: count ? pointer + ' count=' + count : pointer, error: fact });
+      } else pending.push({ key: `${row.fact.id}:${issue.key}`, pointer });
     }
   }
   return { pending, work: pending.length > 0 || rows.some(row => row.fact.status !== 'closed') || !!(await bindingOf(owner))?.settings };
@@ -44,7 +50,7 @@ async function items(owner: TerminalId, signal: AbortSignal, inbox: Map<BeadId, 
 async function workerItems(worker: LandingWorker, idle: boolean) {
   const task = await assignedTask(worker);
   if (!task.metadata['review_plan']) throw new CommandError('inbox requires a planned task', 1, '', { error: 'role_denied' });
-  const pending: { key: string; pointer: string }[] = [];
+  const pending: Pending[] = [];
   if (!idle) return { pending, work: true };
   const reviews = await plannedReviews(task);
   const batch = await handOff(worker, task, reviews);
@@ -187,11 +193,18 @@ async function listen(deliver: string | undefined, terminal: TerminalId, convers
         if (!deliver && !work) { setExitCode(4); return; }
         let deliveryFailure: unknown;
         let idle: boolean | undefined;
-        for (const { key, pointer } of pending) {
+        for (const item of pending) {
+          const { key, pointer } = item;
           if (!times.due(key)) continue;
-          if (!times.due(key, false)) {
-            idle ??= ['idle', 'done'].includes((await effectiveStatus(host)).status);
+          if (item.error || !times.due(key, false)) {
+            idle ??= ['idle', 'done'].includes((await effectiveStatus(await checkHost())).status);
             if (!idle) continue;
+          }
+          if (item.error) {
+            const current = await maybeTerminal(item.error.address, { signal });
+            if (!current || current.state !== 'live' || current.createdMs !== item.error.created_ms
+              || current.name !== item.error.name || current.labels['orch'] !== owner
+              || !['blocked', 'error'].includes(current.status)) continue;
           }
           if (!running(pid) || (isConversation(owner) && (await bindingOf(owner))?.terminal !== terminal)) return;
           if (!deliver) {

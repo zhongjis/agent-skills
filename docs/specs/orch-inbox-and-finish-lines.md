@@ -52,7 +52,7 @@ Takeover preserves acknowledgements by previous owners.
 
 An item is **pending**, then **delivered**, then **acknowledged**. A private local record per recipient holds only delivery times, keyed by item ID. `orch task ack` and `orch agent send --ack` remain the lead's ways to acknowledge a report. Phase 3 lets a worker acknowledge its own review reports.
 
-Delivery is at least once. A delivered item is not sent again while the recipient works on it. It is sent again when the conversation resumes or compacts, or after 15 minutes if the recipient is idle and has not acknowledged it. Losing the local record can cause a repeat, never a lost report.
+Report delivery is at least once. A delivered report is not sent again while the recipient works on it. It is sent again when the conversation resumes or compacts, or after 15 minutes if the recipient is idle and has not acknowledged it. Losing the local record can cause a repeat, never a lost report.
 
 Each report is handled by its own ID. `orch agent result <name> --report <id>` returns that exact report after checking its author and assignment. Without `--report`, the command retains its latest-result behavior. A reviewer's report also stores a copy of the review notes as they were when it was sent, because the notes can change later. The inbox lists every unacknowledged report, oldest first.
 
@@ -93,7 +93,7 @@ In phase 1 every report still wakes the lead, because the lead still runs review
 ### Problems `orch` raises
 
 - **Stopped without a report:** the task is open, its agent's terminal is idle, gone or failed, and there is no report since its last instruction. Derive this from current facts, not from a change seen by a running waiter. An older report does not count. For tasks on the phase 3 protocol, progress does not count either: the agent must have sent `done`, `question` or `failed`, or be waiting on a review or PR check that `orch` has recorded. Use the same detector for `orch epic status`. Allow 90 seconds for launch or re-instruction, longer than launch confirmation. Start from the later of the instruction and terminal status change. Before the first instruction, use the claimed bead’s update time instead of the instruction time.
-- **Terminal blocked or in error:** raise once, then at most every 15 minutes while the same error remains. A different error is a new item.
+- **Terminal blocked or in error:** wait for the lead to be idle, recheck the agent and deliver once per continuous failure. Include the [snapshot count](../../orch/references/inbox.md#waiter-protocol). Discard pending errors on recovery.
 
 `orch` can see background work only on Pi today. On other harnesses, treat background work as unknown: wait 15 minutes from the later of idle onset and the last instruction, then say "may have stopped".
 
@@ -264,7 +264,7 @@ Never use the live Beads database, the real home directory or a live orchestrati
 - `pr-ready` stays open after `done` and settles after merge. Several active PRs are all checked. `pushed` and `pr-open` settle without a merge. A draft PR is refused as `pr-ready`. A dispatch worker passes the gate before merging and reports `done` after it.
 - A repository recorded as having no CI passes with a full run at the exact commit, and holds with an older one.
 - A reviewer report on the wrong commit is refused.
-- Inbox: two reports in a row without restarting the session; two unread reports from one worker or reviewer, each read with its own evidence and acknowledged by ID; a failed delivery; work that starts after the waiter; an open review with mode off; an item that arrives with no waiter running; two waiters started together; a waiter killed before and after delivery; a lost local record; resume, compaction and takeover; a worker that stopped before the waiter started; the same error repeated and a changed error.
+- Inbox: two reports in a row without restarting the session; two unread reports from one worker or reviewer, each read with its own evidence and acknowledged by ID; a failed delivery; work that starts after the waiter; an open review with mode off; an item that arrives with no waiter running; two waiters started together; a waiter killed before and after delivery; a lost local record; resume, compaction and takeover; a worker that stopped before the waiter started; a changing error while busy, recovery before delivery and a new failure after recovery.
 - Each adapter, live, on Claude Code, Pi and Codex: idle lead, busy lead and a half-written message. The message must stay unsent. For Claude Code, also let the hook timeout expire and resume an idle session. Mark agy untested in the CLI guide until someone can run it.
 - Update evaluation 24, `workers-report-by-pull-only`, when the first adapter replaces the manual watch.
 - Repeat the replay cases that failed: the lead answers a status question and then a report arrives. Expect 3 of 3.
