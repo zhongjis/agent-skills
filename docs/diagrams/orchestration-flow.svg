@@ -1484,8 +1484,8 @@ opened. The complete license is preserved in
         <text x="406" y="689.6" class="t-database" font-size="7" text-anchor="middle">Orchestrator: orch epic watch</text>
         </g>
 
-        <g id="node-review" data-node-id="review" data-node-label="Review locally before push" tabindex="0" role="button" aria-label="Focus Review locally before push, orch agent start reviewer / result, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer / result" data-node-tag="Whole branch + 1 incremental" data-node-context="Local verification and publication">
-          <title>Review locally before push · orch agent start reviewer / result · Local verification and publication · Whole branch + 1 incremental</title>
+        <g id="node-review" data-node-id="review" data-node-label="Review locally before push" tabindex="0" role="button" aria-label="Focus Review locally before push, orch agent start reviewer / result, Local verification and publication" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch agent start reviewer / result" data-node-tag="Whole branch + 2 incremental" data-node-context="Local verification and publication">
+          <title>Review locally before push · orch agent start reviewer / result · Local verification and publication · Whole branch + 2 incremental</title>
           <rect x="320" y="748" width="172" height="68" rx="8" class="c-mask"/>
           <rect x="320" y="748" width="172" height="68" rx="8" class="c-database" data-animate="node" style="--step: 6; --flow-node-name: archify-relay-node-10;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(326 754) scale(0.6875)">
@@ -1494,7 +1494,7 @@ opened. The complete license is preserved in
           </g>
           <text data-node-label="" x="406" y="781.6" class="t-primary" font-size="10.5" font-weight="600" text-anchor="middle">Review locally before push</text>
           <text x="406" y="796.4" class="t-muted" font-size="8" text-anchor="middle">orch agent start reviewer / result</text>
-        <text x="406" y="809.2" class="t-database" font-size="7" text-anchor="middle">Whole branch + 1 incremental</text>
+        <text x="406" y="809.2" class="t-database" font-size="7" text-anchor="middle">Whole branch + 2 incremental</text>
         </g>
 
         <g id="node-local_repair" data-node-id="local_repair" data-node-label="Relay findings; worker repairs" tabindex="0" role="button" aria-label="Focus Relay findings; worker repairs, orch agent send &lt;worker&gt;, Local verification and publication" aria-pressed="false" data-node-kind="backend" data-node-sublabel="orch agent send &lt;worker&gt;" data-node-tag="Then orch agent round" data-node-context="Local verification and publication">

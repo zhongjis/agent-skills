@@ -28,7 +28,7 @@ export type MetaKey =
   | 'handoff_receipt' | 'handoff_signature' | 'handoff_tab' | 'handoff_terminal' | 'head_sha' | 'key'
   | 'independent_review' | 'merged_sha' | 'mode' | 'model' | 'model_id' | 'model_effort' | 'requested_model' | 'no_ci'
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
-  | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from'
+  | 'review_agent' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from' | 'review_range'
   | 'review_head' | 'review_plan' | 'review_request' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
   | 'previous_owners' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 

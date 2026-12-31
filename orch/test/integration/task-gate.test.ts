@@ -514,6 +514,20 @@ test('planned gate requires every scope on this commit and closes each finding u
   assert.match((await f.gate()).out.stdout, /scope issue/);
 });
 
+test('planned gate accepts repairs after the last allowed round, but not before it', async () => {
+  const f = await plannedGate(['api']);
+  const older = f.git(f.repo, 'rev-parse', 'HEAD');
+  const review = f.reviewAt({ head: older, report: '[{"id":"A","text":"bug"}]' });
+  assert.ok((await f.codes()).includes('finding_open'));
+  await f.run(['task','finding',review,'--id','A','--outcome','fixed','--file',f.input('repaired')], f.worker);
+  await f.run(['agent','report','--kind','done','--head',f.tip,'--pr',url,'--file',f.input('verified')], f.worker);
+  assert.deepEqual(await f.codes(), ['review_missing']);
+  // The PR is open, so its one local round is the last. Date this review after the PR report.
+  f.bd(['comments', 'add', f.bead, 'event=review-requested', '--actor', f.name]);
+  f.bd(['update', review, '--set-metadata', 'review_request=' + f.history(f.bead).at(-1)?.id]);
+  assert.match((await f.gate()).out.stdout, new RegExp(`"reviewed":"${older}"`));
+});
+
 test.each(['MERGED','CLOSED'])('watch pr-ready notifies after done is acknowledged: %s', async state => {
   const f = await ready();
   f.delivery('watch','pr-ready');

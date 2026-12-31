@@ -805,7 +805,7 @@ async function workerContext() {
   const previousNotes = role === 'reviewer' && isBeadId(previous) ? (await show(previous, 'optional'))?.notes : undefined;
   if (role === 'reviewer') {
     const from = field(shown.metadata, 'review_from'), head = field(shown.metadata, 'review_head');
-    fields.push(`range: ${from ? `${from}..` : ''}${head || '(none)'}`,
+    fields.push(`range: ${field(shown.metadata, 'review_range') || `${from ? `${from}..` : ''}${head || '(none)'}`}`,
       `scope: ${field(shown.metadata, 'review_scope') || 'brief'}`, `round: ${String(shown.metadata['round'] ?? '(none)')}`);
   }
   const history = (await comments(bead)).toSorted((a, b) => byCommentCreation(a, b) || compareText(a.id, b.id));

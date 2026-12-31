@@ -104,7 +104,7 @@ _Avoid_: Parentless review when referring to the epic.
 The lead’s per-scope selection of model, optional harness, effort and focus, with a round limit at task intake, amendable by the lead between reviews with a recorded reason. Its presence selects worker-run review and completion reporting.
 
 **Review round**:
-An assessment of one pinned version by a **Reviewer**. Later rounds of the same scope stay with that reviewer and normally cover only the changes since its last submitted review. A clarification about a previous verdict belongs to the existing conversation.
+An assessment of one pinned version by a **Reviewer**. Later rounds of the same scope stay with that reviewer and cover only the changes since its last submitted review. A clarification about a previous verdict belongs to the existing conversation.
 _Avoid_: Follow-up question.
 
 **Review bead**:

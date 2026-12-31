@@ -8,9 +8,9 @@ Pin the version. Give each reviewer a self-contained read-only brief with intent
 
 ### Code changes
 
-Instruct the reviewer to use `axis-review` in the brief. Pin the branch range and head; the first round covers the whole branch, later rounds the delta from the last reviewed head. For UI changes launch eligible main and visual reviewers together. Supply captures, target and reproducible UI setup. Require `file:line` evidence in the brief. Reviewers must not edit project files or post comments. Keep the same eligible reviewer per scope.
+Instruct the reviewer to use `axis-review` in the brief. Pin the branch range and head; for a later round pin the last reviewed head. For UI changes launch eligible main and visual reviewers together. Supply captures, target and reproducible UI setup. Require `file:line` evidence in the brief. Reviewers must not edit project files or post comments. Keep the same eligible reviewer per scope.
 
-Complete the whole-branch review and at most one incremental round, unless the user sets another cap. Later findings can block only on unfinished earlier blockers or new regressions in the delta.
+Before push, run one whole-branch review and at most two incremental rounds, unless the User sets another cap. Fix valid findings from every round. The cap only decides whether another review follows. `axis-review` defines what an incremental round covers and what can block. After push follow [Pull request](../references/pull-request.md).
 
 ### Plans and specifications
 
@@ -30,4 +30,4 @@ Apply [Decisions](../SKILL.md#decisions). Check each cited location and rerun fo
 
 ## Repeat or return the verdict
 
-Review only the changes and unresolved blockers in later rounds unless the base changed. Stop rounds that close no blocker and discover none. With every verdict, name reviewers and models, rounds completed, blockers, dropped findings with reasons and open questions. State when none remain. Close reviewers unless the calling workflow needs them for a named later phase.
+Stop once no blocker remains. Later rounds stay incremental, also after a rebase. With every verdict, name reviewers and models, rounds completed, blockers, dropped findings with reasons and open questions. State when none remain. Close reviewers unless the calling workflow needs them for a named later phase.

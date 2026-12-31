@@ -50,21 +50,11 @@ gh api repos/{owner}/{repo}/pulls/{number}/reviews --paginate  # review summarie
 
 Treat issues other reviewers already raised as prior art — your findings must be net-new. Reply in the existing thread rather than reposting; add a fresh comment only with materially new information (a different root cause, higher severity, a more precise line, or a fix the thread lacks). When in doubt, don't repost the duplicate — surface acknowledged overlaps only in the collapsed **Already raised by others** list (see Progressive disclosure), so prior discussion is credited without doubling the noise.
 
-## 2b. Scope a re-review to new commits
+## 2b. Find your earlier review
 
-If a prior code-review review already exists on this PR, scope this pass to what changed since it. Find that review in the `gh api repos/{owner}/{repo}/pulls/{number}/reviews` output by matching **both** the (`<!-- code-review -->` or the historical `<!-- code-review-v2 -->`) marker in its `body` **and** an author login equal to the current `gh` user (`gh api user -q .login`) — match both, or you may grab another tool's review. Read that review's `commit_id`, enumerate the new commits (`git log <sha>..HEAD --oneline`), and get their files and diff from `scripts/review-diff.sh <worktree> --last-reviewed <sha>` — the scope is those new commits, not a re-scan of the whole PR. When the script exits 3 because `<sha>` is no longer an ancestor of HEAD (force-push or rebase), run a full review instead. Open the new summary body with the exact opener line "Incremental review since `<sha>` — prior findings not repeated." so the author knows what was and wasn't re-read.
+If a prior code-review review already exists on this PR, run an incremental one per `references/incremental-review.md`. Find that review in the `gh api repos/{owner}/{repo}/pulls/{number}/reviews` output by matching **both** the (`<!-- code-review -->` or the historical `<!-- code-review-v2 -->`) marker in its `body` **and** an author login equal to the current `gh` user (`gh api user -q .login`) — match both, or you may grab another tool's review. Its `commit_id` is the last reviewed commit. A missed marker only costs a safe full re-review; a false match mis-scopes, which is why the author-login match is mandatory.
 
-"Prior findings not repeated" governs *findings*, not unresolved *risk*: any earlier `[BLOCKER]` or `[MAJOR]` still unfixed at the new head must be re-surfaced (reference it by its ID), never silently dropped. A missed marker only costs a safe full re-review; a false match mis-scopes, which is why the author-login match is mandatory.
-
-## 2c. Incremental output
-
-The incremental summary is a **binding contract**, not the § Output skeleton. It MUST open with the exact opener line from § 2b ("Incremental review since `<sha>` — prior findings not repeated."); a summary that re-renders the first-review skeleton — Strengths, empty axes, a restated prior — has ignored this contract. Reuse § Output only by reference — same findings-table format, verdict computation (§ Aggregation), and attribution footer (§ Attribution footer) — and change these:
-
-- **Findings table: new rows only** (findings net-new since `<sha>`). If no axis has a new finding, drop the table and write one line — "No new findings since `<sha>`."
-- **Omit axes that found nothing.** Every axis still runs and is accounted for (§ Aggregation), but an incremental summary indexes only new findings — it does not list the empty axes the way a first review does.
-- **No Strengths / KUDOS section.** Strengths belong to a first/full review; an incremental pass indexes findings only.
-- **Resolved prior findings stay silent** — GitHub already marks their threads resolved or outdated. At most one credit line, e.g. "Resolved: M1, S1–S5, N1–N5"; never a per-finding resolution table and never a prose "what's now fixed" recap.
-- **Reference unresolved priors by ID — never restate them.** Any earlier `[BLOCKER]`/`[MAJOR]` still unfixed at the new head is listed by its ID (per § 2b) as one line, with no fresh write-up. For a prior raised by another reviewer, reply in that thread or link it under **Already raised by others** (§ Progressive disclosure) rather than reposting. The verdict is computed over the new findings **plus** those unresolved priors — so a head that resolves everything flips to `APPROVE`.
+For an open prior raised by another reviewer, reply in that thread or link it under **Already raised by others** (§ Progressive disclosure) rather than reposting. GitHub already marks resolved threads. Keep the attribution footer (§ Attribution footer).
 
 ## 3. Submit as one atomic review
 

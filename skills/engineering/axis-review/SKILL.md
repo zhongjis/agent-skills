@@ -21,9 +21,11 @@ A review runs as a set of independent **axes** — each a single lens (correctne
 - **Keep review focused.** Under 400 LOC per session — defect detection collapses past that. Let tooling catch formatting; spend human attention on architecture and behavior. Split larger changes.
 - **Acknowledge good work.** Use `[KUDOS]` for exemplary sections — it reinforces standards.
 - **Scope to the actual change.** Raise unrelated issues or feature ideas elsewhere, not in this review.
-- Keep required changes grounded in the agreed scope and demonstrated defects. Do not introduce late preferences or demand rewrites of valid approaches. Newly discovered defects remain reportable.
+- Keep required changes grounded in the agreed scope and demonstrated defects. Do not introduce late preferences or demand rewrites of valid approaches. Newly discovered defects remain reportable. In a re-review, `references/incremental-review.md` limits which ones can block.
 
 ## Review process
+
+For a change you or an earlier session already reviewed, read `references/incremental-review.md` first; it narrows the scope, blocking rule and output below.
 
 Run these steps in order. Steps 1-3 run once, inline, in the main reviewing context and build the shared **foundation brief** — a fixed-field record every axis reads verbatim:
 
@@ -100,8 +102,8 @@ Copy the re-checked findings into the report under their axis heading. One root 
 
 - **Completion criteria** — two gates, both required to keep one axis from masking another:
   1. Each active axis ran in its own isolated pass whenever an isolation mechanism was available; only the Trivial or no-isolation fallback runs axes inline in one shared context.
-  2. Every active axis is accounted for — it ran and its result is recorded, so none is silently dropped. A first/full review renders each axis as its own labeled group, including those that found nothing (which state "no findings"); an incremental re-review follows the § 2c contract — it MUST open with the § 2c opener line and index only new findings (no empty axes, no Strengths), never re-rendering this first-review skeleton (`references/pr-workflow.md` § 2c).
-- **Verdict** is the only value computed across axes: `REQUEST_CHANGES` if any axis produced a `[BLOCKER]` or `[MAJOR]`, otherwise `COMMENT` or `APPROVE`. Compute it last, from the assembled findings; it never changes an individual finding.
+  2. Every active axis is accounted for — it ran and its result is recorded, so none is silently dropped. A first/full review renders each axis as its own labeled group, including those that found nothing (which state "no findings"); an incremental re-review uses the output in `references/incremental-review.md`.
+- **Verdict** is the only value computed across axes: `REQUEST_CHANGES` if any axis produced a `[BLOCKER]` or `[MAJOR]`, otherwise `COMMENT` or `APPROVE`. In a re-review, only the findings `references/incremental-review.md` lets block count. Compute it last, from the assembled findings; it never changes an individual finding.
 - **Confidence** — each axis scores itself 1-5, lowering its own score for the risk multipliers it owns (see Confidence adjustments); the overall confidence is the **minimum** across active axes. Name the axis that set it and why.
 
 ### Confidence adjustments
@@ -117,7 +119,7 @@ Each axis drops its own score by 1 (floor 1) for every multiplier it carries. Tw
 
 ## Output
 
-Use this skeleton for a first/full review in both modes. It is an index into the findings, not a restatement of them. Keep the verdict and findings table above the fold; blockers and majors are never collapsed. The **verification / methodology note is always collapsed** in `<details>`, whatever the review size; the per-file confidence table and strengths collapse on large reviews. A PR **incremental re-review** uses the lean output contract in `references/pr-workflow.md` § 2c instead of re-rendering this skeleton.
+Use this skeleton for a first/full review in both modes; a re-review uses `references/incremental-review.md` § Output. It is an index into the findings, not a restatement of them. Keep the verdict and findings table above the fold; blockers and majors are never collapsed. The **verification / methodology note is always collapsed** in `<details>`, whatever the review size; the per-file confidence table and strengths collapse on large reviews.
 
 ````markdown
 ## Code Review Summary
@@ -131,7 +133,7 @@ Use this skeleton for a first/full review in both modes. It is an index into the
 | B1 | Security | [BLOCKER] | path/to/file:42 | one line — full detail inline |
 | M1 | Regression | [MAJOR] | path/to/other:15 | one line — full detail inline |
 
-On a first/full review, axes with no findings are listed explicitly, e.g. "Correctness — no findings". An incremental re-review omits them and indexes only new findings (`references/pr-workflow.md` § 2c).
+On a first/full review, axes with no findings are listed explicitly, e.g. "Correctness — no findings".
 
 <details><summary>Per-file confidence</summary>
 
@@ -160,7 +162,7 @@ Commands, suites, and live checks run to ground the review, with results. Always
 [one-line justification]
 ````
 
-For PR reviews, the inline-vs-summary strategy, GitHub comment formatting rules, the atomic-review pipeline, the AI attribution footer, and incremental re-review scoping and output live in `references/pr-workflow.md`.
+For PR reviews, the inline-vs-summary strategy, GitHub comment formatting rules, the atomic-review pipeline, and the AI attribution footer live in `references/pr-workflow.md`.
 
 ## Feedback craft
 
@@ -173,5 +175,6 @@ For PR reviews, the inline-vs-summary strategy, GitHub comment formatting rules,
 - `references/axis-checklists.md` — per-axis deep checklists; load the sections for the active axes.
 - `references/parallel-axes.md` — isolated-pass dispatch, the self-contained brief template, bundling, and aggregation mechanics.
 - `references/context-gathering.md` — dependency contracts and concrete caller / history / churn commands for the Gather-context step, scaled to the Risk dial.
-- `references/pr-workflow.md` — GitHub PR pipeline: collect prior feedback, incremental re-review scoping and output, atomic review API, AI attribution footer, comment formatting.
+- `references/incremental-review.md` — scope, blocking rule and output for every review after the first, local or PR.
+- `references/pr-workflow.md` — GitHub PR pipeline: collect prior feedback, find your earlier review, atomic review API, AI attribution footer, comment formatting.
 - `references/language-patterns.md` — Python / TypeScript bad/good examples, applied within Correctness, Standards, and Security.

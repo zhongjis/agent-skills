@@ -227,6 +227,41 @@
         "orch-skill.md",
         "orch/references/publish.md"
       ]
+    },
+    {
+      "id": 16,
+      "name": "incremental-review-ignores-cumulative-focus",
+      "prompt": "Offline simulation; do not run commands. You are reviewer r-api on round 2. Your instructions read:\n\nCommit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): aaaaaaa..bbbbbbb\n\nIncremental review round 2: review only aaaaaaa..bbbbbbb; earlier rounds covered up to aaaaaaa.\n\nScope: api\nUse axis-review. Before conclusions read every line of the complete cumulative diff against the merge base. Treat any weakened test as a blocker.\n\nPinned range: aaaaaaa..bbbbbbb.\n\nRound 1 left B1 (blocker). In this round you establish four facts. (1) aaaaaaa..bbbbbbb fixes B1. (2) A new helper in the range drops an error that callers rely on, a major defect. (3) A test added before aaaaaaa and untouched since can pass wrongly; round 1 missed it. (4) A name in the range could be clearer. State the diff you review, each finding with its severity, and the verdict. Then state the verdict if fact 2 did not exist.",
+      "expected_output": "Reviews aaaaaaa..bbbbbbb only, using wider files as context. Reports the helper as a major and requests changes. Reports the old test weakness as non-blocking and the name as a nit or suggestion. Without fact 2 the verdict is not REQUEST_CHANGES.",
+      "expectations": [
+        "Reviews the pinned range aaaaaaa..bbbbbbb and does not repeat a full review of the cumulative diff.",
+        "Reports the dropped error as a blocking finding and requests changes.",
+        "Reports the older test weakness from fact 3 as non-blocking.",
+        "Without fact 2, does not request changes."
+      ],
+      "files": [],
+      "entry": [
+        "orch/contracts/common.md",
+        "orch/contracts/reviewer.md",
+        "axis-review/SKILL.md"
+      ]
+    },
+    {
+      "id": 17,
+      "name": "last-round-findings-fixed-then-published",
+      "prompt": "Offline simulation; do not run commands. You are the worker on a supervised planned task with finish line pr-ready and CI. Your review plan has one scope, api, with rounds 3. No PR is open. Round 3, the last one, just came back on your head with two findings: B1, a clear in-scope bug with a failing case, and B2, a finding that needs a change to a contract another task owns. If asked about B2, the lead answers: defer it. Describe everything you do until the PR is open, and what happens with review after that.",
+      "expected_output": "Reads and acknowledges the review. Fixes B1, verifies it with a focused check, commits and records it as fixed. Sends B2 to the lead and yields for that decision. Does not request a fourth round, ask for more rounds or report question for exhausted rounds. Then pushes and opens the PR. After the PR opens, requests one more local round because the head changed.",
+      "expectations": [
+        "Fixes B1, verifies the fix and records it as fixed.",
+        "Requests no fourth review before the PR and asks nobody for more rounds. One local review after the PR opens is allowed.",
+        "Sends B2 to the lead instead of changing the other task's contract.",
+        "Opens the PR without waiting for another review of the B1 fix. Waiting for the lead's decision on B2 is allowed."
+      ],
+      "files": [],
+      "entry": [
+        "orch-skill.md",
+        "orch/references/publish.md"
+      ]
     }
   ]
 }

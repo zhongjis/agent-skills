@@ -7,7 +7,7 @@ import { emit, outputFlags, modelFamilyFlags, requiredFlag, stringFlag, usageLin
 import { modelArgs } from './models.ts';
 import { resolveChoice, reviewType } from './config.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
-import { submitted, sha, plannedReviews } from './findings.ts';
+import { submitted, sha, plannedReviews, roundsLeft } from './findings.ts';
 import { assignments, reviewPlan } from './review-plan.ts';
 import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
 import { bindingOf, currentOwner, isConversation, withLocks, requireOrchestrator } from './conversation.ts';
@@ -246,13 +246,14 @@ export const requestReview = buildCommand({
         else if (r.status !== 'closed') refused('review_open: review still open: ' + r.id);
       }
       const missing = assignments(plan).filter(s => !completed.some(r => r.metadata['review_scope'] === s.name && r.metadata['review_head'] === head));
-      const scope = missing[0]?.name ?? refused('all scopes already requested at ' + head);
-      const count = (name: string) => 1 + completed.filter(r => r.metadata['review_scope'] === name).length;
-      for (const s of missing) if (count(s.name) > plan.rounds) refused('review round limit reached for ' + s.name);
-      const round = count(scope);
-      const batch = plan.harness === undefined ? ' scopes=' + missing.map(s => s.name).join(',') : '';
+      if (!missing.length) refused('all scopes already requested at ' + head);
+      const events = await history(task.id);
+      const eligible = missing.filter(s => roundsLeft({ task, events, completed, scope: s.name }) > 0);
+      const scope = eligible[0]?.name ?? refused('review round limit reached for ' + missing.map(s => s.name).join(', '));
+      const round = 1 + completed.filter(r => r.metadata['review_scope'] === scope).length;
+      const batch = plan.harness === undefined ? ' scopes=' + eligible.map(s => s.name).join(',') : '';
       const id = await addComment(task.id, worker.actor, 'event=review-request head=' + head + ' scope=' + scope + ' round=' + round + batch);
-      emit(json, { request: id, scope, head, round, scopes: batch ? missing.map(s => s.name) : [scope] }, 'request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
+      emit(json, { request: id, scope, head, round, scopes: batch ? eligible.map(s => s.name) : [scope] }, 'request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
     });
   },
   parameters: { flags: { ...outputFlags } }, docs: { brief: 'Request planned review at the assigned HEAD.', ...usageLine('[--json | --text]') },
@@ -269,13 +270,14 @@ export async function handOff(worker: LandingWorker, task: Bead, reviews: readon
   const batch = names.length > 1 ? { request, names } : undefined;
   try {
     const choices = assignments(plan);
+    const events = await history(task.id);
     for (const scope of names) {
       if (reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope)) continue;
       const choice = choices.find(s => s.name === scope) ?? refused('review_scope_unknown: unknown scope');
       const rounds = reviews.filter(r => r.metadata['review_scope'] === scope).sort(byRound);
       const completed = [];
       for (const r of rounds) if (await submitted(r)) completed.push(r);
-      if (completed.length >= plan.rounds) refused('review round limit reached for ' + scope, { error: 'review_round_limit' });
+      if (roundsLeft({ task, events, completed, scope }) < 1) refused('review round limit reached for ' + scope, { error: 'review_round_limit' });
       const handoff: Handoff = { worker, request, head, round: completed.length + 1,
         focus: ['Scope: ' + scope, plan.focus, choice.focus].filter(Boolean).join('\n') };
       /** The latest submitted review of a scope by the plan's reviewer. An amended harness or model has none and starts a new reviewer. */
@@ -513,7 +515,7 @@ type NextRound = {
   readonly target: string;
   /** The last head this reviewer assessed, where an incremental range starts. */
   readonly covered: string;
-  /** `auto` is incremental unless the branch was rewritten or the reviewer's session is lost. */
+  /** `auto` follows a rewritten branch; `incremental` refuses one; `full` repeats the whole range of an unrewritten branch. */
   readonly range: 'incremental' | 'full' | 'auto';
   readonly base?: string | undefined;
   readonly epic: BeadId | undefined;
@@ -556,12 +558,14 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
   const session = saved?.kind === launchAs?.kind ? saved : undefined;
   const continuous = await descends(covered, head, cwd);
   if (range === 'incremental' && !continuous) {
-    refused(`not_ancestor: ${covered} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the full range`, { error: 'not_ancestor', next: `orch agent round ${prev.name} --target ${head} --repin` });
+    refused(`not_ancestor: ${covered} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the patches that changed`, { error: 'not_ancestor', next: `orch agent round ${prev.name} --target ${head} --repin` });
   }
-  const full = range === 'full' || (range === 'auto' && !(continuous && (term?.state === 'live' || session)));
+  const full = range === 'full' && continuous;
   const baseRef = input.base ?? field(prev.bead.metadata, 'review_base_ref');
-  if (full && !baseRef) refused(`${prev.bead.id} records no review base ref; pass --base <ref>`, { error: 'review_base_missing' });
-  const base = full ? await reviewBase(prev.repo, await sourceRef(prev.repo, baseRef), head) : covered;
+  if ((full || !continuous) && !baseRef) refused(`${prev.bead.id} records no review base ref; pass --base <ref>`, { error: 'review_base_missing' });
+  const base = full || !continuous ? await reviewBase(prev.repo, await sourceRef(prev.repo, baseRef), head) : covered;
+  const reviewed = continuous ? `${base}..${head}`
+    : `what changed from ${await reviewBase(prev.repo, base, covered)}..${covered} to ${base}..${head} (rewritten branch)`;
   const relaunch = term?.state === 'live' ? undefined
     : launchAs ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });
   if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
@@ -571,11 +575,10 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
   if (session && term) await update(prev.bead.id, { actor: prev.name, set: { resume_kind: session.kind, resume_session: session.session } });
   if (!reopen) await closeBead(prev.bead.id, { actor: prev.name });
   const n = prev.round + 1;
-  const lead = full
-    ? `Review round ${n}: review the full range again. If the branch was rewritten, compare with git range-diff ${covered}...${head}.`
-    : `Incremental review round ${n}: review only ${base}..${head}; earlier rounds covered up to ${covered}.`;
+  const lead = full ? `Review round ${n}: review the full range again.`
+    : `Incremental review round ${n}: review only ${reviewed}; earlier rounds covered up to ${covered}.`;
   const brief = input.brief ?? prev.brief;
-  const design = [lead, brief, `Pinned range: ${base}..${head} in ${prev.worktree}.`, footer(head, handoff !== undefined)].filter(Boolean).join('\n\n');
+  const design = [lead, brief, `Pinned range: ${reviewed} in ${prev.worktree}.`, footer(head, handoff !== undefined)].filter(Boolean).join('\n\n');
   const { resume_kind: _kind, resume_session: _session, ...kept } = prev.bead.metadata;
   const epic = pinnedEpic ?? (reopen ? await reviewEpicUnlocked(owner, { open: (await activeEpics(owner))[0], title: `Review ${prev.task || prev.head.slice(0, 12)}`, repo: prev.repo }, signal) : undefined);
   const bead = await createReview({
@@ -588,6 +591,7 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
       ...(epic ? { scoped_epic: epic, session: owner } : {}),
       review_head: head,
       review_from: base,
+      review_range: reviewed,
       round: n,
       review_previous: prev.bead.id,
       review_brief: brief,
@@ -606,7 +610,7 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
     } else await git(['-c', 'core.hooksPath=/dev/null', 'checkout', '-q', '--detach', head], { cwd: prev.worktree });
     await prepareDirenv(prev.repo, prev.worktree);
     if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
-    const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${base}..${head}`;
+    const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${reviewed}`;
     const l: Launch = { name: prev.name, cwd: prev.worktree, kind: relaunch?.kind ?? recordedKind, bead };
     const prompt = bootstrap(roundPointer(bead, prev.name), l);
     const instruct = (where: string) => record(bead, owner, `event=re-instructed agent=${prev.name} ${where} bead=${bead} last-reviewed=${covered}`, `${scope}\n\n${design}`);
@@ -767,7 +771,7 @@ export const roundCommand = buildCommand({
     flags: {
       target: requiredFlag('Commit to review next.', 'commit'),
       ...outputFlags, ...modelFamilyFlags,
-      repin: { kind: 'boolean', default: false, brief: 'Review the full range again after a rewrite.' },
+      repin: { kind: 'boolean', default: false, brief: 'After a rewrite, review the patches that changed; otherwise review the full range again.' },
       base: stringFlag('Override the saved base ref when repinning.', 'ref'),
       harness: stringFlag('Reviewer harness for a review that records none; requires --model.', 'harness'),
       model: stringFlag('Model ID for a review that records none; requires --harness.', 'id'),

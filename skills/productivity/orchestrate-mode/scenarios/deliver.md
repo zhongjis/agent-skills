@@ -23,7 +23,7 @@ With a [review plan](../references/worker.md), the worker owns reviews and PR wa
 | --- | --- |
 | Local wake, blocker, repair or uncertainty | [Supervise](../references/supervise.md) |
 | `ready-local` for `local`, `pushed` for push-only, or `done` | Verify and [settle](../references/settle.md) against the finish line. |
-| `ready-local` for remote delivery or local squash | [Review before delivery](../references/review-before-delivery.md). Publish only the reviewed head. For local squash record `result=clear`, head, target and latest report ID. Skip PR steps; follow [Local land](../references/local-land.md). |
+| `ready-local` for remote delivery or local squash | [Review before delivery](../references/review-before-delivery.md). Publish only the reviewed head or its verified last repairs. For local squash record `result=clear`, head, target and latest report ID. Skip PR steps; follow [Local land](../references/local-land.md). |
 | `pr-opened`, changed PR head, retarget or PR wake | [Pull request](../references/pull-request.md). Refresh review and claims for changed evidence. |
 | Reviewed, ready PR with delegated merge | [Merge](../references/merge.md) after a fresh gate. |
 | `landed`, merged, closed, `merged_unsettled` or `landed_unsettled` | [Settle](../references/settle.md), including User landings. |

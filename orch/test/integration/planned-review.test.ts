@@ -231,7 +231,7 @@ async function repaired(labels: Record<string, string> = {}) {
     try { await testContext().waitFor(settled, {timeout:8000}); }
     finally { const kept = terminals(); f.save(); await wait; f.save(...kept); }
   };
-  return { ...f, env, comment, reviewer, commit, reviews, next };
+  return { ...f, env, comment, reviewer, reviewerEnv: f.reviewer, commit, reviews, next };
 }
 const resumable = { resume: 'codex resume review-session' };
 
@@ -262,17 +262,55 @@ test('a later planned round resumes the saved session of a closed reviewer', asy
   assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.head]);
 }, 20000);
 
-test('a planned round reviews the full range when the branch was rewritten or the session is lost', async () => {
-  for (const lost of [false, true]) {
-    const f = await repaired(lost ? { resume: '' } : resumable);
-    if (lost) await f.run(['agent','close',f.name]);
-    if (lost) f.commit('repair');
-    else f.git(f.wt,'commit','--amend','-qm','rewritten');
-    await f.next(() => assert.equal(f.calls(lost ? 'run' : 'send').length, lost ? 2 : 1));
-    const second = f.reviews().at(-1);
-    assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.git(f.repo,'rev-parse','main')]);
-  }
+test('a planned round after a rebase covers only the patches that changed since the last review', async () => {
+  const f = await repaired(resumable);
+  const fork = f.git(f.repo,'rev-parse','main');
+  f.git(f.repo,'commit','--allow-empty','-qm','main moved');
+  const main = f.git(f.repo,'rev-parse','main');
+  f.git(f.wt,'rebase','-q','--keep-empty','main');
+  const head = f.commit('repair');
+  await f.next(() => assert.equal(f.calls('send').length, 1));
+  const second = f.reviews().at(-1);
+  assert.deepEqual([second.assignee, second.metadata.review_from, second.metadata.review_head], [f.name, main, head]);
+  const range = `what changed from ${fork}..${f.head} to ${main}..${head}`;
+  assert.ok(f.show(second.id).design.includes(range));
+  assert.ok((await f.run(['agent','context'], { ...f.reviewerEnv, ORCH_BEAD: second.id })).stdout.includes('\nrange: ' + range));
+}, 20000);
+
+test('a planned round stays on the delta when the reviewer session is lost', async () => {
+  const f = await repaired({ resume: '' });
+  await f.run(['agent','close',f.name]);
+  f.commit('repair');
+  await f.next(() => assert.equal(f.calls('run').length, 2));
+  const second = f.reviews().at(-1);
+  assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.head]);
+}, 20000);
+
+test('an opened PR allows one local round beyond the plan', async () => {
+  const f = await repaired();
+  const log = (line: string, by: string) => f.bd(['comments','add',f.task,line,'--actor',by]);
+  const refusedRound = async () => assert.match((await f.run(request, f.env, 1)).stderr, /review round limit reached for api/);
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, rounds: 1})]);
+  const head = f.commit('repair');
+  await refusedRound();
+  log('event=report kind=pr-opened head=' + head + ' pr=https://github.com/o/r/pull/1', f.worker.name);
+  await f.next(() => assert.equal(f.calls('send').length, 1));
+  const reviewer = f.state().find(t => t.name === f.name)!;
+  await f.run(['agent','report','--kind','done','--head',head,'--file',f.input('[]')], f.reviewerEnv);
+  f.save(f.worker, { ...reviewer, status: { state: 'idle', app: 'codex' } });
+  await f.run(request, f.env, 1);
+  f.commit('second repair');
+  await refusedRound();
 }, 30000);
+
+test('a scope without rounds left does not block a request for the others', async () => {
+  const f = await repaired();
+  const scopes = ['api', 'storage'].map(name => ({ name, model: plan.model, harness: plan.harness }));
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({ rounds: 1, scopes })]);
+  f.commit('repair');
+  const requested = JSON.parse((await f.run([...request, '--json'], f.env)).stdout);
+  assert.deepEqual(requested.scopes, ['storage']);
+});
 
 test('a round that failed to launch keeps the session and the last reviewed head for the retry', async () => {
   const f = await repaired(resumable);

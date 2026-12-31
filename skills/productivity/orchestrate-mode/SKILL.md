@@ -44,7 +44,7 @@ Assign workers `--playbook feature|bug-fix|refactoring|investigation` or an abso
 
 Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Exempt exact preapproved task actions and review replies on self-opened task PRs. Finish lines cover task-PR publication and bot review requests. In watch the User decides landing.
 
-Record `orch task ask`. Hold only affected work. Other workers continue and report independently. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
+Record `orch task ask`. Hold only affected work; other workers continue. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
 
 In definitions and reviews, list unlikely races and edge cases as PR limits without building or asking. Fix acceptance failures, data loss or open access without asking. Add locks, retries or fallbacks only for real incidents or documented API behavior.
 
