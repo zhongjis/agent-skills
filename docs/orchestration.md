@@ -26,7 +26,8 @@ Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the r
 | --- | --- | --- |
 | “What does another model think?” | Ask | Council |
 | “Design an alternative independently.” | Plan | Council working without the first draft |
-| “Check this plan or code.” | Review | Reviewer of a pinned version |
+| “Check this code.” | Code review | Reviewer of a pinned version |
+| “Get another model’s opinion on this plan.” | Plan review | Reviewer from another model family |
 | “Compare these three implementations.” | Investigate | Workers using comparable evidence |
 | “Fix it and open a PR.” | Deliver | Worker with a selected playbook |
 
@@ -35,6 +36,12 @@ Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the r
 Record agreed phases before settlement. Once all tasks and reviews are closed and required cleanup succeeds, the work epic closes. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
 
 Start a new epic with `--mode watch` unless another default was requested. Without a GitHub origin, use a dispatch epic for local work and preserve supervision with explicit task modes. At task add or import, pin the mode (who follows the work) and `--delivery` (how far it goes). The CLI defaults are `dispatch` → `local`, `watch` → `pr-ready`, and `auto` → `released`. Existing tasks keep their recorded authority and finish line when defaults change.
+
+## Plan before orchestrating
+
+`/grill-me` or `/wayfinder` settles the idea. [`/to-plan`](../skills/engineering/to-plan/SKILL.md) turns it into a spec and tickets, has a fresh agent check them for gaps and size, and publishes after your approval. Then start `/orchestrate-mode` on the tickets. The mode does not review plans by itself. To have another model family check a plan, ask for it or turn the mode on before `/to-plan`.
+
+Workers plan how to build their ticket. A supervised worker sends its plan to the lead before coding when the plan removes something the ticket does not name, adds a service, store or dependency, needs several PRs, or can only run at the end. Other workers note their plan and start. The lead checks every plan against the ticket. When a task reaches six lead decisions before its first review, the lead re-examines the ticket: it makes small fixes itself, and brings big changes to you with a plan review from another model family.
 
 ## What agents read
 
@@ -62,7 +69,7 @@ Record blocking questions with `orch task ask`. Ask the User in a normal message
 
 ## Recover conversations and work
 
-Resume the same conversation to continue with its settings. To move an inactive work epic to another conversation, follow the [takeover procedure](../skills/productivity/orchestrate-mode/references/takeover.md). Active work cannot transfer. Existing assignments keep their recorded authority. A conversation can recover its previous work history even after a transfer.
+Resume the same conversation to continue with its settings. To move a whole epic to another conversation, stop its agents and follow the [takeover procedure](../skills/productivity/orchestrate-mode/references/takeover.md). Paused tasks keep their checkouts and commits. Work with a running agent cannot transfer. Existing assignments keep their recorded authority. A conversation can recover its previous work history even after a transfer.
 
 A council works on a detached snapshot without a bead. Close deletes the private question and retains the answers. A reviewer uses one bead per round. With mode off, `orch epic context` lists open reviews. Read each brief, range, notes and events with `orch task show <review> --json` and findings with `orch agent result <name> --json`. Leave delivery supervision off.
 

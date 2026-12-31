@@ -1,6 +1,6 @@
 # Ask for another perspective
 
-Use a council for an open question. For a verdict on a fixed artifact use [Review](review.md).
+Use a council for an open question. For a verdict on a fixed artifact use [Code review](code-review.md) or [Plan review](plan-review.md).
 
 1. [Select independent collaborators](../references/selection.md). Give each the same question, relevant paths, constraints and criteria. Ask for impact-ranked findings with locations and evidence. Let repository rules fill gaps in the criteria.
 2. [Run the councils](../references/council.md) independently without a task or epic. Follow up on specific gaps before closing.

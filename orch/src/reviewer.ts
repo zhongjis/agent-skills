@@ -649,7 +649,7 @@ export function reviewReportNotes(encoded: string | undefined): string | undefin
 
 export async function findings(json: boolean, id: BeadId, owner: TerminalId): Promise<void> {
   const r = await review(id, owner);
-  const reports = await currentReports(id, owner, r.name, r.head);
+  const reports = await currentReports(id, r.name, await workRoot(r.bead), r.head);
   const latest = reports.at(-1);
   if (latest?.fields.get('kind') !== 'done') {
     const term = await namedAgent(r.name, owner);

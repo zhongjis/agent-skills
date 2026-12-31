@@ -217,8 +217,11 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   const expected = context.dispatch;
   const exact = await byRef(input.ref);
   if (expected !== undefined && exact?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13, '', { error: 'reference_identity_changed' });
-  const drafts = context.blocker ? [] : (await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
-    ...metadataField('key', context.key)])).filter((row) => !row.ref);
+  const keyed = context.blocker ? [] : await readBeads(['list', '--parent', epic.id, '--all', '--limit', '0', '--brief',
+    ...metadataField('key', context.key)]);
+  const taken = context.dispatch ? undefined : keyed.find((row) => row.ref && row.id !== exact?.id);
+  if (taken) throw new CommandError(`key "${context.key}" already belongs to ${taken.id}: ${taken.ref}`, 1, '', { error: 'task_key_conflict' });
+  const drafts = keyed.filter((row) => !row.ref);
   if (drafts.length > 1) throw new CommandError(`ambiguous local key: ${context.key}`, 1, '', { error: 'ambiguous_task_key' });
   const [draft] = drafts;
   if (exact && draft) throw new CommandError(`reconciliation conflict: ${draft.id} and ${exact.id}; resolve duplicate identity before pulling`, 1, '', { error: 'reconciliation_conflict' });
@@ -247,13 +250,14 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   }
   if (before && after.id !== before.id) throw new CommandError(`pull changed bead identity for ${before.id}`, 13, '', { error: 'pull_identity_changed' });
   if (before) {
-    // A pull can replace local metadata; restore the recorded authority, playbook and landing target.
+    // A pull can replace local metadata; restore the recorded authority, playbook, landing target and key.
     const playbook = field(before.metadata, 'playbook');
     const target = field(before.metadata, 'target');
     const restore = {
       ...(authority ?? savedAuthority(before)),
       ...(playbook && after.metadata['playbook'] !== playbook ? { playbook } : {}),
       ...(target && field(after.metadata, 'target') !== target ? { target } : {}),
+      ...(before.key && { key: before.key }),
     };
     if (Object.entries(restore).some(([key, value]) => after.metadata[key] !== value)) await update(after.id, { actor: context.actor, set: restore });
     await auditBodyChange(before, after, context.actor);
@@ -261,7 +265,10 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
     await update(after.id, { actor: context.actor, set: authority });
   }
   if (context.blocker) return { bead: after.id, created };
-  if (!context.dispatch) await attachToSession(after, epic, context);
+  if (!context.dispatch) {
+    await attachToSession(after, epic, context);
+    if (after.metadata['key'] !== context.key) await update(after.id, { actor: context.actor, set: { key: context.key } });
+  }
   if (!context.worker) return { bead: after.id, created };
   const current = await show(after.id);
   requireUnclaimed(current);
@@ -525,7 +532,7 @@ function prompt(bead: BeadId, claimant: string, options: { readonly kind: Kind; 
   const pointer = `Run bd prime, then bd show ${bead}.`;
   const plain = `${pointer} Do that work yourself on your own branch; when finished run bd close ${bead} --actor ${claimant}.`;
   const skill = kind === 'pi' ? '$skill:orchestrate-mode' : kind === 'claude' ? '/orchestrate-mode' : 'Load the orchestrate-mode skill with flags';
-  const orchestrated = `${[skill, flags].filter(Boolean).join(' ')}\n${pointer} Pass --from ${bead} when running orch epic start.`;
+  const orchestrated = `${[skill, flags].filter(Boolean).join(' ')}\n${pointer} If you start an epic, pass --from ${bead} to orch epic start.`;
   return `${mode === 'plain' ? plain : orchestrated}${kind === 'pi' ? ' ulw' : ''}`;
 }
 

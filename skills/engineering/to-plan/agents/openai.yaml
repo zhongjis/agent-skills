@@ -1,0 +1,5 @@
+interface:
+  display_name: "To Plan"
+  short_description: "Turn an agreed idea into a reviewed spec and tickets"
+policy:
+  allow_implicit_invocation: false

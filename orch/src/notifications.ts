@@ -1,7 +1,7 @@
 import type { TerminalFact, TerminalObservation } from './activity.ts';
 import { closeSync, ftruncateSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { comments, field, metadataField, object, readBeads, type Bead } from './bd.ts';
+import { comments, field, metadataField, object, ownsReceipt, readBeads, type Bead } from './bd.ts';
 import { CommandError, sha256, stateDir, withCommandTimeout } from './exec.ts';
 import { flockNonBlocking } from './lock.ts';
 import { byCommentCreation, parseEvent, taskPullRequests, unreadReports, wakesLead } from './events.ts';
@@ -222,14 +222,14 @@ export async function prNotice(task: Bead, comments: readonly BeadComment[], opt
   }
 }
 
-export async function problem(events: readonly BeadComment[], owner: TerminalId, assignment: { task: Bead; agent: string; fact: TerminalFact | undefined; updated: string }) {
+export async function problem(events: readonly BeadComment[], owner: Bead | TerminalId, assignment: { task: Bead; agent: string; fact: TerminalFact | undefined; updated: string }) {
   const { agent, fact, updated } = assignment;
   const error = fact && terminalError(fact);
   if (error) return { reason: 'terminal_error', key: error } as const;
   const instruction = events.findLastIndex(comment => {
     const event = parseEvent(comment);
-    return comment.author === `o-${owner}` && (event?.name === 'review-plan-amended'
-      || (event?.name === 'dispatched' || event?.name === 're-instructed') && event.fields.get('agent') === agent);
+    return event && ownsReceipt(owner, comment.author) && (event.name === 'review-plan-amended'
+      || (event.name === 'dispatched' || event.name === 're-instructed') && event.fields.get('agent') === agent);
   });
   const recent = events.slice(instruction + 1).filter(c => c.author === agent);
   const task = assignment.task;

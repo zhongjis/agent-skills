@@ -5,7 +5,7 @@ import { history, orchestrator, requireUnpublished } from './events.ts';
 import type { History } from './events.ts';
 import { refuse } from './activity.ts';
 import { reviewAudit } from './findings.ts';
-import { field, show, type Bead } from './bd.ts';
+import { field, ownsReceipt, show, type Bead } from './bd.ts';
 import { finishLine } from './delivery.ts';
 import { CommandError, uncertain } from './exec.ts';
 import { emit, isDispatchMode, outputFlags, stringFlag, usageLine } from './flags.ts';
@@ -127,7 +127,7 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
     if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
     const assigned = task.status === 'in_progress' && task.assignee.startsWith('w-') && mayWorkerLand(task) ? task.assignee : undefined;
     const readiness = events.filter(event => event.name === 'ready' && event.fields.get('pr') === url && event.fields.get('target') === expected
-      && (event.comment.author === `o-${scope.owner}` || (event.comment.author === assigned && !event.fields.has('fallback'))));
+      && (ownsReceipt(scope.epic, event.comment.author) || (event.comment.author === assigned && !event.fields.has('fallback'))));
     found.prepared = { task, checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected,
       mode: isDispatchMode(mode) ? mode : null, events, workers, readiness, noCi: task.metadata['no_ci'] === 'yes', held };
   });

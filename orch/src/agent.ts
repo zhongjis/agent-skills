@@ -51,7 +51,7 @@ async function readable(target: string) {
 
 async function reportState(bead: Bead, name: string, owner: TerminalId) {
   const head = str(bead.metadata['review_head']);
-  const report = (await currentReports(bead.id, owner, name, head)).at(-1);
+  const report = (await currentReports(bead.id, name, await workRoot(bead), head)).at(-1);
   const kind = report?.fields.get('kind');
   const available = report && (!head || bead.notes.trim() || report.body.trim());
   const needsAttention = kind === 'blocked' || kind === 'question' || kind === 'failed';
@@ -483,12 +483,16 @@ async function listAgents({ role, json }: Output & { role?: Role }) {
 }
 
 async function assignment(name: string, owner: TerminalId, allowInactive = false) {
+  return (await assignedWork(name, owner, allowInactive)).bead;
+}
+
+async function assignedWork(name: string, owner: TerminalId, allowInactive = false) {
   agentName(name);
   let id = await currentBead(name);
   if (!id && allowInactive && name.startsWith('r-')) {
     const { bead } = await closedReview(name, owner);
     if (bead.assignee !== name || bead.status !== 'closed') refused('review assignment changed', { error: 'review_assignment_changed' });
-    return bead;
+    return { bead, root: await workRoot(bead) };
   }
   const resume = allowInactive && name.startsWith('w-');
   if (!id && resume) {
@@ -501,7 +505,7 @@ async function assignment(name: string, owner: TerminalId, allowInactive = false
   // Workers belong to an epic directly or through a single batch. Reviews record their owner directly.
   const root = await workRoot(bead);
   if (root.metadata['session'] !== owner) refused('assignment belongs to another session', { error: 'agent_owner_mismatch' });
-  return bead;
+  return { bead, root };
 }
 
 async function result({ json, report: id }: Output & { readonly report?: string }, name: string) {
@@ -512,12 +516,12 @@ async function result({ json, report: id }: Output & { readonly report?: string 
   const caller = await callerTerminal();
   const worker = caller.isWorker ? landingWorker(caller) : undefined;
   const owner = worker?.owner ?? await requireOrchestrator();
-  const bead = await assignment(name, owner, true);
+  const { bead, root } = await assignedWork(name, owner, true);
   if (worker) await requireReviewRecipient(bead, worker);
   const review = Boolean(bead.metadata['review_head']);
   if (id === undefined && review && !bead.metadata['review_request']) return findings(json, bead.id, owner);
   let source = bead.id;
-  let report = id === undefined ? (await currentReports(bead.id, owner, name)).at(-1) : await assignedReport(bead, id);
+  let report = id === undefined ? (await currentReports(bead.id, name, root)).at(-1) : await assignedReport(bead, id);
   if (!report && id !== undefined && review) {
     for (const round of await priorRounds(bead, owner)) {
       if (worker && round.metadata['review_task'] !== bead.metadata['review_task']) continue;
@@ -544,10 +548,10 @@ async function watchAgent(flags: Output & { timeout?: string }, name: string) {
   const timeout = flags.timeout === undefined ? undefined : duration(flags.timeout);
   const response = await bounded(timeout, new CommandError(`watch timed out for ${name}`, 6, '', { error: 'timeout' }), async signal => {
     const owner = await requireOrchestrator();
-    const bead = await assignment(name, owner);
+    const { bead, root } = await assignedWork(name, owner);
     const head = str(bead.metadata['review_head']);
     for (;;) {
-      const report = (await currentReports(bead.id, owner, name, head, signal)).findLast(e => head || wakesLead(bead, e.fields.get('kind')));
+      const report = (await currentReports(bead.id, name, root, head, signal)).findLast(e => head || wakesLead(bead, e.fields.get('kind')));
       if (report) {
         if (await currentBead(name, undefined, signal) !== bead.id) refused('assignment changed', { error: 'not_assigned' });
         return { name, bead: bead.id, report: report.comment.id, status: report.fields.get('kind') };

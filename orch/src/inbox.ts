@@ -35,7 +35,7 @@ async function items(owner: TerminalId, signal: AbortSignal, inbox: Map<BeadId, 
         pointer: 'task=' + row.fact.id + ' agent=' + row.assignee + ' report=- kind=' + row.notice.reason });
       const fact = agentFact(observations, row.assignee);
       if (fact === null) continue;
-      const issue = await problem(row.history, owner, { task: row.task, agent: row.assignee, fact, updated: row.updated });
+      const issue = await problem(row.history, row.owner, { task: row.task, agent: row.assignee, fact, updated: row.updated });
       if (!issue) continue;
       const pointer = `task=${row.fact.id} agent=${row.assignee} report=- kind=${issue.reason}`;
       if (issue.reason === 'terminal_error' && fact) {

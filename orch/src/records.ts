@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { buildCommand } from '@stricli/core';
 import { addComment, comments, workRoot, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
-import type { Bead, BeadId } from './bd.ts';
+import type { Bead, BeadComment, BeadId } from './bd.ts';
 import { currentOwner, hostTerminal, withLocks } from './conversation.ts';
 import { finishLine } from './delivery.ts';
 import { CommandError, readInput, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
-import { history, parseEvent, requireUnpublished, taskPullRequests } from './events.ts';
+import { history, orchestrator, parseEvent, requireUnpublished, taskPullRequests } from './events.ts';
 import { requireAssignmentActor, requireLiveAssignment, withAssignmentLock } from './launch.ts';
 import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
@@ -65,6 +65,12 @@ export async function requireLandingAssignment(task: Bead, worker: LandingWorker
   }
   if (!mayWorkerLand(task)) throw new CommandError('worker landing requires a dispatch task with delivery merged or released', 1, '', { error: 'worker_landing_denied' });
 }
+
+/** Decisions every lead of this task made itself, in both answer forms. The User's answers do not count. */
+const leadDecisions = (rows: readonly BeadComment[]) => rows.filter((comment) => {
+  const event = parseEvent(comment);
+  return event?.name === 'decided' && orchestrator({ comment }) && event.fields.get('by') === 'orchestrator';
+}).length;
 
 type JsonFlags = { readonly json: boolean };
 type LogFlags = JsonFlags & { readonly file?: string };
@@ -189,8 +195,9 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
       case 'answer': {
         const { by } = request;
         if (decision) {
+          const decisions = leadDecisions(await comments(id)) + 1;
           await addComment(id, actor, `event=decided by=orchestrator q=${encode(decision.question)} a=${encode(decision.answer)}`);
-          emit(json, { task: id, question: null, by, released: false });
+          emit(json, { task: id, question: null, by, released: false, decisions }, `Recorded decision ${decisions} on ${id}`);
           return;
         }
         const history = await comments(id);
@@ -206,7 +213,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
         }
         await addComment(id, actor, `event=decided question=${encode(question)} by=${by} q=${encode(open.body)} a=${encode(body)}\n\n${body}`);
         await update(id, { actor, unset: ['blocked_reason', 'blocked_question'] });
-        emit(json, { task: id, question, by, released: true });
+        emit(json, { task: id, question, by, released: true, ...(by === 'orchestrator' && { decisions: leadDecisions(history) + 1 }) });
         return;
       }
       default: {

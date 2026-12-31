@@ -171,6 +171,16 @@ test('task gate does not accept readiness from an unrelated lead or worker', asy
   assert.deepEqual(await f.codes(f.worker), ['ready_missing']);
 });
 
+test('task gate accepts readiness a previous owner recorded before a takeover', async () => {
+  const f = await ready({ record: false });
+  const previous = `conv-${'a'.repeat(64)}`;
+  f.delivery('dispatch', 'merged');
+  f.bd(['comments', 'add', f.bead, `event=ready pr=${url} target=main head=${f.tip}`, '--actor', `o-${previous}`]);
+  assert.deepEqual(await f.codes(f.worker), ['ready_missing']);
+  f.bd(['update', f.epic, '--set-metadata', `previous_owners=${previous}`, '--actor', actor]);
+  assert.equal((await f.gate(0, f.worker)).value?.verdict, 'ok');
+});
+
 test('task gate holds a dispatch worker on a moved PR head', async () => {
   const f = await ready();
   f.delivery('dispatch', 'merged');

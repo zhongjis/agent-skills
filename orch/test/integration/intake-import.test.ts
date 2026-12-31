@@ -24,7 +24,14 @@ test('task import preserves the recorded playbook and landing target when the tr
   const { bead } = JSON.parse(f.ok(await f.run([...args, '--json'])));
   assert.equal(bead, draft);
   const task = JSON.parse(f.ok(await f.run(['task', 'show', bead, '--json'])));
-  assert.deepEqual(task.metadata, { mode: 'auto', delivery: 'pr', no_ci: 'yes', independent_review: 'yes', playbook: 'ASSIGNED PLAYBOOK (custom)\nInspect ticket', target: 'release', repo: '/src/other' });
+  assert.deepEqual(task.metadata, { key: 'test-1', mode: 'auto', delivery: 'pr', no_ci: 'yes', independent_review: 'yes', playbook: 'ASSIGNED PLAYBOOK (custom)\nInspect ticket', target: 'release', repo: '/src/other' });
+});
+
+test('a blocker re-import keeps the task key when the tracker replaces local metadata', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.ok(await f.run([...args, '--mode', 'watch', '--delivery', 'local'])).slice('bead='.length);
+  f.ok(await f.run([...args, '--blocker'], { INTAKE_BODY: 'Changed remotely' }));
+  assert.equal(JSON.parse(f.ok(await f.run(['task', 'show', id, '--json']))).metadata.key, 'test-1');
 });
 
 test('task import --mode stores the task override and refuses it for a blocker import', async () => {
@@ -61,13 +68,13 @@ test('task import promotes an existing blocker with explicit mode and delivery',
   assert.equal(f.ok(await f.run([...args, '--mode', 'watch', '--delivery', 'pr'])), `bead=${id}`);
   const task = JSON.parse(f.ok(await f.run(['task', 'show', id, '--json'])));
   assert.equal(task.parent, f.epic);
-  assert.deepEqual(task.metadata, { mode: 'watch', delivery: 'pr-ready' });
+  assert.deepEqual(task.metadata, { key: 'test-1', mode: 'watch', delivery: 'pr-ready' });
 });
 
 test('task import records explicit no-CI and independent-review settings', async () => {
   const f = intakeFixture(testContext());
   const id = f.ok(await f.run([...args, '--mode', 'watch', '--no-ci', '--independent-review'])).slice('bead='.length);
-  assert.deepEqual(f.show(id)['metadata'], { mode: 'watch', delivery: 'pr-ready', no_ci: 'yes', independent_review: 'yes' });
+  assert.deepEqual(f.show(id)['metadata'], { key: 'test-1', mode: 'watch', delivery: 'pr-ready', no_ci: 'yes', independent_review: 'yes' });
 });
 
 for (const [flags, diagnosis] of [
@@ -195,4 +202,15 @@ test('task import refuses implicit adoption from another session', async () => {
   f.create('Ticket', '--external-ref', url, '--parent', foreign);
   const out = await f.run(args); assert.equal(out.status, 1); assert.match(out.stderr, /adopt|session/);
   assert.equal(f.read('pulls'), '');
+});
+
+test('task import refuses a key that another ticket of the epic holds, before pulling', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.ok(await f.run(['task', 'import', 'https://linear.app/team/issue/TEST-1', '--key', 'same'])).slice('bead='.length);
+  const pulled = f.read('pulls');
+  const clash = await f.run(['task', 'import', 'https://linear.app/team/issue/TEST-2', '--key', 'same']);
+  assert.equal(clash.status, 1);
+  assert.match(clash.stderr, new RegExp(`^error=task_key_conflict message=.*${id}`));
+  assert.equal(f.read('pulls'), pulled);
+  assert.equal(f.ok(await f.run(['task', 'import', 'https://linear.app/team/issue/TEST-1', '--key', 'same'])), `bead=${id}`);
 });

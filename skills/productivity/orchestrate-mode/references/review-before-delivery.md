@@ -1,10 +1,10 @@
 # Review before delivery
 
-**Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Never add rounds at the [cap](../scenarios/review.md#code-changes); step 7 applies. When the User grants a pre-push round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold open items. Check readiness; skip PR watches.
+**Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Never add rounds at the [cap](../scenarios/code-review.md#rounds); step 7 applies. When the User grants a pre-push round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold open items. Check readiness; skip PR watches.
 
 **Without a plan:** On supervised remote or squash `ready-local`, keep worker idle during review and reviewers idle during repairs.
 
-1. Size the branch with the `axis-review` script at the recorded base and reported head. High is mandatory for migrations, auth or public API, or when the script rates it high. Follow [Review](../scenarios/review.md) for code changes.
+1. Size the branch with the `axis-review` script at the recorded base and reported head. High is mandatory for migrations, auth or public API, or when the script rates it high. Follow [Code review](../scenarios/code-review.md).
 2. Give the review ticket, decisions, pinned range, size/level, targets, screenshots and the instruction to use `axis-review` in the brief.
 3. Above about 1,000 lines or 40 files, review by owning module and add a cross-module reviewer for authority, data flow and contracts. Give each its scope, `--scope` label and limits. Merge findings before relaying. On repair round touched scopes plus cross-module, requiring completion from each.
 4. Retain the same eligible sessions, replacing only a disallowed model choice. Advance last-reviewed only at confirmed completion.

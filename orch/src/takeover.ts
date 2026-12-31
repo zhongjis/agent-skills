@@ -1,8 +1,11 @@
 import { buildCommand } from '@stricli/core';
-import { effectiveStatus, fleet, refuse } from './activity.ts';
-import { activeEpics, comments, isBeadId, metadataField, revisionOf, update, ownsReceipt, previousOwners, readBeads, show, type Bead, type BeadId } from './bd.ts';
+import { argvParts, effectiveStatus, fleet, refuse } from './activity.ts';
+import { activeEpics, comments, field, isBeadId, metadataField, revisionOf, update, ownsReceipt, previousOwners, readBeads, show, type Bead, type BeadId } from './bd.ts';
 import { bindingOf, isConversation, requireOrchestrator, withLocks } from './conversation.ts';
 import { CommandError, sha256, usage } from './exec.ts';
+import { finished } from './events.ts';
+import { checkCheckout, checkoutIdentity } from './git-repo.ts';
+import { taskProcesses } from './resources.ts';
 import { emit, outputFlags, stringFlag, usageLine } from './flags.ts';
 import type { TerminalId } from './hc.ts';
 
@@ -10,7 +13,10 @@ function held(reason: string): never {
   refuse(`takeover prohibited: ${reason}`, 1, { error: 'takeover_blocked' });
 }
 
-async function inactiveWork(epic: Bead) {
+/** A claimed task whose agent was stopped. Its checkout and saved session stay for the next owner. */
+const paused = (row: Bead) => row.status === 'in_progress' && /^w-/.test(row.assignee);
+
+async function stoppedWork(epic: Bead) {
   const rows: Bead[] = [];
   const pending = [epic.id];
   const seen = new Set(pending);
@@ -34,16 +40,32 @@ async function inactiveWork(epic: Bead) {
         && next.metadata['worktree'] === row.metadata['worktree']
         && next.metadata['review_agent'] === row.metadata['review_agent']
         && Number(next.metadata['round']) === Number(row.metadata['round']) + 1)) continue;
-      const pattern = review ? /^event=reaped\b/ : /^event=settled result=succeeded(?:\s|$)/;
-      if (!(await comments(row.id)).some(c => ownsReceipt(epic, c.author) && pattern.test(c.text))) {
+      const log = await comments(row.id);
+      if (!(review ? log.some(c => ownsReceipt(epic, c.author) && /^event=reaped\b/.test(c.text)) : finished(epic, row, log))) {
         held(`${row.id} lacks completion evidence`);
       }
-    } else if (reviews.includes(row) || row.assignee || !['open', 'deferred'].includes(row.status) || row.metadata['worktree']) {
+    } else if (reviews.includes(row)) {
+      held(`review ${row.id} is open; close it first`);
+    } else if (!paused(row) && (row.assignee || !['open', 'deferred'].includes(row.status) || row.metadata['worktree'])) {
       held(`${row.id} is assigned, active or unresolved`);
     }
   }
-  if (!rows.some(row => row.status !== 'closed' && row.issueType !== 'epic')) held('no outstanding inactive tasks');
+  if (!rows.some(row => row.status !== 'closed' && row.issueType !== 'epic')) held('no unfinished tasks');
   return [...rows, ...reviews].sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** The next owner must be able to resume or restart the task, and nothing of the old worker may still write. */
+async function requireResumable(row: Bead) {
+  const { worktree, checkout_identity: identity } = row.metadata;
+  // An interrupted first launch records no checkout; a restart creates one.
+  if (typeof worktree === 'string' && worktree) {
+    const actual = await checkoutIdentity(worktree, row.id).catch(() => undefined);
+    if (actual === undefined || actual !== identity) held(`${row.id} checkout ${worktree} is missing or replaced; restore it first`);
+    await checkCheckout(field(row.metadata, 'repo'), worktree, field(row.metadata, 'branch'))
+      .catch((error: unknown) => held(`${row.id} checkout is not on its branch: ${error instanceof Error ? error.message : String(error)}`));
+  }
+  const running = await taskProcesses(row.id);
+  if (running.length) held(`${row.assignee} left processes running on ${row.id}: ${running.join(', ')}; stop them first`);
 }
 
 async function inspect(id: BeadId, source: TerminalId, destination: TerminalId) {
@@ -53,13 +75,18 @@ async function inspect(id: BeadId, source: TerminalId, destination: TerminalId) 
   if ((await activeEpics(destination)).length) held('destination already has an open epic');
   const target = await bindingOf(destination);
   if (!target?.settings) held('enable destination mode first');
-  const work = await inactiveWork(epic);
+  const work = await stoppedWork(epic);
   const sourceBinding = await bindingOf(source);
   if (!sourceBinding) held('source binding unavailable');
   const terms = await fleet();
+  // A terminal can lose its labels or name and still write, so its launch binding counts too.
+  const workers = new Set(work.flatMap(row => row.status !== 'closed' && row.assignee ? [row.assignee] : []));
+  const bindings = new Set(work.map(row => `ORCH_BEAD=${row.id}`));
+  const attached: string[] = [];
   for (const term of terms) {
-    if (term.labels['orch-epic'] === id || (term.labels['orch'] === source && !term.name.startsWith('c-'))) {
-      held(`close attached agent ${term.name} first`);
+    if (term.labels['orch-epic'] === id || workers.has(term.name) || argvParts(term.argv).env.some(entry => bindings.has(entry)) || (term.labels['orch'] === source && !term.name.startsWith('c-'))) {
+      attached.push(term.name);
+      continue;
     }
     const switched = term.address === target.terminal && term.labels['orch-owner'] === destination;
     if (term.state === 'live' && !switched && (term.address === sourceBinding.terminal || term.labels['orch-owner'] === source)) {
@@ -69,8 +96,11 @@ async function inspect(id: BeadId, source: TerminalId, destination: TerminalId) 
       }
     }
   }
+  if (attached.length) held(`close attached agent ${attached.join(', ')} first`);
+  for (const row of work) if (paused(row)) await requireResumable(row);
   const tasks = work.map(row => ({ id: row.id, title: row.title, status: row.status, mode: row.metadata['mode'] ?? null,
-    delivery: row.metadata['delivery'] ?? null, target: row.metadata['target'] ?? null }));
+    delivery: row.metadata['delivery'] ?? null, target: row.metadata['target'] ?? null,
+    ...(paused(row) && { worker: row.assignee, worktree: row.metadata['worktree'] ?? null }) }));
   const summary = { epic: id, title: epic.title, source, destination, settings: target.settings, tasks };
   const approval = sha256(JSON.stringify({ summary, revision, work, sourceBinding, target }));
   return { summary, approval, revision, owners: [...new Set([...previousOwners(epic), source])] };
@@ -91,7 +121,7 @@ export const takeover = buildCommand<{ approve?: string; json: boolean }, readon
         return emit(json, preview, [
           `Transfer ${id} · ${summary.title}`, `From  ${source}`, `To    ${destination}`,
           `Mode  ${summary.settings.mode}  Track ${summary.settings.track}  Max ${summary.settings.max ?? 'none'}`,
-          ...summary.tasks.map(t => `  ${t.id}  ${t.title}  ${t.status}  ${t.mode ?? '-'}  ${t.delivery ?? '-'}  ${t.target ?? '-'}`),
+          ...summary.tasks.map(t => `  ${t.id}  ${t.title}  ${t.status}  ${t.mode ?? '-'}  ${t.delivery ?? '-'}  ${t.target ?? '-'}${t.worker ? `  paused ${t.worker} at ${t.worktree ?? 'no checkout'}` : ''}`),
           preview.warning, `Approval digest  ${approval}`,
         ].join('\n'));
       }
@@ -107,6 +137,6 @@ export const takeover = buildCommand<{ approve?: string; json: boolean }, readon
     });
   },
   parameters: { flags: { approve: stringFlag('Preview digest after explicit user approval.', 'digest'), ...outputFlags },
-    positional: { kind: 'tuple', parameters: [{ placeholder: 'epic', brief: 'Inactive work epic.', parse: String }] } },
-  docs: { brief: 'Preview or approve transfer of inactive work.', ...usageLine('<epic> [--approve <digest>] [--json | --text]') },
+    positional: { kind: 'tuple', parameters: [{ placeholder: 'epic', brief: 'Work epic with every agent stopped.', parse: String }] } },
+  docs: { brief: 'Preview or approve transfer of an epic whose agents are stopped.', ...usageLine('<epic> [--approve <digest>] [--json | --text]') },
 });

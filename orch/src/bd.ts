@@ -358,8 +358,9 @@ export function previousOwners(epic: Bead): string[] {
   return value.split(',');
 }
 
-export function ownsReceipt(epic: Bead, author: string): boolean {
-  return author === `o-${epic.session}` || previousOwners(epic).some(owner => author === `o-${owner}`);
+export function ownsReceipt(owner: Bead | TerminalId, author: string): boolean {
+  if (typeof owner === 'string') return author === `o-${owner}`;
+  return author === `o-${owner.session}` || previousOwners(owner).some(previous => author === `o-${previous}`);
 }
 
 /** A review is parentless in Beads but belongs to the work epic pinned at launch. */

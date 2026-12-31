@@ -91,7 +91,7 @@ export async function bindCheckoutIdentity(cwd: string, bead: BeadId, expected: 
   return identity;
 }
 
-async function checkCheckout(repo: string, worktree: string, branch: string): Promise<void> {
+export async function checkCheckout(repo: string, worktree: string, branch: string): Promise<void> {
   const registered = (await worktrees(repo)).find(({ path }) => path === worktree);
   if (registered?.branch !== `refs/heads/${branch}` || !(await present(worktree))?.isDirectory() || await realpath(worktree) !== worktree
     || await sourceCheckout(worktree) !== repo || (await git(['symbolic-ref', 'HEAD'], { cwd: worktree })).trimEnd() !== registered.branch) {

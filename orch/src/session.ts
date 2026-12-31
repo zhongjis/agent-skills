@@ -14,7 +14,7 @@ import { constants, existsSync } from 'node:fs';
 import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { listener, prNotice, problem, resetDeliveries } from './notifications.ts';
 import { encode, type TerminalFact } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
+import { byCommentId, byCommentCreation, commentStamp, eventField, finished, parseEvent, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { agentFact, observeTerminals, watch } from './watch.ts';
@@ -347,8 +347,7 @@ export async function closeEpicIfDoneUnlocked(terminal: TerminalId, epic: BeadId
     for (const { bead } of await epicTasks(epic)) {
       if (bead.status !== 'closed' || bead.metadata['cleanup_pending']) return false;
       if (bead.issueType === 'epic') continue;
-      const settled = (await comments(bead.id)).findLast(c => ownsReceipt(session, c.author) && c.text.startsWith('event=settled '));
-      if (!settled || eventField(firstLine(settled.text), 'result') !== 'succeeded') return false;
+      if (!finished(session, bead, await comments(bead.id))) return false;
     }
     await closeHandoffs([epic]);
     await close(epic, { actor: `o-${terminal}` });
@@ -532,7 +531,7 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
       const dispatch = parsed.findLast((event) => event.name === 'dispatched');
       const last = parsed.at(-1);
       if (inspect && worker && term !== null && (live || task.assignee)) {
-        const issue = await problem(events, owner, { task, agent: worker, fact: term, updated: task.updated || task.created_at });
+        const issue = await problem(events, root, { task, agent: worker, fact: term, updated: task.updated || task.created_at });
         if (issue) flag(issue.reason);
       }
       if (parsed.findLastIndex(({ name }) => name === 'merged') > parsed.findLastIndex(({ name }) => name === 'settled')) flag('merged_unsettled');

@@ -19,6 +19,7 @@ REFERENCED_SKILLS = (
     "skills/engineering/research",
     "skills/engineering/retro",
     "skills/engineering/tdd",
+    "skills/engineering/to-plan",
     "skills/productivity/babysit-pr",
     "skills/productivity/land-pr-change",
     "skills/tools/gh",

@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 Outside handoff run `orch mode on --name <work>`. Default new conversations to watch; retain omitted settings otherwise. Without work, omit `--name`, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
 
-For [takeover](references/takeover.md), require inactive work and explicit approval.
+For [takeover](references/takeover.md), require stopped agents and explicit approval.
 
 ## Own the result
 
@@ -22,7 +22,7 @@ Respect scope, narrower endpoints, holds and project gates. Never upgrade tasks.
 - `watch` supervises delivery. The User lands unless explicitly delegating `merged` or `released`.
 - `auto` grants gated landing and required release operations through production verification within the finish line, subject to Decisions.
 
-Continue to verification or blocker unless explicitly launch-only. Answers and tested commits use `watch` with `local`. Retain local branches.
+Continue to verification or blocker unless launch-only. Answers and tested commits use `watch` with `local`. Retain local branches.
 
 Agents get JSON. Use `--json` in scripts, `--text` for people.
 
@@ -32,7 +32,8 @@ Read matching scenario without changing mode.
 
 - [Ask](scenarios/ask.md): second opinions.
 - [Plan](scenarios/plan.md): independent proposals.
-- [Review](scenarios/review.md): code, plan or ticket verdicts.
+- [Code review](scenarios/code-review.md): branch, commit or PR verdicts.
+- [Plan review](scenarios/plan-review.md): plan, spec or ticket verdicts.
 - [Investigate](scenarios/investigate.md): research, comparisons, evaluations.
 - [Deliver](scenarios/deliver.md): implementation through release.
 
@@ -42,7 +43,7 @@ Assign workers `--playbook feature|bug-fix|refactoring|investigation` or an abso
 
 ## Decisions
 
-Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Exempt exact preapproved task actions and review replies on self-opened task PRs. Finish lines cover task-PR publication and bot review requests. In watch the User decides landing.
+Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Ask about [big ticket changes](references/supervise.md#decisions) too. Exempt exact preapproved task actions and review replies on self-opened task PRs. Finish lines cover task-PR publication and bot review requests. In watch the User decides landing.
 
 Record `orch task ask`. Hold only affected work; other workers continue. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
 

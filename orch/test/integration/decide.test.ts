@@ -88,13 +88,22 @@ test('task answer without --question records an orchestrator decision from its Q
   writeFileSync(file, '## Question\nWhich store?\n\n## Answer\nUse SQLite\n');
   const out = await f.run(['task', 'answer', task, '--by', 'orchestrator', '--file', file, '--json']);
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout), { task, question: null, by: 'orchestrator', released: false });
+  assert.deepEqual(JSON.parse(out.stdout), { task, question: null, by: 'orchestrator', released: false, decisions: 1 });
   const [decision] = f.history(task);
   assert.ok(decision);
   const event = parseEvent(decision);
   assert.equal(event?.name, 'decided');
   assert.deepEqual([...event?.fields ?? []], [['by', 'orchestrator'], ['q', 'Which store?'], ['a', 'Use SQLite']]);
   assert.equal(decision.author, actor);
+  // Earlier owners count. User answers and worker comments do not.
+  for (const [text, author] of [['by=orchestrator q=a a=b', 'o-previous'], ['question=q by=user q=a a=b', actor], ['by=orchestrator q=a a=b', 'w-task']]) {
+    f.bd(['comments', 'add', task, `event=decided ${text}`, '--actor', author!]);
+  }
+  const args = ['task', 'answer', task, '--by', 'orchestrator', '--file', file, '--json'];
+  assert.equal(JSON.parse((await f.run(args)).stdout).decisions, 3);
+  const asked = JSON.parse((await f.run(['task', 'ask', task, '--file', file, '--json'])).stdout).question;
+  assert.equal(JSON.parse((await f.run([...args, '--question', asked])).stdout).decisions, 4);
+  assert.equal(JSON.parse((await f.run(args)).stdout).decisions, 5);
 });
 
 test('task answer without --question refuses a user author or a file without both sections before writing', async () => {
@@ -170,7 +179,7 @@ test('task answer JSON identifies the author and released hold', async () => {
   const question = ask.stdout.trim().slice('question='.length);
   const out = await f.run(['task', 'answer', task, '--question', question, '--by', 'orchestrator', '--file', file, '--json']);
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout), { task, question, by: 'orchestrator', released: true });
+  assert.deepEqual(JSON.parse(out.stdout), { task, question, by: 'orchestrator', released: true, decisions: 1 });
 });
 
 test('task answer requires an explicit author', async () => {

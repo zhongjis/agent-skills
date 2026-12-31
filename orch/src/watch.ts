@@ -177,7 +177,7 @@ export async function observeBeads(ids: readonly BeadId[], options: {
     const reports = unreadReports(history, assignee, owner, after).filter(r => wakesLead(row, r.kind));
     const notice = reports.length ? undefined : await prNotice(row, history, { owner: caller, signal });
     if (status === 'closed' && !reports.length && history.length === row.commentCount) options.inbox?.set(id, row.commentCount);
-    return { fact, task: row, notice, assignee, report: reports[0], reports, history, updated: row.updated || row.created_at };
+    return { fact, task: row, owner, notice, assignee, report: reports[0], reports, history, updated: row.updated || row.created_at };
   });
 }
 

@@ -536,6 +536,24 @@ test('agent send --ack refuses a report by a different author on the current ass
   assert.deepEqual(f.history(f.bead), [report]);
 });
 
+test('every lookup of a polling worker wait can be cancelled by its timeout', async () => {
+  const f = setup(testContext());
+  const bd = f.tools.get('bd')!;
+  const startup: string[] = [];
+  const uncancellable: string[] = [];
+  let polling = false;
+  f.tools.set('bd', async (args, options) => {
+    polling ||= args[0] === 'comments';
+    if (!options.signal) (polling ? uncancellable : startup).push(args.join(' '));
+    return bd(args, options);
+  });
+  await f.run(['agent', 'watch', f.name, '--timeout', '100ms', '--json'], {}, 6);
+  assert.ok(polling);
+  assert.deepEqual(uncancellable, []);
+  // Startup resolves the epic once, not again before the first poll.
+  assert.equal(startup.filter(call => call === `show ${f.epic} --json`).length, 1, startup.join('\n'));
+});
+
 test('worker wait and result follow the current instruction and close retains the assignment', async () => {
   const f = setup(testContext());
   const { name, bead, term } = f;

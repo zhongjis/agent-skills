@@ -140,11 +140,15 @@ function signal(pid:number,signum:NodeJS.Signals | 0) {
 }
 type ProcessScope = { readonly bead: BeadId; readonly keep: boolean };
 
+/** Processes that still carry this task's launch marker, also after their terminal closed. */
+export async function taskProcesses(bead: BeadId) {
+  return [...new Set(words(await run('python3',['-I','-c',markedProcesses,`ORCH_BEAD=${bead}`])))];
+}
+
 async function processesToStop({ bead, keep }: ProcessScope) {
   const listeners=keep ? new Set(await tcpListeners(process.platform==='darwin')) : undefined;
   // The scan excludes this CLI, its ancestors, and its own children (including the lock helper).
-  const candidates=words(await run('python3',['-I','-c',markedProcesses,`ORCH_BEAD=${bead}`]));
-  return [...new Set(candidates)].flatMap(entry => {
+  return (await taskProcesses(bead)).flatMap(entry => {
     const pid = Number(entry);
     return Number.isSafeInteger(pid) && pid > 1 && (!listeners || listeners.has(entry)) ? [pid] : [];
   });

@@ -77,6 +77,15 @@ test('status and inbox see an already stopped worker, not a report from before i
   assert.match((await f.run(wait)).stdout, /kind=agent_gone_no_report/);
 });
 
+test('a stopped parentless reviewer is reported with or without an open epic', async () => {
+  const review = bead('review', { status: 'in_progress', assignee: 'r-one', metadata: { session: terminal, review_head: 'a'.repeat(40) } });
+  const comments = { review: [comment('1', 'event=dispatched agent=r-one terminal=t-review result=working')] };
+  for (const beads of [[review], [epic, review]]) {
+    const f = sessionFixture(testContext(), { beads, comments, terminals: [] });
+    assert.match((await f.run(wait)).stdout, /agent=r-one report=- kind=agent_gone_no_report/);
+  }
+});
+
 test('malformed unrelated rows cannot stop delivery', async () => {
   const unrelated = bead('foreign', { metadata: { session: 'bad session' } });
   const f = sessionFixture(testContext(), { beads: [unrelated, epic, task], comments: { task: [report('2')] } });

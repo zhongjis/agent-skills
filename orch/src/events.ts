@@ -62,9 +62,18 @@ export async function history(bead: BeadId, signal?: AbortSignal) {
     return event ? [{ ...event, comment }] : [];
   });
 }
-export async function currentReports(bead: BeadId, owner: TerminalId, name: string, head?: string, signal?: AbortSignal) {
+
+/** A closed task counts as finished when its owner settled it as succeeded or handed it to a peer. A handed-off batch may leave open children. */
+export function finished(epic: Bead, task: Bead, log: readonly BeadComment[]): boolean {
+  const last = log.filter(c => ownsReceipt(epic, c.author)).map(parseEvent)
+    .findLast(event => event?.name === 'settled' || event?.name === 'handed-off');
+  return last?.name === 'handed-off' ? task.metadata['batch'] !== true : last?.fields.get('result') === 'succeeded';
+}
+
+export async function currentReports(bead: BeadId, name: string, root: Bead, head?: string, signal?: AbortSignal) {
   const events = await history(bead, signal);
-  const last = events.findLastIndex(e => e.comment.author === `o-${owner}` &&
+  // An instruction from a previous owner still supersedes earlier reports after a takeover.
+  const last = events.findLastIndex(e => ownsReceipt(root, e.comment.author) &&
     (e.name === 'dispatched' || e.name === 're-instructed') && e.fields.get('agent') === name);
   return events.slice(last + 1).filter(e => {
     if (e.name !== 'report' || e.comment.author !== name) return false;
@@ -85,7 +94,7 @@ export function unreadReports(history: readonly BeadComment[], assignee: string,
   const reports = [];
   for (const comment of history.toReversed()) {
     const event = parseEvent(comment);
-    if (event?.name === 'acked' && (typeof owner === 'string' ? comment.author === `o-${owner}` : 'worker' in owner ? comment.author === owner.worker : ownsReceipt(owner, comment.author))) {
+    if (event?.name === 'acked' && (typeof owner !== 'string' && 'worker' in owner ? comment.author === owner.worker : ownsReceipt(owner, comment.author))) {
       const acknowledged = event.fields.get('report');
       if (acknowledged !== undefined) suppressed.add(acknowledged);
     } else if (event?.name === 'report' && comment.author === assignee && !suppressed.has(comment.id)) {

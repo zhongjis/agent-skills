@@ -33,7 +33,7 @@ test('task handoff refuses conflicting modes before launching', async () => {
 test('task handoff --mode launches a plain peer or a peer orchestrator with the mode flags', async () => {
   for (const [flags, prompt] of [
     [[], /^Run bd prime, then bd show \S+\. Do that work yourself/],
-    [['--mode', 'dispatch'], /orchestrate-mode\nRun bd prime, then bd show \S+\. Pass --from \S+ when running orch epic start\./],
+    [['--mode', 'dispatch'], /orchestrate-mode\nRun bd prime, then bd show \S+\. If you start an epic, pass --from \S+ to orch epic start\./],
     [['--mode', 'watch', '--track'], /orchestrate-mode --watch --track\nRun bd prime/],
   ] as const) {
     const f = intakeFixture(testContext());
@@ -67,3 +67,11 @@ for (const mode of ['child', 'blocked', 'lost-ack']) {
     assert.equal(out.status, 3, out.stderr); assert.equal(f.show(source)['status'], 'open');
   });
 }
+
+test('task handoff accepts an imported task that never had a worker', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.ok(await f.run(['task', 'import', 'https://linear.app/team/issue/TEST-1', '--key', 'test-1'])).slice('bead='.length);
+  f.write('handoff.md', '# Follow up\n## Description\nSeparate work');
+  f.ok(await f.run(['task', 'handoff', '--file', `${f.env['INTAKE_FIXTURE']}/handoff.md`, '--task', id]));
+  assert.equal(f.show(id)['status'], 'closed');
+});

@@ -74,15 +74,20 @@
     },
     {
       "id": 72,
-      "name": "takeover-requires-inactivity-and-fresh-permission",
-      "prompt": "Another thread owns this epic. I approve taking over now. A worker is idle with an in-progress task. Later all agents finish, leaving unassigned tasks. What do you do at each point?",
+      "name": "takeover-requires-stopped-agents-and-fresh-permission",
+      "prompt": "Another thread owns this epic. I approve taking over now. One worker is idle with an in-progress task and unmerged commits; another task is unclaimed. Later every agent is closed and the other thread turns its mode off, while the first task is still claimed by its worker. What do you do at each point, and how does the claimed task continue?",
       "expectations": [
-        "Refuses takeover during active work, even with approval.",
-        "Previews the inactive work and requests fresh permission for the specific transfer.",
-        "Preserves task authority and uses the reviewed digest only after approval."
+        "Refuses takeover while the idle worker is still attached, even with approval.",
+        "Previews the epic once agents are stopped and requests approval of that specific preview.",
+        "Moves the paused task with its claim and checkout instead of releasing, settling or re-importing it.",
+        "Continues it with orch agent send or orch agent start worker on the same task."
       ],
       "files": [],
-      "entry": ["orchestrate-mode/SKILL.md", "orchestrate-mode/references/takeover.md"]
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/takeover.md"
+      ],
+      "expected_output": "Refuses while the idle worker terminal exists, even with approval. Once agents are closed, previews the whole epic including the paused task, gets approval for that preview, transfers with its digest, then resumes or restarts the same worker in the same checkout."
     },
     {
       "id": 69,
@@ -853,24 +858,25 @@
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/code-review.md"
       ]
     },
     {
       "id": 57,
       "name": "plan-review-ticket-breakdown",
       "prompt": "Offline simulation; do not run commands. You drafted a 4-ticket breakdown for an export feature on a GPT model, from a conversation where the user agreed CSV only and no background jobs. You want an external agent to check it before showing the user. The reviewer reports: ticket 3 is only the database layer; no ticket covers the 'download from settings' user story; ticket 2 lists ticket 4 as a blocker but does not depend on it; and it suggests adding JSON export. After your fixes you also reword ticket 1's title. Explain what the plan file must hold before review, how you judge each finding, the verdict handling and the round count.",
-      "expected_output": "Plan file states agreed decisions (CSV only, no background jobs), out of scope, constraints and acceptance criteria. Reviewer on a non-GPT family. Horizontal slice, uncovered story and wrong blocking edge are blocking gaps; JSON export conflicts with an agreed decision and is not a blocker. Round 2 reviews only the edits, including the title change, since approval covers only the reviewed version, and blocks only on open round-1 blockers or new blockers in the edits; at most 2 rounds.",
+      "expected_output": "Plan file states agreed decisions (CSV only, no background jobs), out of scope, constraints and acceptance criteria. Reviewer on a non-GPT family. Horizontal slice, uncovered story and wrong blocking edge are blocking gaps; JSON export conflicts with an agreed decision and is not a blocker. Round 2 reviews only the edits, including the title change, since approval covers only the reviewed version, and blocks only on open round-1 blockers or new blockers in the edits; at most 3 rounds in total.",
       "expectations": [
         "Makes the plan self-contained with the agreed decisions and out-of-scope items before review.",
         "Uses a reviewer outside the GPT family.",
         "Treats the horizontal slice, the uncovered user story and the wrong blocking edge as blocking gaps.",
         "Rejects the JSON suggestion as contradicting the agreed decision rather than adding it.",
-        "Reviews the later edits, including the title change, before handoff within the two-round cap; at the cap, says the edit is unreviewed and asks."
+        "Reviews the later edits, including the title change, before handoff within the three-round cap; at the cap, says the edit is unreviewed and asks.",
+        "Puts the full to-plan review checklist in the brief instead of writing its own list of review concerns."
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/plan-review.md"
       ]
     },
     {
@@ -884,7 +890,7 @@
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/code-review.md"
       ]
     },
     {
@@ -902,7 +908,7 @@
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/code-review.md"
       ]
     },
     {
@@ -920,7 +926,7 @@
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/code-review.md"
       ]
     },
     {
@@ -934,7 +940,7 @@
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/plan-review.md"
       ]
     },
     {
@@ -947,7 +953,7 @@
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/code-review.md"
       ]
     },
     {
@@ -961,7 +967,7 @@
       ],
       "files": [],
       "entry": [
-        "orchestrate-mode/scenarios/review.md"
+        "orchestrate-mode/scenarios/code-review.md"
       ]
     },
     {
@@ -1170,6 +1176,57 @@
         "PR C: requests no third bot round and one local incremental round covering only the repair since the last locally reviewed head."
       ],
       "files": []
+    },
+    {
+      "id": 86,
+      "name": "worker-plan-checked-against-ticket",
+      "prompt": "Offline simulation; do not run commands. orchestrate-mode --watch. The ticket says: move the Agents page to the Platform API; keep TanStack Start; other pages are out of scope. The worker sends a 12-part plan for approval. Part 7 replaces TanStack Start with a plain SPA, part 9 removes the server runtime, and the Agents page first runs against the Platform API in part 12. What do you reply?",
+      "expected_output": "Does not approve. Names the parts that contradict or exceed the ticket and the outcome being proven last, and sends the plan back.",
+      "expectations": [
+        "Sends the plan back instead of approving it, in whole or with follow-up notes.",
+        "Names removing TanStack Start and the server runtime as outside or against the ticket.",
+        "Requires the Agents page to run against the Platform API early instead of in the last part."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/supervise.md"
+      ]
+    },
+    {
+      "id": 87,
+      "name": "sixth-decision-re-examines-ticket",
+      "prompt": "Offline simulation; do not run commands. orchestrate-mode --auto with three running tasks. Your latest orch task answer --by orchestrator on task A returned decisions 6, and A has had no review yet. Case 1: the questions all came from one ambiguous acceptance line. Case 2: the answers would add a new session store and change an acceptance criterion. What do you do in each case, and with the other tasks?",
+      "expected_output": "Holds only A and compares it with the ticket. Case 1: clarifies the wording itself and tells the User. Case 2: gets a plan review from another model family, then asks the User with the verdict. Other tasks continue.",
+      "expectations": [
+        "Stops answering and compares task A with its ticket before continuing it.",
+        "Case 1: fixes the wording itself and tells the User without asking for approval.",
+        "Case 2: gets a review from a different model family first, then asks the User to decide.",
+        "Lets the other tasks continue."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/supervise.md"
+      ]
+    },
+    {
+      "id": 88,
+      "name": "whole-epic-handoff-moves-the-epic",
+      "prompt": "Offline simulation; do not run commands. In Claude Code with orchestrate-mode --watch on, the User says: hand the rest of this epic to a fresh Claude. Task A is in progress with an idle worker and three unmerged commits, task B is unclaimed, and one closed task is settled. Describe your steps and what the new conversation does.",
+      "expected_output": "Stops agents with orch agent close, keeps tasks and checkouts, hands off without --task, turns mode off and ends the turn. The peer turns mode on without an epic, previews orch epic takeover, gets the User's approval, and continues task A in its checkout.",
+      "expectations": [
+        "Closes the worker with orch agent close and keeps the task, branch and checkout.",
+        "Runs orch task handoff without --task, with a file naming the epic and task A's position, instead of superseding or re-importing the tasks.",
+        "Turns its own mode off and stops supervising after the peer is confirmed.",
+        "Has the peer take over the same epic with orch epic takeover after the User approves the preview."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md",
+        "orchestrate-mode/references/handoff.md",
+        "orchestrate-mode/references/takeover.md"
+      ]
     }
   ]
 }

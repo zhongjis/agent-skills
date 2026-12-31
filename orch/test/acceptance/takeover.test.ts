@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'bun:test';
 import { agentFixture, caller } from '../fixtures/agent.ts';
@@ -71,4 +71,84 @@ test('a fresh conversation can take over inactive work on its own reused termina
   const preview = JSON.parse((await f.run(take,fresh)).stdout);
   await f.run([...take,'--approve',preview.approval],fresh);
   assert.equal(f.metadata(epic)['session'],owner);
+});
+
+test('a paused worker task moves with its epic, checkout and commits, and the new owner restarts it', async () => {
+  const f = agentFixture(testContext());
+  f.bd(['close', f.epic]);
+  const a = { HC_TERMINAL_ID: caller, CODEX_THREAD_ID: 'first' };
+  const b = { HC_TERMINAL_ID: 'other', ANTIGRAVITY_CONVERSATION_ID: 'second' };
+  const save = (terms: ReturnType<typeof f.state>) => writeFileSync(join(f.dir, 'terminals.json'), JSON.stringify(terms));
+  const [host] = f.state();
+  save([host!, { ...host!, address: 'other', name: 'second' }]);
+  const source = JSON.parse((await f.run(['mode', 'on', '--json'], a)).stdout).owner;
+  const destination = JSON.parse((await f.run(['mode', 'on', '--json'], b)).stdout).owner;
+  const { epic } = JSON.parse((await f.runIn(f.repo, ['epic', 'start', '--name', 'work', '--json'], a)).stdout);
+  const task = JSON.parse((await f.runIn(f.repo, ['task', 'add', '--json', '--key', 'ship', '--file', f.input('# Ship it\n\n## Acceptance\nLocal only.')], a)).stdout).bead;
+  const side = JSON.parse((await f.runIn(f.repo, ['task', 'add', '--json', '--key', 'side', '--file', f.input('# Side\n\n## Acceptance\nLocal only.')], a)).stdout).bead;
+  const peer = f.create('peer handoff');
+  const launch = ['agent', 'start', 'worker', '--json', '--task', task];
+  const { name, worktree } = JSON.parse((await f.runIn(f.repo, [...launch, '--playbook', 'feature', '--base', 'main'], a)).stdout);
+  f.git(worktree, 'commit', '-qm', 'half done', '--allow-empty');
+  const head = f.git(worktree, 'rev-parse', 'HEAD');
+  const take = ['epic', 'takeover', epic, '--json'];
+  const stopSource = () => save(f.state().map(term => term.address === caller ? { ...term, state: 'finished' } : term));
+
+  stopSource();
+  assert.match((await f.run(take, b, 1)).stderr, new RegExp(`close attached agent ${name} first`));
+  const worker = f.state().find(term => term.name === name)!;
+  // A worker terminal that lost its labels still holds the task.
+  save(f.state().map(term => term.name === name ? { ...term, labels: {} } : term));
+  assert.match((await f.run(take, b, 1)).stderr, new RegExp(`close attached agent ${name} first`));
+  // A renamed one still holds it through its launch binding.
+  save(f.state().map(term => term.name === name ? { ...term, name: 'w-elsewhere', labels: {} } : term));
+  assert.match((await f.run(take, b, 1)).stderr, /close attached agent w-elsewhere first/);
+  save(f.state().map(term => term.address === worker.address ? worker : term));
+
+  // The source asked for more work after this report, so it must not count for either owner.
+  const report = ['comments', 'add', task, `event=report kind=done head=${head}`, '--actor', name];
+  f.bd(report);
+  f.bd(['comments', 'add', task, `event=re-instructed agent=${name}`, '--actor', `o-${source}`]);
+  save(f.state().map(term => term.address === caller ? { ...term, state: 'live' } : term));
+  // A background process the worker started survives its terminal and could still write.
+  const leftover = Bun.spawn(['sleep', '60'], { cwd: worktree, env: { PATH: process.env['PATH'], ORCH_BEAD: task } });
+  await f.run(['agent', 'close', name], a);
+  // A side task handed to a peer earlier is superseded, never settled.
+  f.bd(['supersede', side, '--with', peer, '--actor', `o-${source}`]);
+  f.bd(['comments', 'add', side, `event=handed-off handoff=${peer} tab=tab terminal=peer`, '--actor', `o-${source}`]);
+  stopSource();
+  try {
+    assert.match((await f.run(take, b, 1)).stderr, new RegExp(`${name} left processes running on ${task}: ${leftover.pid}`));
+  } finally {
+    leftover.kill();
+    await leftover.exited;
+  }
+  renameSync(worktree, `${worktree}-moved`);
+  assert.match((await f.run(take, b, 1)).stderr, /checkout .* is missing or replaced/);
+  renameSync(`${worktree}-moved`, worktree);
+  f.git(worktree, 'checkout', '-q', '--detach');
+  assert.match((await f.run(take, b, 1)).stderr, /checkout is not on its branch/);
+  f.git(worktree, 'checkout', '-q', '-');
+
+  const preview = (await f.run([...take.slice(0, -1), '--text'], b)).stdout;
+  assert.ok(preview.includes(`paused ${name} at ${worktree}`), preview);
+
+  const { approval, tasks } = JSON.parse((await f.run(take, b)).stdout);
+  assert.deepEqual(tasks.filter((row: { status: string }) => row.status !== 'closed').map((row: { id: string; worker: string; worktree: string }) => [row.id, row.worker, row.worktree]), [[task, name, worktree]]);
+  await f.run([...take, '--approve', approval], b);
+  assert.equal(f.metadata(epic)['session'], destination);
+  assert.match((await f.run(['agent', 'result', name, '--json'], b, 6)).stderr, /no current report/);
+
+  const restarted = JSON.parse((await f.runIn(f.repo, launch, b)).stdout);
+  assert.deepEqual([restarted.name, restarted.worktree], [name, worktree]);
+  assert.equal(f.git(worktree, 'rev-parse', 'HEAD'), head);
+
+  f.bd(report);
+  // An unrelated lead cannot supersede a report.
+  f.bd(['comments', 'add', task, `event=re-instructed agent=${name}`, '--actor', 'o-unrelated']);
+  assert.equal(JSON.parse((await f.run(['agent', 'result', name, '--json'], b)).stdout).kind, 'done');
+  await f.runIn(f.repo, ['task', 'settle', task, '--result', 'succeeded'], b);
+  assert.equal(JSON.parse(f.bd(['show', task, '--json']))[0].status, 'closed');
+  // The handed-off side task does not keep the finished epic open.
+  assert.equal(JSON.parse(f.bd(['show', epic, '--json']))[0].status, 'closed');
 });
