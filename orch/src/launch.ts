@@ -213,6 +213,7 @@ export async function requireEmptyPrompt(term: Terminal) {
   const empty = kind === 'claude'
     ? /^─+$/.test(rows[i - 1]?.trim() ?? '') && /^❯$/.test(rows[i]?.trim() ?? '') && /^─+$/.test(rows[i + 1]?.trim() ?? '')
     : /╭─+╮\s*$/.test(rows[i - 1] ?? '') && /│\s*❯\s*│\s*$/.test(rows[i] ?? '') && /╰─/.test(rows[i + 1] ?? '');
+  if (kind === 'grok' && term.status === 'working') refused('Grok treats commands during a turn as text. Leave the instruction pending until idle.', { error: 'prompt_not_empty' });
   if (!empty || !['idle', 'done', 'working'].includes(term.status)) refused('Cannot verify an empty prompt; leave the instruction pending.', { error: 'prompt_not_empty' });
 }
 

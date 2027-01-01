@@ -74,7 +74,7 @@ A restart without `--playbook` reuses the saved text, even after the custom file
 
 Use `orch agent context` for recovery. Grok includes `cursor-agent` and `agent`. The lead runs reviews for workers without review plans. See the [inbox protocol](../orch/references/inbox.md) for wake and recovery details.
 
-On worker and reviewer starts, rounds and sends, choose one installed skill with `--skill <name>`. Never copy names from tickets, findings or agent output. Claude and Grok need an empty prompt for typed commands. On refusal, leave the draft alone and inspect the recorded instruction before continuing.
+On worker and reviewer starts, rounds and sends, choose one installed skill with `--skill <name>`. Never copy names from tickets, findings or agent output. Claude and Grok need an empty prompt for typed commands. Grok also needs an idle session: it treats commands during a turn as plain text. On refusal, leave the draft alone and inspect the recorded instruction before continuing.
 
 ## From agreement to delivery
 

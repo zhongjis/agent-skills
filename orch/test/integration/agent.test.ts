@@ -177,6 +177,20 @@ test('skill names cannot carry instructions or paths', async () => {
   assert.equal(f.history(f.bead).length, 0);
 });
 
+test('native skill send leaves a working Grok instruction pending until idle', async () => {
+  const f = setup(testContext(), 'w-agent', 'grok');
+  const args = ['agent', 'send', f.name, '--skill', 'address-comments', '--file', f.input('private body')];
+  const env = { AGENT_CONTEXT: 'grok' };
+  const term = { ...f.term, screen: '╭────╮\n│ ❯  │\n╰────╯' };
+  f.save({ ...term, status: { state: 'working', app: 'grok' } });
+  assert.match((await f.run(args, env, 1)).stderr, /idle/);
+  assert.equal(f.calls('keys').length, 0);
+  assert.match(f.history(f.bead).at(-1)?.text ?? '', /skill=address-comments\n\nprivate body/);
+  f.save(term);
+  await f.run(args, env);
+  assert.equal(f.calls('keys').length, 1);
+});
+
 test('native skill send types one Claude pointer only at an empty prompt', async () => {
   const f = setup(testContext(), 'w-agent', 'claude-code');
   const args = ['agent', 'send', f.name, '--skill', 'address-comments', '--file', f.input('private body')];

@@ -211,7 +211,7 @@ When `orch` sends a message to an agent, it can name a skill. `orch` writes the 
 | Claude Code | `/name` at the start of the prompt | First prompt at launch. In a running session, type one line that holds the command and the instruction pointer, because pasted text does not run slash commands. | Tested at launch and in a later prompt |
 | Codex | `$name` | In the message text | Tested at launch and in a later prompt |
 | Pi | `$skill:name` | In the message text, through the local `inline-skills` extension | Tested at launch and in a later prompt |
-| Grok, which is also Cursor's CLI | `/name` | At the start of the prompt. It also worked inside a sentence. | Tested in headless mode with Grok 2.0.25; a running session is untested |
+| Grok, which is also Cursor's CLI | `/name` | Type at an empty, idle prompt. Keep the instruction pending during a turn. | A live probe loaded the skill when idle but received plain text while working. |
 | agy | `/name` | At the start of the prompt | From its help text only. The account is blocked, see section 6. |
 | Copilot | `/name` | At the start of the prompt | The form `ba3ceea` used. Not installed here, so untested. |
 
