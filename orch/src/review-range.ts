@@ -65,6 +65,9 @@ export async function unseen(repo: string, head: string, previous: Bead, proof?:
   const ref = field(previous.metadata, 'review_base_ref');
   const covered = field(previous.metadata, 'review_head');
   const oldBase = field(previous.metadata, 'review_base');
+  if (!ref && !previous.metadata['review_task'] && sha.test(covered)) {
+    return { from: covered, base: '', changed: covered !== head, conflicts: [], reason: 'No recorded target; compare against the last reviewed commit.', covered };
+  }
   if (!ref) return { from: '', base: '', changed: true, conflicts: [], reason: 'No recorded target; review in full.', covered };
   if (ref.startsWith('-')) refused('invalid review base ref', { error: 'invalid_review_base' });
   const env = await proof?.env();

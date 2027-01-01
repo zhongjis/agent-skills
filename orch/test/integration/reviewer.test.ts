@@ -416,6 +416,20 @@ test('reviewer start --target without an open epic opens a mode-off epic that cl
   assert.deepEqual([f.show(epic.id).status, label()], ['closed', '']);
 });
 
+test('standalone round without a target retains the covered commit range', async () => {
+  const f = setup(testContext());
+  const covered = f.git(f.repo, 'rev-parse', 'main');
+  const first = JSON.parse((await f.runIn(f.repo, ['agent','start','reviewer','--json','--target',covered,'--file',f.input('Review.'),'--author','claude',...f.codex], f.env)).stdout);
+  const term = f.state().find(t => t.address === first.address);
+  assert.ok(term);
+  f.save(f.worker, {...term, status:{state:'idle',app:'codex'}});
+  const head = f.git(f.wt, 'rev-parse', 'HEAD');
+  const next = JSON.parse((await f.run(['agent','round','--json',first.name,'--target',head], f.env)).stdout);
+  const bead = f.show(next.review);
+  assert.equal(bead.metadata.review_range, covered + '..' + head);
+  assert.match(bead.design, /No recorded target/);
+});
+
 test('reviewer start records the declared base and range for a standalone target', async () => {
   const ctx = testContext();
   const f = setup(ctx);

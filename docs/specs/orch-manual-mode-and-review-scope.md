@@ -134,7 +134,7 @@ git diff "$(head -1 <<<"$out")" "$head"     # the unseen changes
 - `target` is the branch this work is based on. In a stack that is the parent branch, not the final landing target.
 - Status 0 is clean and 1 is a conflict. Anything else is an error, not an empty result.
 - Files in conflict are always reviewed, even when the comparison shows no difference, because someone chose how to resolve them.
-- Without a recorded base or reviewed commit, say so and review in full.
+- For a standalone round without a target, say no target was recorded and use `covered..head` when the last reviewed commit is known. Otherwise, without a recorded base or reviewed commit, say so and review in full.
 
 Results from scratch repositories with Git 2.56:
 
@@ -176,7 +176,7 @@ Do not wait for an unavailable PR review bot, and do not run a replacement local
 - the bot itself posted that it reached a usage or rate limit, after the first check on the current commit started. An older comment, or one that cannot be dated, is ignored, and the window below applies. `orch` must add the creation time to its comment query;
 - it has not finished when the existing 15-minute observation window ends.
 
-A bot that is still working inside the window is not unavailable. A check that the repository requires must still pass, even when a bot owns it. CI, unresolved threads and required human approvals still apply. One unavailable bot does not excuse another that is still working.
+An in-progress bot check takes precedence over a limit notice inside the window. A check that the repository requires must still pass, even when a bot owns it. CI, unresolved threads and required human approvals still apply. One unavailable bot does not excuse another that is still working.
 
 `orch gh watch`, `orch gh status`, `orch task gate` and the Python fallback in `babysit-pr` classify each bot the same way. A skipped or currently limited bot stops holding immediately. Keep exit codes, JSON keys and approval behavior. On `bot_timeout` (exit 3), go to the gate without a replacement review or User question. Only announce readiness after the gate clears, including required approvals.
 
