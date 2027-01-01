@@ -223,7 +223,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       const after = await settle(term, before, kind === 'pi' ? newMarker.pi : newMarker.claude);
       if (!after && kind !== 'pi') uncertain(`${name} exited after /new`);
       if (!after) {
-        const { address, instruction } = await restartPi(term, owner, bead, text, flags.skill);
+        const { address, instruction } = await restartPi(term, owner, bead, { text, skill: flags.skill });
         return delivered(address, instruction);
       }
       term = after;
@@ -275,7 +275,7 @@ function temporaryPath(lines: readonly string[]): string {
 }
 
 /** Pi's /new can exit Pi: remove the finished terminal and start fresh with the bead bootstrap. */
-async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, text: string, skill?: string) {
+async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, { text, skill }: { text: string; skill: string | undefined }) {
   const l: Launch = { name: term.name, cwd: await realpath(term.cwd), kind: 'pi', bead };
   await launchGuards(l, owner);
   const row = await show(bead);

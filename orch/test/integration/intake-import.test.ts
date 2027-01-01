@@ -72,6 +72,10 @@ test.each(['mode', 'delivery'])('task import directs the lead to repair invalid 
   const out = await f.run([...args, '--mode', 'manual']);
   assert.equal(out.status, 1);
   assert.match(out.stderr, /invalid.*orch task mode/);
+  f.write('words','Keep it local.');
+  f.ok(await f.run(['task','mode',id,'manual','--file',f.env['INTAKE_FIXTURE'] + '/words']));
+  assert.equal(f.ok(await f.run(args)), 'bead=' + id);
+  assert.deepEqual(JSON.parse(f.ok(await f.run(['task','show',id,'--json']))).mode_words,['Keep it local.']);
 });
 
 test.each(['mode', 'delivery'])('task import names recovery flags for missing %s', async missing => {

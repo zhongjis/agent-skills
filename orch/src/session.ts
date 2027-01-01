@@ -503,20 +503,25 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
     const line = firstLine(latest?.text ?? '');
     const recordedMode = permissionOf(task);
     const mode = isTaskMode(recordedMode) ? recordedMode : null;
+    const words = modeWords(task);
     const parsed = parseHistory(events);
     let prs: readonly string[] = [];
+    let facts;
     if (index < tasks.length) {
-      try { prs = taskPullRequests(task, parsed).urls; }
+      try {
+        const links = taskPullRequests(task, parsed);
+        prs = links.urls;
+        if (mode && (task.status !== 'closed' || words)) facts = recordedFacts(root, parsed, links);
+      }
       catch (error) {
         if (!(error instanceof SyntaxError || (error instanceof CommandError
           && ['invalid_pr_metadata', 'invalid_pr_url'].includes(error.info.error ?? '')))) throw error;
         if (options.attention === 'all' && task.status !== 'closed') attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
       }
     }
-    const words = modeWords(task);
     const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,
       terminal: terminal ?? null, pr: field(task.metadata, 'pr_url') || null,
-      mode, ...(words && { mode_words: words, facts: recordedFacts(task, parsed, prs) }), prs,
+      mode, ...(words && { mode_words: words }), facts, prs,
       latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
     const activity = live && worker ? terminalState(term ?? undefined) : '';
     const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });

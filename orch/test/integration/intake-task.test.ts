@@ -395,6 +395,18 @@ test('task amend-review replaces an exhausted same-family plan while preserving 
   assert.deepEqual(JSON.parse(event.body), { reason, before: oldPlan, after: newPlan });
 });
 
+test('repair the mode on a held batch parent before reconciling its targets', async () => {
+  const f = intakeFixture(testContext());
+  const dir = f.env['INTAKE_FIXTURE'];
+  const id = f.create('Batch','--parent',f.epic,'--metadata',JSON.stringify({key:'batch',batch:true,mode:'dispatch'}));
+  f.write('words','Keep all targets local.');
+  f.write('batch.md', '# Batch\n## Acceptance\nName owner\n## Targets\n- eu');
+  f.ok(await f.run(['task','mode',id,'manual','--file',dir+'/words']));
+  const result = JSON.parse(f.ok(await f.run(['task','add','--json','--file',dir+'/batch.md'])));
+  assert.equal(result.bead,id);
+  assert.deepEqual(JSON.parse(f.ok(await f.run(['task','show',result.targets[0],'--json']))).mode_words,['Keep all targets local.']);
+});
+
 test('batch refresh preserves a target’s amended plan', async () => {
   const f = intakeFixture(testContext());
   const dir = f.env['INTAKE_FIXTURE'];

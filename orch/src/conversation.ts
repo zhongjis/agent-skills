@@ -58,13 +58,19 @@ export async function bindingOf(owner: TerminalId): Promise<Binding | undefined>
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
     throw error;
   }
-  const value = JSON.parse(raw);
-  const s = value?.settings;
-  if (s?.mode === 'dispatch') s.mode = 'manual';
-  if ((value?.terminal !== null && !isTerminalId(value?.terminal)) || (s !== null && (!isTaskMode(s?.mode) || typeof s.track !== 'boolean'
-    || (s.max !== undefined && typeof s.max !== 'string')))) throw new CommandError('invalid conversation record', 1, '', { error: 'invalid_conversation' });
-  if (s) modeOf(s);
-  return value;
+  const value: unknown = JSON.parse(raw);
+  const invalid = () => new CommandError('invalid conversation record', 1, '', { error: 'invalid_conversation' });
+  if (!value || typeof value !== 'object' || !('terminal' in value) || !('settings' in value)) throw invalid();
+  const { terminal, settings } = value;
+  if (terminal !== null && !isTerminalId(terminal)) throw invalid();
+  if (settings === null) return { terminal, settings };
+  if (!settings || typeof settings !== 'object' || !('mode' in settings) || !('track' in settings)) throw invalid();
+  const mode = settings.mode === 'dispatch' ? 'manual' : settings.mode;
+  const max = 'max' in settings ? settings.max : undefined;
+  if (!isTaskMode(mode) || typeof settings.track !== 'boolean' || (max !== undefined && typeof max !== 'string')) throw invalid();
+  const saved = { mode, track: settings.track, ...(max !== undefined && { max }) };
+  modeOf(saved);
+  return { terminal, settings: saved };
 }
 
 export async function saveBinding(owner: TerminalId, binding: Binding) {

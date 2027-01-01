@@ -3,7 +3,7 @@ import { checkReviewPlanAuthor, parsePlan, pinPlan, recordedReviewAuthor, review
 import { finding, plannedReviews } from './findings.ts';
 import { gate } from './task-gate.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, isSessionTask, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder, workRoot } from './bd.ts';
+import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isBatchOf, isFirstDispatchReady, isSessionTask, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder, workRoot } from './bd.ts';
 import type { BeadId, Bead, JsonObject } from './bd.ts';
 import { carriedInfo, CommandError, executable, run, sha256, readInput, sections, uncertain, usage as taskUsage } from './exec.ts';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
@@ -30,14 +30,14 @@ type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
 type Selection = { readonly repo?: string; readonly reviewPlan?: string; readonly mode?: Permission; readonly independentReview: boolean; readonly noCi: boolean };
-type InheritedAuthority = { readonly mode: Permission };
+type InheritedAuthority = { readonly mode: Permission; readonly mode_words?: string };
 
 function taskAuthority(existing: Bead | undefined, requested: Selection, fallback: Permission | InheritedAuthority) {
   const saved = existing?.metadata;
   const inherited = typeof fallback === 'string' ? undefined : fallback;
   const mode = existing ? requirePermission(existing) : typeof fallback === 'string' ? requested.mode ?? fallback : fallback.mode;
   if (existing && !inherited && requested.mode && requested.mode !== mode) taskUsage('use orch task mode to change the recorded permission');
-  const words = existing ? modeWords(existing) : [];
+  const words = existing ? JSON.stringify(modeWords(existing)) : inherited?.mode_words ?? '[]';
   const recorded = existing && reviewPlan(existing);
   // A batch plan seeds its targets; a target's recorded plan survives reconciliation.
   const plan = requested.reviewPlan && !(inherited && recorded) ? parsePlan(requested.reviewPlan) : recorded;
@@ -49,7 +49,7 @@ function taskAuthority(existing: Bead | undefined, requested: Selection, fallbac
     taskUsage(`${existing?.id} already has a worktree of ${savedRepo}; add a new task for ${requested.repo}`);
   }
   const repo = requested.repo ?? savedRepo;
-  return { mode, ...(words && { mode_words: JSON.stringify(words) }),
+  return { mode, ...(words && { mode_words: words }),
     ...(independentReview && { independent_review: 'yes' }),
     ...(plan && { review_plan: JSON.stringify(plan) }),
     ...((requested.noCi || saved?.['no_ci'] === 'yes') && { no_ci: 'yes' }), ...(repo && { repo }) };
@@ -261,7 +261,8 @@ function savedAuthority(task: Bead) {
   const mode = field(task.metadata, 'mode'), delivery = field(task.metadata, 'delivery');
   const independentReview = field(task.metadata, 'independent_review'), noCi = field(task.metadata, 'no_ci'), repo = field(task.metadata, 'repo');
   const plan = reviewPlan(task);
-  return { ...(mode && { mode }), ...(modeWords(task) && { mode_words: JSON.stringify(modeWords(task)) }), ...(delivery && { delivery }), ...(plan && { review_plan: JSON.stringify(plan) }),
+  const words = modeWords(task);
+  return { ...(mode && { mode }), ...(words && { mode_words: JSON.stringify(words) }), ...(delivery && { delivery }), ...(plan && { review_plan: JSON.stringify(plan) }),
     ...(independentReview && { independent_review: independentReview }), ...(noCi && { no_ci: noCi }), ...(repo && { repo }) };
 }
 
@@ -776,9 +777,9 @@ const addCommand = buildCommand({
 });
 
 const taskMode = buildCommand({
-  func: async (flags: { readonly file: string; readonly json: boolean }, id: string, mode: Permission) => {
+  func: async (flags: { readonly file: string; readonly json: boolean }, id: string, mode: string) => {
     const owner = await requireOrchestrator();
-    if (!isBeadId(id) || !permissions.includes(mode)) taskUsage('orch task mode <task> <manual|watch|auto> --file <words>');
+    if (!isBeadId(id) || !isTaskMode(mode)) taskUsage('orch task mode <task> <manual|watch|auto> --file <words>');
     const words = (await readInput(flags.file)).trim();
     if (!words) taskUsage('provide the User’s words in --file');
     const epic = await sessionId();
@@ -786,7 +787,9 @@ const taskMode = buildCommand({
       const root = await openEpic(epic, owner);
       const task = await show(id);
       const [parent] = task.parents;
-      if (!isSessionTask(task, epic, parent && parent !== epic ? await show(parent) : undefined)) {
+      const intake = task.status === 'open' && !task.assignee && task.issueType !== 'epic' && !task.metadata['review_head']
+        && (isBatchOf(task, epic) || (!parent && task.ref && !task.session && !modeWords(task)));
+      if (!intake && !isSessionTask(task, epic, parent && parent !== epic ? await show(parent) : undefined)) {
         throw new CommandError(id + ' is not an open task of ' + epic, 1, '', { error: 'task_not_in_session' });
       }
       const repo = field(task.metadata, 'repo') || field(root.metadata, 'repo') || process.cwd();
@@ -798,7 +801,7 @@ const taskMode = buildCommand({
   },
   parameters: {
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String },
-      { placeholder: 'mode', brief: 'Permission.', parse: (value: string) => value as Permission }] },
+      { placeholder: 'mode', brief: 'Permission.', parse: String }] },
     flags: { ...outputFlags, file: requiredFlag('User words authorizing the change or limit.', 'words') },
   },
   docs: { brief: 'Set task permission and append the User’s words.', ...usageLine('<task> <manual|watch|auto> --file <words> [--json | --text]') },
@@ -843,8 +846,9 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
     if (!isBeadId(id)) taskUsage('orch task show <task>');
     const bead = await show(id);
     const history = await comments(id);
+    const root = await workRoot(bead);
     if (bead.metadata['review_head'] || history.some(c => parseEvent(c)?.name === 'report')) {
-      const owner = (await workRoot(bead)).session;
+      const owner = root.session;
       if (!owner || owner !== callerId()) {
         const denied = new CommandError('reports belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
         const actor = process.env['BEADS_ACTOR'];
@@ -866,10 +870,11 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
     }
     const words = modeWords(bead);
     const parsed = parseHistory(history);
-    const facts = words && recordedFacts(bead, parsed, taskPullRequests(bead, parsed).urls);
+    const mode = permissionOf(bead);
+    const facts = (words || (bead.status !== 'closed' && mode)) ? recordedFacts(root, parsed, taskPullRequests(bead, parsed)) : undefined;
     if (!flags.json) {
       const lines = [`${bead.id}  ${bead.title}`, `Status  ${bead.status}    Assignee  ${bead.assignee || 'unassigned'}`];
-      for (const [label, value] of [['Mode', permissionOf(bead)], ['User words', words?.join('\n')], ['Recorded facts', facts && JSON.stringify(facts)],
+      for (const [label, value] of [['Mode', mode], ['User words', words?.join('\n')], ['Recorded facts', facts && JSON.stringify(facts)],
         ['Branch', bead.metadata['branch']], ['Target', bead.metadata['target']], ['Worktree', bead.metadata['worktree']],
         ['Model', bead.metadata['model_id']], ['Parent', bead.parent], ['Source', bead.ref],
         ['Description', bead.description], ['Acceptance', bead.acceptance], ['Design', bead.design], ['Notes', bead.notes]]) {
@@ -883,8 +888,7 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
       return event ? [{ ...Object.fromEntries(event.fields), id: comment.id, event: event.name,
         author: comment.author, created_at: comment.created_at, body: event.body }] : [];
     });
-    const mode = permissionOf(bead);
-    emit(true, { id: bead.id, title: bead.title, status: bead.status, mode: isTaskMode(mode) ? mode : null, ...(words && { mode_words: words, facts }), issue_type: bead.issueType, assignee: bead.assignee || null,
+    emit(true, { id: bead.id, title: bead.title, status: bead.status, mode: isTaskMode(mode) ? mode : null, ...(words && { mode_words: words }), facts, issue_type: bead.issueType, assignee: bead.assignee || null,
       external_ref: bead.ref || null, parent: bead.parent ?? null, parents: bead.parents, labels: bead.labels,
       dependencies: bead.deps, created_at: bead.created_at, updated_at: bead.updated, closed_at: bead.closedAt || null,
       description: bead.description, acceptance: bead.acceptance, design: bead.design, notes: bead.notes,
