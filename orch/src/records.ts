@@ -3,7 +3,7 @@ import { buildCommand } from '@stricli/core';
 import { addComment, comments, workRoot, create, databaseLock, field, isBeadId, show, update } from './bd.ts';
 import type { Bead, BeadComment, BeadId } from './bd.ts';
 import { currentOwner, hostTerminal, withLocks } from './conversation.ts';
-import { finishLine } from './delivery.ts';
+import { requirePermission } from './delivery.ts';
 import { CommandError, readInput, sections, usage } from './exec.ts';
 import { encode } from './activity.ts';
 import { history, orchestrator, parseEvent, requireUnpublished, taskPullRequests } from './events.ts';
@@ -52,20 +52,6 @@ export async function requireReviewRecipient(review: Bead, worker: LandingWorker
   }
 }
 
-export function mayWorkerLand(task: Bead): boolean {
-  if (task.metadata['mode'] !== 'dispatch') return false;
-  const line = finishLine(task);
-  return line === 'merged' || line === 'released';
-}
-
-export async function requireLandingAssignment(task: Bead, worker: LandingWorker): Promise<void> {
-  const assignment = await requireLiveAssignment(worker.actor);
-  if (assignment.bead !== task.id || task.status !== 'in_progress' || task.assignee !== worker.actor) {
-    throw new CommandError('requires a unique live assignment matching the caller', 1, '', { error: 'not_assigned' });
-  }
-  if (!mayWorkerLand(task)) throw new CommandError('worker landing requires a dispatch task with delivery merged or released', 1, '', { error: 'worker_landing_denied' });
-}
-
 /** Decisions every lead of this task made itself, in both answer forms. The User's answers do not count. */
 const leadDecisions = (rows: readonly BeadComment[]) => rows.filter((comment) => {
   const event = parseEvent(comment);
@@ -96,7 +82,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
   if (!isBeadId(id)) usage(`orch task ${verb} <task>`);
   const body = 'file' in request && request.file ? await readInput(request.file) : '';
   const caller = await callerTerminal(hostTerminal());
-  if (caller.isWorker && verb !== 'ack' && !(request.verb === 'log' && request.name === 'ready')) {
+  if (caller.isWorker && verb !== 'ack') {
     throw new CommandError('role_denied: a worker or reviewer cannot run this command');
   }
   const worker = caller.isWorker ? landingWorker(caller) : undefined;
@@ -142,12 +128,11 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     const owner = await workRoot(current);
     if (owner.id !== pinned.id || ((verb === 'ack' || worker || owner.session) && owner.session !== terminal)) throw new CommandError('task must belong to the owning orchestration session', 1, '', { error: 'task_not_in_session' });
     if (worker && verb === 'ack') await requireReviewRecipient(current, worker);
-    else if (worker) await requireLandingAssignment(current, worker);
     else if (verb === 'ack' && current.metadata['review_request']) throw new CommandError('review_ack_denied: only the requesting worker can acknowledge this review');
     switch (request.verb) {
       case 'log': {
         const { name } = request;
-        if (name === 'claims' && (current.metadata['mode'] === 'manual' || current.metadata['delivery'] === 'local-squash') && fields.get('head')?.length !== 40) {
+        if (name === 'claims' && requirePermission(current) === 'manual' && fields.get('head')?.length !== 40) {
           throw new CommandError('local claims require a full 40-hex head', 1, '', { error: 'local_head_invalid' });
         }
         if (name === 'landed') {
@@ -158,12 +143,13 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
             const proof = await assignedReport(current, fields.get('report') ?? '');
             if (proof?.fields.get('kind') !== 'done' || proof.fields.get('head') !== fields.get('head')) throw new CommandError('landing_report_mismatch: landed requires report=<done ID> at this head');
           }
-          if ((current.metadata['mode'] !== 'manual' && current.metadata['delivery'] !== 'local-squash')
+          if (requirePermission(current) !== 'manual'
             || !fields.get('target') || fields.get('target') !== current.metadata['target']) {
             throw new CommandError('landed requires the local target and full head, parent and sha', 1, '', { error: 'local_receipt_invalid' });
           }
         }
         if (name === 'ready') {
+          if (requirePermission(current) === 'manual') usage('manual tasks cannot record PR readiness');
           const { urls } = taskPullRequests(current, await history(id));
           const target = field(current.metadata, 'target');
           if (!urls.includes(fields.get('pr') ?? '') || fields.get('target') !== target) {

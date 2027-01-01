@@ -1,6 +1,6 @@
 # Merge
 
-**Entry:** A reviewed, ready PR with `merged` or `released` delivery and merge authority: the supervisor in auto or explicitly delegated watch, or the assigned dispatch worker. A wake, publication release or green check does not grant merge.
+**Entry:** Only the lead, on a reviewed PR in auto within the recorded User limits. A wake, publication release or green check does not grant merge.
 
 1. Run a fresh `orch task gate` per active PR. Compare mode, PR, target and head to authorization and current evidence, including the supervised claims audit. Hold on changes, mismatches, unexpected third-party commits or unresolved decisions. Inspect uncertainty before retrying.
 2. Apply project pre-merge instructions and delivery skills. For infra, Terraform or migrations needing a plan, verify the current-head plan. Hold stale plans, missing approvals or unresolved loss risk. A shared release blocker holds affected merges only.

@@ -5,9 +5,9 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { CommandError, executable, sha256, stateDir, exit, lockScope } from './exec.ts';
 import { callerTerminal, hc, isTerminalId, type TerminalId } from './hc.ts';
-import { type DispatchMode, isDispatchMode, modeOf } from './flags.ts';
+import { type Permission, isTaskMode, modeOf } from './flags.ts';
 
-export type Settings = { mode: DispatchMode; track: boolean; max?: string };
+export type Settings = { mode: Permission; track: boolean; max?: string };
 type Binding = { terminal: TerminalId | null; settings: Settings | null };
 const current = new AsyncLocalStorage<{ owner: TerminalId; terminal: TerminalId; creating: boolean }>();
 export const currentOwner = () => current.getStore()?.owner;
@@ -60,7 +60,8 @@ export async function bindingOf(owner: TerminalId): Promise<Binding | undefined>
   }
   const value = JSON.parse(raw);
   const s = value?.settings;
-  if ((value?.terminal !== null && !isTerminalId(value?.terminal)) || (s !== null && (!isDispatchMode(s?.mode) || typeof s.track !== 'boolean'
+  if (s?.mode === 'dispatch') s.mode = 'manual';
+  if ((value?.terminal !== null && !isTerminalId(value?.terminal)) || (s !== null && (!isTaskMode(s?.mode) || typeof s.track !== 'boolean'
     || (s.max !== undefined && typeof s.max !== 'string')))) throw new CommandError('invalid conversation record', 1, '', { error: 'invalid_conversation' });
   if (s) modeOf(s);
   return value;

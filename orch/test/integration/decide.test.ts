@@ -25,7 +25,7 @@ test('task logs validate event names, fields, head, claims and long input before
   }
   const file = join(f.dir, 'body'); writeFileSync(file, 'Long\nbody');
   assert.equal(f.history(id).length, 0);
-  f.bd(['update', id, '--set-metadata', 'target=main', '--set-metadata', 'prs=["https://github.com/fixture/target/pull/7"]']);
+  f.bd(['update', id, '--set-metadata', 'mode=watch', '--set-metadata', 'delivery=pr', '--set-metadata', 'target=main', '--set-metadata', 'prs=["https://github.com/fixture/target/pull/7"]']);
   for (const fields of [['note'], ['queued'], ['blocked', 'reason=infra'], ['ready', 'head=abcdef0', 'pr=https://github.com/fixture/target/pull/7', 'target=main'], ['claims', 'head=abcdef0', 'result=clear']]) {
     const out = await f.run(['task', 'log', id, '--event', fields[0]!, ...fields.slice(1).flatMap(field => ['--field', field]), '--file', file]); assert.equal(out.status, 0, out.stderr);
   }

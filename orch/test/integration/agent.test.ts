@@ -584,7 +584,7 @@ test('worker wait and result follow the current instruction and close retains th
   const { name, bead, term } = f;
   const list = async () => JSON.parse((await f.run(['agent', 'ls', '--role', 'worker', '--json'])).stdout);
   assert.deepEqual(await list(), [{ name, role: 'worker', status: 'idle', address: term.address, bead }]);
-  const report = () => f.run(['agent', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', f.input('evidence'), '--json'],
+  const report = () => f.run(['agent', 'report', '--kind', 'done', '--head', f.git(f.wt, 'rev-parse', 'HEAD'), '--file', f.input('evidence'), '--json'],
     { BEADS_ACTOR: name, HC_TERMINAL_ID: term.address });
   await report();
   await f.run(['agent', 'send', name, '--file', f.input('Check again')]);

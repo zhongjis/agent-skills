@@ -1,4 +1,3 @@
-import { hostTerminal } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
 import { join } from 'node:path';
 import { history, orchestrator, requireUnpublished } from './events.ts';
@@ -6,15 +5,13 @@ import type { History } from './events.ts';
 import { refuse } from './activity.ts';
 import { reviewAudit } from './findings.ts';
 import { field, ownsReceipt, show, type Bead } from './bd.ts';
-import { finishLine } from './delivery.ts';
+import { requirePermission } from './delivery.ts';
 import { CommandError, uncertain } from './exec.ts';
-import { emit, isDispatchMode, outputFlags, stringFlag, usageLine } from './flags.ts';
-import type { DispatchMode } from './flags.ts';
+import { emit, outputFlags, stringFlag, usageLine } from './flags.ts';
+import type { Permission } from './flags.ts';
 import { githubRepoOf, present, sourceOrigins } from './git-repo.ts';
 import { readinessHolds } from './publication.ts';
 import { BOT_WINDOW, evaluateOnce } from './gh-pr.ts';
-import { callerTerminal } from './hc.ts';
-import { landingWorker, mayWorkerLand, requireLandingAssignment } from './records.ts';
 import { localFacts, localRef, locked, recordTargetHint } from './settle.ts';
 
 type Hold = { readonly code: string; readonly detail: string };
@@ -53,18 +50,14 @@ async function collides(repo: string, additions: string) {
 }
 
 async function taskGate(flags: { readonly pr?: string; readonly local?: boolean; readonly json: boolean }, id: string): Promise<void> {
-  const caller = await callerTerminal(hostTerminal());
-  const worker = caller.isWorker ? landingWorker(caller) : undefined;
   const found: { local?: boolean; prepared?: { readonly task: Bead; readonly checkout: string; readonly authorized: string; readonly number: string; readonly single: boolean; readonly url: string; readonly expected: string;
-    readonly mode: DispatchMode | null; readonly events: History; readonly workers: ReadonlySet<string>; readonly readiness: History; readonly noCi: boolean; readonly held: readonly Hold[] } } = {};
-  await locked(id, { dryRun: true, json: flags.json, ...(worker ? { gateWorkerOwner: worker.owner } : {}) }, async (scope, facts) => {
+    readonly mode: Permission; readonly events: History; readonly workers: ReadonlySet<string>; readonly readiness: History; readonly noCi: boolean; readonly held: readonly Hold[] } } = {};
+  await locked(id, { dryRun: true, json: flags.json }, async (scope, facts) => {
     const { task, events, urls, workers } = facts;
-    if (worker) await requireLandingAssignment(task, worker);
-    const line = finishLine(task);
-    if (flags.local && (flags.pr || task.metadata['mode'] !== 'manual')) refuse('--local requires manual mode without --pr', 1, { error: 'local_mode_required' });
-    if (!flags.local && task.metadata['mode'] === 'manual') refuse('manual mode forbids PR landing', 1, { error: 'no_landing' });
-    const local = flags.local || line === 'local-squash';
-    if (line === 'local' || line === 'pushed' || line === 'pr-open') refuse(`no landing for --delivery ${line}`, 1, { error: 'no_landing' });
+    const mode = requirePermission(task);
+    if (flags.local && (flags.pr || mode !== 'manual')) refuse('--local requires manual mode without --pr', 1, { error: 'local_mode_required' });
+    if (!flags.local && mode === 'manual') refuse('manual mode forbids PR landing', 1, { error: 'no_landing' });
+    const local = flags.local;
     if (local) requireUnpublished(task, events);
     if (!local && !urls.length) refuse(`${task.id} has no active PR`, 1, { error: 'no_active_pr' });
     if (flags.pr !== undefined && !urls.includes(flags.pr)) refuse(`${flags.pr} is not an active PR of ${task.id}; active: ${urls.join(', ')}`, 1, { error: 'pr_not_active' });
@@ -79,7 +72,6 @@ async function taskGate(flags: { readonly pr?: string; readonly local?: boolean;
       if ((await show(dep.id)).status !== 'closed' || settled?.fields.get('result') !== 'succeeded') held.push({ code: 'prerequisite_unsettled', detail: `${dep.id} is not settled succeeded` });
     }
     if (!expected) held.push({ code: 'target_missing', detail: recordTargetHint(task.id) });
-    const mode = task.metadata['mode'];
     if (local) {
       const { head, claims, tip, reported, target, branch } = await localFacts(scope, facts);
       const targetTip = target ? await localRef(scope.repo, `refs/heads/${target}`) : undefined;
@@ -113,11 +105,10 @@ async function taskGate(flags: { readonly pr?: string; readonly local?: boolean;
     const authorized = githubRepoOf(await sourceOrigins(scope.repo));
     const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
     if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
-    const assigned = task.status === 'in_progress' && task.assignee.startsWith('w-') && mayWorkerLand(task) ? task.assignee : undefined;
     const readiness = events.filter(event => event.name === 'ready' && event.fields.get('pr') === url && event.fields.get('target') === expected
-      && (ownsReceipt(scope.epic, event.comment.author) || event.comment.author === assigned));
+      && ownsReceipt(scope.epic, event.comment.author));
     found.prepared = { task, checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected,
-      mode: isDispatchMode(mode) ? mode : null, events, workers, readiness, noCi: task.metadata['no_ci'] === 'yes', held };
+      mode, events, workers, readiness, noCi: task.metadata['no_ci'] === 'yes', held };
   });
   const { prepared } = found;
   if (found.local) return;

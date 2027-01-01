@@ -106,11 +106,10 @@ test('full reap refuses commits outside both the merged head and the landing bra
 
 test('full reap accepts a tip contained only in the recorded landing branch', async () => {
   const f = setup(testContext());
-  f.merged();
+  f.merged(undefined, 'release');
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'land on release');
   f.git(f.wt, 'push', '-q', 'origin', 'feature', 'feature:release');
   f.close();
-  f.set('target', 'release');
   await f.run(f.args);
   assert.ok(!f.local('feature') && !f.upstream('feature') && f.upstream('release'));
 });

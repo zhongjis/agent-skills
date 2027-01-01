@@ -274,7 +274,7 @@ test('after takeover the new work belongs only to the destination', async () => 
     review_head: 'a'.repeat(40), worktree: '/fixture/review', repo: '/fixture' } });
   const reaped = { ...comment('6','event=reaped'), author: 'o-' + previous };
   const ack = { ...comment('4','event=acked report=3'), author: 'o-' + previous };
-  f.save({ ...f.read(), beads: [idle, bead('task', { parent: 'epic' }), review], comments: { review: [report('3','r-one'), ack, report('5','r-one'), reaped] },
+  f.save({ ...f.read(), beads: [idle, bead('task', { parent: 'epic', metadata: { mode: 'manual', mode_words: '[]' } }), review], comments: { review: [report('3','r-one'), ack, report('5','r-one'), reaped] },
     terminalStates: { [terminal]: 'finished' } });
   const take = ['epic','takeover','epic','--json'];
   const preview = await f.run(take, destination);

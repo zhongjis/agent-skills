@@ -6,23 +6,23 @@ disable-model-invocation: true
 
 # Orchestrate mode
 
-`/orchestrate-mode [--handoff] [--watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
+`/orchestrate-mode [--handoff] [--manual | --watch | --auto] [--max <N>] [--track] [tasks…]` or `/orchestrate-mode --off`.
 
-Outside handoff run `orch mode on --name <work>`. Default new conversations to watch; retain omitted settings otherwise. Without work, omit `--name`, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
+Outside handoff run `orch mode on --name <work>`. Pass requested flags. Keep omitted settings; default to manual, including after `--off`. Name the active mode in your first reply. Without work, omit `--name`, acknowledge and wait. Stay active between epics. `--off`: run `orch mode off` (legacy: `orch epic stop`). Preserve task modes and review recovery.
 
 For [takeover](references/takeover.md), require stopped agents and explicit approval.
 
 ## Own the result
 
-Handle small work directly. Track every ticket in an epic. Use native subagents for quick checks. Delegate substantial independent work across harnesses only here. Verify results. Never rewrite findings.
+Handle small local work directly. Use workers for PRs. Track every ticket in an epic. Use native subagents for quick checks. Delegate substantial independent work across harnesses only here. Verify results. Never rewrite findings.
 
 Respect scope, narrower endpoints, holds and project gates. Never upgrade tasks. Shared rewrites require explicit permission.
 
-- `dispatch` for explicit unsupervised work. Workers meet the recorded finish line.
-- `watch` supervises delivery. The User lands unless explicitly delegating `merged` or `released`.
-- `auto` grants gated landing and required release operations through production verification within the finish line, subject to Decisions.
+- `manual`: commit locally. Review only on User request. Keep the task open.
+- `watch`: also push and open PRs. The User merges.
+- `auto`: the lead may also merge and release, subject to Decisions.
 
-Continue to verification or blocker unless launch-only. Answers and tested commits use `watch` with `local`. Retain local branches.
+Supervise every mode. Workers never land. Follow [task limits](scenarios/deliver.md).
 
 Agents get JSON. Use `--json` in scripts, `--text` for people.
 
@@ -43,7 +43,7 @@ Assign workers `--playbook feature|bug-fix|refactoring|investigation` or an abso
 
 ## Decisions
 
-Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Ask about [big ticket changes](references/supervise.md#decisions) too. Exempt exact preapproved task actions and review replies on self-opened task PRs. Finish lines cover task-PR publication and bot review requests. In watch the User decides landing.
+Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Ask about [big ticket changes](references/supervise.md#decisions) too. Exempt exact preapproved task actions and review replies on self-opened task PRs. Honor recorded limits on publication and bot requests. In watch the User decides landing.
 
 Record `orch task ask`. Hold only affected work; other workers continue. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
 

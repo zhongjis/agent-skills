@@ -49,7 +49,7 @@ test('only an approved inactive epic transfers, preserving task authority and pr
   const results = await Promise.all([1,2].map(() => f.concurrent([...take,'--approve',current.approval],b)));
   assert.deepEqual(results.sort(),[0,1]);
   assert.equal(f.metadata(epic)['session'],destination);
-  assert.equal(f.metadata(task)['mode'],'dispatch');
+  assert.equal(f.metadata(task)['mode'],'manual');
   assert.equal(JSON.parse((await f.run(['mode','status','--json'],b)).stdout).settings.max,'2');
   save(old!,next!);
   assert.match((await f.run(['epic','history','--json'],a)).stdout,new RegExp(epic));
@@ -147,7 +147,7 @@ test('a paused worker task moves with its epic, checkout and commits, and the ne
   // An unrelated lead cannot supersede a report.
   f.bd(['comments', 'add', task, `event=re-instructed agent=${name}`, '--actor', 'o-unrelated']);
   assert.equal(JSON.parse((await f.run(['agent', 'result', name, '--json'], b)).stdout).kind, 'done');
-  await f.runIn(f.repo, ['task', 'settle', task, '--result', 'succeeded'], b);
+  await f.runIn(f.repo, ['task', 'settle', task, '--result', 'succeeded', '--unlanded', '--file', f.input('Keep local work')], b);
   assert.equal(JSON.parse(f.bd(['show', task, '--json']))[0].status, 'closed');
   // The handed-off side task does not keep the finished epic open.
   assert.equal(JSON.parse(f.bd(['show', epic, '--json']))[0].status, 'closed');

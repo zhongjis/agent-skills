@@ -22,7 +22,7 @@ Use `orch task mode <task> <manual|watch|auto> --file <words>` only at the User�
 
 ## What counts as finished
 
-Choose the endpoint from the request. For a question, check and combine the findings. For a local fix, return the tested worker commit. Only an explicit request to leave workers running ends after confirmed launch. The [evaluation](evals/orchestration-outcomes.md) explains the choice.
+Choose the endpoint from the request. For a question, check and combine the findings. For a local fix, return the tested worker commit. Use handoff to transfer supervision. The [evaluation](evals/orchestration-outcomes.md) explains the choice.
 
 Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the result you need.
 
@@ -35,11 +35,11 @@ Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the r
 | “Compare these three implementations.” | Investigate | Workers using comparable evidence |
 | “Fix it and open a PR.” | Deliver | Worker with a selected playbook |
 
-[Conversation mode](adr/0005-conversation-ownership.md) persists independently of tracked work. Use `orch mode on --mode watch` for supervised work, `orch mode status` to inspect settings and `orch mode off` to disable coordination. A new epic inherits saved settings. Legacy terminals default to dispatch.
+[Conversation mode](adr/0005-conversation-ownership.md) persists independently of tracked work. Use `orch mode on --mode watch` for supervised work, `orch mode status` to inspect settings and `orch mode off` to disable coordination. A new epic inherits saved settings. The default is manual, including after `--off`.
 
 Record agreed phases before settlement. Once all tasks and reviews are closed and required cleanup succeeds, the work epic closes. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
 
-Start a new epic with `--mode watch` unless another default was requested. Without a GitHub origin, use a dispatch epic for local work and preserve supervision with explicit task modes. At task add or import, pin the mode (who follows the work) and `--delivery` (how far it goes). The CLI defaults are `dispatch` → `local`, `watch` → `pr-ready`, and `auto` → `released`. Existing tasks keep their recorded authority and finish line when defaults change.
+Start a new epic with `orch epic start --name <slug>`. Use `--manual`, `--watch` or `--auto` to override saved settings. Name the active mode in the first reply. All modes accept `--max`. Watch and auto require GitHub. Task permissions survive changes to defaults.
 
 ## Plan before orchestrating
 

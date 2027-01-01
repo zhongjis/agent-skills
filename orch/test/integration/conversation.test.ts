@@ -3,6 +3,21 @@ import { test } from 'bun:test';
 import { testContext } from '../fixtures/context.ts';
 import { sessionFixture, terminal } from '../fixtures/session.ts';
 
+test('manual default, saved permission, overrides and reset after off', async () => {
+  const f = sessionFixture(testContext(), { terminalLabels: { resume: 'pi --session first' } });
+  const env = { PI_SESSION_ID: 'first' };
+  const enable = async (...args: string[]) => JSON.parse((await f.run(['mode', 'on', ...args, '--json'], env)).stdout).settings;
+  assert.deepEqual(await enable('--max', '2'), { mode: 'manual', track: false, max: '2' });
+  for (const mode of ['auto', 'manual', 'watch']) {
+    await enable('--' + mode);
+    assert.equal((await enable()).mode, mode);
+  }
+  await f.run(['mode', 'off'], env);
+  assert.deepEqual(await enable(), { mode: 'manual', track: false });
+  assert.match((await f.run(['mode', 'on', '--mode', 'dispatch'], env)).stderr, /manual.*handoff/);
+  assert.match((await f.run(['task', 'add', '--delivery', 'local'], env)).stderr, /manual.*watch.*auto/);
+});
+
 for (const [variable, command] of [
   ['CODEX_THREAD_ID', 'codex --no-daemon resume'],
   ['ANTIGRAVITY_CONVERSATION_ID', 'agy --conversation='],
@@ -41,8 +56,8 @@ for (const [variable, command] of [
   assert.equal(JSON.parse((await f.run(status, next)).stdout).settings.max, '2');
   assert.equal((await f.run(['mode','on','--clear-max','--clear-track'], next)).status, 0);
   assert.deepEqual(JSON.parse((await f.run(status, next)).stdout).settings, {mode:'watch', track:false});
-  assert.equal((await f.run(['epic','start','--name','demo','--mode','dispatch'], next)).status, 0);
-  assert.deepEqual(JSON.parse((await f.run(status, next)).stdout).settings, { mode: 'dispatch', track: false });
+  assert.equal((await f.run(['epic','start','--name','demo','--mode','manual'], next)).status, 0);
+  assert.deepEqual(JSON.parse((await f.run(status, next)).stdout).settings, { mode: 'manual', track: false });
   f.save({ ...f.read(), outage: true });
   assert.equal((await f.run(['mode','off'], next)).status, 0);
   assert.equal(JSON.parse((await f.run(status, next)).stdout).settings, null);

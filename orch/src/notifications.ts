@@ -7,7 +7,7 @@ import { flockNonBlocking } from './lock.ts';
 import { byCommentCreation, parseEvent, taskPullRequests, unreadReports, wakesLead } from './events.ts';
 import { watchingPr } from './gh-pr.ts';
 import { publicationPr } from './publication.ts';
-import { finishLine } from './delivery.ts';
+import { permissionOf } from './delivery.ts';
 import type { BeadComment } from './bd.ts';
 import type { TerminalId } from './hc.ts';
 
@@ -187,7 +187,7 @@ export function terminalError(fact: TerminalFact) {
 const launchGrace = 90_000;
 
 export async function prNotice(task: Bead, comments: readonly BeadComment[], options: { readonly owner: TerminalId; readonly signal?: AbortSignal }) {
-  if (!task.metadata['review_plan'] || task.status === 'closed' || (finishLine(task, false) !== 'pr-ready' && !(task.metadata['mode_words'] && task.metadata['mode'] !== 'manual'))) return;
+  if (!task.metadata['review_plan'] || task.status === 'closed' || !['watch', 'auto'].includes(permissionOf(task) ?? '')) return;
   const events = comments.flatMap(comment => {
     const e = parseEvent(comment);
     return e ? [{ ...e, comment }] : [];

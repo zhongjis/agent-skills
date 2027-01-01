@@ -59,7 +59,7 @@ A built-in or custom method selected by the orchestrator for a worker assignment
 _Avoid_: Scheduler, task mode.
 
 **Task mode**:
-The responsibility granted at intake for following a **Task bead** to its **Finish line**. In `dispatch` the worker proceeds independently; in `watch` the orchestrator supervises and the user normally lands; in `auto` the orchestrator also lands and releases within the agreed authority and project gates.
+The permission recorded on a **Task bead**. In `manual` the worker can commit locally. `watch` also permits publishing; the User merges. In `auto` the lead may also merge and release. The User’s recorded limits narrow these permissions until lifted.
 _Avoid_: Epic default when referring to an existing task’s authority.
 
 **Actor**:
@@ -155,10 +155,7 @@ The refresh of an imported ticket's bead from its planning source immediately be
 _Avoid_: Sync, re-instruction.
 
 **Design deliverable**:
-The evidence and destination agreed in the **Task definition**, including the **Finish line**, target and any review or release requirements.
-
-**Finish line**:
-The recorded `--delivery` value that defines how far work goes: `local`, `local-squash`, `pushed`, `pr-open`, `pr-ready`, `merged` or `released`. It is set independently of **Task mode**. A worker’s `done` report can precede **Settlement**, such as when a `pr-ready` PR is still open.
+The evidence and destination agreed in the **Task definition**, including the target, review requirements and any release proof. A worker report does not close the task.
 
 **Landing target**:
 The recorded branch that receives a change. It can differ from the checkout base.

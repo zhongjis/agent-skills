@@ -207,7 +207,7 @@ test('mode names the pane after the work and each new epic renames it', async ()
   assert.equal(await run('mode', 'on'), 'mine');
   assert.equal(await run('mode', 'on', '--name', 'fix-gear-menu'), '[o] fix gear menu');
   assert.equal(await run('mode', 'on', '--mode', 'watch', '--max', '2'), '[o] fix gear menu');
-  assert.equal(await run('epic', 'start', '--name', 'first-epic', '--mode', 'dispatch', '--clear-max'), '[o] first epic');
+  assert.equal(await run('epic', 'start', '--name', 'first-epic', '--mode', 'manual', '--clear-max'), '[o] first epic');
   f.save({ ...f.read(), pane: '' });
   assert.equal(await run('mode', 'on'), '[o] first epic');
   f.save({ ...f.read(), beads: [] });
@@ -277,7 +277,7 @@ test('init refuses supervision without exactly one supported GitHub origin befor
   assert.deepEqual(f.read(), before);
 });
 
-test('dispatch-only init does not require a GitHub origin', async () => {
+test('manual init does not require a GitHub origin', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
   f.git('remote', 'remove', 'origin');
@@ -286,11 +286,11 @@ test('dispatch-only init does not require a GitHub origin', async () => {
   assert.match(out.stdout, /^epic=/);
 });
 
-test('init rejects a slot limit without supervision before writing', async () => {
+test('manual init accepts a slot limit', async () => {
   const ctx = testContext();
   const f = sessionFixture(ctx);
-  assert.equal((await f.run(['epic', 'start', '--name', 'bad-mode', '--track', '--max', '2'])).status, 2);
-  assert.deepEqual(f.read().beads, []);
+  assert.equal((await f.run(['epic', 'start', '--name', 'manual', '--track', '--max', '2'])).status, 0);
+  assert.equal(f.read().beads.length, 1);
 });
 
 
@@ -513,7 +513,7 @@ test('worker context picks the newest active assignment and prints its inputs, d
 });
 
 test('agent context delivers the shared bootstrap and exactly the assigned role with recovery facts', async () => {
-  const worker = bead('task-context', { status: 'in_progress', assignee: 'w-role', metadata: { mode: 'watch', worktree: '/tmp/worker' } });
+  const worker = bead('task-context', { status: 'in_progress', assignee: 'w-role', metadata: { mode: 'watch', mode_words: [], worktree: '/tmp/worker' } });
   const previous = bead('review-previous', { status: 'closed', notes: 'Earlier blocker: missing test.' });
   const reviewer = bead('review-context', { status: 'in_progress', assignee: 'r-role', metadata: {
     review_task: worker.id, review_previous: previous.id, review_from: 'a'.repeat(40), review_head: 'b'.repeat(40),
@@ -544,7 +544,7 @@ test('worker context holds a recorded dispatch local-squash finish line', async 
   const f = sessionFixture(testContext(), { beads: [worker] });
   const out = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-role', HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
-  assert.match(out.stdout, /^finish line: HOLD:/m);
+  assert.match(out.stdout, /^HOLD: .*orch task mode/m);
 });
 
 test('worker context falls back to ORCH_BEAD and lists every re-instruction when no dispatch is recorded', async () => {

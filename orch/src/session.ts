@@ -1,5 +1,5 @@
 import { reviewPlan } from './review-plan.ts';
-import { finishLine, modeWords } from './delivery.ts';
+import { permissionOf, modeWords } from './delivery.ts';
 import { takeover } from './takeover.ts';
 import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBinding, type Settings, withLocks, requireOrchestrator, offFence } from './conversation.ts';
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
@@ -18,7 +18,7 @@ import { byCommentId, byCommentCreation, commentStamp, eventField, finished, par
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { agentFact, observeTerminals, watch } from './watch.ts';
-import { dispatchModes, emit, isTaskMode, outputFlags, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
+import { permissions, emit, isTaskMode, outputFlags, requiredFlag, modeOf, type Permission, type ModeFlags, stringFlag, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -63,7 +63,7 @@ export function clearActiveSession(terminal: TerminalId): Promise<void> {
 
 const helperPaths = ['ORCH_REVIEW_DIFF', 'ORCH_ASSETS_DIR', 'ORCH_MODE_SKILL_DIR'] as const;
 const workerRoleFiles = { worker: 'contracts/worker.md', reviewer: 'contracts/reviewer.md' } as const;
-const startUsage = '--name <slug> [--mode <dispatch|watch|auto>] [--max <n> | --clear-max] [--track | --clear-track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json | --text]';
+const startUsage = '--name <slug> [--mode <manual|watch|auto>] [--manual] [--watch] [--auto] [--max <n> | --clear-max] [--track | --clear-track] [--source <ref>] [--from <handoff>] [--related <epic>] [--json | --text]';
 
 type JsonFlags = { readonly json: boolean };
 
@@ -121,21 +121,25 @@ async function doctor({ json }: JsonFlags): Promise<void> {
   if (failure !== undefined) throw new CommandError(failure, exit, '', { error: 'doctor_failed' });
 }
 
-type Defaults = Omit<ModeFlags<DispatchMode>, 'mode'> & { readonly mode?: DispatchMode; readonly clearMax: boolean; readonly clearTrack: boolean };
+type Defaults = Omit<ModeFlags<Permission>, 'mode'> & { readonly mode?: Permission; readonly manual?: boolean; readonly watch?: boolean; readonly auto?: boolean; readonly clearMax: boolean; readonly clearTrack: boolean };
 const defaultFlags = {
-  mode: { kind: 'enum', values: dispatchModes, optional: true, brief: 'Default for new tasks.' },
+  mode: { kind: 'enum', values: permissions, optional: true, brief: 'Default for new tasks.' },
+  manual: { kind: 'boolean', optional: true, withNegated: false, brief: 'Use manual mode.' },
+  watch: { kind: 'boolean', optional: true, withNegated: false, brief: 'Use watch mode.' },
+  auto: { kind: 'boolean', optional: true, withNegated: false, brief: 'Use auto mode.' },
   track: { kind: 'boolean', default: false, withNegated: false, brief: 'Enable ticket tracking.' },
   clearTrack: { kind: 'boolean', default: false, withNegated: false, brief: 'Disable ticket tracking.' },
-  max: stringFlag('Maximum working agents with watch or auto.', 'n'),
+  max: stringFlag('Maximum working agents.', 'n'),
   clearMax: { kind: 'boolean', default: false, withNegated: false, brief: 'Remove the working-agent limit.' },
 } as const;
 
 function defaults(flags: Defaults, saved?: Settings | null): Settings {
   if (flags.track && flags.clearTrack) usage('choose --track or --clear-track');
   if (flags.max !== undefined && flags.clearMax) usage('choose --max or --clear-max');
-  const mode = flags.mode ?? saved?.mode ?? 'dispatch';
+  const selected = permissions.filter(mode => flags[mode]);
+  if (selected.length + Number(flags.mode !== undefined) > 1) usage('choose one mode');
+  const mode = flags.mode ?? selected[0] ?? saved?.mode ?? 'manual';
   const max = flags.max ?? (flags.clearMax ? undefined : saved?.max);
-  if (mode === 'dispatch' && saved?.max && !flags.clearMax) usage('dispatch cannot preserve the active limit; pass --clear-max explicitly');
   const track = !flags.clearTrack && (flags.track || saved?.track || false);
   return { mode, track, ...(max === undefined ? {} : { max }) };
 }
@@ -257,7 +261,7 @@ async function start(flags: StartFlags, slug: string): Promise<void> {
     const [existing] = await activeEpics(terminal);
     if (existing?.id !== pinned?.id) throw new CommandError('session epic changed before start; retry', 1, '', { error: 'session_epic_changed' });
     const repo = await repoRoot();
-    if (supervises(settings.mode)) {
+    if (settings.mode !== 'manual') {
       const source = (existing && field(existing.metadata, 'repo')) || repo;
       const origins = await sourceOrigins(source);
       if (!githubRepoOf(origins)) {
@@ -497,7 +501,7 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
     const term = worker ? agentFact(agents, worker) : undefined;
     if (live) terminal = term?.address;
     const line = firstLine(latest?.text ?? '');
-    const recordedMode = task.metadata['mode'];
+    const recordedMode = permissionOf(task);
     const mode = isTaskMode(recordedMode) ? recordedMode : null;
     const parsed = parseHistory(events);
     let prs: readonly string[] = [];
@@ -792,12 +796,11 @@ async function workerContext() {
     : 'assignment: fallback (read-only)\nAnswer questions in the conversation only. Ask the orchestrator to restore the assignment before acting or writing.';
   const reviewTask = shown.metadata['review_task'];
   const source = role === 'reviewer' && isBeadId(reviewTask) ? await show(reviewTask, 'optional') : shown;
-  const taskMode = source?.metadata['mode'];
+  const taskMode = source && permissionOf(source);
   const plan = source && reviewPlan(source);
   const words = source && modeWords(source);
-  const line = source && finishLine(source, false);
   const fields = [`role: ${role}`, `actor: ${actor || '(unset)'}`, `bead: ${bead}`,
-    `task mode: ${isTaskMode(taskMode) ? taskMode : '(none)'}`, ...(words ? words.map(word => 'User: ' + word) : [`finish line: ${line || 'HOLD: recover the original mode and delivery'}`]),
+    `task mode: ${isTaskMode(taskMode) ? taskMode : '(none)'}`, ...(taskMode ? (words ?? []).map(word => 'User: ' + word) : ['HOLD: recover permission with orch task mode']),
     ...(plan ? ['review plan: ' + JSON.stringify(plan)] : []),
     ...(source?.metadata['no_ci'] === 'yes' ? ['no CI: full run required at the exact PR head'] : []), `checkout: ${field(shown.metadata, 'worktree') || '(none)'}`];
   const previous = shown.metadata['review_previous'];

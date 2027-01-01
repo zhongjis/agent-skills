@@ -33,54 +33,30 @@ export async function readTextFlag(name: string, value: string | undefined, file
 }
 
 /** Epic start and task handoff share one `--mode`; each route names its own modes and default. */
-export type Mode = 'plain' | 'manual' | 'dispatch' | 'watch' | 'auto';
-/** The modes that dispatch work: an epic's default and a task's own merge authority. */
-export const dispatchModes = ['dispatch', 'watch', 'auto'] as const;
 export const permissions = ['manual', 'watch', 'auto'] as const;
 export type Permission = typeof permissions[number];
-export type TaskMode = DispatchMode | Permission;
-export const isTaskMode = (mode: unknown): mode is TaskMode => mode === 'manual' || isDispatchMode(mode);
-export type DispatchMode = typeof dispatchModes[number];
-
-export function isDispatchMode(value: unknown): value is DispatchMode {
-  return dispatchModes.some((mode) => mode === value);
+export type Mode = 'plain' | Permission;
+export function isTaskMode(mode: unknown): mode is Permission {
+  return permissions.some(value => value === mode);
 }
 
-/** The dispatch mode a recorded `event=mode flags=…` value names. */
-export function dispatchModeOf(flags: string): DispatchMode {
+export function recordedMode(flags: string): Permission {
   const [first] = flags.split(' ');
-  return first === '--watch' ? 'watch' : first === '--auto' ? 'auto' : 'dispatch';
+  return first === '--watch' ? 'watch' : first === '--auto' ? 'auto' : 'manual';
 }
 export type ModeFlags<M extends Mode = Mode> = { readonly mode: M; readonly track: boolean; readonly max?: string };
-const modeTraits: Readonly<Record<Mode, { readonly dispatches: boolean; readonly supervises: boolean }>> = {
-  manual: { dispatches: true, supervises: true },
-  plain: { dispatches: false, supervises: false },
-  dispatch: { dispatches: true, supervises: false },
-  watch: { dispatches: true, supervises: true },
-  auto: { dispatches: true, supervises: true },
-};
-
 export function modeFlags<const M extends Mode>(values: readonly M[], fallback: M, brief: string) {
   return {
     mode: { kind: 'enum', values, default: fallback, brief },
-    track: { kind: 'boolean', default: false, brief: 'Track missing tickets; needs --mode dispatch, watch or auto.' },
-    max: stringFlag('Maximum working agents with --mode watch or auto.', 'n'),
+    track: { kind: 'boolean', default: false, brief: 'Track missing tickets in orchestrated work.' },
+    max: stringFlag('Maximum working agents.', 'n'),
   } as const;
 }
 
-export function supervises(mode: Mode): boolean {
-  return modeTraits[mode].supervises;
-}
-
-/** The mode as the recorded `event=mode flags=…` value: `--watch`/`--auto`, `--max <n>`, `--track`. */
 export function modeOf({ mode, track, max }: ModeFlags): string {
-  const { dispatches, supervises } = modeTraits[mode];
-  if (max !== undefined) {
-    if (!supervises) usage('--max requires --mode watch or auto');
-    if (!/^[1-9]\d*$/.test(max) || !Number.isSafeInteger(Number(max))) usage('--max requires a positive integer');
-  }
-  if (track && !dispatches) usage('--track requires --mode dispatch, watch or auto');
-  return [supervises && `--${mode}`, max && `--max ${max}`, track && '--track'].filter(Boolean).join(' ');
+  if (mode === 'plain' && (track || max !== undefined)) usage('--max and --track require manual, watch or auto');
+  if (max !== undefined && (!/^[1-9]\d*$/.test(max) || !Number.isSafeInteger(Number(max)))) usage('--max requires a positive integer');
+  return [mode !== 'plain' && `--${mode}`, max && `--max ${max}`, track && '--track'].filter(Boolean).join(' ');
 }
 
 export const modelFamilyFlags = {

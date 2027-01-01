@@ -19,4 +19,4 @@ orch gh status pr --task "$task" --json
 5. Apply Decisions to findings and replies. Relay CI, conflicts, behind state and threads with references. Mark known limits “list”. Have the authorized worker reply in each handled thread, then resolve it. Use `orch agent send --handoff` when the PR repair phase no longer needs implementation history. Route repairs to the definition's recorded repair owner (`land-pr-change`). Keep acceptance and verification yourself, not implementation.
 6. Only blockers demand another published head and round. Cap bot rounds at two including the first. Verify remaining repairs yourself.
 
-**Stop:** Close reviewers via [Reviewer](reviewer.md). Re-arm as needed. For `pr-ready` without merge authority, report readiness and wait for the User's merge. Route delegated merges to [Merge](merge.md).
+**Stop:** Close reviewers via [Reviewer](reviewer.md). Re-arm as needed. Require a clear gate before announcing readiness. In watch wait for the User to merge. In auto follow [Merge](merge.md).

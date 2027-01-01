@@ -223,8 +223,8 @@ test('watch --once exits quiet when only closed or acknowledged beads have repor
   assert.equal(f.subscriptions(), 0);
 });
 
-test.each(['question', 'failed', 'blocked', 'done'])('dispatch %s wakes epic watch', async kind => {
-  const task = bead('task', { parent: sessionEpic.id, assignee: 'w-task', status: 'in_progress', metadata: { mode: 'dispatch', delivery: 'local' } });
+test.each(['question', 'failed', 'blocked', 'done'])('manual %s wakes epic watch', async kind => {
+  const task = bead('task', { parent: sessionEpic.id, assignee: 'w-task', status: 'in_progress', metadata: { mode: 'manual', mode_words: [] } });
   const f = sessionFixture(testContext(), { beads: [sessionEpic, task], comments: { epic: [watchMode], task: [report('7', 'w-task', 'kind=' + kind)] } });
   const out = await f.run(['epic', 'watch', '--once']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=7 kind=${kind} head=${head}\n`, stderr: '' });

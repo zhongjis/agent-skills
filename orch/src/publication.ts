@@ -2,7 +2,7 @@ import { field, object, type Bead } from './bd.ts';
 import { taskPullRequests, withPullRequest, type History } from './events.ts';
 import { CommandError, gh, uncertain, git } from './exec.ts';
 import { evaluateOnce } from './gh-pr.ts';
-import { assertValidRef, githubRepoOf, sourceOrigins } from './git-repo.ts';
+import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 
 type OpenPr = Extract<Awaited<ReturnType<typeof evaluateOnce>>, { phase: 'pre_merge' }>;
 type Hold = { readonly code: string; readonly detail: string };
@@ -59,34 +59,17 @@ export async function cleanHead(task: Bead, head: string) {
   return tip;
 }
 
-type Publication = {
-  readonly line: 'pushed' | 'pr-open' | 'pr-ready' | 'merged' | 'released';
-  readonly pending?: {
-    readonly head: string; readonly pr?: string; readonly replaces?: string; readonly release?: string; readonly fullPass?: boolean;
-  };
-};
-
-export async function verifyPublication(task: Bead, events: History, { line, pending }: Publication) {
+export async function verifyPublication(task: Bead, events: History, pending?: {
+  readonly head: string; readonly pr?: string; readonly replaces?: string;
+}) {
   const cwd = field(task.metadata, 'repo') || missing('missing source checkout');
   const { workers, reported, urls } = taskPullRequests(task, events);
   const reports = events.filter(e => e.name === 'report' && workers.has(e.comment.author));
-  if (line === 'pushed') {
-    const branch = field(task.metadata, 'branch') || missing('missing remote branch');
-    const ref = `refs/heads/${branch}`;
-    assertValidRef(ref);
-    const head = pending?.head ?? reports.at(-1)?.fields.get('head');
-    if (!head) missing('missing reported head');
-    const remote = await readFact('remote tip', () => git(['ls-remote', '--heads', 'origin', ref], { cwd }));
-    const tip = remote.trim().split('\n').find(row => row.endsWith(`\t${ref}`))?.split('\t')[0];
-    if (!tip?.startsWith(head)) missing(`remote tip of ${branch} is ${tip ?? 'missing'}, expected ${head}`);
-    return [tip];
-  }
   const active = withPullRequest(urls, pending ?? {});
   if (!active.length) missing('missing active PR');
   if (pending && active.length > 1 && !pending.pr) missing('name the PR for this head with --pr');
   const target = field(task.metadata, 'target') || missing('missing recorded PR target');
   const repo = await readFact('origin', () => sourceOrigins(cwd).then(githubRepoOf));
-  const heads: string[] = [];
   for (const url of active) {
     const match = /^https:\/\/github\.com\/([a-z0-9-]+\/[a-z0-9_.-]+)\/pull\/([1-9]\d*)\/?$/i.exec(url);
     if (!repo || !match || match[1]?.toLowerCase() !== repo) missing(`PR repository is not authorized: ${url}`);
@@ -94,32 +77,10 @@ export async function verifyPublication(task: Bead, events: History, { line, pen
     const head = pending && (pending.pr === url || !pending.pr) ? pending.head : reports.findLast(e =>
       e.fields.get('pr') === url || (!e.fields.has('pr') && active.length === 1))?.fields.get('head');
     if (!head) missing(`missing reported head for ${url}`);
-    const expected = line === 'merged' || line === 'released' ? 'MERGED' : 'OPEN';
-    const scoped = reports.filter(e => e.fields.get('pr') === url && e.fields.get('head') === head);
-    if (expected === 'MERGED' && !scoped.some(e => e.fields.get('kind') === 'pr-opened')) missing(`missing pr-opened report for ${url} at ${head}`);
-    if (line === 'pr-ready') {
-      const pr = await readFact(url, () => evaluateOnce({ cwd, repo, number: Number(match[2]) }, {
-        prReady: true,
-        ...(task.metadata['no_ci'] === 'yes' && { fullRunPassed: (sha: string) => sha === head &&
-          ((!!pending?.fullPass && (!pending.pr || pending.pr === url)) || scoped.some(e => e.fields.get('full') === 'pass')) }),
-      }));
-      if (pr.phase === 'closed') missing(`${url} must be open or merged`);
-      if (pr.base !== target || !pr.head_sha.startsWith(head)) missing(`${url} requires target ${target} and head ${head}`);
-      if (pr.phase === 'pre_merge') {
-        if (pr.mergeable === 'UNKNOWN') uncertain(`unknown mergeability for ${url}`);
-        const holds = readinessHolds(pr);
-        if (holds.length) missing(`${url}: ${holds.map(h => `${h.code}: ${h.detail}`).join('; ')}`);
-      }
-      heads.push(pr.head_sha);
-    } else {
-      const pr = await publicationPr(cwd, url);
-      if (pr.url !== `https://github.com/${repo}/pull/${match[2]}`) missing(`unexpected PR identity for ${url}`);
-      if (pr.state !== expected && !(line === 'pr-open' && pr.state === 'MERGED')) missing(`${url} must be ${expected}`);
-      if (pr.base !== target) missing(`${url} must target ${target}`);
-      if (!pr.head.startsWith(head)) missing(`${url} requires head ${head}`);
-      heads.push(pr.head);
-    }
+    const pr = await publicationPr(cwd, url);
+    if (pr.url !== `https://github.com/${repo}/pull/${match[2]}`) missing(`unexpected PR identity for ${url}`);
+    if (pr.state === 'CLOSED') missing(`${url} closed without merge`);
+    if (pr.base !== target) missing(`${url} must target ${target}`);
+    if (!pr.head.startsWith(head)) missing(`${url} requires head ${head}`);
   }
-  if (line === 'released' && !pending?.release?.trim()) missing('name release evidence with --release');
-  return heads;
 }

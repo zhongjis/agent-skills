@@ -2,18 +2,12 @@
 
 Select delivery before [launch](../references/worker.md). Import [tickets](../references/tickets.md) into an epic before [implementation](../references/implementation.md), even yours. Tracking alone grants no publication.
 
-| Requested result | New task mode and deliverable | Finish |
-| --- | --- | --- |
-| Launch only | `dispatch`, agreed finish line (default `local`) | Confirm launch and give paths. Worker completes independently. |
-| Tested commit | `watch`, `local` | Verify exact head and checks. Retain branch. |
-| Push or open PR only | `pushed` or `pr-open` | Verify remote head or open PR; no merge. |
-| GitHub implementation under `--watch` | `watch`, `pr-ready` | Report readiness, wait for User merge. |
-| Local squash | `watch` or `auto`, `local-squash` | User lands in watch, supervisor in auto. Never push. |
-| Merge or release | `merged` or `released` (auto defaults to `released`) | Worker lands in dispatch; supervisor lands in auto or explicitly delegated watch. |
+Supervise every task. Recover permission and limits with `orch task show <task>`. Only on User request, run `orch task mode <task> <manual|watch|auto> --file <words>`. Quote the User even for same-mode limits. Earlier limits stand until lifted. For held old records use only the User’s original words, never your summary. Ask if missing or insufficient.
 
-Default to a tested local commit absent mode or delivery instructions. Respect narrower requests and current holds. Recover recorded authority per task; consult original definitions for legacy tasks.
-
-For `dispatch`, acknowledge progress without taking over. Tell the User on `question`, `failed`, `blocked` or `done`. Verify `done` against the finish line and [settle](../references/settle.md) when met; start no new work.
+- **Manual:** Verify tests and commit. Tell the User and keep the task open. Review only on request. For an explicitly requested squash follow [Local land](../references/local-land.md).
+- **Open a PR:** Switch to watch. Continue with the same worker. For a lead commit start a worker from the normal base, not the lead branch. Have it merge the lead branch. Review the whole branch before the first push.
+- **Merge it:** Switch to auto. Require a fresh gate. Ask before an unmentioned release.
+- **That’s all:** [Settle](../references/settle.md) unlanded. Link later work from the retained branch.
 
 With a [review plan](../references/worker.md), the worker owns reviews and PR watches. Route questions and supervised `done` to [planned review](../references/review-before-delivery.md). Settle after merge notices; hold unmerged closures.
 
@@ -22,7 +16,7 @@ With a [review plan](../references/worker.md), the worker owns reviews and PR wa
 | Event | Action |
 | --- | --- |
 | Local wake, blocker, repair or uncertainty | [Supervise](../references/supervise.md) |
-| `ready-local` for `local`, `pushed` for push-only, or `done` | Verify and [settle](../references/settle.md) against the finish line. |
+| `pushed` or `pr-opened` at a stored limit | Verify that step and [settle](../references/settle.md) unlanded. |
 | `ready-local` for remote delivery or local squash | [Review before delivery](../references/review-before-delivery.md). Publish only the reviewed head or its verified last repairs. For local squash record `result=clear`, head, target and latest report ID. Skip PR steps; follow [Local land](../references/local-land.md). |
 | `pr-opened`, changed PR head, retarget or PR wake | [Pull request](../references/pull-request.md). Refresh review and claims for changed evidence. |
 | Reviewed, ready PR with delegated merge | [Merge](../references/merge.md) after a fresh gate. |

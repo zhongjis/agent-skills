@@ -17,10 +17,10 @@ export function setup(ctx:Context, { real = false } = {}) {
   const close=()=>f.bd(['close',b,'--actor',name]);
   const comment=(s:string,author=actor)=>f.bd(['comments','add',b,s,'--actor',author]);
   const set=(k:string,v:string)=>f.bd(['update',b,'--set-metadata',`${k}=${v}`]);
-  const merged = (sha = f.git(f.repo, 'rev-parse', 'main')) => {
-    set('target', 'main');
+  const merged = (sha = f.git(f.repo, 'rev-parse', 'main'), target = 'main') => {
+    set('target', target);
     set('prs', JSON.stringify([url]));
-    host.db.prs[url] = { url, state: 'MERGED', baseRefName: 'main', headRefOid: f.git(f.repo, 'rev-parse', 'feature'), mergeCommit: { oid: sha } };
+    host.db.prs[url] = { url, state: 'MERGED', baseRefName: target, headRefOid: f.git(f.repo, 'rev-parse', 'feature'), mergeCommit: { oid: sha } };
     host.save();
   };
   const local=(name:string)=>hasRef(join(f.repo, '.git'), name);

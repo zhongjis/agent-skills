@@ -68,8 +68,8 @@ test('supervised local squash settles and reaps without an origin', async () => 
   const f = agentFixture(testContext());
   f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
   await f.run(['epic', 'start', '--name', 'local']);
-  const { bead } = JSON.parse((await f.run(['task', 'add', '--json', '--mode', 'auto', '--delivery', 'local-squash', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
-  const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', bead, '--playbook', 'feature', '--base', 'main', '--delivery', 'local-squash'])).stdout);
+  const { bead } = JSON.parse((await f.run(['task', 'add', '--json', '--mode', 'manual', '--file', f.input('# Local squash\n\n## Acceptance\nDeliver locally.\n')])).stdout);
+  const { address, name, worktree, branch } = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', bead, '--playbook', 'feature', '--base', 'main'])).stdout);
   const worker = f.state().find(t => t.address === address);
   assert.ok(worker);
   f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
@@ -83,8 +83,8 @@ test('supervised local squash settles and reaps without an origin', async () => 
   const report = f.history(bead).findLast(e => e.author === name && e.text.startsWith('event=report'));
   assert.ok(report);
   await f.run([...log, '--event', 'claims', '--field', 'result=clear', '--field', 'report=' + report.id]);
-  const gate = JSON.parse((await f.run(['task', 'gate', bead, '--json'])).stdout);
-  assert.deepEqual([gate.verdict, gate.mode, gate.head_sha, gate.branch_tip, gate.target_tip], ['ok', 'auto', head, head, parent]);
+  const gate = JSON.parse((await f.run(['task', 'gate', bead, '--local', '--json'])).stdout);
+  assert.deepEqual([gate.verdict, gate.mode, gate.head_sha, gate.branch_tip, gate.target_tip], ['ok', 'manual', head, head, parent]);
   f.git(f.repo, 'merge', '--squash', head);
   f.git(f.repo, 'commit', '-qm', 'squash');
   const sha = f.git(f.repo, 'rev-parse', 'HEAD');
@@ -108,12 +108,12 @@ test('offline v3 lifecycle covers local-only task delivery and a standalone revi
       f.bd(['update', f.epic, '--set-metadata', `repo=${f.repo}`]);
       await f.run(['epic', 'start', '--name', 'local']);
       const taskFile = f.input('# Local cleanup\n\n## Description\nTidy local docs.\n\n## Acceptance\n- Docs updated.\n\n## Design\nKeep local.\n');
-      const { bead } = JSON.parse((await f.run(['task', 'add', '--json', '--mode', 'watch', '--delivery', 'none', '--file', taskFile])).stdout);
+      const { bead } = JSON.parse((await f.run(['task', 'add', '--json', '--mode', 'manual', '--file', taskFile])).stdout);
       assert.ok(bead);
       const { address, worktree } = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', bead, '--playbook', 'feature', '--base', 'main'])).stdout);
       const worker = f.state().find(term => term.address === address);
       assert.ok(worker);
-      assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].metadata.mode, 'watch');
+      assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].metadata.mode, 'manual');
       f.save({ ...worker, status: { state: 'idle', app: 'pi' } });
       writeFileSync(join(worktree, 'local.txt'), 'done');
       f.git(worktree, 'add', 'local.txt');
@@ -127,7 +127,7 @@ console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0
       await f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('Clean local branch.')], { HC_TERMINAL_ID: rev.address, ORCH_BEAD: rev.review, BEADS_ACTOR: rev.name });
       assert.match((await f.run(['agent', 'result', rev.name])).stdout, /Clean local branch/);
       await f.run(['agent', 'close', rev.name]);
-      assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded'])).stdout, /cleanup done/);
+      assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded', '--unlanded', '--file', f.input('Retain local work')])).stdout, /cleanup done/);
       assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
       assert.ok(existsSync(worktree));
     })(),
@@ -165,7 +165,7 @@ test('settle retries a batch parent after child close and serializes concurrent 
   const batch=f.bd(['create','batch','--silent','--type','epic','--parent',f.epic,'--metadata','{"batch":true}']);
   f.bd(['update',f.bead,'--parent',batch]);
   f.bd(['update',batch,'--claim','--actor','w-other']);
-  const args=['task','settle',f.bead,'--result','succeeded'];
+  const args=['task','settle',f.bead,'--result','succeeded','--unlanded','--file',f.input('Local only')];
   await f.run([...args,'--unknown'],{},2);
   await f.run(args,{},3);
   assert.equal(f.status(),'closed');

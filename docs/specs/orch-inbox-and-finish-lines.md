@@ -1,4 +1,4 @@
-# Automatic inbox, finish lines and worker-run reviews
+# Automatic inbox, task permissions and worker-run reviews
 
 Status: phases 1–3 implemented in the CLI. The [inbox reference](../../orch/references/inbox.md) specifies the adapter contract. Keep manual watches until each harness passes live verification.
 
@@ -11,7 +11,7 @@ This spec changes how results reach the lead, how far each task goes, and who ha
 - **Worker:** an agent the lead starts for one task.
 - **Harness:** the program an agent runs in, such as Claude Code, Pi, Codex or agy.
 - **Waiter:** a background process that waits for the next item for one conversation. It uses no model calls.
-- **Finish line:** how far a task goes before it counts as done.
+- **Task permission:** what the mode allows, narrowed by ordered User instructions.
 
 ## Problems
 
@@ -21,7 +21,6 @@ Evidence comes from one large orchestration run on the previous version and from
 | --- | --- |
 | Results wait because the lead must remember to run `orch epic watch`, which exits on every wake. | 29 reports arrived while the lead was idle with no watch running. The longest wait was 9 hours. In replays, the current instruction restarted the watch in 0 of 3 trials. |
 | An unresolved terminal error wakes the lead again after 5 seconds, so the lead learned to sleep instead of watching. | Reproduced in 3 of 3 trials. |
-| `dispatch` cannot push or open a PR, even when the User asks. | `orch/src/intake.ts` and `orch/src/worker.ts` refuse it. |
 | A reviewer can report on a commit other than the one under review. | Reproduced. |
 | Tasks ask for broad local test runs that CI repeats. | 16 of 17 tasks named one. |
 | The User is asked about unlikely race conditions. | 6 of 11 questions. |
@@ -34,7 +33,7 @@ Evidence comes from one large orchestration run on the previous version and from
 3. **Never type into a terminal to deliver a result.** Typing can submit the User's half-written message.
 4. **Extend what exists.** Reports stay in Beads comments. Existing acknowledgements, locks and conversation bindings are reused.
 
-## Phase 1: inbox and finish lines
+## Phase 1: inbox and permissions
 
 ### Inbox
 
@@ -97,64 +96,11 @@ In phase 1 every report still wakes the lead, because the lead still runs review
 
 `orch` can see background work only on Pi today. On other harnesses, treat background work as unknown: wait 15 minutes from the later of idle onset and the last instruction, then say "may have stopped".
 
-### Finish lines
+### Task permissions
 
-Mode says who follows the work. The finish line says how far it goes. The two are independent.
+Follow [the permission and migration contract](orch-manual-mode-and-review-scope.md#2-modes). The lead supervises manual, watch and auto tasks. Only the lead records readiness, runs the gate and, in auto, merges or releases. In watch the User merges. A requested local squash requires manual mode and the local gate. Collect gaps before settlement. Unlanded success retains the branch and deliberately releases dependents.
 
-| Mode | Who follows the work | Default finish line |
-| --- | --- | --- |
-| `dispatch` | Nobody. The worker finishes alone. | `local` |
-| `watch` | The lead | `pr-ready` |
-| `auto` | The lead, who also decides, lands and releases | `released` |
-
-The lead sets a different finish line when the User asks. Reuse the existing `--delivery` flag and metadata field.
-
-A worker's `done` means its own part is finished. Settlement means the whole task is finished, so it closes the task and releases the tasks that depend on it. Check them separately:
-
-| Value | `orch` accepts the worker's `done` when | The task settles when |
-| --- | --- | --- |
-| `local` | The reported commit is the worktree's clean `HEAD`. | The lead accepts the evidence. Keep the branch. |
-| `local-squash` | Same as `local`. | The existing landing receipt verifies. |
-| `pushed` | The remote branch is at the reported commit. | Same fact. Keep the branch. |
-| `pr-open` | Every active PR is open at its reported commit and targets its recorded branch. | Same fact. Keep the branch. |
-| `pr-ready` | Every active PR also is not a draft and has passing checks, required approvals, no unresolved threads and no conflicts at its reported commit. | Every active PR is merged, as today. A PR closed without merging does not settle as a success. |
-| `merged` | Same as `pr-ready`. If the worker lands, every active PR is merged. | Every active PR is merged into its recorded target. |
-| `released` | Same as `merged`. If the worker lands, the report also names release evidence. | Merged, and the lead accepts the release evidence under the project's rules. |
-
-The worker's `done` never needs a readiness record from the lead. That record, the claims audit and the full `orch task gate` belong to landing. When the lead or the User lands, landing comes after `done`. If they were required for `done`, the worker and the lead would wait for each other.
-
-When a `dispatch` worker lands, it first reports `orch agent report --kind pr-opened --head <sha> --pr <url> --file <evidence>`. It passes the gate while the PR is open, merges, does any release steps, then reports `done` with the PR URL and merge evidence. A `released` task also requires `--release <single-line-evidence>` on this `done` report and `--file <release-evidence>` on successful settlement. The lead accepts release evidence under project rules; `orch` does not determine whether a deployment satisfies project policy.
-
-A failed check refuses the report and names the missing fact. An unreadable fact is uncertain, not failed, and exits 3 as today. An investigation with no commit uses `local` at its unchanged base.
-
-Supervised tasks without a review plan retain milestone reporting. Planned tasks and `dispatch` use the `done` checks above.
-
-A PR already merged at the reported commit into the recorded target satisfies `pr-open` and `pr-ready`. Review bot completion is a landing gate, not a `pr-ready` condition.
-
-Existing tasks keep their meaning. Read `none` as `local`, `pr` with `watch` as `pr-ready`, and `pr` with `auto` as `released`. Do not rewrite stored records. A changed default never upgrades a recorded task. If a record lacks its mode or delivery, take them from the original definition or hold and ask. Never fill them from current defaults.
-
-**Intake:** `orch task add` and `orch task import` accept `--independent-review` and `--no-ci` and preserve those facts alongside mode and finish line. `--repo <path>` records the source checkout for a task outside the epic's repository; its worker, gate and settlement use that checkout. It accepts any folder of the repository, requires a GitHub origin when the finish line needs a PR, and cannot change once the task has a worktree. For `--no-ci`, the gate and bot-review readiness accept a passing full run at the exact PR commit instead of absent checks: record `orch task log <task> --event ready --field pr=<url> --field target=<branch> --field head=<full-sha> --field full=pass`. This substitution is not available when any actual or required CI check exists. Review-bot checks do not count when deciding whether a repository has CI. Required checks and approvals still apply. At dispatch landing, treat a silent review bot as absent only after the observation window from `bot_window_started_at` expires for that head. Until then hold and give the retry time. Hold if the start is unknown or a review is unfinished. Only the owning lead may attest local fallback.
-
-### Who lands
-
-| Mode | Who merges |
-| --- | --- |
-| `dispatch` | The worker, only when the finish line is `merged` or `released`. |
-| `watch` | The User. The lead lands only when the User set a finish line beyond `pr-ready`. |
-| `auto` | The lead. |
-
-A dispatch worker follows the same steps as [Merge](../../skills/productivity/orchestrate-mode/references/merge.md), including the exact-commit check, and never bypasses protection. It merges only after `orch task gate` passes. Today the gate runs only for the lead and accepts readiness only from the lead. Add one narrow exception: the live assigned worker of a `dispatch` task with finish line `merged` or `released` may run the gate and record readiness for that task. The gate accepts readiness only from that worker or from the lead that owns the task. Today it accepts any lead's record.
-
-`orch` does not merge, so it cannot stop an agent from calling `gh` directly. The worker contract forbids merging in any other case. Repository protection remains the hard limit.
-
-Limits on `dispatch`:
-
-- **Independent review:** supply `--review-plan <path>` at intake. A bare legacy `--independent-review` has no reviewer selection; it still requires supervision.
-- **`local-squash`:** always refuse it at intake and suggest `watch` or `auto`. It changes the User's own checkout, and its safety proof needs a second party to audit the work.
-
-Ship the matching instructions in phase 1: the worker contract, publication reference, task template, and the finish line in `orch agent context`. Without them a dispatch worker stops at its first commit.
-
-A dispatch worker's `done`, `question` or `failed` still wakes the lead. The lead tells the User, settles the task record and starts no new work.
+Use `--repo` to record a different checkout. For `--no-ci` the lead may attest a passing full run at the exact head with `--field full=pass` on the ready event. This never waives real checks or approvals. An unavailable review bot does not block the gate.
 
 ### Reviewer reports
 
@@ -188,7 +134,7 @@ Ask first only for:
 - new or rotated keys;
 - permission changes.
 
-An exact action the User already approved in the task needs no second approval. An agent may reply to review comments on the PR it opened for its task. Publishing the PR itself is covered by the finish line.
+An exact action the User already approved in the task needs no second approval. An agent may reply to review comments on the PR it opened for its task. Publishing the PR itself is subject to recorded permission and limits.
 
 In `auto`, do everything else without asking, including merge, release and live verification. In `watch`, the User also makes the landing decision. This replaces the current `auto` rule that allows in-scope permission changes without asking.
 
@@ -204,19 +150,18 @@ Phase 3 depends on phase 1, because the worker needs an inbox to receive review 
 
 ### Flow
 
-At add/import, `--review-plan <path>` takes a positive per-scope round limit for the time before the PR opens and independent assignments. The lead chooses each model. Optional scope fields are `harness`, `effort`, `focus` and `confirmSameModelFamily`. Existing plans with shared harness/model and string scopes remain readable.
+At intake `--review-plan <path>` sets a positive task-wide round limit. Choose independent scopes and models. Only Claude, Codex and Pi inside Herdr can request reviews. Otherwise the lead runs reviews.
 
 ```json
 {"rounds":3,"scopes":[{"name":"main","model":"gpt"},{"name":"visual","model":"claude"}]}
 ```
 
-Resolve aliases and author permissions once at intake or amendment. Store the concrete settings per scope. Request all uncovered scopes against the same frozen HEAD before repairs. Launch independent reviewers as slots allow. Keep the requesting worker yielded during dispatch. Preserve each scope's actual harness and session across rounds. Hold landing until every scope covers the final head or has used its rounds, and findings are resolved. Each planned reviewer reports a JSON array of `{id,text}` findings. Address outcomes and decisions with `orch task finding <review> --id <id> --outcome <choice> --file <reason>`.
+Resolve aliases and author permissions once at intake or amendment. Store the concrete settings per scope. Request all uncovered scopes against the same frozen HEAD before repairs. Launch independent reviewers as slots allow. Keep the requesting worker yielded during dispatch. Preserve each scope's actual harness and session across rounds. Audit unresolved blockers and report unseen changes. Each planned reviewer reports a JSON array of `{id,text,blocking}` findings. Address outcomes and decisions with `orch task finding <review> --id <id> --outcome <choice> --file <reason>`.
 
-1. The lead records the review plan with the task: reviewer harness and model, scopes, round limit and any special focus. The worker cannot change it. With no open review, the lead can replace an unusable plan, or raise its pre-push limit when the User grants a round, using `orch task amend-review <task> --review-plan <path> --file <reason>`. Preserve prior plans and findings.
+1. The lead records the review plan with the task: reviewer harness and model, scopes, round limit and any special focus. The worker cannot change it. With no open review, the lead can replace an unusable plan, or raise its round limit when the User grants a round, using `orch task amend-review <task> --review-plan <path> --file <reason>`. Preserve prior plans and findings.
 2. The worker finishes a commit, requests the review and ends its turn. Record the request even between one-shot waits. After 90 seconds without launch, alert the lead. `orch` starts the reviewer from the recorded plan and builds the brief from the task definition. The worker cannot add its own argument to the brief, so the review stays independent.
    - Each scope keeps one reviewer. A later round goes to that reviewer in the same session and checkout, resuming the saved session if the reviewer was closed. It covers the changes since the last submitted review.
-   - After a rewrite the round covers only the patches that `git range-diff` shows changed. A lost session does not widen the range. A plan amended to another harness or model starts a new reviewer on the full range.
-   - After the worker reports `pr-opened`, each scope gets one more round, whatever the limit. It covers repairs made after push. A scope without rounds left does not block requests for the others.
+   - Apply [task-wide review policy](../../skills/productivity/orchestrate-mode/references/review-policy.md). Publishing or replacing a reviewer grants no new rounds. Replay prior work on the current base to find unseen changes.
    - A request waits while its reviewer is still working. A stalled or failed round changes neither the reviewer nor the last reviewed head.
 3. The reviewer takes over the worker's place under the agent limit. `orch` does not count the requesting worker when it checks for a free place. Otherwise a limit of 1 would block every review. The place passes back the same way: the reviewer's report wakes the worker only after the reviewer's turn has ended and a place is free. If a reviewer cannot start, the request stays recorded and the lead gets an item.
 4. The reviewer submits its findings with its report. `orch` stores them unchanged in the report comment, each with an ID that is unique in that round. The reviewer's notes can still change; the submitted findings cannot.
@@ -225,11 +170,10 @@ Resolve aliases and author permissions once at intake or amendment. Store the co
 7. The worker sends the lead any finding that touches another task, a shared contract or the agreed scope, any conflict between findings, and any finding it wants to reject.
 8. The lead decides: fix, skip or defer. `sent-to-lead` stays open until then, and a required fix stays open until the worker records it as `fixed`. The lead records the reason against the finding ID. It does not rewrite the finding or write the fix. In `watch`, the lead asks the User only for items on the ask-first list and landing decisions.
 9. After the PR opens, the worker also handles CI failures, conflicts and review comments on that PR until its part is done.
-10. Before landing, the lead sees every finding with its outcome and can overturn any of them. The gate holds unless every scope in the review plan has a completed review covering the landing commit, or has no rounds left, and every finding is closed. Repairs after the last round land without another review; the gate output names the last reviewed commit. An open review that never reported holds the gate. Closing it without a submission grants no coverage and spends no round. A `fixed` outcome requires a different landing commit. A finding is open while it has no outcome, waits for the lead, or has an overturned outcome.
+10. The lead audits claims and original findings before landing. Open blockers hold the gate. Prove fixes made after the last eligible round separately.
 
 Agents still never contact each other's terminals. Requests and results pass through `orch` records and inboxes. The lead remains accountable for the result.
 
-`dispatch` tasks use this flow only when the task names a review. The same audit gates `done` and successful settlement at every dispatch finish line. Nobody manually audits the worker's outcomes there, so a finding for the lead becomes a `question` and holds the task.
 
 ### Report kinds
 
@@ -241,16 +185,11 @@ For tasks with a recorded review plan, three kinds wake the lead:
 
 Everything else becomes progress, which is stored but wakes nobody.
 
-For `local-squash`, landing proof currently accepts only a `ready-local` report. On this protocol it accepts the verified `done` report instead. The audit and the landing receipt name that report's ID and full commit.
+For manual squash, bind the claims audit and landing receipt to the latest `done` report ID and full head.
 
 Tasks without a recorded review plan keep the old protocol until they close, and all their reports still wake the lead. This protects a worker that reported `ready-local` before the upgrade and is waiting for an answer.
 
-`orch` also watches the recorded PRs of a `pr-ready` task after `done`, because the User lands them. The task stays open during that time. The lead gets an item when all of them have merged, so it can settle the task, and when one closes without merging.
-
-## Order
-
-Phase 1, then 2, then 3. Phase 2 does not depend on phase 1 and can move earlier if needed. Within phase 1, build finish lines and the reviewer check first, then the inbox, then one adapter at a time. Each adapter can land alone, because `orch epic watch` keeps working on every other harness.
-
+Watch recorded PRs after `done`. Notify the lead when all merge or one closes without merging.
 The `orch` change and the matching `nix-config` adapters must agree on `orch inbox wait`. Land `orch` first. Open work from the old version keeps its old protocol and needs no migration.
 
 ## Verification
@@ -259,10 +198,7 @@ Never use the live Beads database, the real home directory or a live orchestrati
 
 **Phase 1**
 
-- Integration tests: every finish line accepted and refused, including each mode with each value; unreadable facts exit 3; old records keep their meaning; no upgrade by a changed default.
-- The gate passes for a dispatch worker on its own ready PR. It refuses or holds on a changed commit, another worker's task, a `watch` or `auto` task, a missing approval, and a finish line short of `merged`. These tests cover the gate, not direct `gh` use.
-- An eval shows that a dispatch worker asked to merge continues past its first commit, and that one asked only for a PR does not merge.
-- `pr-ready` stays open after `done` and settles after merge. Several active PRs are all checked. `pushed` and `pr-open` settle without a merge. A draft PR is refused as `pr-ready`. A dispatch worker passes the gate before merging and reports `done` after it.
+- Verify migration, permission changes, lead-only gates, planned reports at stored limits, exact-head checks and unlanded closure.
 - A repository recorded as having no CI passes with a full run at the exact commit, and holds with an older one.
 - A reviewer report on the wrong commit is refused.
 - Inbox: two reports in a row without restarting the session; two unread reports from one worker or reviewer, each read with its own evidence and acknowledged by ID; a failed delivery; work that starts after the waiter; an open review with mode off; an item that arrives with no waiter running; two waiters started together; a waiter killed before and after delivery; a lost local record; resume, compaction and takeover; a worker that stopped before the waiter started; a changing error while busy, recovery before delivery and a new failure after recovery.

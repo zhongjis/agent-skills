@@ -1,9 +1,8 @@
 import { withLocks, requireOrchestrator } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
-import { finishLine, normalizeDelivery, deliveries } from './delivery.ts';
+import { requirePermission } from './delivery.ts';
 import { checkReviewPlanAuthor, reviewPlan, parseFindings } from './review-plan.ts';
 import { cleanHead, verifyPublication } from './publication.ts';
-import { requireReviewAudit } from './findings.ts';
 import { loadPlaybook, savedPlaybook } from './playbook.ts';
 import { basename, join } from 'node:path';
 import { activeEpics, addComment, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, openEpic, readBeads, replaceNotes, show, update } from './bd.ts';
@@ -15,7 +14,7 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { history, reportKinds, requireUnpublished, taskPullRequests, withPullRequest } from './events.ts';
-import { emit, isDispatchMode, outputFlags, requiredFlag, skillFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, requiredFlag, skillFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, savedSession, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelArgs } from './models.ts';
@@ -66,21 +65,12 @@ async function liveAgentGuard(bead: Bead): Promise<void> {
 }
 
 /** Claims through the intake helpers: tracker tasks are re-pulled once, before their first dispatch. */
-async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly playbook: string | undefined; readonly task: BeadId; readonly base: string | undefined; readonly delivery: string | undefined; readonly target: string | undefined; readonly name?: string; readonly repo: string }): Promise<string> {
+async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly playbook: string | undefined; readonly task: BeadId; readonly base: string | undefined; readonly target: string | undefined; readonly name?: string; readonly repo: string }): Promise<string> {
   const { owner, epic, task, name: requested, repo } = input;
   const { bead, batch } = await sessionTask(task, epic);
-  const recorded = bead.metadata['mode'];
-  if (input.delivery === 'local-squash' && recorded === 'dispatch') {
-    refused('--delivery local-squash requires watch or auto', { error: 'local_delivery_unsupervised' });
-  }
-  const line = finishLine(bead);
-  if (input.delivery && (!isDispatchMode(recorded) || normalizeDelivery(recorded, input.delivery) !== line)) {
-    refused('preserve the recorded delivery at launch', { error: 'local_binding_mismatch' });
-  }
-  if (line === 'local-squash') {
-    if (bead.metadata['worktree'] && (bead.metadata['delivery'] !== 'local-squash'
-      || (input.target !== undefined && input.target !== bead.metadata['target']))) {
-      refused('relaunch must preserve the recorded delivery and target', { error: 'local_binding_mismatch' });
+  if (requirePermission(bead) === 'manual') {
+    if (bead.metadata['worktree'] && input.target !== undefined && input.target !== bead.metadata['target']) {
+      refused('relaunch must preserve the recorded target', { error: 'local_binding_mismatch' });
     }
     requireUnpublished(bead, await history(task));
   }
@@ -140,7 +130,6 @@ type StartFlags = {
   readonly base?: string;
   readonly target?: string;
   readonly playbook?: string;
-  readonly delivery?: typeof deliveries[number];
   readonly name?: string;
 };
 
@@ -183,7 +172,7 @@ async function start(flags: StartFlags): Promise<void> {
     if (plan) checkReviewPlanAuthor(plan, { harness: kind, model });
     await requireAgyExclusive(kind);
     await slot(owner);
-    const worker = await claimUnlocked({ owner, epic, playbook, task, repo, base: baseOverride, delivery: flags.delivery, target: targetOverride, ...(requested ? { name: requested } : {}) });
+    const worker = await claimUnlocked({ owner, epic, playbook, task, repo, base: baseOverride, target: targetOverride, ...(requested ? { name: requested } : {}) });
     const claimed = await show(task);
     if (claimed.assignee !== worker || claimed.status !== 'in_progress') refused(`claim lost: ${task} is ${claimed.status} for ${claimed.assignee || 'nobody'}`, { error: 'claim_lost' });
     await liveAgentGuard(claimed);
@@ -254,7 +243,6 @@ type ReportFlags = {
   readonly head: string;
   readonly pr?: string;
   readonly replaces?: string;
-  readonly release?: string;
   readonly fullPass?: boolean;
   readonly file: string;
   readonly json: boolean;
@@ -283,42 +271,28 @@ async function report(v: ReportFlags): Promise<void> {
       if (v.kind === 'done') parseFindings(message);
       else if (!['blocked', 'failed', 'question'].includes(v.kind)) usage('planned review requires done, question or failed');
     }
-    const line = pin ? undefined : finishLine(t, v.kind === 'done' || v.kind === 'pushed' || v.pr !== undefined);
-    if ((t.metadata['mode'] === 'manual' || line === 'local-squash' || line === 'local') && (v.kind === 'pushed' || v.pr !== undefined)) {
-      refused('local tasks cannot report publication', { error: 'local_publication_denied' });
+    const mode = pin || (!v.pr && !['done', 'pushed'].includes(v.kind)) ? undefined : requirePermission(t);
+    if (mode === 'manual' && (v.kind === 'pushed' || v.pr !== undefined)) {
+      refused('manual tasks cannot report publication', { error: 'local_publication_denied' });
     }
-    if (line === 'local-squash' && v.head.length !== 40) {
-      refused('local reports require a full 40-hex head', { error: 'local_head_invalid' });
+    if (v.kind === 'ready-local' && t.metadata['mode'] === 'manual' && v.head.length !== 40) {
+      refused('manual reports require a full 40-hex head', { error: 'local_head_invalid' });
     }
     const planned = !!t.metadata['review_plan'];
-    const dispatch = t.metadata['mode'] === 'dispatch';
-    const ready = line === 'pr-ready' || (!dispatch && planned && (line === 'merged' || line === 'released'));
-    if (v.fullPass && (!ready || (!dispatch && !planned) || t.metadata['no_ci'] !== 'yes'
-      || !['pr-opened', 'done'].includes(v.kind) || v.head.length !== 40)) usage('--full-pass requires a dispatch pr-ready no-CI report at the full commit');
-    if (v.release !== undefined && (line !== 'released' || v.kind !== 'done' || /[\r\n]/.test(v.release) || !v.release.trim())) usage('--release requires one line of release evidence on a released done report');
+    if (v.fullPass && (!planned || mode === 'manual' || t.metadata['no_ci'] !== 'yes'
+      || !['pr-opened', 'done'].includes(v.kind) || v.head.length !== 40)) usage('--full-pass requires a planned no-CI PR report at the full commit');
     const recorded = v.pr && !pin ? taskPullRequests(t, await history(bead)) : undefined;
     if (v.replaces) {
       // A repeated report still names the PR it already replaced, so the log counts too.
       const known = t.metadata['pr_url'] === v.replaces || recorded?.urls.includes(v.replaces) || recorded?.reported.has(v.replaces);
       if (!known) refused('--replaces does not name a PR of this task', { error: 'replacement_pr_unknown' });
     }
-    if (t.metadata['mode_words'] && v.kind === 'done') {
+    if (mode && v.kind === 'done') {
       await cleanHead(t, v.head);
-      if (v.pr) await verifyPublication(t, await history(bead), { line: 'pr-open', pending: v });
-    }
-    if (v.kind === 'done' && (dispatch || planned) && line) {
-      if (dispatch && (line === 'merged' || line === 'released') && (!v.pr || !message)) refused('include --pr and nonempty merge evidence', { error: 'merge_evidence_missing' });
-      if (line === 'local' || line === 'local-squash') {
-        const head = await cleanHead(t, v.head);
-        if (dispatch && planned) await requireReviewAudit(t, await history(bead), [head]);
-      } else {
-        const events = await history(bead);
-        const heads = await verifyPublication(t, events, { line: ready ? 'pr-ready' : line, pending: v });
-        if (dispatch && planned) await requireReviewAudit(t, events, heads);
-      }
+      if (v.pr) await verifyPublication(t, await history(bead), v);
     }
     const kind = planned && v.kind === 'blocked' ? 'question' : v.kind;
-    const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : []), ...(v.fullPass ? ['full=pass'] : []), ...(v.release ? [`release=${JSON.stringify(v.release)}`] : [])];
+    const fields = [...(v.replaces ? [`replaces=${v.replaces}`] : []), `kind=${kind}`, `head=${v.head}`, ...(v.pr ? [`pr=${v.pr}`] : []), ...(v.fullPass ? ['full=pass'] : [])];
     if (pin) fields.push(`notes64=${Buffer.from(t.notes).toString('base64')}`);
     const comment = await addComment(bead, actor, `event=report ${fields.join(' ')}${message ? `\n\n${message}` : ''}`);
     // An interrupted report leaves `prs` stale until the worker reports again.
@@ -360,12 +334,11 @@ export const startWorker = buildCommand({
       base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded. Remote HEAD aliases require --target.', 'ref'),
       skill: skillFlag,
       playbook: stringFlag('First launch requires feature, bug-fix, refactoring, investigation or an absolute .md path. Omit to reuse the saved playbook.', 'name|path'),
-      delivery: { kind: 'enum', values: deliveries, optional: true, brief: 'Confirm the recorded finish line.' },
       target: stringFlag('Record a different landing branch, or supply one when --base is not a branch.', 'branch'),
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },
-  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--skill <name>] [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json | --text]') },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--skill <name>] [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--name <name>] [--json | --text]') },
 });
 
 export const reportCommand = buildCommand({
@@ -374,11 +347,10 @@ export const reportCommand = buildCommand({
     kind: { kind: 'enum', values: reportKinds, brief: 'Report kind.' },
     head: requiredFlag('Head commit SHA.', 'sha'),
     pr: stringFlag('Pull request URL; required for pr-opened.', 'url'),
-    fullPass: { kind: 'boolean', optional: true, withNegated: false, brief: 'Attest the full suite passed at --head for dispatch pr-ready without CI.' },
-    release: stringFlag('Release evidence.', 'evidence'),
+    fullPass: { kind: 'boolean', optional: true, withNegated: false, brief: 'Attest the full suite passed at --head for planned review without CI.' },
     replaces: stringFlag('URL of the previous pull request replaced by --pr.', 'url'),
     file: requiredFlag('Read the report from a file or stdin (-).', 'path|-'),
     ...outputFlags,
   } },
-  docs: { brief: 'Record progress on the caller’s unique live assignment.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json | --text]') },
+  docs: { brief: 'Record progress on the caller’s unique live assignment.', ...usageLine('--kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--full-pass] [--json | --text]') },
 });

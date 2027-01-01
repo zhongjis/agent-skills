@@ -11,7 +11,7 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, effectiveStatus, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
 import type { Terminal } from './activity.ts';
 import { eventField } from './events.ts';
-import { dispatchModeOf, type DispatchMode } from './flags.ts';
+import { recordedMode, type Permission } from './flags.ts';
 import { familyOfModel, fixedHarnessFamily, isFamily, isKind, modelArgs } from './models.ts';
 import type { Family, Kind } from './models.ts';
 export { encode } from './activity.ts';
@@ -143,17 +143,17 @@ export async function familyOf(term: Terminal, recorded?: { readonly bead: BeadI
   return id ? familyOfModel(id) : undefined;
 }
 
-type EpicMode = { readonly epic: BeadId; readonly mode: DispatchMode; readonly max: string | undefined };
+type EpicMode = { readonly epic: BeadId; readonly mode: Permission; readonly max: string | undefined };
 
 /** The max of an open session epic's latest `event=mode`, and the default mode its latest start set. */
 export async function modeOfEpic(epicId: BeadId, owner: TerminalId): Promise<EpicMode> {
   if (isConversation(owner)) {
     const settings = (await bindingOf(owner))?.settings;
-    return { epic: epicId, mode: settings?.mode ?? 'dispatch', max: settings?.max };
+    return { epic: epicId, mode: settings?.mode ?? 'manual', max: settings?.max };
   }
   const records = (await comments(epicId)).flatMap((c) => c.author === `o-${owner}` && /^event=mode /.test(c.text) ? [c.text.split('\n')[0] ?? ''] : []);
   const started = records.map((line) => eventField(line, 'flags') ?? '').findLast((flags) => flags !== '--off');
-  return { epic: epicId, mode: dispatchModeOf(started ?? ''), max: eventField(records.at(-1) ?? '', 'max') };
+  return { epic: epicId, mode: recordedMode(started ?? ''), max: eventField(records.at(-1) ?? '', 'max') };
 }
 
 /** The latest `event=mode` of the caller's open session epic, if any. */
@@ -194,7 +194,7 @@ const skillForms = {
 
 function skillMessage(text: string, kind: string, skill?: string) {
   if (!skill) return text;
-  if (!isKind(kind)) return refused('unknown harness for skill invocation');
+  if (!isKind(kind)) return refused('unknown harness for skill invocation', { error: 'unknown_skill_harness' });
   const prefix = skillForms[kind];
   // hc prefixes sends with a sender tag. Inline skill tokens need a word boundary.
   if (kind === 'codex') return 'Use ' + prefix + skill + ' for this instruction. ' + text;

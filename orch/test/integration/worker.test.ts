@@ -58,8 +58,8 @@ test('worker start claims, provisions the worktree, launches with identity and c
 
 async function localLanding(empty = false) {
   const f = setup(testContext());
-  f.bd(['update', f.task, '--set-metadata', 'delivery=local-squash']);
-  await f.start(['--delivery', 'local-squash']);
+  await f.run(['task', 'mode', f.task, 'manual', '--file', f.input('Squash into main')]);
+  await f.start();
   f.save();
   const { worktree } = JSON.parse((await f.start()).stdout);
   const parent = f.git(f.repo, 'rev-parse', 'HEAD');
@@ -88,8 +88,7 @@ test('manual squash gate pins mode and target, and requires the second parallel 
   const f = await localLanding();
   const gate = ['task', 'gate', f.task, '--local', '--json'];
   await f.audit();
-  assert.match((await f.run(gate, {}, 1)).stderr, /manual/);
-  await f.run(['task', 'mode', f.task, 'manual', '--file', f.input('Squash into main')]);
+  await f.run(['task','gate', f.task], {}, 1);
   const script = readFileSync(join(import.meta.dir, '../../../skills/productivity/orchestrate-mode/references/local-land.md'), 'utf8').split('```bash')[1]!.split('```')[0]!;
   const squash = (facts: object, H: string, T: string) => Bun.spawnSync(['bash', '-c', 'orch() { echo "$facts"; }\n' + script], {
     env: { ...process.env, facts: JSON.stringify(facts), H, T, target: 'main', source: f.repo, worker_branch: 'w-ship', task: f.task, message: 'second squash' },
@@ -123,17 +122,16 @@ test('manual squash gate pins mode and target, and requires the second parallel 
 
 test('local gate after relaunch requires a clear audit and a clean target checkout', async () => {
   const f = await localLanding();
-  const gate = async () => (await f.run(['task', 'gate', f.task], {}, 1)).stdout;
+  const gate = async () => (await f.run(['task', 'gate', f.task, '--local'], {}, 1)).stdout;
   assert.match(await gate(), /hold claims/);
   await f.audit();
   writeFileSync(join(f.repo, 'mine'), 'user work');
   assert.match(await gate(), /hold source_dirty/);
 });
 
-test('dispatch refuses local squash delivery before claiming', async () => {
+test('watch refuses manual squash gate before claiming', async () => {
   const f = setup(testContext());
-  f.bd(['update', f.task, '--set-metadata', 'mode=dispatch']);
-  assert.match((await f.start(['--delivery', 'local-squash'], {}, 1)).stderr, /local_delivery_unsupervised/);
+  assert.match((await f.run(['task', 'gate', f.task, '--local'], {}, 1)).stderr, /local_mode_required/);
   assert.equal(f.show(f.task).status, 'open');
 });
 
@@ -173,7 +171,6 @@ test('old watch/local never authorizes publication; task mode preserves the work
 test('delivery guards reject publication for none and incomplete settlement for pr', async () => {
   const f = setup(testContext());
   f.bd(['update', f.task, '--set-metadata', 'delivery=none']);
-  assert.match((await f.start(['--delivery', 'local-squash'], {}, 1)).stderr, /local_binding_mismatch/);
   const { address, name } = JSON.parse((await f.start()).stdout);
   const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
   const report = await f.run(['agent', 'report', '--kind', 'pushed', '--head', 'abcdef0', '--file', f.input('pushed')], env, 1);
@@ -202,7 +199,7 @@ for (const [kind, flags] of [['done', []], ['pushed', []], ['pr-opened', ['--pr'
     f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
     const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
     const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef0', '--file', f.input('Evidence'), ...flags], env, 1);
-    assert.match(out.stderr, /task_authority_missing.*bd update .*--set-metadata mode=.*--set-metadata delivery=/);
+    assert.match(out.stderr, /task_authority_missing.*orch task mode/);
     assert.equal(f.history(f.task).some(event => event.text.startsWith('event=report')), false);
   });
 }
@@ -223,17 +220,14 @@ test('task settle refuses success without recorded task authority', async () => 
   await f.start();
   f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
   const out = await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1);
-  assert.match(out.stderr, /task_authority_missing.*bd update .*--set-metadata mode=.*--set-metadata delivery=/);
+  assert.match(out.stderr, /task_authority_missing.*orch task mode/);
   assert.equal(f.show(f.task).status, 'in_progress');
 });
 
-const dispatchLines = ['local', 'pushed', 'pr-open', 'pr-ready', 'merged', 'released'] as const;
-
-async function plannedDispatch(line: typeof dispatchLines[number]) {
-  const pr = line !== 'local' && line !== 'pushed';
-  const f = await setupSettlement(agentHarness(testContext()), { pr });
+async function plannedSettlement() {
+  const f = await setupSettlement(agentHarness(testContext()));
   const plan = { harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2 };
-  f.bd(['update', f.bead, '--set-metadata', 'mode=dispatch', '--set-metadata', `delivery=${line}`, '--set-metadata', 'review_plan=' + JSON.stringify(plan)]);
+  f.bd(['update', f.bead, '--set-metadata', 'review_plan=' + JSON.stringify(plan)]);
   const review = (report = '[]') => {
     const agent = 'r-api';
     const metadata = { review_task: f.bead, scoped_epic: f.epic, review_request: 'api-request', review_scope: 'api', review_head: f.tip, review_agent: agent };
@@ -244,47 +238,32 @@ async function plannedDispatch(line: typeof dispatchLines[number]) {
     return id;
   };
   const env = { HC_TERMINAL_ID: `addr-${f.name}`, BEADS_ACTOR: f.name, ORCH_BEAD: f.bead };
-  const done = (status = 0, head = f.tip) => f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('verified'),
-    ...(pr ? ['--pr', url] : []), ...(line === 'released' ? ['--release', 'release evidence'] : [])], env, status);
-  const settle = (status = 0) => f.run(['task', 'settle', f.bead, '--result', 'succeeded', '--dry-run',
-    ...(line === 'released' ? ['--file', f.input('accepted release evidence')] : [])], {}, status);
-  return { ...f, review, done, settle, env };
+  const settle = (status = 0) => f.run(['task', 'settle', f.bead, '--result', 'succeeded', '--dry-run'], {}, status);
+  f.squash();
+  return { ...f, review, settle, env };
 }
 
-test.each(dispatchLines)('planned dispatch done requires reviews for %s', async line => {
-  const f = await plannedDispatch(line);
-  if (line === 'merged' || line === 'released') f.squash();
-  const before = f.history(f.bead);
-  assert.match((await f.done(1)).stderr, /review_missing/);
-  assert.deepEqual(f.history(f.bead), before);
-  f.review();
-  await f.done(0, line === 'merged' || line === 'released' ? f.tip : f.tip.slice(0, 8));
-});
-
-test.each(dispatchLines)('planned dispatch settlement requires reviews for %s', async line => {
-  const f = await plannedDispatch(line);
-  if (line === 'pr-ready' || line === 'merged' || line === 'released') f.squash();
+test('planned settlement requires reviews', async () => {
+  const f = await plannedSettlement();
   assert.match((await f.settle(1)).stderr, /review_missing/);
   f.review();
   assert.match((await f.settle()).stdout, /would close/);
 });
 
-test('a finding sent to the lead holds planned dispatch completion until decided', async () => {
-  const f = await plannedDispatch('pr-open');
+test('a finding sent to the lead holds planned settlement until decided', async () => {
+  const f = await plannedSettlement();
   const review = f.review('[{"id":"A","text":"needs lead"}]');
   const finding = ['task', 'finding', review, '--id', 'A', '--file', f.input('reason')];
   await f.run([...finding, '--outcome', 'sent-to-lead'], f.env);
-  assert.match((await f.done(1)).stderr, /finding_open/);
   assert.match((await f.settle(1)).stderr, /finding_open/);
   await f.run([...finding, '--outcome', 'skip']);
-  await f.done();
   await f.settle();
 });
 
 test('local gate identifies a missing landing target', async () => {
   const f = await localLanding();
   f.bd(['update', f.task, '--unset-metadata', 'target']);
-  assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stdout, /hold target_missing: .*bd update/);
+  assert.match((await f.run(['task', 'gate', f.task, '--local'], {}, 1)).stdout, /hold target_missing: .*bd update/);
 });
 
 for (const [reason, code] of Object.entries({ missing: 'local_proof_missing', empty: 'local_tree_mismatch', tree: 'local_tree_mismatch', tip: 'local_tip_changed',
@@ -362,10 +341,16 @@ for (const shape of ['fast-forward', 'diverged']) {
   test('local gate protects ignored paths for ' + shape, async () => {
     const f = await localLanding();
     await f.audit();
-    if (shape === 'diverged') f.git(f.repo, 'commit', '--allow-empty', '-qm', 'later');
+    if (shape === 'diverged') {
+      f.git(f.repo, 'commit', '--allow-empty', '-qm', 'later');
+      f.git(f.worktree, 'merge', '--no-edit', 'main');
+      const head = f.git(f.worktree, 'rev-parse', 'HEAD');
+      f.bd(['comments', 'add', f.task, 'event=report kind=ready-local head=' + head, '--actor', 'w-ship']);
+      await f.run(['task', 'log', f.task, '--event', 'claims', '--field', 'report=' + f.history(f.task).at(-1)?.id, '--field', 'target=main', '--field', 'head=' + head, '--field', 'result=clear']);
+    }
     appendFileSync(join(f.repo, '.git/info/exclude'), '\nchange\ncache\n');
     writeFileSync(join(f.repo, 'cache'), 'unrelated');
-    const gate = ['task', 'gate', f.task];
+    const gate = ['task', 'gate', f.task, '--local'];
     await f.run(gate);
     if (shape === 'diverged') mkdirSync(join(f.repo, 'change'));
     else writeFileSync(join(f.repo, 'change'), 'user');
@@ -377,23 +362,23 @@ test('local gate requires renewed claims after a same-head report', async () => 
   const f = await localLanding();
   await f.audit();
   f.bd(['comments', 'add', f.task, 'event=report kind=ready-local head=' + f.head, '--actor', 'w-ship']);
-  assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stdout, /claims_missing/);
+  assert.match((await f.run(['task', 'gate', f.task, '--local'], {}, 1)).stdout, /claims_missing/);
   await f.audit();
-  await f.run(['task', 'gate', f.task]);
+  await f.run(['task', 'gate', f.task, '--local']);
 });
 
 test('local gate holds native blocked tasks', async () => {
   const f = await localLanding();
   await f.audit();
   f.bd(['update', f.task, '--status', 'blocked']);
-  assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stdout, /task_blocked/);
+  assert.match((await f.run(['task', 'gate', f.task, '--local'], {}, 1)).stdout, /task_blocked/);
 });
 
 test('local delivery rejects publication evidence at gate, log, relaunch and settle', async () => {
   const f = await localLanding();
   await f.land();
   f.bd(['update', f.task, '--set-metadata', 'pr_url=https://github.com/example/repo/pull/1']);
-  for (const args of [['gate', f.task], ['settle', f.task, '--result', 'succeeded'], ['log', f.task, '--event', 'landed', '--field', 'target=main', '--field', 'head=' + f.head, '--field', 'parent=' + f.parent, '--field', 'sha=' + f.head]]) {
+  for (const args of [['gate', f.task, '--local'], ['settle', f.task, '--result', 'succeeded'], ['log', f.task, '--event', 'landed', '--field', 'target=main', '--field', 'head=' + f.head, '--field', 'parent=' + f.parent, '--field', 'sha=' + f.head]]) {
     assert.match((await f.run(['task', ...args], {}, 1)).stderr, /local_publication_conflict/);
   }
   f.save();
@@ -425,7 +410,7 @@ test('local landing requires a valid owner receipt and refuses standalone full r
 
 test('an invalid local resume session leaves the task unclaimed', async () => {
   const f = setup(testContext());
-  const out = await f.start(['--delivery', 'local-squash', '--harness', 'codex', '--resume', 'bad/session'], {}, 1);
+  const out = await f.start(['--harness', 'codex', '--resume', 'bad/session'], {}, 1);
   assert.match(out.stderr, /resume_session_invalid/);
   assert.equal(f.show(f.task).status, 'open');
 });
@@ -462,7 +447,7 @@ test('worker starts, relaunches and settles in the repository recorded on its ta
   f.bd(['comments', 'add', f.task, `event=report kind=ready-local head=${f.git(worktree, 'rev-parse', 'HEAD')}`, '--actor', 'w-ship']);
   const report = f.history(f.task).at(-1)?.id;
   await f.run(['task', 'log', f.task, '--event', 'claims', '--field', `head=${f.git(worktree, 'rev-parse', 'HEAD')}`, '--field', 'result=clear', '--field', `report=${report}`]);
-  await f.run(['task', 'settle', f.task, '--result', 'succeeded']);
+  await f.run(['task', 'settle', f.task, '--result', 'succeeded', '--unlanded', '--file', f.input('Keep local')]);
   assert.equal(f.show(f.task).status, 'closed');
   assert.notEqual(f.git(repo, 'branch', '--list', 'w-ship'), '');
 });
@@ -512,7 +497,7 @@ test('worker start can pin a commit and record a different landing branch', asyn
 test('worker start keeps the recorded mode and legacy delivery', async () => {
   const f = setup(testContext());
   const own = f.input('# Own mode\n\n## Acceptance\n- Done.\n');
-  const { bead: override } = JSON.parse((await f.run(['task', 'add', '--json', '--file', own, '--mode', 'dispatch'])).stdout);
+  const { bead: override } = JSON.parse((await f.run(['task', 'add', '--json', '--file', own, '--mode', 'manual'])).stdout);
   await f.start();
   await f.run(['agent', 'start', 'worker', '--task', override, '--playbook', 'feature', '--base', 'main']);
   f.bd(['comments', 'add', f.epic, 'event=mode flags=--auto max=none', '--actor', actor]);
@@ -520,7 +505,7 @@ test('worker start keeps the recorded mode and legacy delivery', async () => {
   await f.start();
   const mode = async (id: string) => JSON.parse((await f.run(['task', 'show', id, '--json'])).stdout).mode;
   assert.equal(f.show(f.task).metadata.delivery, 'pr');
-  assert.deepEqual([await mode(f.task), await mode(override)], ['watch', 'dispatch']);
+  assert.deepEqual([await mode(f.task), await mode(override)], ['watch', 'manual']);
 });
 
 test('worker start preserves task mode when a change wins the dispatch lock', async () => {
@@ -896,9 +881,9 @@ test('worker report writes to the newest assigned bead from a worker terminal on
   assert.deepEqual(f.history(bead).map(({ author, text }) => [author, text]), [[name, 'event=report kind=ready-local head=abcdef1\n\nevidence\nsecond']]);
 });
 
-async function refusesDispatchPublication(kind: string, prFlags: readonly string[]) {
+async function refusesManualPublication(kind: string, prFlags: readonly string[]) {
   const f = setup(testContext());
-  f.bd(['update', f.task, '--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=local']);
+  await f.run(['task', 'mode', f.task, 'manual', '--file', f.input('Local only')]);
   const { address, name } = JSON.parse((await f.start()).stdout);
   const out = await f.run(['agent', 'report', '--kind', kind, '--head', 'abcdef1', ...prFlags, '--file', f.input('proof'), '--json'],
     { HC_TERMINAL_ID: address, BEADS_ACTOR: name }, 1);
@@ -910,8 +895,8 @@ for (const tracked of [false, true]) {
   for (const [label, flags, diagnosis] of [
     ['missing mode', ['--unset-metadata', 'mode'], /task_authority_missing/],
     ['missing delivery', ['--unset-metadata', 'delivery'], /task_authority_missing/],
-    ['dispatch local squash', ['--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=local-squash'], /local-squash requires watch or auto/],
-    ['dispatch independent review', ['--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=merged', '--set-metadata', 'independent_review=yes'], /independent review requires --mode watch/],
+    ['dispatch local squash', ['--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=local-squash'], /orch task mode/],
+    ['dispatch independent review', ['--set-metadata', 'mode=dispatch', '--set-metadata', 'delivery=merged', '--set-metadata', 'independent_review=yes'], /orch task mode/],
   ] as const) {
     test(`worker start refuses ${label} for a ${tracked ? 'tracker' : 'local'} task without pulling or claiming`, async () => {
       const f = setup(testContext(), 'ship', tracked ? ['--external-ref', 'https://linear.app/fixture/issue/DEMO-42'] : []);
@@ -935,17 +920,17 @@ for (const tracked of [false, true]) {
 }
 
 const dispatchPr = ['--pr', 'https://github.com/example/repo/pull/1'] as const;
-test('dispatch refuses pushed reports without writing a comment', () => refusesDispatchPublication('pushed', []));
-test('dispatch refuses pr-opened reports without writing a comment', () => refusesDispatchPublication('pr-opened', dispatchPr));
+test('manual refuses pushed reports without writing a comment', () => refusesManualPublication('pushed', []));
+test('manual refuses pr-opened reports without writing a comment', () => refusesManualPublication('pr-opened', dispatchPr));
 
-test('dispatch refuses PR-bearing local report kinds without writing a comment', async () => {
+test('manual refuses PR-bearing local report kinds without writing a comment', async () => {
   for (const kind of ['ready-local', 'blocked', 'done']) {
-    await refusesDispatchPublication(kind, dispatchPr);
+    await refusesManualPublication(kind, dispatchPr);
   }
 });
 
-test('dispatch refuses PR replacement reports without writing a comment', () =>
-  refusesDispatchPublication('done', [...dispatchPr, '--replaces', 'https://github.com/example/repo/pull/2']));
+test('manual refuses PR replacement reports without writing a comment', () =>
+  refusesManualPublication('done', [...dispatchPr, '--replaces', 'https://github.com/example/repo/pull/2']));
 
 test('worker report requires a supported kind before touching the bead', async () => {
   const f = setup(testContext());
@@ -963,13 +948,14 @@ test('worker report JSON identifies the recorded comment and optional PR', async
   const f = setup(testContext());
   const name = 'w-report', bead = f.create(name), terminal = f.terminal(name, bead);
   f.save(terminal);
+  const head = f.git(f.wt, 'rev-parse', 'HEAD');
   const out = await f.run(
-    ['agent', 'report', '--kind', 'done', '--head', 'abcdef1', '--file', f.input('proof'), '--json'],
+    ['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('proof'), '--json'],
     { HC_TERMINAL_ID: terminal.address, BEADS_ACTOR: name, ORCH_BEAD: bead },
   );
   const [comment] = f.history(bead);
   assert.ok(comment);
-  assert.deepEqual(JSON.parse(out.stdout), { bead, comment: comment.id, kind: 'done', head: 'abcdef1', pr: null });
+  assert.deepEqual(JSON.parse(out.stdout), { bead, comment: comment.id, kind: 'done', head, pr: null });
 });
 
 test('report preserves role and invalid actor refusal precedence over invalid options', async () => {
@@ -1015,10 +1001,10 @@ test('missing --base leaves an undispatched task dispatchable and unclaimed', as
   assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), f.task);
 });
 
-test('planned auto local squash lands and settles from an audited done report', async () => {
+test('planned manual local squash lands and settles from an audited done report', async () => {
   const f = await localLanding();
   const plan = { harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2 };
-  f.bd(['update',f.task,'--set-metadata','mode=auto','--set-metadata','review_plan=' + JSON.stringify(plan)]);
+  f.bd(['update',f.task,'--set-metadata','mode=manual','--set-metadata','review_plan=' + JSON.stringify(plan)]);
   const metadata = { review_task: f.task, session: caller, scoped_epic: f.epic, review_request: 'req', review_scope: 'api', review_head: f.head, review_agent: 'r-api' };
   const review = f.bd(['create','--silent','--title','review','--metadata',JSON.stringify(metadata)]).trim();
   f.bd(['update',review,'--claim','--actor','r-api']);
@@ -1029,7 +1015,7 @@ test('planned auto local squash lands and settles from an audited done report', 
   const { comment } = JSON.parse((await f.run(args,env)).stdout);
   assert.match((await f.run(['inbox','wait'])).stdout, new RegExp('report=' + comment + ' kind=done'));
   await f.audit();
-  assert.match((await f.run(['task','gate',f.task])).stdout,/verdict=ok/);
+  assert.match((await f.run(['task','gate',f.task,'--local'])).stdout,/verdict=ok/);
   f.git(f.repo,'merge','--squash',f.head);
   f.git(f.repo,'commit','-qm','squash');
   await f.log('landed','parent=' + f.parent,'sha=' + f.git(f.repo,'rev-parse','HEAD'),'report=' + comment);

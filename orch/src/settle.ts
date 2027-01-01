@@ -1,4 +1,4 @@
-import { finishLine } from './delivery.ts';
+import { requirePermission, permissionOf } from './delivery.ts';
 import { requireReviewAudit } from './findings.ts';
 import { publicationPr, readFact, verifyPublication } from './publication.ts';
 import { isConversation, withLocks, requireOrchestrator } from './conversation.ts';
@@ -167,12 +167,12 @@ async function rootEpic(task: Bead) {
   while (task.parents[0]) task = await show(task.parents[0]);
   return task;
 }
-export async function locked(key: string, { dryRun, json: quiet, gateWorkerOwner }: OutputFlags & { readonly gateWorkerOwner?: TerminalId }, action: (scope: Scope, facts: Facts) => Promise<void>) {
+export async function locked(key: string, { dryRun, json: quiet }: OutputFlags, action: (scope: Scope, facts: Facts) => Promise<void>) {
   const id = beadId(key);
   let wrote = false;
   const writing = () => { wrote = true; };
   try {
-    const [owner, initial] = await Promise.all([gateWorkerOwner ?? requireOrchestrator(), show(id)]);
+    const [owner, initial] = await Promise.all([requireOrchestrator(), show(id)]);
     const epic = await rootEpic(initial);
     const source = (t: Bead, e: Bead) => field(t.metadata, 'repo') || field(e.metadata, 'repo') || process.cwd();
     const repo = await repoOf(source(initial, epic));
@@ -195,7 +195,7 @@ export async function locked(key: string, { dryRun, json: quiet, gateWorkerOwner
         return { ...process.env, GIT_OBJECT_DIRECTORY: scratch, GIT_SHALLOW_FILE: join(scratch, 'shallow'), GIT_NO_LAZY_FETCH: '1' };
       };
       const proofGit: ProofGit = async (...args) => {
-        const local = facts.task.metadata['mode'] === 'manual' || facts.task.metadata['delivery'] === 'local-squash';
+        const local = permissionOf(facts.task) === 'manual';
         if (!dryRun && !local) return gitAt(repo, '--no-replace-objects', ...args);
         const fetch = args[0] === 'fetch';
         const fetchOptions = fetch ? ['--no-auto-maintenance', '--no-write-commit-graph', '--no-recurse-submodules', '--no-prune', '--no-prune-tags'] : [];
@@ -242,7 +242,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   const bead = task.id;
   const keep = !mode.full;
   const local = mode.proof?.local;
-  if (!keep && !local && (task.metadata['mode'] === 'manual' || task.metadata['delivery'] === 'local-squash')) {
+  if (!keep && !local && requirePermission(task) === 'manual') {
     refuse('local squash cleanup requires orch task settle ' + task.id + ' --result succeeded', 1, { error: 'local_settle_required' });
   }
   const { ported, keepRemote } = mode;
@@ -345,7 +345,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   }
   if (local && localTip !== undefined && localTip !== local.head) refuse('worker tip changed after local proof', 1, { error: 'local_tip_changed' });
   if (removeRemote) {
-    const merges = mode.proof?.merges ?? await verifyMerges(scope, { task, urls }, targets);
+    const merges = mode.proof?.merges ?? await verifyMerges(scope, { task, urls });
     if (!merges.length) refuse('no verified merged PR', 1, { error: 'merge_unverified' });
     if (localTip && !await containsTip(proofGit, localTip, merges)) {
       refuse('branch tip is outside the merged heads and landing branches', 1, { error: 'branch_ahead_of_merge' });
@@ -479,7 +479,7 @@ async function verifyLocal(scope: Scope, facts: Facts) {
   const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
   const receipt = own.findLast(e => e.name === 'landed');
   const sha = receipt?.fields.get('sha'), parent = receipt?.fields.get('parent');
-  if (!target || (task.metadata['mode'] !== 'manual' && task.metadata['mode'] !== 'watch' && task.metadata['mode'] !== 'auto') || urls.length || !oid(head) || !oid(sha) || !oid(parent) || claims !== 'clear' || reported !== head
+  if (!target || requirePermission(task) !== 'manual' || urls.length || !oid(head) || !oid(sha) || !oid(parent) || claims !== 'clear' || reported !== head
     || (!!task.metadata['review_plan'] && receipt?.fields.get('report') !== reportId) || receipt?.fields.get('target') !== target || receipt.fields.get('head') !== head) {
     refuse('expected a reviewed local squash receipt for the recorded target', 1, { error: 'local_proof_missing' });
   }
@@ -511,15 +511,13 @@ async function containsTip(git: ProofGit, tip: string, merges: readonly Merge[])
   return false;
 }
 
-async function verifyMerges(scope: Scope, { task, urls }: Pick<Facts, 'task' | 'urls'>, targets: readonly string[]) {
+async function verifyMerges(scope: Scope, { task, urls }: Pick<Facts, 'task' | 'urls'>) {
   if (!isAbsolute(field(task.metadata, 'repo') || field(scope.epic.metadata, 'repo'))) refuse('PR requires a recorded source checkout', 1, { error: 'pr_source_missing' });
   if (!field(task.metadata, 'target')) refuse(`no landing target for ${task.id}. ${recordTargetHint(task.id)}`, 1, { error: 'pr_target_missing' });
   const authorized = githubRepoOf(await sourceOrigins(scope.repo));
   const merges: Merge[] = [];
-  // Legacy auto/pr accepts final-stack ancestry; explicit released requires the recorded target.
-  const recorded = task.metadata['delivery'];
-  const target = task.metadata['mode_words'] || recorded === 'merged' || recorded === 'released' ? field(task.metadata, 'target') : undefined;
-  for (const url of urls) merges.push(await verifyPr(scope, { authorized, targets: target ? [target] : targets, target }, url));
+  const target = field(task.metadata, 'target');
+  for (const url of urls) merges.push(await verifyPr(scope, { authorized, targets: [target], target }, url));
   return merges;
 }
 
@@ -570,14 +568,13 @@ async function settleTask(flags: SettleFlags, id: string) {
     const { task, workers, events, urls, reported } = facts, actor = `o-${scope.owner}`;
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
-    const line = finishLine(task, result === 'succeeded');
-    const marked = !!task.metadata['mode_words'];
-    if (flags.unlanded && (!marked || result !== 'succeeded' || !evidence.trim())) refuse('--unlanded requires a permission task, --result succeeded and a reason in --file', 1, { error: 'unlanded_reason_required' });
-    if (marked && result === 'succeeded' && task.metadata['mode'] === 'auto' && !evidence.trim()) {
+    const mode = result === 'succeeded' ? requirePermission(task) : permissionOf(task);
+    if (flags.unlanded && (result !== 'succeeded' || !evidence.trim())) refuse('--unlanded requires --result succeeded and a reason in --file', 1, { error: 'unlanded_reason_required' });
+    if (result === 'succeeded' && mode === 'auto' && !evidence.trim()) {
       refuse('include release evidence or the User’s exclusion with --file', 1, { error: 'release_evidence_missing' });
     }
-    if (line === 'local-squash' || line === 'local') requireUnpublished(task, events);
-    const targets = result === 'succeeded' && urls.length && line !== 'pr-open' && line !== 'pushed' ? await landingTargets(task) : [];
+    if (mode === 'manual' && own.some(e => e.name === 'landed')) requireUnpublished(task, events);
+    const targets = result === 'succeeded' && urls.length ? await landingTargets(task) : [];
     let local: Awaited<ReturnType<typeof verifyLocal>> | undefined;
     let receipts: readonly Merge[] = [];
     const closed: Bead['id'][] = [];
@@ -603,33 +600,18 @@ async function settleTask(flags: SettleFlags, id: string) {
     };
     let projectedTask = task;
     if (result === 'succeeded') {
-      let heads: readonly (string | undefined)[] = [];
       if (flags.unlanded) {
-        if (urls.length) await verifyPublication(task, events, { line: 'pr-open' });
-      } else if (line === 'pushed' || line === 'pr-open') heads = await verifyPublication(task, events, { line });
-      else if (line === 'local-squash' || task.metadata['mode'] === 'manual' && !urls.length) {
+        if (urls.length) await verifyPublication(task, events);
+      } else if (mode === 'manual' && !urls.length) {
         requireUnpublished(task, events);
         local = await verifyLocal(scope, facts);
-        if (task.metadata['mode'] === 'manual') await requireReviewAudit(task, events, [local.head]);
-      }
-      else if (line !== 'local') {
+        await requireReviewAudit(task, events, [local.head]);
+      } else {
         if (!urls.length) refuse('published work has no recorded PR; PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
-        receipts = await verifyMerges(scope, facts, targets);
-        if (marked) await requireReviewAudit(task, events, receipts.map(r => r.head));
+        receipts = await verifyMerges(scope, facts);
+        await requireReviewAudit(task, events, receipts.map(r => r.head));
         const unreported = urls.find(url => !reported.has(url));
         if (unreported) refuse(`no worker of ${task.id} reported ${unreported}`, 1, { error: 'pr_unreported' });
-        if (line === 'released' && !evidence.trim() && !own.some(e => e.name === 'settled' && e.fields.get('result') === 'succeeded' && e.body.trim())) {
-          refuse('accept release evidence with --file', 1, { error: 'release_evidence_missing' });
-        }
-      }
-      if (task.metadata['mode'] === 'dispatch' && task.metadata['review_plan']) {
-        if (line === 'local') {
-          const branch = field(task.metadata, 'branch');
-          const ref = `refs/heads/${branch}`;
-          if (branch) assertValidRef(ref);
-          heads = [branch ? await localRef(scope.repo, ref) : undefined];
-        } else if (receipts.length) heads = receipts.map(receipt => receipt.head);
-        await requireReviewAudit(task, events, heads);
       }
       for (const {url,sha,head,target} of receipts) {
         if (own.some(e => e.name === 'merged' && e.fields.get('pr') === url && e.fields.get('merged_sha') === sha && e.fields.get('head') === head && e.fields.get('target') === target)) continue;
@@ -717,7 +699,7 @@ export const settle = buildCommand({
     },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Pushed and open PR deliveries keep the branch. Later finish lines require verified merges; released also needs --file evidence.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--unlanded] [--file <path|->] [--dry-run] [--json | --text]') },
+  docs: { brief: 'Success requires verified merges or a local squash, unless explicitly unlanded. Auto requires release evidence or a User exclusion.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--unlanded] [--file <path|->] [--dry-run] [--json | --text]') },
 });
 
 const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;

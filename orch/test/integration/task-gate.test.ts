@@ -38,26 +38,24 @@ async function ready(options: { readonly record?: boolean } = {}) {
   return { ...f, seed, pr, record, note, gate, codes, botWindow, worker, delivery };
 }
 
-test.each([false, true])('dispatch follows publish.md without a review bot, no-CI=%s', async noCi => {
+test.each([false, true])('lead follows publish.md without a review bot, no-CI=%s', async noCi => {
   const f = await ready({ record: false });
-  f.delivery('dispatch', 'merged');
   if (noCi) f.bd(['update', f.bead, '--set-metadata', 'no_ci=yes']);
   f.seed({ checks: noCi ? [] : onlyCi });
   await f.run(['agent', 'report', '--kind', 'pr-opened', '--head', f.tip, '--pr', url, '--file', f.input('verified')], f.worker);
-  await f.run(['task', 'log', f.bead, '--event', 'ready', '--field', 'pr=' + url, '--field', 'target=main', '--field', 'head=' + f.tip, ...(noCi ? ['--field', 'full=pass'] : [])], f.worker);
-  const out = await f.run(['task', 'gate', f.bead, '--pr', url], { ...f.worker, ...f.botWindow(f.dir) });
+  await f.run(['task', 'log', f.bead, '--event', 'ready', '--field', 'pr=' + url, '--field', 'target=main', '--field', 'head=' + f.tip, ...(noCi ? ['--field', 'full=pass'] : [])]);
+  const out = await f.run(['task', 'gate', f.bead, '--pr', url], { ...f.botWindow(f.dir) });
   assert.match(out.stdout, /verdict=ok method=squash/);
 });
 
-test.serial.each(['CI', 'no-CI'])('dispatch waits for a review bot on %s and names the retry time', async kind => {
+test.serial.each(['CI', 'no-CI'])('lead waits for a review bot on %s and names the retry time', async kind => {
   const f = await ready({ record: false });
-  f.delivery('dispatch', 'merged');
   const local = kind === 'no-CI';
   if (local) f.bd(['update', f.bead, '--set-metadata', 'no_ci=yes']);
   f.seed({ checks: local ? [] : onlyCi });
-  await f.record(['pr=' + url, 'target=main', 'head=' + f.tip, ...(local ? ['full=pass'] : [])], 0, f.worker);
+  await f.record(['pr=' + url, 'target=main', 'head=' + f.tip, ...(local ? ['full=pass'] : [])], 0);
   const started = Date.parse('2026-01-01T00:00:00Z');
-  const env = { ...f.worker, ...f.botWindow(f.dir, started / 1000) };
+  const env = { ...f.botWindow(f.dir, started / 1000) };
   setSystemTime(started + 1000);
   try {
     const hold = (await f.gate(1, env)).value?.holds[0];
@@ -70,9 +68,8 @@ test.serial.each(['CI', 'no-CI'])('dispatch waits for a review bot on %s and nam
 
 test('a late bot does not reopen an expired observation window', async () => {
   const f = await ready();
-  f.delivery('dispatch', 'merged');
   f.seed({ checks: onlyCi });
-  const env = { ...f.worker, ...f.botWindow(f.dir) };
+  const env = { ...f.botWindow(f.dir) };
   assert.equal((await f.gate(0, env)).value?.head_sha, f.tip);
   f.seed({ comments: [botComment] });
   assert.equal((await f.gate(0,env)).value?.verdict, 'ok');
@@ -97,48 +94,38 @@ test.each([false, true])('bot-only checks on no-CI gate with full run=%s', async
   else assert.ok((await f.codes()).includes('checks_not_green'));
 });
 
-test.each(['merged', 'released'])('dispatch worker may record readiness and gate its own %s task', async line => {
-  const f = await ready({ record: false });
-  f.delivery('dispatch', line);
-  await f.record([`pr=${url}`, 'target=main', `head=${f.tip}`], 0, f.worker);
-  assert.equal((await f.gate(0, f.worker)).value?.verdict, 'ok');
-});
-
-test.each([['watch', 'merged'], ['auto', 'released'], ['dispatch', 'pr-ready']])('worker cannot record readiness or gate a %s %s task', async (mode, line) => {
+test.each([['watch', 'pr-ready'], ['auto', 'released'], ['dispatch', 'pr-ready']])('worker cannot record readiness or gate a %s %s task', async (mode, line) => {
   const f = await ready();
   f.delivery(mode, line);
   const before = f.history(f.bead);
   const note = await f.record([`pr=${url}`, 'target=main', `head=${f.tip}`], 1, f.worker);
-  assert.equal(JSON.parse(note.stderr).error.code, 'worker_landing_denied');
+  assert.equal(JSON.parse(note.stderr).error.code, 'role_denied');
   const gate = await f.run(['task', 'gate', f.bead, '--json'], f.worker, 1);
-  assert.equal(JSON.parse(gate.stderr).error.code, 'worker_landing_denied');
+  assert.equal(JSON.parse(gate.stderr).error.code, 'role_denied');
   assert.deepEqual(f.history(f.bead), before);
 });
 
 test('worker cannot record readiness or gate another assignment even with its bead in the environment', async () => {
   const f = await ready();
-  f.delivery('dispatch', 'merged');
   const other = f.create('w-other');
   const terminal = f.terminal('w-other', other);
   f.save(terminal);
   const env = { ...f.worker, HC_TERMINAL_ID: terminal.address, BEADS_ACTOR: terminal.name };
   const note = await f.record([`pr=${url}`, 'target=main', `head=${f.tip}`], 1, env);
-  assert.equal(JSON.parse(note.stderr).error.code, 'not_assigned');
+  assert.equal(JSON.parse(note.stderr).error.code, 'role_denied');
   const gate = await f.run(['task', 'gate', f.bead, '--json'], env, 1);
-  assert.equal(JSON.parse(gate.stderr).error.code, 'not_assigned');
+  assert.equal(JSON.parse(gate.stderr).error.code, 'role_denied');
 });
 
 test('worker cannot gate after its assignment is no longer live', async () => {
   const f = await ready();
-  f.delivery('dispatch', 'merged');
   f.bd(['update', f.bead, '--status', 'open']);
   const gate = await f.run(['task', 'gate', f.bead, '--json'], f.worker, 1);
-  assert.equal(JSON.parse(gate.stderr).error.code, 'not_assigned');
+  assert.equal(JSON.parse(gate.stderr).error.code, 'role_denied');
 });
 
-test('a dispatch worker with landing authority still cannot record a claims audit', async () => {
+test('a worker cannot record a claims audit', async () => {
   const f = await ready();
-  f.delivery('dispatch', 'merged');
   const before = f.history(f.bead);
   const note = await f.run(['task', 'log', f.bead, '--event', 'claims', '--field', `head=${f.tip}`, '--field', 'result=clear'], f.worker, 1);
   assert.match(note.stderr, /role_denied/);
@@ -147,35 +134,31 @@ test('a dispatch worker with landing authority still cannot record a claims audi
 
 test('task gate does not accept readiness from an unrelated lead or worker', async () => {
   const f = await ready({ record: false });
-  f.delivery('dispatch', 'merged');
   for (const author of ['o-other', 'w-other']) {
     f.bd(['comments', 'add', f.bead, `event=ready pr=${url} target=main head=${f.tip}`, '--actor', author]);
   }
-  assert.deepEqual(await f.codes(f.worker), ['ready_missing']);
+  assert.deepEqual(await f.codes(), ['ready_missing']);
 });
 
 test('task gate accepts readiness a previous owner recorded before a takeover', async () => {
   const f = await ready({ record: false });
   const previous = `conv-${'a'.repeat(64)}`;
-  f.delivery('dispatch', 'merged');
   f.bd(['comments', 'add', f.bead, `event=ready pr=${url} target=main head=${f.tip}`, '--actor', `o-${previous}`]);
-  assert.deepEqual(await f.codes(f.worker), ['ready_missing']);
+  assert.deepEqual(await f.codes(), ['ready_missing']);
   f.bd(['update', f.epic, '--set-metadata', `previous_owners=${previous}`, '--actor', actor]);
-  assert.equal((await f.gate(0, f.worker)).value?.verdict, 'ok');
+  assert.equal((await f.gate(0)).value?.verdict, 'ok');
 });
 
-test('task gate holds a dispatch worker on a moved PR head', async () => {
+test('task gate holds the lead on a moved PR head', async () => {
   const f = await ready();
-  f.delivery('dispatch', 'merged');
   f.pr({ headRefOid: '1'.repeat(40) });
-  assert.deepEqual(await f.codes(f.worker), ['report_head_mismatch', 'ready_missing']);
+  assert.deepEqual(await f.codes(), ['report_head_mismatch', 'ready_missing']);
 });
 
-test('task gate holds a dispatch worker on required approval', async () => {
+test('task gate holds the lead on required approval', async () => {
   const f = await ready();
-  f.delivery('dispatch', 'merged');
   f.seed({ rules: [{ type: 'pull_request', parameters: { required_approving_review_count: 1 } }] });
-  assert.deepEqual(await f.codes(f.worker), ['approvals_missing']);
+  assert.deepEqual(await f.codes(), ['approvals_missing']);
 });
 
 test.each(['current', 'older', 'short', 'missing'])("task gate checks a no-CI task's %s full run receipt", async receipt => {
@@ -508,7 +491,7 @@ test('planned gate accepts repairs after the last allowed round, but not before 
   assert.match((await f.gate()).out.stdout, new RegExp(`"reviewed":"${older}"`));
 });
 
-test.each(['MERGED','CLOSED'])('watch pr-ready notifies after done is acknowledged: %s', async state => {
+test.each(['MERGED','CLOSED'])('watch notifies after done is acknowledged: %s', async state => {
   const f = await ready();
   f.delivery('watch','pr-ready');
   f.bd(['update',f.bead,'--set-metadata','review_plan=' + JSON.stringify({ harness:'codex', model:'gpt-6', scopes:['api'], rounds:1 })]);

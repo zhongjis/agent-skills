@@ -57,6 +57,12 @@ export async function runOrch(args: readonly string[], streams: CommandContext['
   const parseFailure = (message: string) => json
     ? formatEnvelope(envelope(new CommandError(message, 2), hint.slice(5)), true)
     : `${message}\n${hint}`;
+  const retired = options.some(arg => arg === '--delivery' || arg.startsWith('--delivery=')) ? 'Use --mode manual, watch or auto instead of --delivery.'
+    : options.some((arg, i) => arg === '--mode=dispatch' || arg === '--mode' && options[i + 1] === 'dispatch') ? 'Use --mode manual or task handoff for another conversation.' : undefined;
+  if (retired) {
+    streams.stderr.write(parseFailure(retired) + '\n');
+    return 2;
+  }
   if (structured === false && (explicit || text)) {
     streams.stderr.write(parseFailure('No flag registered for ' + (explicit ? '--json' : '--text')) + '\n');
     return 2;

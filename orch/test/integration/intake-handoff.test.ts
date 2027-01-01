@@ -20,8 +20,8 @@ test('task handoff refuses conflicting modes before launching', async () => {
   f.write('handoff.md', '# Follow up\n## Description\nSeparate work');
   const dir = f.env['INTAKE_FIXTURE'];
   for (const [flags, message] of [
-    [['--track'], /error=usage.*--track requires --mode dispatch, watch or auto/],
-    [['--mode', 'dispatch', '--max', '2'], /error=usage.*--max requires --mode watch or auto/],
+    [['--track'], /--track require manual, watch or auto/],
+    [['--mode', 'dispatch', '--max', '2'], /manual.*handoff/],
   ] as const) {
     const out = await f.run(['task', 'handoff', '--file', `${dir}/handoff.md`, ...flags]);
     assert.equal(out.status, 2);
@@ -33,7 +33,7 @@ test('task handoff refuses conflicting modes before launching', async () => {
 test('task handoff --mode launches a plain peer or a peer orchestrator with the mode flags', async () => {
   for (const [flags, prompt] of [
     [[], /^Run bd prime, then bd show \S+\. Do that work yourself/],
-    [['--mode', 'dispatch'], /orchestrate-mode\nRun bd prime, then bd show \S+\. If you start an epic, pass --from \S+ to orch epic start\./],
+    [['--mode', 'manual'], /orchestrate-mode --manual\nRun bd prime, then bd show \S+\. If you start an epic, pass --from \S+ to orch epic start\./],
     [['--mode', 'watch', '--track'], /orchestrate-mode --watch --track\nRun bd prime/],
   ] as const) {
     const f = intakeFixture(testContext());
