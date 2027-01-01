@@ -195,7 +195,7 @@ export async function locked(key: string, { dryRun, json: quiet, gateWorkerOwner
         return { ...process.env, GIT_OBJECT_DIRECTORY: scratch, GIT_SHALLOW_FILE: join(scratch, 'shallow'), GIT_NO_LAZY_FETCH: '1' };
       };
       const proofGit: ProofGit = async (...args) => {
-        const local = facts.task.metadata['delivery'] === 'local-squash';
+        const local = facts.task.metadata['mode'] === 'manual' || facts.task.metadata['delivery'] === 'local-squash';
         if (!dryRun && !local) return gitAt(repo, '--no-replace-objects', ...args);
         const fetch = args[0] === 'fetch';
         const fetchOptions = fetch ? ['--no-auto-maintenance', '--no-write-commit-graph', '--no-recurse-submodules', '--no-prune', '--no-prune-tags'] : [];
@@ -242,7 +242,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   const bead = task.id;
   const keep = !mode.full;
   const local = mode.proof?.local;
-  if (!keep && !local && task.metadata['delivery'] === 'local-squash') {
+  if (!keep && !local && (task.metadata['mode'] === 'manual' || task.metadata['delivery'] === 'local-squash')) {
     refuse('local squash cleanup requires orch task settle ' + task.id + ' --result succeeded', 1, { error: 'local_settle_required' });
   }
   const { ported, keepRemote } = mode;
@@ -479,7 +479,7 @@ async function verifyLocal(scope: Scope, facts: Facts) {
   const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
   const receipt = own.findLast(e => e.name === 'landed');
   const sha = receipt?.fields.get('sha'), parent = receipt?.fields.get('parent');
-  if (!target || (task.metadata['mode'] !== 'watch' && task.metadata['mode'] !== 'auto') || urls.length || !oid(head) || !oid(sha) || !oid(parent) || claims !== 'clear' || reported !== head
+  if (!target || (task.metadata['mode'] !== 'manual' && task.metadata['mode'] !== 'watch' && task.metadata['mode'] !== 'auto') || urls.length || !oid(head) || !oid(sha) || !oid(parent) || claims !== 'clear' || reported !== head
     || (!!task.metadata['review_plan'] && receipt?.fields.get('report') !== reportId) || receipt?.fields.get('target') !== target || receipt.fields.get('head') !== head) {
     refuse('expected a reviewed local squash receipt for the recorded target', 1, { error: 'local_proof_missing' });
   }
@@ -600,7 +600,11 @@ async function settleTask(flags: SettleFlags, id: string) {
     if (result === 'succeeded') {
       let heads: readonly (string | undefined)[] = [];
       if (line === 'pushed' || line === 'pr-open') heads = await verifyPublication(task, events, { line });
-      else if (line === 'local-squash') local = await verifyLocal(scope, facts);
+      else if (line === 'local-squash' || task.metadata['mode'] === 'manual' && !urls.length) {
+        requireUnpublished(task, events);
+        local = await verifyLocal(scope, facts);
+        if (task.metadata['mode'] === 'manual') await requireReviewAudit(task, events, [local.head]);
+      }
       else if (line !== 'local') {
         if (!urls.length) refuse('published work has no recorded PR; PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
         receipts = await verifyMerges(scope, facts, targets);

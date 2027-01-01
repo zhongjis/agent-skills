@@ -147,7 +147,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
     switch (request.verb) {
       case 'log': {
         const { name } = request;
-        if (name === 'claims' && current.metadata['delivery'] === 'local-squash' && fields.get('head')?.length !== 40) {
+        if (name === 'claims' && (current.metadata['mode'] === 'manual' || current.metadata['delivery'] === 'local-squash') && fields.get('head')?.length !== 40) {
           throw new CommandError('local claims require a full 40-hex head', 1, '', { error: 'local_head_invalid' });
         }
         if (name === 'landed') {
@@ -158,7 +158,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
             const proof = await assignedReport(current, fields.get('report') ?? '');
             if (proof?.fields.get('kind') !== 'done' || proof.fields.get('head') !== fields.get('head')) throw new CommandError('landing_report_mismatch: landed requires report=<done ID> at this head');
           }
-          if (current.metadata['delivery'] !== 'local-squash' || (current.metadata['mode'] !== 'watch' && current.metadata['mode'] !== 'auto')
+          if ((current.metadata['mode'] !== 'manual' && current.metadata['delivery'] !== 'local-squash')
             || !fields.get('target') || fields.get('target') !== current.metadata['target']) {
             throw new CommandError('landed requires the local target and full head, parent and sha', 1, '', { error: 'local_receipt_invalid' });
           }

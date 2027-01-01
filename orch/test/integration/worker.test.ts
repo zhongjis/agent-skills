@@ -84,6 +84,43 @@ async function localLanding(empty = false) {
   return { ...f, worktree, head, parent, log, audit, settle, land };
 }
 
+test('manual squash gate pins mode and target, and requires the second parallel worker to merge the first squash', async () => {
+  const f = await localLanding();
+  const gate = ['task', 'gate', f.task, '--local', '--json'];
+  await f.audit();
+  assert.match((await f.run(gate, {}, 1)).stderr, /manual/);
+  await f.run(['task', 'mode', f.task, 'manual', '--file', f.input('Squash into main')]);
+  const script = readFileSync(join(import.meta.dir, '../../../skills/productivity/orchestrate-mode/references/local-land.md'), 'utf8').split('```bash')[1]!.split('```')[0]!;
+  const squash = (facts: object, H: string, T: string) => Bun.spawnSync(['bash', '-c', 'orch() { echo "$facts"; }\n' + script], {
+    env: { ...process.env, facts: JSON.stringify(facts), H, T, target: 'main', source: f.repo, worker_branch: 'w-ship', task: f.task, message: 'second squash' },
+  });
+  const first = JSON.parse((await f.run(gate)).stdout);
+  for (const mismatch of [{ mode: 'auto' }, { target: 'other' }, { target_tip: f.head }, { head_sha: f.parent }]) {
+    assert.notEqual(squash({ ...first, ...mismatch }, f.head, f.parent).exitCode, 0);
+    assert.equal(f.git(f.repo, 'rev-parse', 'HEAD'), f.parent);
+  }
+  f.git(f.repo, 'switch', '-qc', 'parallel');
+  writeFileSync(join(f.repo, 'other'), 'parallel');
+  f.git(f.repo, 'add', 'other');
+  f.git(f.repo, 'commit', '-qm', 'parallel');
+  f.git(f.repo, 'switch', '-q', 'main');
+  f.git(f.repo, 'merge', '--squash', 'parallel');
+  f.git(f.repo, 'commit', '-qm', 'first squash');
+  const parent = f.git(f.repo, 'rev-parse', 'HEAD');
+  assert.match((await f.run(gate, {}, 1)).stdout, /target_moved/);
+  f.git(f.worktree, 'merge', '--no-edit', 'main');
+  const head = f.git(f.worktree, 'rev-parse', 'HEAD');
+  f.bd(['comments', 'add', f.task, 'event=report kind=ready-local head=' + head, '--actor', 'w-ship']);
+  await f.run(gate, {}, 1);
+  await f.run(['task', 'log', f.task, '--event', 'claims', '--field', 'report=' + f.history(f.task).at(-1)?.id, '--field', 'target=main', '--field', 'head=' + head, '--field', 'result=clear']);
+  const result = squash(JSON.parse((await f.run(gate)).stdout), head, parent);
+  assert.equal(result.exitCode, 0, result.stderr.toString());
+  const sha = f.git(f.repo, 'rev-parse', 'HEAD');
+  await f.run(['task', 'log', f.task, '--event', 'landed', '--field', 'target=main', '--field', 'head=' + head, '--field', 'parent=' + parent, '--field', 'sha=' + sha]);
+  await f.settle();
+  assert.equal(f.git(f.repo, 'rev-parse', 'HEAD^{tree}'), f.git(f.repo, 'rev-parse', head + '^{tree}'));
+});
+
 test('local gate after relaunch requires a clear audit and a clean target checkout', async () => {
   const f = await localLanding();
   const gate = async () => (await f.run(['task', 'gate', f.task], {}, 1)).stdout;

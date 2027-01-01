@@ -52,7 +52,7 @@ async function collides(repo: string, additions: string) {
   return false;
 }
 
-async function taskGate(flags: { readonly pr?: string; readonly json: boolean }, id: string): Promise<void> {
+async function taskGate(flags: { readonly pr?: string; readonly local?: boolean; readonly json: boolean }, id: string): Promise<void> {
   const caller = await callerTerminal(hostTerminal());
   const worker = caller.isWorker ? landingWorker(caller) : undefined;
   const found: { local?: boolean; prepared?: { readonly task: Bead; readonly checkout: string; readonly authorized: string; readonly number: string; readonly single: boolean; readonly url: string; readonly expected: string;
@@ -61,8 +61,9 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
     const { task, events, urls, workers } = facts;
     if (worker) await requireLandingAssignment(task, worker);
     const line = finishLine(task);
-    if (task.metadata['mode'] === 'manual') refuse('manual mode forbids PR landing', 1, { error: 'no_landing' });
-    const local = line === 'local-squash';
+    if (flags.local && (flags.pr || task.metadata['mode'] !== 'manual')) refuse('--local requires manual mode without --pr', 1, { error: 'local_mode_required' });
+    if (!flags.local && task.metadata['mode'] === 'manual') refuse('manual mode forbids PR landing', 1, { error: 'no_landing' });
+    const local = flags.local || line === 'local-squash';
     if (line === 'local' || line === 'pushed' || line === 'pr-open') refuse(`no landing for --delivery ${line}`, 1, { error: 'no_landing' });
     if (local) requireUnpublished(task, events);
     if (!local && !urls.length) refuse(`${task.id} has no active PR`, 1, { error: 'no_active_pr' });
@@ -84,7 +85,9 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
       const targetTip = target ? await localRef(scope.repo, `refs/heads/${target}`) : undefined;
       const sourceBranch = await scope.proofGit('branch', '--show-current');
       const clean = !await scope.proofGit('--no-optional-locks', 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none');
-      if (mode !== 'watch' && mode !== 'auto') held.push({ code: 'not_supervised', detail: 'local landing requires watch or auto' });
+      if (flags.local && targetTip && tip && await scope.proofGit('rev-list', '-1', targetTip, '^' + tip, '--')) {
+        held.push({ code: 'target_moved', detail: 'merge the target into the worker branch, retest and renew claims' });
+      }
       if (!head || claims !== 'clear') held.push({ code: 'claims_missing', detail: 'audit the reviewed head and target' });
       if (!tip || reported !== tip || head !== tip) held.push({ code: 'report_head_mismatch', detail: 'the report, audit and worker branch must agree' });
       if (branch === target) held.push({ code: 'landing_branch_protected', detail: target });
@@ -167,8 +170,8 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
 export const gate = buildCommand({
   func: taskGate,
   parameters: {
-    flags: { pr: stringFlag('The active PR to check when the task has several.', 'url'), ...outputFlags },
+    flags: { local: { kind: 'boolean', optional: true, withNegated: false, brief: 'Check a manual local squash.' }, pr: stringFlag('The active PR to check when the task has several.', 'url'), ...outputFlags },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Check pre-merge facts, including the recorded PR or local squash target. Never merges.', ...usageLine('<task> [--pr <url>] [--json | --text]') },
+  docs: { brief: 'Check pre-merge facts, including the recorded PR or local squash target. Never merges.', ...usageLine('<task> [--local] [--pr <url>] [--json | --text]') },
 });

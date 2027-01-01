@@ -125,7 +125,7 @@ const usageLines = [
   'orch task ack <task> --report <report-id> [--json | --text]',
   'orch task ask <task> --file <path|-> [--json | --text]',
   'orch task answer <task> --by <user|orchestrator> [--question <id>] --file <path|-> [--json | --text]',
-  'orch task gate <task> [--pr <url>] [--json | --text]',
+  'orch task gate <task> [--local] [--pr <url>] [--json | --text]',
   'orch task settle <task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json | --text]',
   'orch task reap <task> (--keep-agent | --full <branch> [--keep-remote | --ported <checkout>]) [--dry-run] [--json | --text]',
   'orch task follow-up --file <path|-> [--json | --text]',
