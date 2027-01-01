@@ -81,7 +81,7 @@ for (const {name, comments, checks, code, required} of botCases) test('gate bot 
   f.seed({checks:[...onlyCi,...checks], comments, rules, ...(name === 'approval' && {protection:{required_approving_review_count:1}})});
   if (name === 'approval') assert.deepEqual(await f.codes(), ['approvals_missing']);
   else if (name === 'required' || code === 1) assert.ok((await f.codes()).includes('checks_not_green'));
-  else if (name === 'walkthrough') assert.deepEqual(await f.codes(), ['checks_not_green', 'bot_review_missing']);
+  else if (name === 'walkthrough' || name === 'active after notice') assert.deepEqual(await f.codes(), ['checks_not_green', 'bot_review_missing']);
   else if (code === 4) assert.deepEqual(await f.codes(), ['bot_review_missing']);
   else assert.equal((await f.gate(0, code === 3 ? f.botWindow(f.dir) : {})).value?.verdict,'ok');
 });

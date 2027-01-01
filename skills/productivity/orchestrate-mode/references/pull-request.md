@@ -13,7 +13,7 @@ orch gh status pr --task "$task" --json
 ```
 
 1. Inspect phase and exact head; a watch wake alone proves neither readiness nor authority. On post-merge or closed without merge, route to [Settle](settle.md). For an open PR, verify the destination and any new claims against the [audit](review-before-delivery.md#claims-audit). Give all bots the observation window. Request fresh bot review after repairs, within step 6's cap.
-2. Ignore skipped bots and bots that reported a usage or rate limit on this commit. On `bot_timeout` (exit 3), proceed to the gate without a replacement review or User question.
+2. Ignore skips and current quota notices unless the bot’s check is running. On `bot_timeout` (exit 3), proceed to the gate without a replacement review or User question.
 3. Apply the [review policy](review-policy.md) to local reviews. Opening a PR grants no extra round.
 4. Verify passing or skipped checks, including optional ones. Log `task log --event ready` with `--field` values `pr=<url>`, `target=<branch>` and `head=<full SHA>`. For recorded `--no-ci`, without actual or required CI checks, record `--field full=pass` after the full suite passes at that head, then require `orch task gate <task> --pr <url>` to pass. For every PR run `orch task gate <task> --pr <url>` before announcing readiness.
 5. Apply Decisions to findings and replies. Relay CI, conflicts, behind state and threads with references. Mark known limits “list”. Have the authorized worker reply in each handled thread, then resolve it. Use `orch agent send --handoff` when the PR repair phase no longer needs implementation history. Route repairs to the definition's recorded repair owner (`land-pr-change`). Keep acceptance and verification yourself, not implementation.

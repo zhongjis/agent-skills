@@ -5,13 +5,15 @@ const pending = {...skipped, status:'IN_PROGRESS', conclusion:null};
 
 export const botCases = [
   {name:'skipped', comments:[], checks:[skipped], code:0},
-  {name:'limited', comments:[limited], checks:[{...pending,name:'AI Review'}], code:0},
-  {name:'usage notice', comments:[{...limited,body:"You've reached your Codex usage limits for code reviews."}], checks:[pending], code:0},
+  {name:'limited', comments:[limited], checks:[], code:0},
+  {name:'active after notice', comments:[limited], checks:[{...pending,name:'AI Review'}], code:4},
+  {name:'usage notice', comments:[{...limited,author:active.author,body:"You've reached your Codex usage limits for code reviews."}], checks:[], code:0},
   {name:'old limit', comments:[{...limited, createdAt:'2025-01-01T00:00:00Z'}], checks:[], code:4},
   {name:'silent', comments:[active], checks:[], code:3},
   {name:'mixed', comments:[limited,active], checks:[], code:4},
   {name:'required', comments:[limited], checks:[skipped], code:4, required:'CodeRabbit'},
   {name:'collision', comments:[], checks:[skipped, {...skipped,slug:'github-actions',conclusion:'FAILURE'}], required:'CodeRabbit', code:1},
+  {name:'limit subject', comments:[{...limited,body:'Rate limit exceeded handling now retries failed API calls.'}], checks:[], code:4},
   {name:'walkthrough', comments:[{...limited,body:'Adds rate limiting middleware. Review in progress.\n> Rate limit exceeded'}], checks:[pending], code:4},
   ...['SKIPPED','NEUTRAL'].map(conclusion => ({name:'required CI ' + conclusion, comments:[],
     checks:[skipped,{...skipped,name:'docs-only',slug:'github-actions',conclusion}], code:0, required:'docs-only'})),

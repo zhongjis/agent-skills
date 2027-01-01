@@ -282,6 +282,8 @@ test('after takeover the new work belongs only to the destination', async () => 
   assert.match(preview.stdout, /orch task mode task/);
   assert.equal((await f.run([...take, '--approve', JSON.parse(preview.stdout).approval], destination)).status, 0);
   const transferred = f.read().beads[0];
+  assert.deepEqual(f.read().beads.find(b => b.id === 'task')?.metadata, { mode:'watch', delivery:'pushed' });
+  assert.equal(JSON.parse((await f.run(['task','show','task','--json'], destination)).stdout).mode, null);
   assert.ok(transferred);
   assert.equal(transferred.metadata['session'], owner);
   assert.equal(transferred.metadata['previous_owners'], previous);

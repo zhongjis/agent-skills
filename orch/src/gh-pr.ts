@@ -464,7 +464,7 @@ function skippedBot(checks: HeadChecks, name: string) {
   return !failed(checks.all.get(name)?.bucket ?? 'pending') && BOTS.some(bot => checks.byBot[bot].get(name)?.bucket === 'skipping');
 }
 
-const limitNotice = /^[\s*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b/i;
+const limitNotice = /^[\s*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b/i;
 
 function botReviews(pr: Pr, checks: HeadChecks) {
   return BOTS.map(bot => {
@@ -480,7 +480,7 @@ function botReviews(pr: Pr, checks: HeadChecks) {
         summaries.some(row => row.body.includes(pr.head.slice(0, 7))));
       status = done ? 'done' : 'pending';
     }
-    if (summaries.some(row => row.created > checks.firstStart && limitNotice.test(row.body))) status = 'skipped';
+    if (!own.size && summaries.some(row => row.created > checks.firstStart && limitNotice.test(row.body))) status = 'skipped';
     return { bot, status, own, summaries, reviews };
   });
 }
