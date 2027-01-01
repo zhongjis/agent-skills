@@ -491,6 +491,19 @@ test('planned gate accepts repairs after the last allowed round, but not before 
   assert.match((await f.gate()).out.stdout, new RegExp(`"reviewed":"${older}"`));
 });
 
+test('a merge commit does not erase evidence of a fixed blocker at settlement', async () => {
+  const f = await plannedGate();
+  const older = f.git(f.repo, 'rev-parse', 'HEAD');
+  const review = f.reviewAt({ head: older, report: '[{"id":"A","text":"bug"}]' });
+  f.bd(['update',review,'--set-metadata','review_base_ref=main','--set-metadata','review_base='+older,'--set-metadata','repo='+f.repo]);
+  await f.run(['task','finding',review,'--id','A','--outcome','fixed','--file',f.input('repaired')],f.worker);
+  f.bd(['update',f.bead,'--set-metadata','review_plan=' + JSON.stringify({harness:'codex',model:'gpt-6',scopes:['api'],rounds:1})]);
+  f.git(f.repo,'merge','--no-ff','-qm','merged',f.tip);
+  f.git(f.repo,'push','-q','origin','main');
+  f.pr({state:'MERGED',mergeCommit:{oid:f.git(f.repo,'rev-parse','HEAD')}});
+  await f.run(['task','settle',f.bead,'--result','succeeded','--dry-run'], { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') });
+});
+
 test.each(['MERGED','CLOSED'])('watch notifies after done is acknowledged: %s', async state => {
   const f = await ready();
   f.delivery('watch','pr-ready');

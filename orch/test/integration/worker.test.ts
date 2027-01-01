@@ -405,6 +405,8 @@ test('local worker cannot report publication or abbreviated heads', async () => 
     { HC_TERMINAL_ID: worker.address, BEADS_ACTOR: worker.name, ORCH_BEAD: f.task }, 1);
   assert.match((await report('pushed', f.head)).stderr, /local_publication_denied/);
   assert.match((await report('ready-local', f.head.slice(0, 8))).stderr, /local_head_invalid/);
+  f.bd(['update', f.task, '--set-metadata', 'review_plan=' + JSON.stringify({harness:'codex', model:'gpt-6', scopes:['api'], rounds:1})]);
+  assert.match((await report('done', f.head.slice(0, 8))).stderr, /local_head_invalid/);
 });
 
 test('local landing requires a valid owner receipt and refuses standalone full reap', async () => {

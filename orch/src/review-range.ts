@@ -60,8 +60,10 @@ export async function unseen(repo: string, head: string, previous: Bead, proofEn
   if (!ref) return { from: '', base: '', changed: true, conflicts: [], reason: 'No recorded target; review in full.', covered };
   if (ref.startsWith('-')) refused('invalid review base ref', { error: 'invalid_review_base' });
   const env = await proofEnv?.();
-  const base = env ? (await git(['--no-replace-objects', 'merge-base', ref, head], { cwd: repo, env })).trim()
+  const mergeBase = env ? (await git(['--no-replace-objects', 'merge-base', ref, head], { cwd: repo, env })).trim()
     : await reviewBase(repo, await sourceRef(repo, ref), head);
+  // Once the target contains head, replay against the pre-merge base so settlement can still see repairs.
+  const base = mergeBase === head && sha.test(oldBase) ? oldBase : mergeBase;
   const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
   try {
     const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [repo, '--base', base, '--compare', head, '--out', out,

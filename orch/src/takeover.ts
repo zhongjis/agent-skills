@@ -3,7 +3,7 @@ import { argvParts, effectiveStatus, fleet, refuse } from './activity.ts';
 import { activeEpics, comments, field, isBeadId, metadataField, revisionOf, update, ownsReceipt, previousOwners, readBeads, show, type Bead, type BeadId } from './bd.ts';
 import { bindingOf, isConversation, requireOrchestrator, withLocks } from './conversation.ts';
 import { CommandError, sha256, usage } from './exec.ts';
-import { modeWords, requirePermission } from './delivery.ts';
+import { modeWords, permissionOf } from './delivery.ts';
 import { finished } from './events.ts';
 import { checkCheckout, checkoutIdentity } from './git-repo.ts';
 import { taskProcesses } from './resources.ts';
@@ -99,7 +99,8 @@ async function inspect(id: BeadId, source: TerminalId, destination: TerminalId) 
   }
   if (attached.length) held(`close attached agent ${attached.join(', ')} first`);
   for (const row of work) if (paused(row)) await requireResumable(row);
-  const tasks = work.map(row => ({ id: row.id, title: row.title, status: row.status, mode: row.status === 'closed' ? row.metadata['mode'] ?? null : requirePermission(row),
+  const tasks = work.map(row => ({ id: row.id, title: row.title, status: row.status, mode: row.status === 'closed' ? row.metadata['mode'] ?? null : permissionOf(row) ?? null,
+    ...(row.status !== 'closed' && !permissionOf(row) && { held: `mode=${row.metadata['mode'] ?? 'missing'} delivery=${row.metadata['delivery'] ?? 'missing'}; use orch task mode ${row.id}` }),
     mode_words: modeWords(row), target: row.metadata['target'] ?? null,
     ...(paused(row) && { worker: row.assignee, worktree: row.metadata['worktree'] ?? null }) }));
   const summary = { epic: id, title: epic.title, source, destination, settings: target.settings, tasks };
@@ -122,7 +123,7 @@ export const takeover = buildCommand<{ approve?: string; json: boolean }, readon
         return emit(json, preview, [
           `Transfer ${id} · ${summary.title}`, `From  ${source}`, `To    ${destination}`,
           `Mode  ${summary.settings.mode}  Track ${summary.settings.track}  Max ${summary.settings.max ?? 'none'}`,
-          ...summary.tasks.map(t => `  ${t.id}  ${t.title}  ${t.status}  ${t.mode ?? '-'}  ${t.mode_words?.join(' ') ?? '-'}  ${t.target ?? '-'}${t.worker ? `  paused ${t.worker} at ${t.worktree ?? 'no checkout'}` : ''}`),
+          ...summary.tasks.map(t => `  ${t.id}  ${t.title}  ${t.status}  ${t.held ?? t.mode ?? '-'}  ${t.mode_words?.join(' ') ?? '-'}  ${t.target ?? '-'}${t.worker ? `  paused ${t.worker} at ${t.worktree ?? 'no checkout'}` : ''}`),
           preview.warning, `Approval digest  ${approval}`,
         ].join('\n'));
       }

@@ -6,6 +6,16 @@ import { intakeFixture, records } from '../fixtures/intake.ts';
 const url = 'https://linear.app/team/issue/TEST-1';
 const args = ['task', 'import', url, '--key', 'test-1'];
 
+test('published follow-up needs explicit mode and keeps its identity', async () => {
+  const f = intakeFixture(testContext());
+  const id = f.create('Later', '--external-ref', url, '--labels', 'follow-up', '--metadata', '{"session":"old"}');
+  f.beads('update', id, '--status', 'deferred');
+  f.ok(await f.run([...args, '--blocker']));
+  assert.equal((await f.run(args)).status, 1);
+  assert.equal(f.ok(await f.run([...args, '--mode', 'manual'])), 'bead=' + id);
+  assert.equal(f.show(id)['parent'], f.epic);
+});
+
 test('manual intake and mode words survive re-import and remain ordered', async () => {
   const f = intakeFixture(testContext());
   const { bead } = JSON.parse(f.ok(await f.run([...args, '--mode', 'manual', '--json'])));

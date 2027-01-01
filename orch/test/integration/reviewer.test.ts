@@ -218,6 +218,18 @@ for (const harness of ['claude', 'codex']) {
   });
 }
 
+test('draft refusal leaves the prior reviewer round intact', async () => {
+  const f = setup(testContext());
+  const out = JSON.parse((await f.start(['--harness','claude','--model','opus','--confirm-same-model-family'])).stdout);
+  reportDone(f, out);
+  const term = f.state().find(t => t.address === out.address)!;
+  f.save(f.worker, {...term, status:{state:'idle',app:'claude'}, screen:'────\n❯ draft\n────'});
+  f.git(f.wt,'commit','--allow-empty','-qm','repair');
+  const res = await f.run(['agent','round',out.name,'--target',f.git(f.wt,'rev-parse','HEAD')], f.env, 1);
+  assert.match(res.stderr, /prompt_not_empty/);
+  assert.equal(f.show(out.review).status, 'in_progress');
+});
+
 test('reviewer start reads the author family from the recorded task model and refuses conflicting authors', async () => {
   const ctx = testContext();
   const f = setup(ctx);

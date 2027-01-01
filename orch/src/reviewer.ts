@@ -22,7 +22,7 @@ import type { TerminalId } from './hc.ts';
 import { fleet, maybeTerminal, namedAgent, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { history, currentReports, parseEvent } from './events.ts';
-import { currentBead, beadId, bootstrap, sendPointer, confirm, isFamily, isKind, launch, launchGuards, record, refused, requireAgyExclusive, saveSession, savedSession, sessionOf, slot, stamp, effectiveStatus } from './launch.ts';
+import { currentBead, beadId, bootstrap, requireEmptyPrompt, sendPointer, confirm, isFamily, isKind, launch, launchGuards, record, refused, requireAgyExclusive, saveSession, savedSession, sessionOf, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
 // orch agent start reviewer, round, result and close (docs/specs/orch-agent-consolidation.md). Review beads are parentless with
@@ -225,12 +225,14 @@ export async function handOff(worker: LandingWorker, task: Bead, reviews: readon
     if (names.every(scope => reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope))) return batch;
     const decision = await reviewDecision(plan, reviews, head);
     const blockers = await openBlockers(task, decision);
+    const prior = decision.completed.findLast(c => c.result.head !== head)?.review;
+    const delta = decision.delta ?? (prior && await unseen(field(prior.metadata, 'repo'), head, prior));
     for (const scope of names) {
       if (reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope)) continue;
       const choice = choices.find(s => s.name === scope) ?? refused('review_scope_unknown: unknown scope');
       if (decision.reason) refused(decision.reason);
       const last = decision.completed.findLast(c => c.review.metadata['review_scope'] === scope)?.review;
-      const handoff: Handoff = { worker, request, head, round: decision.round, delta: decision.delta,
+      const handoff: Handoff = { worker, request, head, round: decision.round, delta,
         focus: ['Scope: ' + scope, plan.focus, choice.focus, ...blockers].filter(Boolean).join('\n') };
       if (last && (last.metadata['requested_model'] ?? last.metadata['model_id']) === choice.model
         && (!choice.harness || last.metadata['reviewer'] === choice.harness)
@@ -508,6 +510,8 @@ async function advance({ owner, prev, target, previous, epic: pinnedEpic, handof
     : launchAs ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });
   if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
   if (term?.state === 'live' && (term.status === 'blocked' || term.status === 'error')) refused(`blocked: ${prev.name} is ${term.status} on a dialog`, { error: 'agent_blocked', next: `orch agent screen ${prev.name}` });
+  const skill = input.skill ?? (prev.task ? 'axis-review' : undefined);
+  if (skill && term?.state === 'live') await requireEmptyPrompt(term);
   await slot(owner);
   // Save the session before its terminal goes, so a failed launch can still be retried in the same conversation.
   if (session && term) await update(prev.bead.id, { actor: prev.name, set: { resume_kind: session.kind, resume_session: session.session } });
@@ -550,7 +554,6 @@ async function advance({ owner, prev, target, previous, epic: pinnedEpic, handof
     if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
     const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${reviewed}`;
     const l: Launch = { name: prev.name, cwd: prev.worktree, kind: relaunch?.kind ?? recordedKind, bead };
-    const skill = input.skill ?? (prev.task ? 'axis-review' : undefined);
     const prompt = bootstrap(roundPointer(bead, prev.name), l, skill);
     const instruct = (where: string) => record(bead, owner, `event=re-instructed agent=${prev.name} ${where} bead=${bead} last-reviewed=${covered}`, `${scope}\n\n${design}`);
     let address: TerminalId;

@@ -271,11 +271,11 @@ async function report(v: ReportFlags): Promise<void> {
       if (v.kind === 'done') parseFindings(message);
       else if (!['blocked', 'failed', 'question'].includes(v.kind)) usage('planned review requires done, question or failed');
     }
-    const mode = pin || (!v.pr && !['done', 'pushed'].includes(v.kind)) ? undefined : requirePermission(t);
+    const mode = pin || (!v.pr && !['done', 'pushed', 'ready-local'].includes(v.kind)) ? undefined : requirePermission(t);
     if (mode === 'manual' && (v.kind === 'pushed' || v.pr !== undefined)) {
       refused('manual tasks cannot report publication', { error: 'local_publication_denied' });
     }
-    if (v.kind === 'ready-local' && t.metadata['mode'] === 'manual' && v.head.length !== 40) {
+    if (mode === 'manual' && (v.kind === 'ready-local' || v.kind === 'done') && v.head.length !== 40) {
       refused('manual reports require a full 40-hex head', { error: 'local_head_invalid' });
     }
     const planned = !!t.metadata['review_plan'];

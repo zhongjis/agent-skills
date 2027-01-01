@@ -301,6 +301,19 @@ test('empty replay keeps blockers open and tells the requester', async () => {
   assert.equal(f.reviews().length, 1);
 });
 
+test('a missing scope in a partially submitted second round still gets the delta', async () => {
+  const f = await repaired();
+  const head = f.commit('repair');
+  await f.next(() => assert.equal(f.calls('send').length, 1));
+  const {comment} = JSON.parse((await f.run(['agent','report','--kind','done','--head',head,'--file',f.input('[]'),'--json'], f.reviewerEnv)).stdout);
+  await f.run(['task','ack',f.reviews().at(-1).id,'--report',comment], f.env);
+  f.save(f.worker);
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, scopes:['api','storage']})]);
+  await f.next(() => assert.equal(f.calls('run').length, 2));
+  const storage = f.reviews().find((r: {metadata:{review_scope:string}}) => r.metadata.review_scope === 'storage');
+  assert.equal(storage.metadata.review_from, f.git(f.repo,'rev-parse',f.head+'^{tree}'));
+}, 20000);
+
 test('one task limit spans PR creation and new scopes', async () => {
   const f = await repaired();
   f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, rounds:3})]);
