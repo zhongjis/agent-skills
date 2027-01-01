@@ -295,6 +295,14 @@
       "source": "mattpocock/skills",
       "sourceType": "github"
     },
+    "tech-stack-eval": {
+      "commit": "4ad31b43eef3ae3755cc57ec7e435dab4699ab44",
+      "computedHash": "6060c7de14496bfbeaac1e6753fa28967dc88c1135cffc9357391dbd7a5b24f3",
+      "installMode": "copy",
+      "skillPath": "skills/tech-stack-eval/SKILL.md",
+      "source": "shawnpang/startup-founder-skills",
+      "sourceType": "github"
+    },
     "to-spec": {
       "commit": "5863806dd4e15c63174bee4e7515a4256792ecfa",
       "computedHash": "eb934b5eda9523c7853a2741544bd4721ee1bea471f5a04f8397827f67bdbdda",
