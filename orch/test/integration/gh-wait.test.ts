@@ -100,7 +100,7 @@ function fixture(ctx: Context) {
     return { child, done, stop, stdout: () => stdout, stderr: () => stderr };
   }
   const timer = (sha = head) => join(windows, `o#r#1#${createHash('sha256').update(sha).digest('hex')}`);
-  return { dir, put, observe, run, runProcess, start, state, cache, lock, calls, timer };
+  return { dir, env, put, observe, run, runProcess, start, state, cache, lock, calls, timer };
 }
 
 function comment(id: string, body: string, author = { login: 'someone', __typename: 'User' }) {
@@ -139,6 +139,10 @@ for (const {name, comments, checks, code} of botCases) test('watch, status and P
     const result = await f.run(engine,[prUrl,...once]);
     assert.equal(result.status, code, result.stderr + result.stdout);
   }
+  const stream = spawnSync('python3', ['-c',
+    'import runpy,sys; m=runpy.run_path(sys.argv[1]); target=m["parse_target"]("1","o/r"); lock=m["lock"](*target); w=m["Watcher"](*target,"ready",5,int(sys.argv[2])); w.poll(); w.poll(); sys.exit(4)',
+    python, code === 3 ? '0' : '900'], {cwd:f.dir, env:f.env, encoding:'utf8'});
+  assert.equal(stream.status,code,stream.stderr + stream.stdout);
   const watched = await f.start('orch',[prUrl,'--interval','5','--timeout','10s','--json']).done;
   assert.equal(watched.code, code === 4 ? 6 : code, watched.stderr + watched.stdout);
 }, 30000);

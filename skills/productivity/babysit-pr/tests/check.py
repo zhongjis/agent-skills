@@ -51,10 +51,11 @@ def outcome(comments: list, reviews: list, extra_checks: dict | None = None, bot
     }
     watcher = pr_wait.Watcher("o/r", 1, "ready", 5, bot_window)
     watcher.path.unlink(missing_ok=True)
-    watcher.required = set()
+    watcher.required = {"unit"}
     watcher.fetch_pr = lambda: pr
     checks = {"unit": {"name": "unit", "bucket": "pass", "link": "l", "description": ""}, **(extra_checks or {})}
-    watcher.fetch_checks = lambda: checks
+    bots = {"coderabbit": {"CodeRabbit": checks["CodeRabbit"]}} if "CodeRabbit" in checks else {}
+    watcher.fetch_checks = lambda head: pr_wait.HeadChecks(checks, bots, set(checks) - {"CodeRabbit"})
     global printed
     out = io.StringIO()
     try:
@@ -75,6 +76,9 @@ assert outcome([codex_summary("b" * 40, "completed")], []) is None, "Codex revie
 assert outcome([codex_summary(HEAD, "completed"), coderabbit_rate_limited()], []) is None, "seen CodeRabbit gates"
 skip = {"CodeRabbit": {"name": "CodeRabbit", "bucket": "skipping", "link": "l", "description": ""}}
 assert outcome([codex_summary(HEAD, "completed"), coderabbit_rate_limited()], [], skip) == 0, "skipped bot does not block"
+assert outcome([], [], skip | {"optional": {"bucket": "pending"}}) is None
+assert outcome([], [], skip | {"optional": {"bucket": "fail", "link": "u"}}) == 1
+assert outcome([], [], skip) == 0
 assert "coderabbit skipped" in printed and "coderabbit done" not in printed, printed
 assert outcome([codex_summary(HEAD, "in_progress")], [], bot_window=0) == 3, "silent bot ends the wait"
 assert f"bots silent on {HEAD[:7]} after 0m: " in printed and "codex pending" in printed, printed

@@ -154,10 +154,10 @@ query($owner: String!, $name: String!, $head: GitObjectID!, $endCursor: String) 
             nodes {
               __typename
               ... on CheckRun {
-                name status conclusion startedAt
+                name status conclusion startedAt detailsUrl
                 checkSuite { app { slug } workflowRun { event workflow { name } } }
               }
-              ... on StatusContext { context state createdAt }
+              ... on StatusContext { context state createdAt targetUrl }
             }
           }
         }
@@ -247,12 +247,6 @@ def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedPr
 
 def gh_lines(args: list[str]) -> list[str]:
     return [line for line in gh(args).stdout.splitlines() if line]
-
-
-def bot_name(text: str | None) -> str | None:
-    """Which review bot a login or check name belongs to, if any."""
-    lowered = (text or "").lower()
-    return next((bot for bot in GATING_BOTS + ADVISORY_BOTS if bot in lowered), None)
 
 
 def who(node: Json) -> tuple[str, bool]:
@@ -458,21 +452,6 @@ def validate_once_pr(pr: Json) -> None:
             _ = require_text(row["commit"]["oid"], "review commit oid")
 
 
-def read_checks(repo: str, number: int) -> CheckRows:
-    # gh pr checks exits 8 while checks are pending and 1 when one failed.
-    # Those are states, not errors: read the JSON and ignore the exit code.
-    proc = gh(["pr", "checks", str(number), "-R", repo, "--json", "name,bucket,link,description,startedAt"], allow=(0, 1, 8))
-    if not proc.stdout.strip():
-        if "no checks reported" in proc.stderr:
-            return {}
-        raise GhError(proc.stderr.strip() or f"gh pr checks exited {proc.returncode}", False)
-    checks: CheckRows = {}
-    for row in json.loads(proc.stdout):
-        name = row["name"]
-        checks[name] = worst_check(checks.get(name), row)
-    return checks
-
-
 def worst_check(current: Json | None, row: Json) -> Json:
     """Collapse duplicate names to the worst bucket."""
     if current is None or RANK.get(row["bucket"], 2) > RANK.get(current["bucket"], 2):
@@ -496,6 +475,7 @@ class CheckObservation(NamedTuple):
     event: str | None
     source: str
     timestamp: str
+    link: str
 
 
 class CheckVariant(str, Enum):
@@ -524,13 +504,13 @@ def check_observation(row: Json) -> CheckObservation:
                 check_bucket(None if state is None else require_text(state, "check state")),
                 BOT_APPS.get(slug), require_text(workflow["name"], "workflow name") if workflow else None,
                 require_text(run["event"], "workflow event") if run else None,
-                f"run:{slug}", "" if started is None else require_text(started, "check start time"),
+                f"run:{slug}", "" if started is None else require_text(started, "check start time"), row.get("detailsUrl") or "",
             )
         case CheckVariant.CONTEXT:
             return CheckObservation(
                 require_text(row["context"], "status context name"),
                 check_bucket(require_text(row["state"], "status context state")),
-                None, None, None, "context", require_text(row["createdAt"], "status context creation time"),
+                None, None, None, "context", require_text(row["createdAt"], "status context creation time"), row.get("targetUrl") or "",
             )
         case unreachable:
             assert_never(unreachable)
@@ -541,7 +521,7 @@ def attempt_rank(check: CheckObservation) -> tuple[bool, str, int]:
     return (not check.timestamp and check.bucket == "pending", check.timestamp, RANK[check.bucket])
 
 
-def timestamp(value: object) -> float:
+def timestamp(value: str | None) -> float:
     if isinstance(value, str):
         try:
             parsed = datetime.fromisoformat(value)
@@ -592,7 +572,7 @@ def read_head_checks(repo: str, head: str) -> HeadChecks:
 
     rows = HeadChecks({}, {}, set(), first_start)
     for check in latest.values():
-        row = {"name": check.name, "bucket": check.bucket}
+        row = {"name": check.name, "bucket": check.bucket, "link": check.link}
         rows.all[check.name] = worst_check(rows.all.get(check.name), row)
         if check.bot:
             owned = rows.by_bot.setdefault(check.bot, {})
@@ -607,20 +587,11 @@ def verified_bot(node: Json) -> str | None:
     return BOT_APPS.get(login.lower().removesuffix("[bot]")) if is_bot else None
 
 
-def classify_bot(bot: str, pr: Json, checks: CheckRows | HeadChecks) -> BotReview:
-    match checks:
-        case HeadChecks():
-            first_start = checks.first_start
-            own_checks = checks.by_bot.get(bot, {})
-            summaries = [c for c in pr["comments"]["nodes"] if verified_bot(c) == bot]
-            reviews = [r for r in pr["reviews"]["nodes"] if verified_bot(r) == bot]
-        case dict():
-            first_start = min((timestamp(c.get("startedAt")) or float("inf") for c in checks.values()), default=float("inf"))
-            own_checks = {name: c for name, c in checks.items() if bot_name(name) == bot}
-            summaries = [c for c in pr["comments"]["nodes"] if bot_name(who(c)[0]) == bot]
-            reviews = [r for r in pr["reviews"]["nodes"] if bot_name(who(r)[0]) == bot]
-        case unreachable:
-            assert_never(unreachable)
+def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:
+    first_start = checks.first_start
+    own_checks = checks.by_bot.get(bot, {})
+    summaries = [c for c in pr["comments"]["nodes"] if verified_bot(c) == bot]
+    reviews = [r for r in pr["reviews"]["nodes"] if verified_bot(r) == bot]
     head = pr["headRefOid"]
     on_head = any((r.get("commit") or {}).get("oid") == head for r in reviews)
     status: BotStatus | None = None
@@ -637,7 +608,7 @@ def classify_bot(bot: str, pr: Json, checks: CheckRows | HeadChecks) -> BotRevie
             codex_reviewed(summaries, head) if bot == "codex" else any(head[:7] in s["body"] for s in summaries)
         )
         status = "done" if done else "pending"
-    if any(verified_bot(c) == bot and timestamp(c.get("createdAt")) > first_start
+    if any(timestamp(c.get("createdAt")) > first_start
            and re.search(r"\b(?:usage|rate)[ -]limit(?:ed|s|ing)?\b", c["body"], re.I) for c in summaries):
         status = "skipped"
     return BotReview(status, own_checks, summaries, reviews)
@@ -697,8 +668,8 @@ class Watcher:
     def fetch_pr(self) -> Json:
         return read_pr(self.repo, self.pr, QUERY)
 
-    def fetch_checks(self) -> CheckRows:
-        return read_checks(self.repo, self.pr)
+    def fetch_checks(self, head: str) -> HeadChecks:
+        return read_head_checks(self.repo, head)
 
     def base_overlap(self, head: str, old: str, new: str) -> list[str]:
         """Files this PR touches that the new base commits also touch."""
@@ -733,8 +704,9 @@ class Watcher:
             self.required = required_checks(self.repo, base)
             gate = ", ".join(sorted(self.required)) or "none set, so every CI check gates"
             log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gate}")
-        checks = self.fetch_checks()
         head = pr["headRefOid"]
+        rollup = self.fetch_checks(head)
+        checks = rollup.all
         short = head[:7]
         mine = {who(pr)[0], pr["viewer"]}
         comments = pr["comments"]["nodes"]
@@ -744,8 +716,7 @@ class Watcher:
 
         # Required checks. With no required checks configured, every CI check
         # gates except the review bots' own checks.
-        gate = self.required or {name for name in checks if not bot_name(name)}
-        label = "required check" if self.required else "check"
+        gate = self.required | rollup.ci_names if self.until == "ready" else self.required or rollup.ci_names
 
         def bucket(name: str) -> str:
             return checks[name]["bucket"] if name in checks else "pending"
@@ -753,10 +724,11 @@ class Watcher:
         fail_lines: list[str] = []
         for name in sorted(gate):
             if bucket(name) in FAILED:
+                label = "required check" if name in self.required else "check"
                 link = checks[name]["link"]
                 fail_lines.append(f"{label} failed: {name} {link}")
                 self.emit(f"fail:{head}:{name}:{link}", fail_lines[-1])
-        watched = {name: c for name, c in checks.items() if bot_name(name) not in ADVISORY_BOTS}
+        watched = {name: c for name, c in checks.items() if name in gate or any(name in rollup.by_bot.get(bot, {}) for bot in GATING_BOTS)}
         gate_done = bool(gate) and all(bucket(n) != "pending" and not (n in self.required and bucket(n) == "skipping") for n in gate)
         all_done = gate_done and all(c["bucket"] != "pending" for c in watched.values())
         # Checks appear a few seconds after a push. Two identical polls in a row
@@ -769,7 +741,7 @@ class Watcher:
         # People and bots talking. Edits are never events.
         for comment in comments:
             login, is_bot = who(comment)
-            if login in mine or bot_name(login) or (is_bot and any(b in login for b in STATUS_BOTS)):
+            if login in mine or verified_bot(comment) or (is_bot and any(b in login for b in STATUS_BOTS)):
                 continue
             self.emit(f"c:{comment['id']}", f"comment from {login}: {snippet(comment['body'])} {comment['url']}")
         for review in reviews:
@@ -799,7 +771,7 @@ class Watcher:
         observed = False
         waiting: list[str] = []
         for bot in GATING_BOTS + ADVISORY_BOTS:
-            status, own_checks, summaries, _ = classify_bot(bot, pr, checks)
+            status, own_checks, summaries, _ = classify_bot(bot, pr, rollup)
             done = status == "done"
             if bot in GATING_BOTS and status:
                 observed = True
@@ -810,7 +782,7 @@ class Watcher:
                 self.emit(f"skip:{bot}:{head}", f"{bot} skipped {short} without reviewing it")
             elif bot in ADVISORY_BOTS and own_checks:
                 desc = next(iter(own_checks.values()))
-                bot_status[bot] = f"{bot} {desc['description'] or desc['bucket']} (advisory)"
+                bot_status[bot] = f"{bot} {desc['bucket']} (advisory)"
             elif status is not None:
                 bot_status[bot] = f"{bot} {status}{' (advisory)' if bot in ADVISORY_BOTS else ''}"
             key = f"bot:{bot}:{head}"

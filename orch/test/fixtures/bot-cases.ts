@@ -5,7 +5,7 @@ const pending = {...skipped, status:'IN_PROGRESS', conclusion:null};
 
 export const botCases = [
   {name:'skipped', comments:[], checks:[skipped], code:0},
-  {name:'limited', comments:[limited], checks:[pending], code:0},
+  {name:'limited', comments:[limited], checks:[{...pending,name:'AI Review'}], code:0},
   {name:'old limit', comments:[{...limited, createdAt:'2025-01-01T00:00:00Z'}], checks:[], code:4},
   {name:'silent', comments:[active], checks:[], code:3},
   {name:'mixed', comments:[limited,active], checks:[], code:4},
