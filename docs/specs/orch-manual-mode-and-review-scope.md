@@ -178,7 +178,7 @@ Do not wait for an unavailable PR review bot, and do not run a replacement local
 
 A bot that is still working inside the window is not unavailable. A check that the repository requires must still pass, even when a bot owns it. CI, unresolved threads and required human approvals still apply. One unavailable bot does not excuse another that is still working.
 
-`orch gh watch`, `orch gh status` and `orch task gate` apply the same rule, and so does the Python fallback in `babysit-pr`. Today `orch` treats a rate-limit comment as still pending. Remove the `fallback=local` record and the lead's duty to create it.
+`orch gh watch`, `orch gh status`, `orch task gate` and the Python fallback in `babysit-pr` classify each bot the same way. A skipped or currently limited bot stops holding immediately. Keep exit codes, JSON keys and approval behavior. On `bot_timeout` (exit 3), go to the gate without a replacement review or User question. Only announce readiness after the gate clears, including required approvals.
 
 ### 3.5 One owner
 

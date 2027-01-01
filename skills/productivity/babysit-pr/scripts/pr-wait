@@ -13,7 +13,7 @@ Progress and errors that do not end the run go to stderr.
   green       required checks passed on the current head (every CI check when
               the base branch requires none)
   ready       green, every review bot that has appeared on the PR (Codex,
-              CodeRabbit) reviewed the current head, at least one did, and no
+              CodeRabbit) finished or was unavailable, and no
               review thread is unresolved (default)
   any-change  stop after the first poll that prints an event
 
@@ -84,6 +84,7 @@ import re
 import subprocess
 import sys
 import time
+from datetime import datetime
 from collections.abc import Sequence
 from enum import Enum
 from pathlib import Path
@@ -120,7 +121,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       url state headRefOid baseRefName mergeStateStatus
       author { login }
       baseRef { target { oid } }
-      comments(last: 100) { nodes { id url body author { login __typename } } }
+      comments(last: 100) { nodes { id url createdAt body author { login __typename } } }
       reviews(last: 100) {
         nodes { id url state body commit { oid } author { login __typename } }
       }
@@ -197,6 +198,7 @@ class HeadChecks(NamedTuple):
     all: CheckRows
     by_bot: dict[str, CheckRows]
     ci_names: set[str]
+    first_start: float = float("inf")
 
 
 class BotReview(NamedTuple):
@@ -459,7 +461,7 @@ def validate_once_pr(pr: Json) -> None:
 def read_checks(repo: str, number: int) -> CheckRows:
     # gh pr checks exits 8 while checks are pending and 1 when one failed.
     # Those are states, not errors: read the JSON and ignore the exit code.
-    proc = gh(["pr", "checks", str(number), "-R", repo, "--json", "name,bucket,link,description"], allow=(0, 1, 8))
+    proc = gh(["pr", "checks", str(number), "-R", repo, "--json", "name,bucket,link,description,startedAt"], allow=(0, 1, 8))
     if not proc.stdout.strip():
         if "no checks reported" in proc.stderr:
             return {}
@@ -539,6 +541,17 @@ def attempt_rank(check: CheckObservation) -> tuple[bool, str, int]:
     return (not check.timestamp and check.bucket == "pending", check.timestamp, RANK[check.bucket])
 
 
+def timestamp(value: object) -> float:
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value)
+            if parsed.tzinfo:
+                return parsed.timestamp()
+        except ValueError:
+            pass
+    return 0
+
+
 def read_head_checks(repo: str, head: str) -> HeadChecks:
     """Read every check for the captured SHA, with app provenance for bot checks."""
     owner, name = repo.split("/")
@@ -546,6 +559,7 @@ def read_head_checks(repo: str, head: str) -> HeadChecks:
         "api", "graphql", "--paginate", "--slurp", "-f", f"query={CHECK_QUERY}",
         "-f", f"owner={owner}", "-f", f"name={name}", "-f", f"head={head}",
     ])
+    first_start = float("inf")
     latest: dict[tuple[str, str, str | None, str | None], CheckObservation] = {}
     try:
         pages = json.loads(proc.stdout)
@@ -565,6 +579,8 @@ def read_head_checks(repo: str, head: str) -> HeadChecks:
             more = require_flag(contexts["pageInfo"]["hasNextPage"], "check contexts pageInfo.hasNextPage")
             for row in object_nodes(contexts):
                 check = check_observation(row)
+                if started := timestamp(check.timestamp):
+                    first_start = min(first_start, started)
                 key = (check.source, check.name, check.workflow, check.event)
                 current = latest.get(key)
                 if current is None or attempt_rank(check) > attempt_rank(current):
@@ -574,7 +590,7 @@ def read_head_checks(repo: str, head: str) -> HeadChecks:
     except (json.JSONDecodeError, KeyError, TypeError, PayloadError) as error:
         raise GhError(f"invalid check response for head {head}: {error}", False) from error
 
-    rows = HeadChecks({}, {}, set())
+    rows = HeadChecks({}, {}, set(), first_start)
     for check in latest.values():
         row = {"name": check.name, "bucket": check.bucket}
         rows.all[check.name] = worst_check(rows.all.get(check.name), row)
@@ -594,10 +610,12 @@ def verified_bot(node: Json) -> str | None:
 def classify_bot(bot: str, pr: Json, checks: CheckRows | HeadChecks) -> BotReview:
     match checks:
         case HeadChecks():
+            first_start = checks.first_start
             own_checks = checks.by_bot.get(bot, {})
             summaries = [c for c in pr["comments"]["nodes"] if verified_bot(c) == bot]
             reviews = [r for r in pr["reviews"]["nodes"] if verified_bot(r) == bot]
         case dict():
+            first_start = min((timestamp(c.get("startedAt")) or float("inf") for c in checks.values()), default=float("inf"))
             own_checks = {name: c for name, c in checks.items() if bot_name(name) == bot}
             summaries = [c for c in pr["comments"]["nodes"] if bot_name(who(c)[0]) == bot]
             reviews = [r for r in pr["reviews"]["nodes"] if bot_name(who(r)[0]) == bot]
@@ -619,6 +637,9 @@ def classify_bot(bot: str, pr: Json, checks: CheckRows | HeadChecks) -> BotRevie
             codex_reviewed(summaries, head) if bot == "codex" else any(head[:7] in s["body"] for s in summaries)
         )
         status = "done" if done else "pending"
+    if any(verified_bot(c) == bot and timestamp(c.get("createdAt")) > first_start
+           and re.search(r"\b(?:usage|rate)[ -]limit(?:ed|s|ing)?\b", c["body"], re.I) for c in summaries):
+        status = "skipped"
     return BotReview(status, own_checks, summaries, reviews)
 
 
@@ -736,7 +757,7 @@ class Watcher:
                 fail_lines.append(f"{label} failed: {name} {link}")
                 self.emit(f"fail:{head}:{name}:{link}", fail_lines[-1])
         watched = {name: c for name, c in checks.items() if bot_name(name) not in ADVISORY_BOTS}
-        gate_done = bool(gate) and all(bucket(n) != "pending" for n in gate)
+        gate_done = bool(gate) and all(bucket(n) != "pending" and not (n in self.required and bucket(n) == "skipping") for n in gate)
         all_done = gate_done and all(c["bucket"] != "pending" for c in watched.values())
         # Checks appear a few seconds after a push. Two identical polls in a row
         # guard against calling a half-registered set of checks finished.
@@ -775,11 +796,13 @@ class Watcher:
         # finish. Otherwise it is done once it reviews the head commit or its
         # summary names the head.
         bot_status: dict[str, str] = {}
-        reviewed: list[str] = []
+        observed = False
         waiting: list[str] = []
         for bot in GATING_BOTS + ADVISORY_BOTS:
             status, own_checks, summaries, _ = classify_bot(bot, pr, checks)
             done = status == "done"
+            if bot in GATING_BOTS and status:
+                observed = True
             if bot in GATING_BOTS and status == "pending":
                 waiting.append(bot)
             if status == "skipped":
@@ -793,8 +816,6 @@ class Watcher:
             key = f"bot:{bot}:{head}"
             was_done = key in self.reported
             if done:
-                if bot in GATING_BOTS:
-                    reviewed.append(bot)
                 failed = [name for name, c in own_checks.items() if c["bucket"] in FAILED]
                 detail = "; ".join(filter(None, [
                     next((v for v in map(verdict, (s["body"] for s in summaries)) if v), ""),
@@ -867,11 +888,11 @@ class Watcher:
                 if self.green_since is None or self.green_since[0] != head:
                     self.green_since = (head, time.time())
                 waited = time.time() - self.green_since[1]
-                if self.until == "ready" and waiting and not unresolved and waited >= self.bot_window:
+                if self.until == "ready" and (waiting or not observed) and not unresolved and waited >= self.bot_window:
                     self.finish(3, [f"bots silent on {short} after {int(waited // 60)}m: {summary}"])
             else:
                 self.green_since = None
-            if green and reviewed and not waiting:
+            if green and observed and not waiting:
                 if unresolved:
                     self.finish(1, [f"blocked by {len(unresolved)} unresolved threads on {short}: {' '.join(unresolved)}"])
                 if merge_state == "BEHIND":
@@ -956,21 +977,28 @@ def evaluate_once(repo: str, number: int) -> Snapshot:
     checks = read_head_checks(repo, head)
     required = required_checks(repo, pr["baseRefName"], strict=True) if state == "OPEN" else set()
     buckets: dict[str, str] = {name: row["bucket"] for name, row in checks.all.items()}
-    for name in required - buckets.keys():
-        buckets[name] = "pending"
+    for name in required:
+        if buckets.get(name) in (None, "skipping"):
+            buckets[name] = "pending"
     passed = ("pass", "skipping")
-    check_status: CheckStatus = "pending"
-    if any(bucket in FAILED for bucket in buckets.values()):
-        check_status = "failed"
-    elif buckets and all(bucket in passed for bucket in buckets.values()):
-        check_status = "green"
-
     bots, bot_hash = bot_snapshot(pr, checks)
     gating = {bots[bot] for bot in GATING_BOTS if bot in bots}
     unresolved = None if truncated else sum(not thread["isResolved"] for thread in threads["nodes"])
     gate = required or checks.ci_names
     green = bool(gate) and all(buckets[name] in passed for name in gate)
     started = bot_window_start(bot_window_path(repo, number, head), green and state == "OPEN")
+
+    expired = green and started is not None and time.time() - started >= BOT_WINDOW
+    for bot, rows in checks.by_bot.items():
+        if expired or bots.get(bot) == "skipped":
+            for name in rows.keys() - required - checks.ci_names:
+                if buckets[name] == "pending":
+                    buckets[name] = "skipping"
+    check_status: CheckStatus = "pending"
+    if any(bucket in FAILED for bucket in buckets.values()):
+        check_status = "failed"
+    elif buckets and all(bucket in passed for bucket in buckets.values()):
+        check_status = "green"
 
     status: OnceStatus = "waiting"
     match state:
@@ -981,9 +1009,9 @@ def evaluate_once(repo: str, number: int) -> Snapshot:
         case "OPEN":
             if check_status == "failed" or merge_state in ("DIRTY", "BEHIND") or unresolved:
                 status = "blocked"
-            elif green and started is not None and "pending" in gating and time.time() - started >= BOT_WINDOW:
+            elif expired and (not gating or "pending" in gating):
                 status = "bot_timeout"
-            elif green and check_status == "green" and "done" in gating and "pending" not in gating:
+            elif green and check_status == "green" and gating and "pending" not in gating:
                 status = "ready"
         case _:
             raise GhError(f"unexpected PR state: {state}", False)

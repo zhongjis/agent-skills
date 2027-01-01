@@ -55,8 +55,8 @@ export function prWaitTool(tool, a, dir) {
     }
     assert.deepEqual(a, ['pr','view','1','-R',repo,'--json','number']); out({number:1});
   } else if (a[0] === 'pr' && a[1] === 'checks') {
-    assert.deepEqual(a, ['pr','checks','1','-R',repo,'--json','name,bucket,link,description']);
-    out(f.legacyChecks || f.pages.flat().map(row => ({name: row.name, bucket: row.conclusion === 'SUCCESS' ? 'pass' : 'pending', link: row.detailsUrl, description: ''})));
+    assert.deepEqual(a, ['pr','checks','1','-R',repo,'--json','name,bucket,link,description,startedAt']);
+    out(f.legacyChecks || f.pages.flat().map(row => ({name: row.name, startedAt: row.startedAt, bucket: row.conclusion === 'SUCCESS' ? 'pass' : 'pending', link: row.detailsUrl, description: ''})));
   } else if (a[0] === 'repo' && a[1] === 'view') {
     assert.deepEqual(a, ['repo','view','--json','nameWithOwner','--jq','.nameWithOwner']); print(repo);
   } else if (a[0] === 'pr' && a[1] === 'diff') {

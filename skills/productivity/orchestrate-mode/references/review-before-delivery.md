@@ -23,4 +23,4 @@ For a PR, use `orch task log --event claims` and bind the PR when known.
 
 Reuse unchanged evidence; bind the expected first PR after checking its destination and new claims. Reopen the affected claims if the head, destination (PR or target), relevant base, requirements or claims change, or evidence becomes stale, conflicting or missing. Record open and hold until the delta clears. Renew readiness and audit evidence at each new head. Check the record again before merge.
 
-**Stop:** After review and clear claims, route `local-squash` to [Local land](local-land.md) without pushing. Without a plan authorize the reviewed head, or its verified last repairs, to push, and to open a PR only when the finish line requires one. Keep reviewers idle for PR fallback when needed. On hold, route repairs or ask through the mode.
+**Stop:** After review and clear claims, route `local-squash` to [Local land](local-land.md) without pushing. Without a plan authorize the reviewed head, or its verified last repairs, to push, and to open a PR only when the finish line requires one. On hold, route repairs or ask through the mode.

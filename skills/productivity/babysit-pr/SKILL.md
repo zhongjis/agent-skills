@@ -31,7 +31,7 @@ fi
 
 Use `ready` for all checks, current-head automated review and resolved threads; `checks` for required CI (all CI if none required); `next-event` for new evidence; `merged` to wait through checks to merge or closure when supported. Use a background monitor if available; otherwise run one long command. Keep an existing watch that delivers events; replace one only when its events no longer reach you. Re-arm after a push, handled wake or resume. Stay quiet on wakes that need no action.
 
-Give bots up to 15 minutes per head. After three minutes use `scripts/bot-active.sh <pr> --repo <owner/name> --since <start>`; no activity, timeout or a bot usage limit is missing review, not approval. For CI alone, switch the terminal watch to `checks` after stopping the earlier watch. Codex requires a new request after a repair push; CodeRabbit normally reviews automatically.
+Give bots up to 15 minutes per head. Skipped, timed-out and currently rate- or usage-limited bots are unavailable, not approvals. On `bot_timeout` (exit 3), proceed to the gate without a replacement review or User question. For CI alone, switch the terminal watch to `checks` after stopping the earlier watch. Codex requires a new request after a repair push; CodeRabbit normally reviews automatically.
 
 Read failing check logs before advising a rerun. Rerun only infrastructure failures. Repeated test failures are real; apply the base branch's failing-test rule for intermittent or slow tests outside changed code. Diagnose only tests covering changed code. Separate findings from proven bugs and new events from merge proof.
 

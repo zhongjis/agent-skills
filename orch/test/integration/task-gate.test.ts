@@ -1,3 +1,4 @@
+import { botCases } from '../fixtures/bot-cases.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -67,42 +68,24 @@ test.serial.each(['CI', 'no-CI'])('dispatch waits for a review bot on %s and nam
   }
 });
 
-test('dispatch holds when a review bot posts later on the same head', async () => {
+test('a late bot does not reopen an expired observation window', async () => {
   const f = await ready();
   f.delivery('dispatch', 'merged');
   f.seed({ checks: onlyCi });
   const env = { ...f.worker, ...f.botWindow(f.dir) };
   assert.equal((await f.gate(0, env)).value?.head_sha, f.tip);
   f.seed({ comments: [botComment] });
-  assert.deepEqual(await f.codes(env), ['bot_review_missing']);
+  assert.equal((await f.gate(0,env)).value?.verdict, 'ok');
 });
 
-test('dispatch worker cannot log local fallback', async () => {
-  const f = await ready({ record: false });
-  f.delivery('dispatch', 'merged');
-  const fields = ['pr=' + url, 'target=main', 'head=' + f.tip, 'fallback=local'];
-  assert.equal(JSON.parse((await f.record(fields, 1, f.worker)).stderr).error.code, 'invalid_ready_fallback');
-});
-
-test.each(['worker', 'lead'])('dispatch checks %s fallback history on bot timeout', async role => {
+for (const {name, comments, checks, code} of botCases) test('gate bot decision: ' + name, async () => {
   const f = await ready();
-  f.delivery('dispatch', 'merged');
-  f.seed({ checks: onlyCi, comments: [botComment] });
-  f.bd(['comments', 'add', f.bead, 'event=ready pr=' + url + ' target=main head=' + f.tip + ' fallback=local', '--actor', role === 'worker' ? f.name : actor]);
-  const env = { ...f.worker, ...f.botWindow(f.dir) };
-  if (role === 'worker') assert.deepEqual(await f.codes(env), ['bot_review_missing']);
-  else assert.equal((await f.gate(0, env)).value?.verdict, 'ok');
-});
-
-test.each([false, true])('dispatch mixed completed and skipped reviews require lead fallback=%s', async fallback => {
-  const f = await ready();
-  f.delivery('dispatch', 'merged');
-  f.seed({ checks: [...onlyCi,
-    { name: 'Codex', slug: 'chatgpt-codex-connector', status: 'COMPLETED', conclusion: 'SUCCESS' },
-    { name: 'CodeRabbit', slug: 'coderabbitai', status: 'COMPLETED', conclusion: 'SKIPPED' }] });
-  if (fallback) await f.note('head=' + f.tip, 'fallback=local');
-  if (fallback) assert.equal((await f.gate(0, f.worker)).value?.verdict, 'ok');
-  else assert.deepEqual(await f.codes(f.worker), ['bot_review_missing']);
+  const rules = name === 'required' ? [{type:'required_status_checks', parameters:{required_status_checks:[{context:'CodeRabbit'}]}}] : [];
+  f.seed({checks:[...onlyCi,...checks], comments, rules, ...(name === 'approval' && {protection:{required_approving_review_count:1}})});
+  if (name === 'approval') assert.deepEqual(await f.codes(), ['approvals_missing']);
+  else if (name === 'required') assert.ok((await f.codes()).includes('checks_not_green'));
+  else if (code === 4) assert.deepEqual(await f.codes(), ['bot_review_missing']);
+  else assert.equal((await f.gate(0, code === 3 ? f.botWindow(f.dir) : {})).value?.verdict,'ok');
 });
 
 test.each([false, true])('bot-only checks on no-CI gate with full run=%s', async full => {
@@ -204,18 +187,18 @@ test.each(['current', 'older', 'short', 'missing'])("task gate checks a no-CI ta
   if (receipt === 'short') {
     const invalid = await f.record([`pr=${url}`, 'target=main', `head=${head}`, 'full=pass'], 1);
     assert.equal(JSON.parse(invalid.stderr).error.code, 'invalid_event_head');
-    f.bd(['comments', 'add', f.bead, `event=ready pr=${url} target=main head=${head} full=pass fallback=local`, '--actor', actor]);
+    f.bd(['comments', 'add', f.bead, `event=ready pr=${url} target=main head=${head} full=pass`, '--actor', actor]);
   } else {
-    await f.note(`head=${head}`, 'fallback=local', ...(receipt === 'missing' ? [] : ['full=pass']));
+    await f.note(`head=${head}`, ...(receipt === 'missing' ? [] : ['full=pass']));
   }
-  if (receipt === 'current') assert.equal((await f.gate()).value?.verdict, 'ok');
+  if (receipt === 'current') assert.equal((await f.gate(0, f.botWindow(f.dir))).value?.verdict, 'ok');
   else assert.ok((await f.codes()).includes('checks_not_green'));
 });
 
 test.each(['observed', 'required'])('task gate holds when %s checks appear on a declared no-CI task', async kind => {
   const f = await ready({ record: false });
   f.bd(['update', f.bead, '--set-metadata', 'no_ci=yes']);
-  await f.note(`head=${f.tip}`, 'full=pass', 'fallback=local');
+  await f.note(`head=${f.tip}`, 'full=pass');
   if (kind === 'required') {
     f.seed({ checks: [], rules: [{ type: 'required_status_checks', parameters: { required_status_checks: [{ context: 'branch-check' }] } }] });
   }
@@ -236,7 +219,7 @@ test('task gate counts a no-CI full run toward bot review readiness, but does no
 test('task gate does not substitute full run evidence without the intake no-CI declaration', async () => {
   const f = await ready({ record: false });
   f.seed({ checks: [] });
-  await f.note(`head=${f.tip}`, 'full=pass', 'fallback=local');
+  await f.note(`head=${f.tip}`, 'full=pass');
   assert.ok((await f.codes()).includes('checks_not_green'));
 });
 
@@ -244,8 +227,8 @@ test('task gate does not waive required approvals for a no-CI task with a passin
   const f = await ready({ record: false });
   f.bd(['update', f.bead, '--set-metadata', 'no_ci=yes']);
   f.seed({ checks: [], rules: [{ type: 'pull_request', parameters: { required_approving_review_count: 1 } }] });
-  await f.note(`head=${f.tip}`, 'full=pass', 'fallback=local');
-  assert.deepEqual(await f.codes(), ['approvals_missing']);
+  await f.note(`head=${f.tip}`, 'full=pass');
+  assert.deepEqual(await f.codes(f.botWindow(f.dir)), ['approvals_missing']);
 });
 
 test('task log refuses readiness for nonactive PR spellings and replaced PRs', async () => {
@@ -367,14 +350,14 @@ test('task gate matches the latest worker report for the selected PR', async () 
   assert.deepEqual((await f.gate(1, {}, ['--pr', url])).value?.holds.map(h => h.code), ['report_head_mismatch']);
 });
 
-test('task gate does not reuse readiness or local fallback across pull requests with the same head', async () => {
+test('task gate does not reuse readiness across pull requests with the same head', async () => {
   const f = await ready({ record: false });
   const other = url.replace(/7$/, '8');
   f.host.db.prs[other] = { ...f.prState, url: other };
   f.host.save();
   f.seed({ checks: onlyCi });
   await f.run(['agent', 'report', '--kind', 'pr-opened', '--head', f.tip, '--pr', other, '--file', f.input('split')], f.worker);
-  await f.note(`head=${f.tip}`, 'fallback=local');
+  await f.note(`head=${f.tip}`);
   assert.deepEqual((await f.gate(1, {}, ['--pr', other])).value?.holds.map(h => h.code), ['bot_review_missing', 'ready_missing']);
 });
 
@@ -411,28 +394,11 @@ test('task gate holds a task with an open question, an unsettled prerequisite an
   assert.deepEqual(await f.codes(), ['ready_missing', 'target_mismatch']);
 });
 
-test('task gate treats a pending or absent review bot as a hold that only a current-head local fallback clears at timeout', async () => {
-  const f = await ready();
-  // The Codex quota is exhausted: it commented but never reviewed this head.
-  f.seed({ checks: onlyCi, comments: [botComment] });
-  const env = f.botWindow(join(f.dir, 'pr-wait-state'));
-  const held = (await f.gate(1, env)).value;
-  assert.deepEqual(held?.holds.map((hold) => hold.code), ['bot_review_missing']);
-  assert.match(held?.holds[0]?.detail ?? '', /status=bot_timeout.*fallback=local/);
-  await f.note('head=aaaaaaa', 'fallback=local');
-  assert.deepEqual(await f.codes(env), ['bot_review_missing']);
-  await f.note(`head=${f.tip}`, 'fallback=local');
-  assert.deepEqual((await f.gate(0, env)).value?.holds, []);
-});
-
-test('task gate lets a local fallback clear a head with no review bot but not a bot still inside its window', async () => {
+test('no bot holds only until the observation window ends', async () => {
   const f = await ready();
   f.seed({ checks: onlyCi });
   assert.deepEqual(await f.codes(), ['bot_review_missing']);
-  await f.note(`head=${f.tip}`, 'fallback=local');
-  assert.equal((await f.gate()).value?.verdict, 'ok');
-  f.seed({ comments: [botComment] });
-  assert.deepEqual(await f.codes(), ['bot_review_missing']);
+  assert.equal((await f.gate(0, f.botWindow(f.dir))).value?.verdict, 'ok');
 });
 
 test('task gate reads uncertain when GitHub answers are malformed or the snapshot is unreadable', async () => {

@@ -1,3 +1,4 @@
+import { botCases } from '../fixtures/bot-cases.ts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -125,6 +126,22 @@ function output(result: Awaited<ReturnType<ReturnType<typeof fixture>['run']>>):
   assert.match(result.stdout, /^\{[^\n]*\}\n$/, result.stderr);
   return JSON.parse(result.stdout);
 }
+
+for (const {name, comments, checks, code} of botCases) test('watch, status and Python bot decision: ' + name, async () => {
+  const f = fixture(testContext());
+  f.put({...ready, comments, required:name === 'required' ? ['CodeRabbit'] : [], pages:[[check(), ...checks.map(c => check(c.name,c.conclusion,c.slug))]]});
+  if (code === 3) {
+    mkdirSync(dirname(f.timer()), {recursive:true});
+    writeFileSync(f.timer(), '');
+    utimesSync(f.timer(), 1, 1);
+  }
+  for (const engine of ['orch','python'] as const) {
+    const result = await f.run(engine,[prUrl,...once]);
+    assert.equal(result.status, code, result.stderr + result.stdout);
+  }
+  const watched = await f.start('orch',[prUrl,'--interval','5','--timeout','10s','--json']).done;
+  assert.equal(watched.code, code === 4 ? 6 : code, watched.stderr + watched.stdout);
+}, 30000);
 
 const snapshots = [
   ['completed Codex and green CI', {}, 0, 'ready'],

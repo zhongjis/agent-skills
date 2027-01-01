@@ -127,8 +127,7 @@ async function taskRecord(id: string | undefined, request: RecordRequest): Promi
         throw new CommandError('ready requires pr=<GitHub PR URL> and target=<landing branch>', 1, '', { error: 'ready_scope_missing' });
       }
       if (name === 'claims' && !['clear', 'open'].includes(fields.get('result') ?? '')) throw new CommandError('claims requires result=clear|open', 1, '', { error: 'invalid_claims_result' });
-      if (worker && fields.has('fallback')) throw new CommandError('only the owning lead can record a local fallback', 1, '', { error: 'invalid_ready_fallback' });
-      if (fields.has('fallback') && fields.get('fallback') !== 'local') throw new CommandError('ready fallback must be local', 1, '', { error: 'invalid_ready_fallback' });
+      if (fields.has('fallback')) throw new CommandError('ready no longer accepts fallback', 1, '', { error: 'invalid_ready_fallback' });
       if (name === 'ready' && fields.has('full')) {
         if (fields.get('full') !== 'pass') throw new CommandError('ready full must be pass', 1, '', { error: 'invalid_ready_full' });
         if (fields.get('head')?.length !== 40) throw new CommandError('ready full=pass requires a full 40-hex head', 1, '', { error: 'invalid_event_head' });

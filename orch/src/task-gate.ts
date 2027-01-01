@@ -31,28 +31,12 @@ function sameHead(recorded: string | undefined, head: string): boolean {
   return recorded !== undefined && recorded.length >= 7 && head.startsWith(recorded);
 }
 
-function botHold(snapshot: OpenPr, ready: History, { mode, url, expected }: { readonly mode: DispatchMode | null; readonly url: string; readonly expected: string }): Hold | undefined {
-  const { status, bots, checks } = snapshot;
-  const dispatch = mode === 'dispatch';
-  const reviews = Object.values(bots);
-  const skipped = dispatch && reviews.includes('skipped');
-  if ((status === 'ready' && !skipped) || status === 'blocked') return undefined;
-  const absent = !reviews.length && checks.status === 'green';
-  if (dispatch && absent) {
-    const started = snapshot.bot_window_started_at;
-    if (started === null) return { code: 'bot_review_missing', detail: 'review bot window start unknown; retry the gate' };
-    const retryAt = Math.ceil((started + BOT_WINDOW) * 1000);
-    if (Date.now() < retryAt) return { code: 'bot_review_missing', detail: `waiting for a review bot; retry at ${new Date(retryAt).toISOString()}` };
-    return undefined;
-  }
-  const fallback = ready.some(event => event.fields.get('fallback') === 'local');
-  // A bot that cannot review (timeout, usage limit) is covered only by a local fallback recorded at this head.
-  const covered = status === 'bot_timeout' || absent || (skipped && !reviews.includes('pending'));
-  if (fallback && covered) return undefined;
-  const detail = `snapshot status=${status} bots=${JSON.stringify(bots)}`;
-  const scope = `pr=${url} target=${expected} head=${snapshot.head_sha}`;
-  const reason = skipped ? 'skipped review needs completion' : 'needs ready';
-  return { code: 'bot_review_missing', detail: fallback ? `${detail}; fallback=local cannot waive pending reviews inside their window or failed checks` : `${detail}; ${reason}, or lead event=ready ${scope} fallback=local` };
+function botHold(snapshot: OpenPr): Hold | undefined {
+  if (snapshot.status !== 'waiting' || snapshot.checks.status !== 'green' && !Object.values(snapshot.bots).includes('pending')) return;
+  const started = snapshot.bot_window_started_at;
+  const detail = started === null ? 'review bot window start unknown; retry the gate'
+    : 'waiting for a review bot; retry at ' + new Date(Math.ceil((started + BOT_WINDOW) * 1000)).toISOString();
+  return { code: 'bot_review_missing', detail };
 }
 
 async function collides(repo: string, additions: string) {
@@ -127,7 +111,7 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
     if (!authorized || !match || match[1]?.toLowerCase() !== authorized) refuse(`PR repository is not authorized: ${url}`, 1, { error: 'pr_repo_unauthorized' });
     const assigned = task.status === 'in_progress' && task.assignee.startsWith('w-') && mayWorkerLand(task) ? task.assignee : undefined;
     const readiness = events.filter(event => event.name === 'ready' && event.fields.get('pr') === url && event.fields.get('target') === expected
-      && (ownsReceipt(scope.epic, event.comment.author) || (event.comment.author === assigned && !event.fields.has('fallback'))));
+      && (ownsReceipt(scope.epic, event.comment.author) || event.comment.author === assigned));
     found.prepared = { task, checkout: scope.repo, single: urls.length === 1, authorized, number: match[2] ?? '', url, expected,
       mode: isDispatchMode(mode) ? mode : null, events, workers, readiness, noCi: task.metadata['no_ci'] === 'yes', held };
   });
@@ -156,7 +140,7 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
       holds.push({ code: 'no_ci_checks_present', detail: 'observed or required checks contradict recorded no_ci=yes' });
     }
     const ready = readiness.filter(event => sameHead(event.fields.get('head'), head));
-    const bot = botHold(snapshot, ready, prepared);
+    const bot = botHold(snapshot);
     if (bot) holds.push(bot);
     const report = events.findLast(event => event.name === 'report' && workers.has(event.comment.author)
       && (event.fields.has('pr') ? event.fields.get('pr') === url : prepared.single));

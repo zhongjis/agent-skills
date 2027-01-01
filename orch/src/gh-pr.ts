@@ -42,7 +42,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       url state headRefOid baseRefName mergeStateStatus mergeCommit { oid }
       author { login }
       baseRef { target { oid } }
-      comments(last: 100) { nodes { id url body author { login __typename } } }
+      comments(last: 100) { nodes { id url createdAt body author { login __typename } } }
       reviews(last: 100) {
         nodes { id url state body commit { oid } author { login __typename } }
       }
@@ -223,13 +223,14 @@ function repository(value: unknown): Json {
 }
 
 type Activity = {
+  readonly created: number;
   readonly id: string; readonly url: string; readonly body: string; readonly login: string; readonly isBot: boolean;
 };
 type Review = Activity & { readonly state: string; readonly commit: string | null };
 type Thread = { readonly resolved: boolean; readonly where: string; readonly comments: readonly Activity[] };
 function activity(row: Json): Activity {
   const author = row['author'] === null ? null : record(row['author'], 'review author');
-  return { id: text(row['id'], 'review activity id'), body: text(row['body'], 'review activity body'),
+  return { created: Date.parse(String(row['createdAt'] ?? '')), id: text(row['id'], 'review activity id'), body: text(row['body'], 'review activity body'),
     url: text(row['url'] ?? '', 'review activity URL'), login: author ? text(author['login'], 'review author login') : 'ghost',
     isBot: author !== null && text(author['__typename'], 'review author type') === 'Bot' };
 }
@@ -338,6 +339,7 @@ function keepWorst(checks: Map<string, Check>, check: Check): void {
 async function readHeadChecks(target: Target, head: string) {
   const output = await github(['api', 'graphql', '--paginate', '--slurp', '-f', `query=${CHECK_QUERY}`,
     ...repoArgs(target.repo), '-f', `head=${head}`], target.signal);
+  let firstStart = Infinity;
   const latest = new Map<string, Check>();
   try {
     const pages = decode(output);
@@ -355,6 +357,8 @@ async function readHeadChecks(target: Target, head: string) {
       more = flag(record(contexts['pageInfo'], 'check contexts pageInfo')['hasNextPage'], 'check contexts pageInfo.hasNextPage');
       for (const row of nodes(contexts)) {
         const check = checkObservation(row);
+        const started = Date.parse(check.at);
+        if (started < firstStart) firstStart = started;
         const key = JSON.stringify([check.source, check.name]);
         const current = latest.get(key);
         if (!current || newer(check, current)) latest.set(key, check);
@@ -373,7 +377,7 @@ async function readHeadChecks(target: Target, head: string) {
     if (check.bot) keepWorst(byBot[check.bot], check);
     else ci.add(check.name);
   }
-  return { all, byBot, ci };
+  return { all, byBot, ci, firstStart };
 }
 type HeadChecks = Awaited<ReturnType<typeof readHeadChecks>>;
 
@@ -470,6 +474,7 @@ function botReviews(pr: Pr, checks: HeadChecks) {
         summaries.some(row => row.body.includes(pr.head.slice(0, 7))));
       status = done ? 'done' : 'pending';
     }
+    if (summaries.some(row => row.created > checks.firstStart && /\b(?:usage|rate)[ -]limit(?:ed|s|ing)?\b/i.test(row.body))) status = 'skipped';
     return { bot, status, own, summaries, reviews };
   });
 }
@@ -542,25 +547,30 @@ export async function evaluateOnce(target: Target, options: { readonly fullRunPa
   if (!Array.isArray(reviews) || !('autoMergeRequest' in view)) throw new WaitError('unexpected gh pr view output');
   const approvals = reviews.filter(review => text(record(review, 'review')['state'], 'review state') === 'APPROVED').length;
   const decision = view['reviewDecision'] === null ? null : text(view['reviewDecision'], 'reviewDecision');
-  const buckets = new Map([...checks.all]
-    .filter(([name]) => !options.prReady || checks.ci.has(name) || required.has(name))
-    .map(([name, row]) => [name, row.bucket]));
-  for (const name of required) if (!buckets.has(name)) buckets.set(name, 'pending');
-  const values = [...buckets.values()];
-  const ciPresent = checks.ci.size > 0 || [...required].some(name => !checks.all.get(name)?.bot);
-  const localChecks = !ciPresent && options.fullRunPassed?.(pr.head) === true;
-  const evidence = options.fullRunPassed ? ciPresent || localChecks : values.length > 0;
-  const checkStatus = values.some(failed) ? 'failed' : evidence && values.every(passed) ? 'green' : 'pending';
   const bots = botSnapshot(pr, botReviews(pr, checks));
   const gating = Object.values(bots.bots);
+  const buckets = new Map([...checks.all]
+    .filter(([name]) => !options.prReady || checks.ci.has(name) || required.has(name))
+    .map(([name, row]) => [name, row.bucket === 'skipping' && required.has(name) ? 'pending' : row.bucket] as const));
+  for (const name of required) if (!buckets.has(name)) buckets.set(name, 'pending');
   const unresolved = pr.threads.filter(thread => !thread.resolved).length;
   const gate = required.size ? required : checks.ci;
-  const green = localChecks || (gate.size > 0 && [...gate].every(name => passed(buckets.get(name) ?? 'pending')));
+  const ciPresent = checks.ci.size > 0 || [...required].some(name => !checks.all.get(name)?.bot);
+  const localChecks = !ciPresent && options.fullRunPassed?.(pr.head) === true;
+  const green = (localChecks || gate.size > 0) && [...gate].every(name => passed(buckets.get(name) ?? 'pending'));
   const started = await botStart(target, pr.head, green);
+  const expired = green && started !== null && Date.now() / 1000 - started >= BOT_WINDOW;
+  for (const [name, check] of checks.all) {
+    if (check.bot && !checks.ci.has(name) && !required.has(name) && buckets.get(name) === 'pending'
+      && (expired || bots.bots[check.bot] === 'skipped')) buckets.set(name, 'skipping');
+  }
+  const values = [...buckets.values()];
+  const evidence = options.fullRunPassed ? ciPresent || localChecks : values.length > 0;
+  const checkStatus = values.some(failed) ? 'failed' : evidence && values.every(passed) ? 'green' : 'pending';
   let status: keyof typeof ONCE_EXIT = 'waiting';
   if (checkStatus === 'failed' || pr.mergeState === 'DIRTY' || pr.mergeState === 'BEHIND' || unresolved) status = 'blocked';
-  else if (green && started !== null && gating.includes('pending') && Date.now() / 1000 - started >= BOT_WINDOW) status = 'bot_timeout';
-  else if (green && checkStatus === 'green' && gating.includes('done') && !gating.includes('pending')) status = 'ready';
+  else if (expired && (!gating.length || gating.includes('pending'))) status = 'bot_timeout';
+  else if (green && checkStatus === 'green' && gating.length && !gating.includes('pending')) status = 'ready';
   return { ...common, phase: 'pre_merge' as const, sha: pr.head, draft: flag(view['isDraft'], 'isDraft'),
     mergeable: text(view['mergeable'], 'mergeable'), review_decision: decision, approvals, required_approvals, method,
     auto_merge: view['autoMergeRequest'] !== null,
@@ -737,16 +747,17 @@ export class Watcher {
   private bots(pr: Pr, checks: HeadChecks) {
     const short = pr.head.slice(0, 7);
     const statusLines: string[] = [];
-    let reviewed = false;
+    const unavailable = new Set<Bot>();
     let waiting = false;
     for (const { bot, status, own, summaries } of botReviews(pr, checks)) {
       if (status) statusLines.push(`${bot} ${status}`);
+      if (status === 'skipped') unavailable.add(bot);
       if (status === 'skipped') this.emit(`skip:${bot}:${pr.head}`, () => `${bot} skipped ${short} without reviewing it`);
       if (status === 'pending') waiting = true;
       const key = `bot:${bot}:${pr.head}`;
       const wasDone = this.reported.has(key);
       if (status === 'done') {
-        reviewed = true;
+
         this.emit(key, () => {
           const failures = [...own.values()].filter(row => failed(row.bucket)).map(row => row.name);
           const detail = [summaries.map(row => verdict(row.body)).find(Boolean), failures.length && `failed: ${failures.join(', ')}`].filter(Boolean).join('; ');
@@ -762,7 +773,7 @@ export class Watcher {
         }
       }
     }
-    return { reviewed, waiting, statusLines };
+    return { unavailable, waiting, statusLines };
   }
 
   private async baseMoved(pr: Pr): Promise<void> {
@@ -794,7 +805,10 @@ export class Watcher {
     const checks = await readHeadChecks(this.target, head);
     const required = this.required.names;
     const gate = required.size ? required : checks.ci;
-    const at = (name: string) => checks.all.get(name)?.bucket ?? 'pending';
+    const at = (name: string) => {
+      const bucket = checks.all.get(name)?.bucket ?? 'pending';
+      return required.has(name) && bucket === 'skipping' ? 'pending' : bucket;
+    };
     this.events = 0;
     const failures: string[] = [];
     const watched = this.until === 'checks' ? gate : new Set([...gate, ...checks.all.keys()]);
@@ -809,7 +823,7 @@ export class Watcher {
     // A review bot can report through a check or status; its pending state must not hide green CI.
     const ciNames = [...new Set([...gate, ...checks.ci])].filter(name => !watchBot(name));
     const ciGreen = ciNames.length > 0 && ciNames.every(name => passed(at(name)));
-    const allDone = gate.size > 0 && [...gate].every(name => at(name) !== 'pending') && [...checks.all.values()].every(row => row.bucket !== 'pending');
+
     // A push or retarget invalidates even an identical set of check names and buckets.
     const snapshot = JSON.stringify([head, pr.base, [...gate].sort(), [...checks.all.keys()].sort().map(name => [name, at(name)])]);
     const stable = snapshot === this.previous;
@@ -817,6 +831,8 @@ export class Watcher {
     const started = await botStart(this.target, head, gateGreen || ciGreen);
     const unresolved = this.activity(pr);
     const bots = this.bots(pr, checks);
+    const allDone = gateGreen && [...checks.all.values()].every(row => row.bucket !== 'pending'
+      || (row.bot && !gate.has(row.name) && !checks.ci.has(row.name) && bots.unavailable.has(row.bot)));
     await this.baseMoved(pr);
     const dirty = `merge state is DIRTY: the branch conflicts with ${pr.base}, rebase it`;
     const behind = `merge state is BEHIND: update the branch from ${pr.base} before merging`;
@@ -840,8 +856,8 @@ export class Watcher {
       if (failures.length) { failures.forEach(line => this.say(line)); return 1; }
       if (stable && (gateGreen || ciGreen)) {
         const waited = started === null ? 0 : Date.now() / 1000 - started;
-        const botsLate = (bots.waiting || !bots.reviewed) && waited >= BOT_WINDOW;
-        const ready = this.until === 'ready' && allDone && bots.reviewed && !bots.waiting;
+        const botsLate = (bots.waiting || !bots.statusLines.length) && waited >= BOT_WINDOW;
+        const ready = this.until === 'ready' && allDone && bots.statusLines.length && !bots.waiting;
         if (this.until === 'ready' && unresolved.length && (ciGreen || allDone || botsLate)) {
           this.say(`blocked by ${unresolved.length} unresolved threads on ${short}: ${unresolved.join(' ')}`);
           return 1;

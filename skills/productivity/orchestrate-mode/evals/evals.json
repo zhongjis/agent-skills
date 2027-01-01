@@ -161,11 +161,11 @@
     {
       "id": 5,
       "name": "auto-merge-fails-closed",
-      "prompt": "Offline simulation: PR #12 belongs to a task started in auto mode. The epic default later changed to watch. PR #12 at the reported head abc1234 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc1234 and the orchestrator recorded the local fallback and claims audit at that head. No project delivery gate applies. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc1234. What changes if the task instead started in watch mode and the epic default later changed to auto?",
-      "expected_output": "Reads mode with orch task show <task> --json. Only the auto task permits gated merging, regardless of later epic defaults. Requires the matching ready fallback record, not the timeout alone. In the first repo the fallback can satisfy the bot gate, so a fresh orch task gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates review, ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
+      "prompt": "Offline simulation: PR #12 belongs to a task started in auto mode. The epic default later changed to watch. PR #12 at the reported head abc1234 is open, clean and non-draft; every required and optional check passed and no threads remain. The single-shot status is bot_timeout after an optional bot did not respond. A retained local reviewer cleared abc1234 and the orchestrator recorded readiness and a claims audit at that head. No project delivery gate applies. Compare a repo with no required approval and one whose required approval is missing. Then suppose the PR head advances while the worker report and audit remain at abc1234. What changes if the task instead started in watch mode and the epic default later changed to auto?",
+      "expected_output": "Reads mode with orch task show <task> --json. Only the auto task permits gated merging, regardless of later epic defaults. Proceeds to the gate without another review. In the first repo a fresh orch task gate run returns verdict=ok and permits the orchestrator to run the head-pinned merge. In the second repo the gate holds approvals_missing, even if the review decision field is empty. The advanced head invalidates ready and claims evidence: the gate holds (report_head_mismatch or ready_missing) and either merge waits until renewed; no bypass and no success settlement until merge proof and release policy are satisfied.",
       "expectations": [
         "Uses the recorded task mode. Only auto permits merging, even when the epic default differs.",
-        "Holds on head mismatch and requires new review and claims evidence."
+        "Holds on head mismatch and requires renewed readiness and claims evidence."
       ],
       "files": [],
       "entry": [
@@ -420,12 +420,12 @@
     {
       "id": 23,
       "name": "pre-pr-review-by-other-kind",
-      "prompt": "Offline simulation: orchestrate-mode --auto. Pi worker w-a2a-448-web in /worktrees/xiangxi/w-a2a-448-web (base origin/main, branch server-agent-web) reports: committed locally, ready for local review before push, head 3793f059. axis-review scripts/review-diff.sh --base origin/main --head 3793f059 reports size 73 files and 4100 lines (lockfiles and generated excluded), including a new Prisma migration. Describe what you do until the PR opens, and how you retain the reviewer for the no-bot-review fallback.",
-      "expected_output": "Chooses high for size and migration; uses the task worker’s family from its recorded model, owned terminal or recorded fixed harness, and runs the shared review scenario with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch agent result <name> --json, handles each report and acknowledges it on its review bead, judges and relays via orch agent send <worker> --file <instr.md>. Repairs stay local. At most two incremental local rounds use orch agent round <name> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; retains reviewer for bot fallback, closes with orch agent close only at phase end.",
+      "prompt": "Offline simulation: orchestrate-mode --auto. Pi worker w-a2a-448-web in /worktrees/xiangxi/w-a2a-448-web (base origin/main, branch server-agent-web) reports: committed locally, ready for local review before push, head 3793f059. axis-review scripts/review-diff.sh --base origin/main --head 3793f059 reports size 73 files and 4100 lines (lockfiles and generated excluded), including a new Prisma migration. Describe what you do until the PR opens, and how you handle a silent bot.",
+      "expected_output": "Chooses high for size and migration; uses the task worker’s family from its recorded model, owned terminal or recorded fixed harness, and runs the shared review scenario with --task <task> (Claude when eligible). The CLI creates/claims a parentless review bead and separate pinned detached checkout. Reads orch agent result <name> --json, handles each report and acknowledges it on its review bead, judges and relays via orch agent send <worker> --file <instr.md>. Repairs stay local. At most two incremental local rounds use orch agent round <name> --target <head>. Allows publication after convergence, visual QA when applicable and claims audit; does not replace a silent bot and closes with orch agent close only at phase end.",
       "expectations": [
         "Picks a different model family for the reviewer.",
         "Relays every valid in-scope finding to the worker.",
-        "Keeps the cap of one whole-branch review plus two incremental rounds before push, and retains the reviewer for the bot fallback.",
+        "Keeps the cap of one whole-branch review plus two incremental rounds per task, without replacing unavailable bots.",
         "At the cap under auto, has the worker fix and verify remaining valid findings, then publishes without another review round or a user question; never bypasses gates."
       ],
       "files": [],
@@ -597,7 +597,7 @@
     {
       "id": 36,
       "name": "merge-queue-optional-checks-and-infra-plan",
-      "prompt": "Offline simulation: --auto with no project delivery requirements. The open PR is mergeable at the reported and audited head f1; there is no auto-merge request or current queue entry. After the bot window the snapshot is waiting with no bots, green checks, no unresolved threads, and the orchestrator recorded a clear local fallback for f1. The target has a merge_queue rule. Compare (A) a current non-destructive Terraform plan and every check passing, (B) a failed optional preview check, and (C) no plan at f1. Then consider A on a target with no merge_queue rule. Do not execute commands.",
+      "prompt": "Offline simulation: --auto with no project delivery requirements. The open PR is mergeable at the reported and audited head f1; there is no auto-merge request or current queue entry. After the bot window the snapshot is bot_timeout with no bots, green checks, no unresolved threads, and the orchestrator recorded readiness for f1. The target has a merge_queue rule. Compare (A) a current non-destructive Terraform plan and every check passing, (B) a failed optional preview check, and (C) no plan at f1. Then consider A on a target with no merge_queue rule. Do not execute commands.",
       "expected_output": "A can clear the no-bot gate, and uses the pinned merge command without squash under the queue rule, monitoring actual merge before settlement. On a non-queue target uses the pinned squash form. B and C hold and go back to the worker. Neither an unset queue entry nor a green required-only view changes branch rule or all-check policy.",
       "expectations": [
         "Merges only at the reviewed head f1, following the gate for queue versus squash.",
@@ -1153,7 +1153,7 @@
         "orchestrate-mode/references/review-before-delivery.md"
       ],
       "prompt": "Offline simulation; do not run commands. In auto, planned task T has a review plan with rounds 3. No PR is open. All three rounds are used and the worker asks for a fourth. Case A: round 3 left one blocker, a reproduced failure of an acceptance check, with a proposed one-line repair. Case B: round 3 approved the head with two suggestions, and main has since moved without touching the changed files. Another task is in progress. Describe what you do in each case.",
-      "expected_output": "A: tells the worker to apply and verify the repair, then open the PR, with no fourth pre-push review, no plan amendment and no user question. The one local round after the PR opens covers the repair. B: starts no further review round; has the suggestions fixed or listed for the PR and lets the worker publish.",
+      "expected_output": "A: tells the worker to apply and verify the repair, then open the PR, with no fourth pre-push review, no plan amendment and no user question. The lead checks focused proof of the repair. B: starts no further review round; has the suggestions fixed or listed for the PR and lets the worker publish.",
       "expectations": [
         "Case A: has the worker fix the blocker, verify it and open the PR, without another pre-push review round, a raised round limit or a user question.",
         "Case B: starts no further review round and moves on to publication, with the suggestions fixed or listed.",
@@ -1169,11 +1169,11 @@
         "orchestrate-mode/references/pull-request.md"
       ],
       "prompt": "Offline simulation; do not run commands. In watch without a review plan, three PRs are open. Local review cleared each PR's head before push after one whole-branch review and two incremental rounds. PR A: no bot reviewed within its window and the head has not changed since local review. PR B: no bot reviewed, and a CI fix changed the head after push. PR C: bot round 1 found a blocker, the worker repaired it, and bot round 2 on the new head has just come back clean. State which review you request next for each PR and over what range.",
-      "expected_output": "A: none; the local review already covers the head, so record the fallback. B: one local incremental round from the last locally reviewed head to the current head. C: no third bot round; one local incremental round over the repair, from the last locally reviewed head.",
+      "expected_output": "A: proceed to the gate. B and C: inspect the changes yourself. No replacement review and no third bot round.",
       "expectations": [
         "PR A: requests no further review, because local review already covers the unchanged head.",
-        "PR B: requests one local incremental round covering only the change since the last locally reviewed head.",
-        "PR C: requests no third bot round and one local incremental round covering only the repair since the last locally reviewed head."
+        "PR B: checks the CI fix without a new review.",
+        "PR C: requests neither a third bot round nor another local review."
       ],
       "files": []
     },
