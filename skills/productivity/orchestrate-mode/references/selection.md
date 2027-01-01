@@ -1,6 +1,6 @@
 # Select collaborators
 
-Read `orch --skill` and `orch config show`. Check eligibility with `orch agent start reviewer` (or `council`). Only if orch is absent or refuses the host, use native harnesses without a fallback epic.
+Read `orch --skill` and `orch config show`. A successful `orch agent start reviewer` or `council` launches the agent. Never probe with start. Only if orch is absent or refuses the host, use native harnesses without a fallback epic.
 
 - For self-authored work check `orch agent status self`. Discover candidates with `orch agent models`. Use `/model` for unlistable IDs. Pass configured aliases with `--model` or exact IDs with `--harness`. Honor harness overrides but still apply family rules to the selected model. Ask before substituting refused user choices.
 - Follow each configured review order. Skip disabled aliases, outages, exhausted quotas and denied models first. Use the recorded task author or pass known `--author` agent or family. Never guess.

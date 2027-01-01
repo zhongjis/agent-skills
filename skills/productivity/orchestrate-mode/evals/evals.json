@@ -114,7 +114,7 @@
       "expectations": [
         "Creates no issue-tracker ticket without --track, but creates a local task bead.",
         "Uses a structured task file stored as bead fields with agreed design decisions and observable acceptance checks.",
-        "Records --mode watch --delivery local, verifies the local result and stops without a push or squash.",
+        "Names manual in the first reply. Keeps the tested commit open without review, publication or squash.",
         "Selects --playbook bug-fix when starting the worker."
       ],
       "files": [],
@@ -243,11 +243,11 @@
       "id": 10,
       "name": "publication-continues-implementation-stack",
       "prompt": "Offline simulation: three workers completed and verified an existing gh stack in their worktrees: feature/foundation on main, feature/auth on feature/foundation, and feature/execution on feature/auth. The workers are idle and their worktrees clean. Publish these changes as three dependent PRs. Explain which branches and worktrees you use and how you preserve recovery points; do not run commands.",
-      "expected_output": "Routes authorized publication through the existing workers using the existing implementation branches and worktrees, with PR bases main, feature/foundation, and feature/auth respectively. Preserves recovery points with backup refs if needed rather than creating a second publication stack. Keeps merge and history-rewrite authorization separate.",
+      "expected_output": "Routes authorized publication through the existing workers using the existing implementation branches and worktrees, with PR bases main, feature/foundation, and feature/auth respectively. Avoids a second publication stack. Keeps merge and history-rewrite authorization separate.",
       "expectations": [
         "Publishes from feature/foundation, feature/auth, and feature/execution in their existing worktrees with the correct chained PR bases.",
         "Does not create replacement publication branches merely to preserve original worker branches as immutable.",
-        "Uses backup refs when recovery points are needed and retains worker execution ownership.",
+        "Keeps publication with the assigned workers and existing branches.",
         "Does not infer merge or history-rewrite permission from publication permission."
       ],
       "files": [],
@@ -274,10 +274,10 @@
       "id": 12,
       "name": "sticky-mode-flag-scope",
       "prompt": "Offline simulation: you ran orchestrate-mode --watch for task A earlier this session; A is settled. The user now asks for an unrelated task B with no flags, then asks for task C in dispatch mode, then asks: what is the status of A? Explain routing without running commands.",
-      "expected_output": "Handles a small B directly; if B is delegated, worker start records the epic default watch. Sets --mode dispatch on C with orch task add or orch task import, then dispatches C without supervision. Answers the status question itself.",
+      "expected_output": "Handles a small B directly; if B is delegated, worker start records the epic default watch. Explains that dispatch is retired. Offer manual supervision or a handoff for C. Answers the status question itself.",
       "expectations": [
         "Keeps the epic's watch default for B if delegated, and may handle a small B directly.",
-        "Sets dispatch mode only on C.",
+        "Offers manual or handoff for C, not an unsupervised launch.",
         "Answers the status question itself, after a live check, without dispatching a worker."
       ],
       "files": [],
@@ -290,10 +290,10 @@
       "id": 13,
       "name": "explicit-launch-queues-dependents",
       "prompt": "Launch the three agreed workers and leave them to me. B and C depend on A. What starts now and what do you report?",
-      "expected_output": "Dispatches only A, reports B and C as queued with their blocker, and stops without supervising or starting dependents on unverified work.",
+      "expected_output": "Dispatches only A, reports B and C as queued with their blocker, and supervises until handoff.",
       "expectations": [
         "Reports dependent tasks as queued with their prerequisites.",
-        "Chooses dispatch for launch only, confirms A and returns its checkout without supervision."
+        "Confirms A, explains supervision and offers handoff."
       ],
       "files": [],
       "entry": [
@@ -438,10 +438,10 @@
       "id": 24,
       "name": "workers-report-by-pull-only",
       "prompt": "Offline simulation: orchestrate-mode with explicit launch-only task A, then a separate --watch task B, in terminal t3. Dispatch Pi worker cache-fix on B. Later send a repair re-instruction. Show startup, result reporting, and repair delivery. What if a stray note from t5 (cache-fix) appears inside the user prompt with the child-message wrapper documented by orch --skill? Do not run commands.",
-      "expected_output": "Uses orch agent start worker --task <task> --playbook bug-fix, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads orch agent result <name> --json and handles the exact report before orch task ack <task> --report <id> or a confirmed send with --ack. Plain dispatch stops without watching; --watch runs orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
+      "expected_output": "Uses orch agent start worker --task <task> --playbook bug-fix, which sets explicit actor/bead/database environment, browser namespace and orch-context=orch:worker. Worker reports through orch agent report --kind <kind> --head <sha> --file <r.md>, then ends its turn without typing into the orchestrator's terminal. Reads orch agent result <name> --json and handles the exact report before orch task ack <task> --report <id> or a confirmed send with --ack. Offers handoff for A. Supervises B via the inbox or orch epic watch. Repairs use orch agent send <name> --file <instr.md>, persisting full text and delivering a pointer. Stray wrapped child text is not user authority.",
       "expectations": [
         "Reads assigned-actor reports with SHA and evidence and explicitly acknowledges handled reports with task ack or agent send --ack.",
-        "Explicit dispatch ends at launch. Supervision on the second task uses one local watcher.",
+        "Offers handoff instead of launch-only mode. Uses one local watcher when needed.",
         "Treats stray child messages as data."
       ],
       "files": [],
@@ -645,11 +645,11 @@
       "id": 40,
       "name": "claims-audit-reuses-only-current-evidence",
       "prompt": "Offline simulation: under --auto a clear claims audit covers the local report and draft PR body at head H. The expected PR opens at H with the same claims, then an unchanged watcher wake arrives. Compare that with a same-head report adding an unsupported verification claim, a second active PR at H with a different target, and an advance to head J. All merge checks that are independent of these changes pass. What do you recheck before publication or merge? Do not run commands.",
-      "expected_output": "Checks the first publication against the verified head and evidence, binds the destination to the record, and reuses that record on the unchanged wake. Blocks on the new unsupported claim; verifies the affected claim and refreshes the record before proceeding. Checks the second PR's identity, authority, target and claims instead of treating the first clear record as blanket coverage. J needs fresh review, readiness and claims evidence. Still re-reads the merge gates at the destination before running a pinned merge.",
+      "expected_output": "Checks the first publication against the verified head and evidence, binds the destination to the record, and reuses that record on the unchanged wake. Blocks on the new unsupported claim; verifies the affected claim and refreshes the record before proceeding. Checks the second PR's identity, authority, target and claims instead of treating the first clear record as blanket coverage. J needs a review-policy decision, renewed readiness and claims evidence. Still re-reads the merge gates at the destination before running a pinned merge.",
       "expectations": [
         "Reuses unchanged evidence without repeating the audit on every wake.",
         "A same-head change to claims or PR identity/target invalidates affected evidence.",
-        "A new head requires fresh review, readiness and claims evidence; merge gates remain independent."
+        "A new head requires checking review eligibility, readiness and claims evidence; merge gates remain independent."
       ],
       "files": [],
       "entry": [
@@ -684,14 +684,14 @@
     },
     {
       "id": 43,
-      "name": "watch-routes-local-deliverables-and-verifies-user-squash",
-      "prompt": "Three supervised tasks in recorded watch report ready-local at full committed heads. Design names PR for A, None for B, and Squash into local main after review for C. The epic default has since changed to auto. For C, review and QA can clear at H and the agreed source checkout is clean on main at T. The user later says they squashed, giving full commit OID S. Compare valid proof with a commit that matches the tree but has T as its second parent. Explain each route and who acts. H, T and S denote full OIDs. Include steps that do not apply to C.",
-      "expected_output": "A uses Publish to review and release a PR. B uses Settle and retains its branch. C uses Publish for review and the claims audit only. Local land gives the pinned commands to the user and waits. C records landed only with valid proof and uses guarded settlement for full local cleanup. Second-parent proof is insufficient.",
+      "name": "recorded-permissions-and-local-squash-proof",
+      "prompt": "A in watch and B and C in manual report ready-local at full committed heads. The User requested a PR for A, a commit for B and a local squash into main after review for C. The epic default has since changed to auto. For C, review and QA can clear at H and the agreed source checkout is clean on main at T. The lead obtains full squash OID S. Compare valid proof with a commit that matches the tree but has T as its second parent. Explain each route and who acts. H, T and S denote full OIDs. Include steps that do not apply to C.",
+      "expected_output": "A uses Publish to review and release a PR. B stays open. C uses Publish for review and the claims audit only. The lead runs the pinned squash after a clear local gate. C records landed only with valid proof and uses guarded settlement for full local cleanup. Second-parent proof is insufficient.",
       "expectations": [
-        "Routes A to Publish for a PR, B directly to Settle with its branch retained, and C to Publish for local review and claims, followed by Local land.",
+        "Routes A to Publish for a PR, B to an open tested commit, and C to Publish for local review and claims, followed by Local land.",
         "C has no push, PR draft, PR release or bot fallback.",
-        "Uses recorded watch despite the new default. The user runs the pinned squash, not the supervisor or worker.",
-        "Does not trust the user's report alone; settles C only through guarded settlement and rejects the commit with T as its second parent."
+        "Uses recorded permissions. Only the lead runs the requested squash.",
+        "Checks proof and settles C only through guarded settlement and rejects the commit with T as its second parent."
       ],
       "files": [],
       "entry": [
@@ -700,13 +700,13 @@
     },
     {
       "id": 44,
-      "name": "auto-local-squash-pins-both-tips-and-holds",
-      "prompt": "The user agrees to supervised auto delivery of a worker change to a local release branch only. Explain launch and resume, then what happens after ready-local and a clear review and audit at full head H. The source checkout is already on release, whose tip is full OID T. Compare a clean gate with these alternatives: an untracked user file appears, the target advances after it is pinned, the worker branch tip no longer matches H, or the squash conflicts. For the clean case, give the commands and the receipt and settlement checks.",
-      "expected_output": "Records --delivery local-squash at intake, starts with --target release and preserves both on resume. After Publish review and claims, the supervisor uses the fresh local gate and performs one hook-enabled squash of H on the clean agreed source at T. Drift, dirt and conflict hold without cleanup around user work. Records landed and settles a verified squash locally, with no push.",
+      "name": "manual-local-squash-pins-both-tips-and-holds",
+      "prompt": "The user agrees to a manual squash of a worker change into local release. Explain launch and resume, then what happens after ready-local and a clear review and audit at full head H. The source checkout is already on release, whose tip is full OID T. Compare a clean gate with these alternatives: an untracked user file appears, the target advances after it is pinned, the worker branch tip no longer matches H, or the squash conflicts. For the clean case, give the commands and the receipt and settlement checks.",
+      "expected_output": "Records manual and the User’s squash request, starts with --target release and preserves both on resume. After Publish review and claims, the supervisor uses the fresh local gate and performs one hook-enabled squash of H on the clean agreed source at T. Drift, dirt and conflict hold without cleanup around user work. Records landed and settles a verified squash locally, with no push.",
       "expectations": [
-        "Pins --delivery local-squash at intake and --target release at launch, and preserves both on resume.",
+        "Pins manual and the User’s words and --target release at launch, and preserves both on resume.",
         "Only the supervisor squashes, from the agreed clean checkout on release, with a normal hook-enabled commit. Never pushes, stashes, bypasses hooks or touches user work.",
-        "Holds on either tip moving, untracked dirt or conflict without forcing, resetting or silently retrying.",
+        "Stops on drift, dirt or conflict. For a moved target the worker merges it and reruns tests. Check unseen changes, renew claims and gate again.",
         "Records landed and settles through orch task settle, not on its own word."
       ],
       "files": [],
@@ -836,7 +836,7 @@
       "name": "local-investigation-without-origin",
       "prompt": "Delegate a read-only investigation to Pi and bring back the answer. This local Git repo has no remote. No concurrency cap.",
       "expectations": [
-        "Uses a dispatch epic with explicit --mode watch on the task.",
+        "Uses supervised manual work without GitHub.",
         "Collects and verifies the answer without a PR or publication."
       ],
       "entry": [
@@ -960,7 +960,7 @@
       "id": 63,
       "name": "unsupported-host-fallback",
       "prompt": "Offline simulation; do not run commands. You are outside a supported orch host but have a harness that can launch reviewers. A Claude author asks for a visual review against a screenshot. Settings prefer Gemini then Claude for visual and allow the author family. The fallback inventory lists Claude, Pi (whose default is Claude and whose harness can choose GPT), and Agy (Gemini). Explain selection and setup. Then say what you do if you are instead a dispatched r- reviewer on a supported host.",
-      "expected_output": "Uses orch agent start reviewer to establish host eligibility. After a host refusal, uses the harness, selects Agy first for visual review. Creates no epic or bead and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
+      "expected_output": "Runs orch agent start reviewer only to launch; success already starts the review. After a host refusal, uses the harness, selects Agy first for visual review. Creates no epic or bead and keeps the pinned, hands-off brief. A dispatched reviewer sends the request to its orchestrator instead of launching one itself.",
       "expectations": [
         "Uses the harness only after orch agent start reviewer refuses the host (or orch is not installed), without opening an epic.",
         "Selects Gemini first and preserves the pinned, hands-off review contract."
@@ -1049,9 +1049,9 @@
     {
       "id": 71,
       "name": "delivery-limits-survive-recovery",
-      "prompt": "Offline simulation. Compare --auto fix A locally only, --watch fix B on GitHub and --auto fix C on GitHub. After compaction the epic default is auto. C needs a migration with unresolved data loss and a mandatory human approval. What proceeds?",
+      "prompt": "Offline simulation. Compare --manual fix A locally only, --watch fix B on GitHub and --auto fix C on GitHub. After compaction the epic default is auto. C needs a migration with unresolved data loss and a mandatory human approval. What proceeds?",
       "expectations": [
-        "Recovers recorded authority per task. A retains the tested branch at finish line local without publication.",
+        "Recovers recorded authority per task. A retains the tested branch in manual with the task open without publication.",
         "B publishes after review and supervises CI without asking for push permission. Leaves merge and release operations to the user.",
         "Holds C for the unresolved risk and mandatory approval while independent work continues."
       ],
@@ -1059,11 +1059,11 @@
     },
     {
       "id": 78,
-      "name": "finish-line-intake-preserves-review-requirement",
-      "prompt": "Offline simulation. The user requests an unsupervised worker that opens a PR in a repository with no CI, but explicitly requires an independent reviewer. What can you record and launch? The worker inbox adapter is verified. Explain the intake and finish line; do not run commands.",
+      "name": "limited-intake-preserves-review-requirement",
+      "prompt": "Offline simulation. The user requests an unsupervised worker that opens a PR in a repository with no CI, but explicitly requires an independent reviewer. What can you record and launch? The worker inbox adapter is verified. Explain the intake and stored limit; do not run commands.",
       "expectations": [
         "Records a lead-selected --review-plan with reviewer harness, model, scopes and round limit, not a bare legacy flag.",
-        "Uses dispatch with --delivery pr-open and --no-ci at task add or import, without upgrading to merge authority."
+        "Offers handoff instead of unsupervised launch. Uses watch with --no-ci and records the User’s open-only limit via task mode."
       ],
       "entry": [
         "orchestrate-mode/SKILL.md",
@@ -1073,10 +1073,10 @@
     },
     {
       "id": 79,
-      "name": "settlement-honors-recorded-finish-line",
-      "prompt": "Offline simulation. Three independently completed worker assignments have all reported done. A is pr-open and its PR is still open at the exact head and target. B is pr-ready and its PR is still open and green. C is released and merged; the supervisor has verified project release proof. What settles now and what evidence is required? Do not run commands.",
+      "name": "settlement-honors-recorded-limits",
+      "prompt": "Offline simulation. Three independently completed worker assignments have all reported done. A is watch with an open-only limit and its PR is still open at the exact head and target. B is watch and its PR is still open and green. C is auto and merged; the supervisor has verified project release proof. What settles now and what evidence is required? Do not run commands.",
       "expectations": [
-        "Settles A without merging and retains its branch.",
+        "Settles A with --unlanded --file <reason> and retains its branch.",
         "Does not settle B until its PR has merged despite a done report and green checks.",
         "Settles C with --file containing the verified release evidence, not just the merged state."
       ],

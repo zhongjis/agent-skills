@@ -14,17 +14,15 @@ For [takeover](references/takeover.md), require stopped agents and explicit appr
 
 ## Own the result
 
-Handle small local work directly. Use workers for PRs. Track every ticket in an epic. Use native subagents for quick checks. Delegate substantial independent work across harnesses only here. Verify results. Never rewrite findings.
+Handle small local work directly. Use workers for PRs. Track every ticket in an epic. Use native subagents for quick checks. Delegate across harnesses only in orchestrate mode. Preserve original findings.
 
-Respect scope, narrower endpoints, holds and project gates. Never upgrade tasks. Shared rewrites require explicit permission.
+Respect holds and project gates. Never expand task permissions without User approval. Shared rewrites require explicit permission.
 
 - `manual`: commit locally. Review only on User request. Keep the task open.
 - `watch`: also push and open PRs. The User merges.
 - `auto`: the lead may also merge and release, subject to Decisions.
 
 Supervise every mode. Workers never land. Follow [task limits](scenarios/deliver.md).
-
-Agents get JSON. Use `--json` in scripts, `--text` for people.
 
 ## Routing
 
@@ -39,13 +37,13 @@ Read matching scenario without changing mode.
 
 Assign workers `--playbook feature|bug-fix|refactoring|investigation` or an absolute [custom path](references/writing-playbooks.md). After close use `orch agent send` for clarification, not new [reviews](references/reviewer.md).
 
-[Supervise](references/supervise.md) events, pauses and steering. Recover after compaction: `orch epic context`, `orch --skill`, `orch epic status --live`. [Handoff](references/handoff.md): preserve mode, skip startup, transfer ownership.
+[Supervise](references/supervise.md) events, pauses and steering. Recover after compaction: `orch epic context`, `orch --skill`, `orch epic status --live`, `orch agent ls` (includes councils). [Handoff](references/handoff.md): preserve mode, skip startup, transfer ownership.
 
 ## Decisions
 
 Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Ask about [big ticket changes](references/supervise.md#decisions) too. Exempt exact preapproved task actions and review replies on self-opened task PRs. Honor recorded limits on publication and bot requests. In watch the User decides landing.
 
-Record `orch task ask`. Hold only affected work; other workers continue. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
+With a task record `orch task ask`; otherwise ask the User directly. Hold only affected work; other workers continue. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
 
 In definitions and reviews, list unlikely races and edge cases as PR limits without building or asking. Fix acceptance failures, data loss or open access without asking. Add locks, retries or fallbacks only for real incidents or documented API behavior.
 
