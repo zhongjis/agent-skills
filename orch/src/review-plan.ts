@@ -4,18 +4,20 @@ import { resolveChoice, reviewType } from './config.ts';
 import { selectModel } from './model-selection.ts';
 import { efforts, familyOfModel, fixedHarnessFamily } from './models.ts';
 
-export function parseFindings(body: string) {
+export function parseFindings(body: string, source: 'stored' | 'submission' = 'submission') {
   let input: unknown;
-  try { input = JSON.parse(body); } catch { usage('submit findings as a JSON array of {id,text}'); }
-  if (!Array.isArray(input)) usage('submit findings as a JSON array of {id,text}');
+  try { input = JSON.parse(body); } catch { usage('submit findings as a JSON array of {id,text,blocking}'); }
+  if (!Array.isArray(input)) usage('submit findings as a JSON array of {id,text,blocking}');
   const ids = new Set<string>();
   return input.map((item: unknown) => {
     if (!object(item)) usage('each finding needs id and text');
     const { id, text } = item;
     if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(id) || ids.has(id)
       || typeof text !== 'string' || !text.trim()) usage('each finding needs a unique ID and nonempty text');
+    const blocking = source === 'stored' && item['blocking'] === undefined ? true : item['blocking'];
+    if (typeof blocking !== 'boolean') usage('each finding needs a boolean blocking value');
     ids.add(id);
-    return { id, text };
+    return { id, text, blocking };
   });
 }
 

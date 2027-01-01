@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'bun:test';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { setup } from '../fixtures/reviewer.ts';
@@ -69,9 +69,11 @@ async function round(scopes = plan.scopes) {
   return { ...f, author: worker, reviewer, review, name, head, submit };
 }
 
-const findings = [{ id: 'B1', text: 'line one\n\n  verbatim = "x"' }];
+const findings = [{ id: 'B1', blocking: true, text: 'line one\n\n  verbatim = "x"' }];
 test('only assigned worker receives, reads and acknowledges immutable findings after reviewer idle', async () => {
   const f = await round();
+  await f.submit('[{"id":"a","text":"x"}]', 2);
+  await f.submit('[{"id":"a","text":"x","blocking":"false"}]', 2);
   await f.submit(JSON.stringify([...findings,...findings]), 2);
   const { comment } = JSON.parse((await f.submit(JSON.stringify(findings))).stdout);
   await f.submit('[]', 1);
@@ -209,16 +211,17 @@ test('an empty busy-worker poll preserves the unacknowledged delivery time', asy
 
 
 /** A planned scope whose first round was submitted, acknowledged and repaired, with the reviewer idle. */
-async function repaired(labels: Record<string, string> = {}) {
+async function repaired(labels: Record<string, string> = {}, items = findings) {
   const f = await round();
-  const { comment } = JSON.parse((await f.submit(JSON.stringify(findings))).stdout);
+  const { comment } = JSON.parse((await f.submit(JSON.stringify(items))).stdout);
   const launched = f.state().find(t => t.name === f.name)!;
   const reviewer = { ...launched, status: { state: 'idle', app: 'codex' }, labels: { ...launched.labels, ...labels } };
   f.save(f.worker, reviewer);
   const env = { ...f.env, ...f.author };
   await f.run(['task','ack',f.review,'--report',comment], env);
   const commit = (message: string) => {
-    f.git(f.wt,'commit','--allow-empty','-qm',message);
+    writeFileSync(join(f.wt, 'change.txt'), message);
+    f.git(f.wt,'commit','-am',message);
     return f.git(f.wt,'rev-parse','HEAD');
   };
   const reviews = () => JSON.parse(f.bd(['list','--all','--limit','0','--metadata-field','review_task=' + f.task,'--json']))
@@ -285,31 +288,35 @@ test('a planned round stays on the delta when the reviewer session is lost', asy
   assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.git(f.repo,'rev-parse',f.head+'^{tree}')]);
 }, 20000);
 
-test('an opened PR allows one local round beyond the plan', async () => {
-  const f = await repaired();
-  const log = (line: string, by: string) => f.bd(['comments','add',f.task,line,'--actor',by]);
-  const refusedRound = async () => assert.match((await f.run(request, f.env, 1)).stderr, /review round limit reached for api/);
-  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, rounds: 1})]);
-  const head = f.commit('repair');
-  await refusedRound();
-  log('event=report kind=pr-opened head=' + head + ' pr=https://github.com/o/r/pull/1', f.worker.name);
-  await f.next(() => assert.equal(f.calls('send').length, 1));
-  const reviewer = f.state().find(t => t.name === f.name)!;
-  await f.run(['agent','report','--kind','done','--head',head,'--file',f.input('[]')], f.reviewerEnv);
-  f.save(f.worker, { ...reviewer, status: { state: 'idle', app: 'codex' } });
-  await f.run(request, f.env, 1);
-  f.commit('second repair');
-  await refusedRound();
-}, 30000);
-
-test('a scope without rounds left does not block a request for the others', async () => {
-  const f = await repaired();
-  const scopes = ['api', 'storage'].map(name => ({ name, model: plan.model, harness: plan.harness }));
-  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({ rounds: 1, scopes })]);
-  f.commit('repair');
-  const requested = JSON.parse((await f.run([...request, '--json'], f.env)).stdout);
-  assert.deepEqual(requested.scopes, ['storage']);
+for (const change of ['small fix', 'new request']) test('clean review needs no follow-up: ' + change, async () => {
+  const f = await repaired({}, [{id:'N', text:'suggestion', blocking:false}]);
+  f.commit(change);
+  assert.match((await f.run(request, f.env, 1)).stderr, /no blocking findings/);
 });
+
+test('empty replay keeps blockers open and tells the requester', async () => {
+  const f = await repaired();
+  f.git(f.wt,'commit','--allow-empty','-qm','reword');
+  assert.match((await f.run(request, f.env, 1)).stderr, /no unseen changes.*open blockers remain open/);
+  assert.equal(f.reviews().length, 1);
+});
+
+test('one task limit spans PR creation and new scopes', async () => {
+  const f = await repaired();
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, rounds:3})]);
+  for (const n of [2,3]) {
+    const head = f.commit('repair ' + n);
+    if (n === 3) f.bd(['comments','add',f.task,'event=report kind=pr-opened head=' + head + ' pr=https://github.com/o/r/pull/1','--actor',f.worker.name]);
+    await f.next(() => assert.equal(f.calls('send').length, n-1));
+    const reviewer = f.state().find(t => t.name === f.name)!;
+    const {comment} = JSON.parse((await f.run(['agent','report','--kind','done','--head',head,'--file',f.input(JSON.stringify(findings)),'--json'], f.reviewerEnv)).stdout);
+    f.save(f.worker, { ...reviewer, status: { state: 'idle', app: 'codex' } });
+    await f.run(['task','ack',f.reviews().at(-1).id,'--report',comment], f.env);
+  }
+  f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, rounds:3, scopes:['storage']})]);
+  f.commit('final repair');
+  assert.match((await f.run(request, f.env, 1)).stderr, /review round limit reached/);
+}, 30000);
 
 test('a round that failed to launch keeps the session and the last reviewed head for the retry', async () => {
   const f = await repaired(resumable);
@@ -324,7 +331,7 @@ test('a round that failed to launch keeps the session and the last reviewed head
   assert.deepEqual([last.assignee, last.metadata.review_from], [f.name, f.git(f.repo,'rev-parse',f.head+'^{tree}')]);
 }, 30000);
 
-test('a plan amended to another model starts a new reviewer on the full range', async () => {
+test('a plan amended to another model starts a new reviewer on the delta', async () => {
   const f = await repaired(resumable);
   await f.run(['agent','close',f.name]);
   f.bd(['update',f.task,'--set-metadata','review_plan=' + JSON.stringify({...plan, model: 'gpt-6-mini'})]);
@@ -332,7 +339,7 @@ test('a plan amended to another model starts a new reviewer on the full range', 
   await f.next(() => assert.equal(f.calls('run').length, 2));
   const second = f.reviews().at(-1);
   assert.notEqual(second.assignee, f.name);
-  assert.equal(second.metadata.review_from, f.git(f.repo,'rev-parse','main'));
+  assert.equal(second.metadata.review_from, f.git(f.repo,'rev-parse',f.head+'^{tree}'));
 }, 20000);
 
 test('a planned round waits while its reviewer is still working', async () => {

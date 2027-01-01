@@ -12,7 +12,7 @@ import { assignments, parseFindings, reviewPlan } from './review-plan.ts';
 const workerOutcomes = ['fixed', 'listed', 'sent-to-lead'];
 const leadDecisions = ['fix', 'skip', 'defer'];
 
-export const sha = /^[0-9a-f]{40}$/;
+import { sha, unseen } from './review-range.ts';
 
 export async function plannedReviews(task: Bead) {
   const root = await workRoot(task);
@@ -44,7 +44,7 @@ export async function submitted(review: Bead) {
   const events = await history(review.id);
   const report = events.find(e => e.name === 'report' && e.comment.author === review.assignee && review.assignee.startsWith('r-')
     && e.fields.get('kind') === 'done' && head.startsWith(e.fields.get('head') ?? '-') && (e.fields.get('head')?.length ?? 0) >= 7);
-  return report && { head, report: report.comment.id, findings: parseFindings(report.body) };
+  return report && { head, report: report.comment.id, findings: parseFindings(report.body, 'stored') };
 }
 
 function disposition(events: History, epic: Bead, workers: ReadonlySet<string>, review: string, id: string) {
@@ -61,55 +61,59 @@ function disposition(events: History, epic: Bead, workers: ReadonlySet<string>, 
   return { outcome, reason, open: ['open', 'sent-to-lead', 'fix'].includes(outcome) };
 }
 
-/** Rounds a scope may still request: the plan's limit until its PR opens, then one for the final commit. */
-export function roundsLeft({ task, events, completed, scope }: { readonly task: Bead; readonly events: History; readonly completed: readonly Bead[]; readonly scope: string }): number {
-  const rounds = reviewPlan(task)?.rounds ?? 0;
-  const done = completed.filter(r => r.metadata['review_scope'] === scope);
-  const { workers } = taskPullRequests(task, events);
-  const opened = events.findIndex(e => e.name === 'report' && e.fields.get('kind') === 'pr-opened' && workers.has(e.comment.author));
-  if (opened < 0) return rounds - done.length;
-  const requests = new Set<unknown>(events.slice(opened + 1).map(e => e.comment.id));
-  return 1 - done.filter(r => requests.has(r.metadata['review_request'])).length;
+export async function reviewDecision(plan: NonNullable<ReturnType<typeof reviewPlan>>, reviews: readonly Bead[], head: string | undefined) {
+  const completed = [], pending = [];
+  for (const review of reviews) {
+    const result = await submitted(review);
+    if (result) completed.push({review, result});
+    else if (review.status !== 'closed') pending.push(review);
+  }
+  completed.sort((a,b) => a.review.created_at.localeCompare(b.review.created_at) || Number(a.review.metadata['round'] ?? 1) - Number(b.review.metadata['round'] ?? 1));
+  const heads = new Set(completed.map(c => c.result.head));
+  const current = completed.filter(c => c.result.head === head);
+  const missing = assignments(plan).filter(s => !current.some(c => c.review.metadata['review_scope'] === s.name));
+  const last = completed.at(-1);
+  const round = heads.size + (current.length ? 0 : 1);
+  let reason = '', delta;
+  if (!missing.length) reason = 'all scopes already requested at ' + head;
+  if (last && head && !current.length) {
+    const previous = last.review;
+    delta = await unseen(field(previous.metadata, 'repo'), head, previous);
+    if (!delta.changed) reason = 'no unseen changes; open blockers remain open';
+    else if (round > plan.rounds) reason = 'review round limit reached';
+    else if (!completed.some(c => c.result.head === last.result.head && c.result.findings.some(f => f.blocking))) reason = 'last review had no blocking findings';
+  }
+  return { completed, pending, round, missing, reason, delta, last };
 }
 
 export async function reviewAudit(task: Bead, events: History, head: string | undefined) {
   const plan = reviewPlan(task);
   const holds: { code: string; detail: string }[] = [];
   const findings = [];
-  /** Scopes whose last allowed round came before this head. Their repairs land without another review. */
   const unreviewed: { scope: string; reviewed: string }[] = [];
   if (plan) {
     const epic = await workRoot(task);
     const { workers } = taskPullRequests(task, events);
-    const missing = new Set(assignments(plan).map(s => s.name));
-    const completed: Bead[] = [];
-    for (const review of await plannedReviews(task)) {
-      const result = await submitted(review);
-      if (!result) {
-        if (review.status !== 'closed') holds.push({ code: 'review_incomplete', detail: review.id });
-        continue;
-      }
-      completed.push(review);
+    const decision = await reviewDecision(plan, await plannedReviews(task), head);
+    for (const review of decision.pending) holds.push({code:'review_incomplete', detail:review.id});
+    for (const {review, result} of decision.completed) {
       const scope = field(review.metadata, 'review_scope');
-      if (head === result.head) missing.delete(scope);
       for (const item of result.findings) {
         const state = disposition(events, epic, workers, review.id, item.id);
-        const fixUnverified = state.outcome === 'fixed' && head === result.head;
+        const fixUnverified = item.blocking && state.outcome === 'fixed' && (head === result.head || (result.head === decision.last?.result.head && decision.delta?.changed === false));
         findings.push({ review: review.id, report: result.report, scope, ...item, ...state, open: state.open || fixUnverified });
-        if (state.open) holds.push({ code: 'finding_open', detail: review.id + ':' + item.id + ' ' + state.outcome });
+        if (item.blocking && state.open) holds.push({ code: 'finding_open', detail: review.id + ':' + item.id + ' ' + state.outcome });
         if (fixUnverified) holds.push({ code: 'finding_fix_unverified', detail: `${review.id}:${item.id} was marked fixed at the same reviewed commit` });
       }
     }
-    for (const scope of missing) {
-      if (head && roundsLeft({ task, events, completed, scope }) < 1) {
-        const last = completed.filter(r => r.metadata['review_scope'] === scope).sort((a, b) => Number(a.metadata['round'] ?? 1) - Number(b.metadata['round'] ?? 1)).at(-1);
-        unreviewed.push({ scope, reviewed: last ? field(last.metadata, 'review_head') : '' });
-      } else holds.push({ code: 'review_missing', detail: scope + ' at ' + (head ?? 'unknown') });
+    for (const {name:scope} of decision.missing) {
+      if (decision.delta?.changed) unreviewed.push({scope, reviewed:decision.delta.covered});
+      if (!decision.reason) holds.push({ code: 'review_missing', detail: scope + ' at ' + (head ?? 'unknown') });
     }
   }
   return { holds, evidence: plan ? { findings, ...(unreviewed.length && { unreviewed }) } : {}, lines: [
     ...findings.map(f => `finding ${f.review}/${f.id} [${f.scope}] ${f.outcome}  ${f.text}`),
-    ...unreviewed.map(u => `scope ${u.scope} last reviewed at ${u.reviewed}; no rounds left for later repairs`),
+    ...unreviewed.map(u => `scope ${u.scope} last reviewed at ${u.reviewed}; unseen changes since review`),
   ] };
 }
 

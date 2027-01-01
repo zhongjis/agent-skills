@@ -1,6 +1,6 @@
 # Review before delivery
 
-**Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Never add rounds at the [cap](../scenarios/code-review.md#rounds); step 7 applies. When the User grants a pre-push round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold open items. Check readiness; skip PR watches.
+**Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Follow the [review policy](review-policy.md). When the User grants a round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold unresolved blockers. Check readiness; skip PR watches.
 
 **Without a plan:** On supervised remote or squash `ready-local`, keep worker idle during review and reviewers idle during repairs.
 
@@ -10,7 +10,6 @@
 4. Retain the same eligible sessions, replacing only a disallowed model choice. Advance last-reviewed only at confirmed completion.
 5. Apply [Decisions](../SKILL.md#decisions) before the review verdict. Send the worker the sources and dispositions with reasons for dropped findings, not implementation directions. Fix remaining valid in-scope findings; nonblockers need no added review round, so inspect their repairs yourself if no round follows. Mark known limits and out-of-scope findings “list” for the PR.
 6. For a necessary widening (same area, about five extra files), decide in auto or ask in watch, subject to Decisions. Defer larger gaps.
-7. At the local cap or a PR bot cap, have the worker fix the remaining valid findings and prove each fix with a focused check. Verify that evidence yourself, then publish without another review or a User question. Record out-of-scope gaps separately.
 
 ## Claims audit
 
@@ -22,6 +21,6 @@ orch task log "$task" --event claims --field result=clear --field "report=$repor
 
 For a PR, use `orch task log --event claims` and bind the PR when known.
 
-Reuse unchanged evidence; bind the expected first PR after checking its destination and new claims. Reopen the affected claims if the head, destination (PR or target), relevant base, requirements or claims change, or evidence becomes stale, conflicting or missing. Record open and hold until the delta clears. New heads need new review, readiness and audit evidence. Check the record again before merge.
+Reuse unchanged evidence; bind the expected first PR after checking its destination and new claims. Reopen the affected claims if the head, destination (PR or target), relevant base, requirements or claims change, or evidence becomes stale, conflicting or missing. Record open and hold until the delta clears. Renew readiness and audit evidence at each new head. Check the record again before merge.
 
 **Stop:** After review and clear claims, route `local-squash` to [Local land](local-land.md) without pushing. Without a plan authorize the reviewed head, or its verified last repairs, to push, and to open a PR only when the finish line requires one. Keep reviewers idle for PR fallback when needed. On hold, route repairs or ask through the mode.

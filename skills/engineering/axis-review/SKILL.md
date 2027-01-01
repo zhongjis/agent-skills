@@ -92,6 +92,8 @@ If an isolated pass fails, stalls, or returns empty, re-run it per `references/p
 | `[NIT]` | style, naming preference, formatting | non-blocking — author's call |
 | `[KUDOS]` | exemplary code, good pattern | recognition |
 
+An edge case blocks only if you name a realistic trigger in normal use and the harm. Data loss and security holes block even when rare. Missing tests block only if requested or if the main changed behavior has no test. Otherwise mark the edge case or test gap as a suggestion; list it in the PR and patch it later if it occurs.
+
 Assign severity **within each axis**. `[BLOCKER]` and `[MAJOR]` are blocking; the rest are non-blocking.
 
 ## Aggregation

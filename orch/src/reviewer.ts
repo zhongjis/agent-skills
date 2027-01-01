@@ -7,7 +7,8 @@ import { emit, outputFlags, modelFamilyFlags, requiredFlag, stringFlag, usageLin
 import { modelArgs } from './models.ts';
 import { resolveChoice, reviewType } from './config.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
-import { submitted, sha, plannedReviews, roundsLeft } from './findings.ts';
+import { commit, reviewBase, sha, sourceRef, unseen } from './review-range.ts';
+import { plannedReviews, reviewDecision } from './findings.ts';
 import { assignments, reviewPlan } from './review-plan.ts';
 import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
 import { bindingOf, currentOwner, isConversation, withLocks, requireOrchestrator } from './conversation.ts';
@@ -15,7 +16,7 @@ import { closeEpicIfDoneUnlocked, orchestratorModeOn, reviewEpicUnlocked } from 
 import { addComment, activeEpics, workRoot, close as closeBead, comments, create, field, isBeadId, json, metadataField, object, readBeads, show, update } from './bd.ts';
 import type { BeadId, Bead, MetaKey } from './bd.ts';
 import { CommandError, executable, run, exit, readInput, uncertain, usage, git } from './exec.ts';
-import { assertValidRef, present, prepareDirenv, sourceCheckout, worktreeRoot, worktrees, addDetachedCheckout } from './git-repo.ts';
+import { present, prepareDirenv, sourceCheckout, worktreeRoot, worktrees, addDetachedCheckout } from './git-repo.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { fleet, maybeTerminal, namedAgent, str } from './activity.ts';
@@ -28,49 +29,6 @@ import type { Launch, Terminal } from './launch.ts';
 // `session=<caller>`; the reviewer works in its own detached checkout pinned at the reviewed head.
 
 const basePin = /@([0-9a-f]{40})$/;
-
-async function commit(cwd: string, ref: string): Promise<string> {
-  if (!ref || ref.startsWith('-')) usage(`not a commit: ${ref}`);
-  try { return (await git(['--no-replace-objects', 'rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], { cwd })).trim(); }
-  catch (error) { if (error instanceof CommandError) refused(`not a commit: ${ref}`, { error: 'invalid_commit' }); throw error; }
-}
-
-/** HEAD refers to the source checkout, not the worker or detached reviewer. */
-async function sourceRef(repo: string, ref: string): Promise<string> {
-  if (ref !== 'HEAD') return ref;
-  try { return (await git(['symbolic-ref', '--quiet', 'HEAD'], { cwd: repo })).trim(); }
-  catch (error) {
-    if (error instanceof CommandError && error.code === 1) return commit(repo, ref);
-    throw error;
-  }
-}
-
-async function reviewBase(cwd: string, ref: string, head: string): Promise<string> {
-  if (!ref || ref.startsWith('-')) refused(`invalid review base ref: ${ref}`, { error: 'invalid_review_base' });
-  const tracking = ref.replace(/^refs\/remotes\//, '');
-  const remotes = tracking.includes('/') ? (await git(['remote'], { cwd })).trim().split('\n') : [];
-  const remote = remotes.find((name) => name && tracking.startsWith(`${name}/`));
-  let tip: string;
-  if (remote) {
-    const branch = `refs/heads/${tracking.slice(remote.length + 1)}`;
-    try {
-      // Validate a source ref, not a refspec: a colon could supply a destination.
-      assertValidRef(branch);
-      await git(['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-recurse-submodules', '--refmap=', '--', remote, branch], { cwd });
-    } catch (error) {
-      if (error instanceof CommandError) refused(`cannot fetch review base ${ref}: ${error.message}`, { error: 'review_base_fetch_failed' });
-      throw error;
-    }
-    tip = await commit(cwd, 'FETCH_HEAD');
-  } else {
-    tip = await commit(cwd, ref);
-  }
-  try { return (await git(['--no-replace-objects', 'merge-base', tip, head], { cwd })).trim(); }
-  catch (error) {
-    if (error instanceof CommandError && error.code === 1) refused(`no merge base between ${ref} and ${head}`, { error: 'no_merge_base' });
-    throw error;
-  }
-}
 
 /** orch regenerates the pinned-range and report-footer lines each round; stored briefs never carry them. */
 const withoutGenerated = (text: string): string => text.split('\n').filter((line) => !/^(Pinned range: |Report done at )/.test(line)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
@@ -210,7 +168,7 @@ async function rollbackReview(input: {
 }
 
 const footer = (head: string, planned: boolean) => [
-  ...(planned ? ['For done, submit a JSON array of {"id":"B1","text":"verbatim finding"} in --file. Use unique IDs. Submit [] for no findings.'] : []),
+  ...(planned ? ['For done, submit a JSON array of {"id":"B1","text":"verbatim finding","blocking":true} in --file. Use unique IDs. Submit [] for no findings.'] : []),
   `Report done at ${head} with orch agent report --kind done --head ${head} --file <${planned ? 'findings.json' : 'report.md'}> (blocked only if the review cannot proceed), then end your turn.`,
 ].join('\n\n');
 
@@ -240,17 +198,10 @@ export const requestReview = buildCommand({
       const reviews = await plannedReviews(task);
       const pending = await pendingRequest(task);
       if (pending && !reviews.some(r => r.metadata['review_request'] === pending.comment.id)) refused('review_request_pending: review request pending');
-      const completed: Bead[] = [];
-      for (const r of reviews) {
-        if (await submitted(r)) completed.push(r);
-        else if (r.status !== 'closed') refused('review_open: review still open: ' + r.id);
-      }
-      const missing = assignments(plan).filter(s => !completed.some(r => r.metadata['review_scope'] === s.name && r.metadata['review_head'] === head));
-      if (!missing.length) refused('all scopes already requested at ' + head);
-      const events = await history(task.id);
-      const eligible = missing.filter(s => roundsLeft({ task, events, completed, scope: s.name }) > 0);
-      const scope = eligible[0]?.name ?? refused('review round limit reached for ' + missing.map(s => s.name).join(', '));
-      const round = 1 + completed.filter(r => r.metadata['review_scope'] === scope).length;
+      const { pending: open, missing: eligible, reason, round } = await reviewDecision(plan, reviews, head);
+      if (open.length) refused('review_open: review still open: ' + open[0]?.id);
+      if (reason) refused(reason);
+      const scope = eligible[0]!.name;
       const batch = plan.harness === undefined ? ' scopes=' + eligible.map(s => s.name).join(',') : '';
       const id = await addComment(task.id, worker.actor, 'event=review-request head=' + head + ' scope=' + scope + ' round=' + round + batch);
       emit(json, { request: id, scope, head, round, scopes: batch ? eligible.map(s => s.name) : [scope] }, 'request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
@@ -270,18 +221,15 @@ export async function handOff(worker: LandingWorker, task: Bead, reviews: readon
   const batch = names.length > 1 ? { request, names } : undefined;
   try {
     const choices = assignments(plan);
-    const events = await history(task.id);
+    if (names.every(scope => reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope))) return batch;
+    const decision = await reviewDecision(plan, reviews, head);
     for (const scope of names) {
       if (reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope)) continue;
       const choice = choices.find(s => s.name === scope) ?? refused('review_scope_unknown: unknown scope');
-      const rounds = reviews.filter(r => r.metadata['review_scope'] === scope).sort(byRound);
-      const completed = [];
-      for (const r of rounds) if (await submitted(r)) completed.push(r);
-      if (roundsLeft({ task, events, completed, scope }) < 1) refused('review round limit reached for ' + scope, { error: 'review_round_limit' });
-      const handoff: Handoff = { worker, request, head, round: completed.length + 1,
+      if (decision.reason) refused(decision.reason);
+      const last = decision.completed.findLast(c => c.review.metadata['review_scope'] === scope)?.review;
+      const handoff: Handoff = { worker, request, head, round: decision.round, delta: decision.delta,
         focus: ['Scope: ' + scope, plan.focus, choice.focus].filter(Boolean).join('\n') };
-      /** The latest submitted review of a scope by the plan's reviewer. An amended harness or model has none and starts a new reviewer. */
-      const last = completed.at(-1);
       if (last && (last.metadata['requested_model'] ?? last.metadata['model_id']) === choice.model
         && (!choice.harness || last.metadata['reviewer'] === choice.harness)
         && last.metadata['model_effort'] === choice.effort
@@ -301,7 +249,7 @@ export async function handOff(worker: LandingWorker, task: Bead, reviews: readon
   return batch;
 }
 
-type Handoff = { readonly worker: LandingWorker; readonly request: string; readonly head: string; readonly round: number; readonly focus: string };
+type Handoff = { readonly delta: Awaited<ReturnType<typeof unseen>> | undefined; readonly worker: LandingWorker; readonly request: string; readonly head: string; readonly round: number; readonly focus: string };
 
 /** Rechecks a recorded request under the session lock. Undefined when it was answered or withdrawn meanwhile. */
 async function claimRequest(id: BeadId, { worker, request, head }: Handoff): Promise<Bead | undefined> {
@@ -361,7 +309,13 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
       await detachedCheckout(repo, worktree);
       await prepareDirenv(repo, worktree);
       let from = standaloneFrom, size: unknown = undefined, body = withoutGenerated(brief);
-      if (task) {
+      if (task && handoff?.delta) {
+        const delta = handoff.delta;
+        from = delta.from;
+        baseRef = field(task.metadata, 'base').replace(basePin, '');
+        body = [taskBrief(task), body, delta.reason || 'Review only unseen changes and open blockers.',
+          delta.conflicts.length ? 'Always review conflicted paths: ' + JSON.stringify(delta.conflicts) : ''].filter(Boolean).join('\n\n');
+      } else if (task) {
         const declaredBase = field(task.metadata, 'base') || refused(`${task.id} records no base`, { error: 'task_base_missing' });
         baseRef = declaredBase.replace(basePin, '');
         const base = await commit(repo, declaredBase.match(basePin)?.[1] ?? await sourceRef(repo, baseRef));
@@ -374,12 +328,12 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
           body = [taskBrief(task), body].filter(Boolean).join('\n\n');
         } finally { await rm(out, { recursive: true, force: true }); }
       }
-      const range = task ? rangeLine(`${from}..${head}`, worktree, size) : from ? `Pinned range: ${from}..${head} in ${worktree}.` : '';
+      const range = task && size ? rangeLine(`${from}..${head}`, worktree, size) : from ? `Pinned range: ${from}..${head} in ${worktree}.` : '';
       const design = [body, range, footer(head, handoff !== undefined)].filter(Boolean).join('\n\n');
       const title = `Review ${task?.id ?? head.slice(0, 12)}`;
       epic = handoff && current ? current.id : await reviewEpicUnlocked(owner, { open: current, title, repo }, signal);
       bead = await createReview({ title: `${title} round ${handoff?.round ?? 1}`, design, owner, epic, metadata: {
-        session: owner, review_head: head, review_base: from, review_from: from, round: handoff?.round ?? 1, ...(handoff && { review_request: handoff.request }), worktree, repo, review_agent: name, ...modelMetadata(chosen), ...(v.model !== chosen.model && { requested_model: v.model }), ...(choice.effort && { model_effort: choice.effort }),
+        session: owner, review_head: head, review_base: handoff?.delta?.base ?? from, review_from: from, round: handoff?.round ?? 1, ...(handoff && { review_request: handoff.request }), worktree, repo, review_agent: name, ...modelMetadata(chosen), ...(v.model !== chosen.model && { requested_model: v.model }), ...(choice.effort && { model_effort: choice.effort }),
         scoped_epic: epic,
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}), ...(v.scope ? { review_scope: v.scope } : {}) } });
@@ -518,23 +472,6 @@ type NextRound = {
   readonly brief?: string;
 };
 
-async function unseen(repo: string, head: string, previous: Bead) {
-  const ref = field(previous.metadata, 'review_base_ref');
-  const covered = field(previous.metadata, 'review_head');
-  const oldBase = field(previous.metadata, 'review_base');
-  if (!ref) return { from: '', base: '', conflicts: [], reason: 'No recorded target; review in full.', covered };
-  const base = await reviewBase(repo, await sourceRef(repo, ref), head);
-  const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
-  try {
-    const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [repo, '--base', base, '--compare', head, '--out', out,
-      ...(covered ? ['--last-reviewed', covered] : []), ...(oldBase ? ['--reviewed-base', oldBase] : [])]), 'review-diff');
-    if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !Array.isArray(scope['conflicts'])) {
-      refused('review-diff returned no range', { error: 'review_range_missing' });
-    }
-    return { from: scope['from'], base, conflicts: scope['conflicts'], reason: str(scope['reason']), covered };
-  } finally { await rm(out, { recursive: true, force: true }); }
-}
-
 /** Every later round, requested by a lead or a planned task: the same reviewer moves to a new head and a new review bead. */
 async function advance({ owner, prev, target, previous, epic: pinnedEpic, handoff, ...input }: NextRound, signal: AbortSignal): Promise<void> {
   const reopen = prev.bead.status === 'closed';
@@ -562,7 +499,7 @@ async function advance({ owner, prev, target, previous, epic: pinnedEpic, handof
   const saved = term?.state === 'live' ? undefined : term ? sessionOf(term)
     : (await reviewerRounds(prev.name, owner)).map((row) => savedSession(row.metadata)).findLast((session) => session !== undefined);
   const session = saved?.kind === launchAs?.kind ? saved : undefined;
-  const { from, base, conflicts, reason, covered } = await unseen(prev.repo, head, previous);
+  const { from, base, conflicts, reason, covered } = handoff?.delta ?? await unseen(prev.repo, head, previous);
   const reviewed = from ? `${from}..${head}` : head;
   const relaunch = term?.state === 'live' ? undefined
     : launchAs ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });

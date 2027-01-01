@@ -540,7 +540,7 @@ async function result({ json, report: id }: Output & { readonly report?: string 
   const notes = review ? reviewReportNotes(notes64) : undefined;
   const text = notes === undefined ? report.comment.text : report.comment.text.replace(/ notes64=[A-Za-z0-9+/=]*(?=\n|$)/, '')
     + (notes ? `\n\nReview notes:\n${notes}` : '');
-  emit(json, { ...fields, name, bead: source, report: report.comment.id, body: report.body, ...(!!bead.metadata['review_request'] && fields['kind'] === 'done' && { findings: parseFindings(report.body) }), ...(notes === undefined ? {} : { notes }) }, text);
+  emit(json, { ...fields, name, bead: source, report: report.comment.id, body: report.body, ...(!!bead.metadata['review_request'] && fields['kind'] === 'done' && { findings: parseFindings(report.body, 'stored') }), ...(notes === undefined ? {} : { notes }) }, text);
 }
 
 async function watchAgent(flags: Output & { timeout?: string }, name: string) {

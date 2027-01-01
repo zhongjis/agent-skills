@@ -17,7 +17,7 @@ See the [inbox reference](../references/inbox.md) for setup, exits and pointers 
 
 ## Worker review
 
-At verified HEAD run `orch agent request-review` and yield, even between one-shot waits. Read `orch agent result <name> --report <id>`, then `orch task ack <review> --report <id>`. Collect all scopes before repairs. Per finding run `orch task finding <review> --id <id> --outcome <choice> --file <reason>`. Fix clear in-scope bugs (`fixed`); list unlikely limits (`listed`). Use `sent-to-lead` for data deletion, cross-task, contract, scope, conflict or rejection, and whenever the reviewer tags `widen` or `ticket`; yield for decision. Record required fixes. Repeat for every scope at final HEAD while rounds remain; then fix, verify and continue. Report `question` with review ID for blocked, failed or questioning reviewers. Follow `references/publish.md` for remote work.
+At verified HEAD run `orch agent request-review` and yield, even between one-shot waits. Read `orch agent result <name> --report <id>`, then `orch task ack <review> --report <id>`. Collect all scopes before repairs. Per finding run `orch task finding <review> --id <id> --outcome <choice> --file <reason>`. Fix clear in-scope bugs (`fixed`); list unlikely limits (`listed`). Use `sent-to-lead` for data deletion, cross-task, contract, scope, conflict or rejection, and whenever the reviewer tags `widen` or `ticket`; yield for decision. Record required fixes. After blockers request another round. If refused for coverage or limit, verify repairs and continue. Report `question` with review ID for blocked, failed or questioning reviewers. Follow `references/publish.md` for remote work.
 
 ## Trust and exits
 

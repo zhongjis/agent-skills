@@ -9,6 +9,7 @@
 280 skills/productivity/orchestrate-mode/references/takeover.md
 525 skills/productivity/orchestrate-mode/references/local-land.md
 250 skills/productivity/orchestrate-mode/references/merge.md
+190 skills/productivity/orchestrate-mode/references/review-policy.md
 650 skills/productivity/orchestrate-mode/references/review-before-delivery.md
 450 skills/productivity/orchestrate-mode/references/pull-request.md
 450 skills/productivity/orchestrate-mode/references/settle.md

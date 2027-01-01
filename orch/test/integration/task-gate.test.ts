@@ -488,6 +488,12 @@ test('planned gate ignores closed unsubmitted reviews without crediting their sc
   assert.equal((await f.gate()).value?.verdict, 'ok');
 });
 
+test('a suggestion does not hold the gate for unseen work', async () => {
+  const f = await plannedGate();
+  f.reviewAt({ head: f.git(f.repo,'rev-parse','HEAD'), report: '[{"id":"A","text":"note","blocking":false}]' });
+  assert.match((await f.gate()).out.stdout, /unreviewed/);
+});
+
 test('planned gate holds a fixed finding at the same commit it was found on', async () => {
   const f = await plannedGate();
   const review = f.reviewAt({ report: '[{"id":"A","text":"scope issue"}]' });
@@ -532,9 +538,7 @@ test('planned gate accepts repairs after the last allowed round, but not before 
   await f.run(['task','finding',review,'--id','A','--outcome','fixed','--file',f.input('repaired')], f.worker);
   await f.run(['agent','report','--kind','done','--head',f.tip,'--pr',url,'--file',f.input('verified')], f.worker);
   assert.deepEqual(await f.codes(), ['review_missing']);
-  // The PR is open, so its one local round is the last. Date this review after the PR report.
-  f.bd(['comments', 'add', f.bead, 'event=review-requested', '--actor', f.name]);
-  f.bd(['update', review, '--set-metadata', 'review_request=' + f.history(f.bead).at(-1)?.id]);
+  f.bd(['update', f.bead, '--set-metadata', 'review_plan=' + JSON.stringify({ harness:'codex', model:'gpt-6', scopes:['api'], rounds:1 })]);
   assert.match((await f.gate()).out.stdout, new RegExp(`"reviewed":"${older}"`));
 });
 
