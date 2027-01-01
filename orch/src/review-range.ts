@@ -51,19 +51,28 @@ export async function reviewBase(cwd: string, ref: string, head: string): Promis
   }
 }
 
-export type ProofEnv = () => Promise<NodeJS.ProcessEnv>;
+export type Landing = { readonly head: string; readonly sha: string; readonly target: string };
+export type ReviewProof = { readonly env: () => Promise<NodeJS.ProcessEnv>; readonly landing?: Landing };
 
-export async function unseen(repo: string, head: string, previous: Bead, proofEnv?: ProofEnv) {
+async function preLandingRef(repo: string, ref: string, oldBase: string, { head, sha: merge, target }: Landing, env: NodeJS.ProcessEnv) {
+  if (![target, 'origin/' + target, 'refs/heads/' + target, 'refs/remotes/origin/' + target].includes(ref)) return ref;
+  if (merge !== head) return merge + '^1';
+  if (!sha.test(oldBase)) refused('missing pre-landing base', { error: 'review_held' });
+  // A fast-forward has no landing commit. Exclude target updates merged into the worker branch.
+  const sync = (await git(['--no-replace-objects', 'rev-list', '--first-parent', '--merges', '-1', oldBase + '..' + head], { cwd: repo, env })).trim();
+  return sync ? sync + '^2' : oldBase;
+}
+
+export async function unseen(repo: string, head: string, previous: Bead, proof?: ReviewProof) {
   const ref = field(previous.metadata, 'review_base_ref');
   const covered = field(previous.metadata, 'review_head');
   const oldBase = field(previous.metadata, 'review_base');
   if (!ref) return { from: '', base: '', changed: true, conflicts: [], reason: 'No recorded target; review in full.', covered };
   if (ref.startsWith('-')) refused('invalid review base ref', { error: 'invalid_review_base' });
-  const env = await proofEnv?.();
-  const mergeBase = env ? (await git(['--no-replace-objects', 'merge-base', ref, head], { cwd: repo, env })).trim()
+  const env = await proof?.env();
+  const target = proof?.landing && env ? await preLandingRef(repo, ref, oldBase, proof.landing, env) : ref;
+  const base = env ? (await git(['--no-replace-objects', 'merge-base', target, head], { cwd: repo, env })).trim()
     : await reviewBase(repo, await sourceRef(repo, ref), head);
-  // Once the target contains head, replay against the pre-merge base so settlement can still see repairs.
-  const base = mergeBase === head && sha.test(oldBase) ? oldBase : mergeBase;
   const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
   try {
     const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [repo, '--base', base, '--compare', head, '--out', out,

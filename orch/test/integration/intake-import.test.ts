@@ -6,13 +6,16 @@ import { intakeFixture, records } from '../fixtures/intake.ts';
 const url = 'https://linear.app/team/issue/TEST-1';
 const args = ['task', 'import', url, '--key', 'test-1'];
 
-test('published follow-up needs explicit mode and keeps its identity', async () => {
+test.each([true,false])('published follow-up keeps its identity only with explicit mode: %s', async explicit => {
   const f = intakeFixture(testContext());
-  const id = f.create('Later', '--external-ref', url, '--labels', 'follow-up', '--metadata', '{"session":"old"}');
+  const id = f.create('Later', '--external-ref', url, '--labels', 'follow-up', '--metadata', '{"session":"old","repo":"/src/other","independent_review":"yes"}');
   f.beads('update', id, '--status', 'deferred');
   f.ok(await f.run([...args, '--blocker']));
-  assert.equal((await f.run(args)).status, 1);
-  assert.equal(f.ok(await f.run([...args, '--mode', 'manual'])), 'bead=' + id);
+  if (!explicit) return assert.equal((await f.run(args)).status, 1);
+  assert.equal(f.ok(await f.run([...args, '--mode', 'manual'], { INTAKE_BODY: 'Updated' })), 'bead=' + id);
+  const {metadata} = JSON.parse(f.ok(await f.run(['task','show',id,'--json'])));
+  assert.equal(metadata.repo, '/src/other');
+  assert.equal(metadata.independent_review, 'yes');
   assert.equal(f.show(id)['parent'], f.epic);
 });
 

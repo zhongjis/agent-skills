@@ -587,7 +587,7 @@ def verified_bot(node: Json) -> str | None:
     return BOT_APPS.get(login.lower().removesuffix("[bot]")) if is_bot else None
 
 
-LIMIT_NOTICE = re.compile(r"^[\s>*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b", re.I | re.M)
+LIMIT_NOTICE = re.compile(r"^[\s*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b", re.I)
 
 
 def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:
@@ -618,7 +618,8 @@ def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:
 
 
 def skipped_bot(checks: HeadChecks, name: str) -> bool:
-    return any(name in rows and rows[name]["bucket"] == "skipping" for rows in checks.by_bot.values())
+    return (name in checks.all and checks.all[name]["bucket"] not in FAILED
+            and any(name in rows and rows[name]["bucket"] == "skipping" for rows in checks.by_bot.values()))
 
 
 class Watcher:

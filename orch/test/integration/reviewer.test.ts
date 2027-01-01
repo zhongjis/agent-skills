@@ -222,7 +222,8 @@ test('draft refusal leaves the prior reviewer round intact', async () => {
   const f = setup(testContext());
   const out = JSON.parse((await f.start(['--harness','claude','--model','opus','--confirm-same-model-family'])).stdout);
   reportDone(f, out);
-  const term = f.state().find(t => t.address === out.address)!;
+  const term = f.state().find(t => t.address === out.address);
+  assert.ok(term);
   f.save(f.worker, {...term, status:{state:'idle',app:'claude'}, screen:'────\n❯ draft\n────'});
   f.git(f.wt,'commit','--allow-empty','-qm','repair');
   const res = await f.run(['agent','round',out.name,'--target',f.git(f.wt,'rev-parse','HEAD')], f.env, 1);

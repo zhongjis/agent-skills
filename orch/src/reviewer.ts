@@ -226,12 +226,14 @@ export async function handOff(worker: LandingWorker, task: Bead, reviews: readon
     const decision = await reviewDecision(plan, reviews, head);
     const blockers = await openBlockers(task, decision);
     const prior = decision.completed.findLast(c => c.result.head !== head)?.review;
-    const delta = decision.delta ?? (prior && await unseen(field(prior.metadata, 'repo'), head, prior));
     for (const scope of names) {
       if (reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope)) continue;
       const choice = choices.find(s => s.name === scope) ?? refused('review_scope_unknown: unknown scope');
       if (decision.reason) refused(decision.reason);
       const last = decision.completed.findLast(c => c.review.metadata['review_scope'] === scope)?.review;
+      const previous = last ?? prior;
+      const delta = previous === decision.last?.review ? decision.delta
+        : previous && await unseen(field(previous.metadata, 'repo'), head, previous);
       const handoff: Handoff = { worker, request, head, round: decision.round, delta,
         focus: ['Scope: ' + scope, plan.focus, choice.focus, ...blockers].filter(Boolean).join('\n') };
       if (last && (last.metadata['requested_model'] ?? last.metadata['model_id']) === choice.model
@@ -245,7 +247,7 @@ export async function handOff(worker: LandingWorker, task: Bead, reviews: readon
     }
   } catch (error) {
     // The request stays recorded, so the next poll retries it.
-    if (error instanceof CommandError && ['no_slot', 'reviewer_still_working'].includes(error.info.error ?? '')) return batch;
+    if (error instanceof CommandError && ['no_slot', 'reviewer_still_working', 'prompt_not_empty'].includes(error.info.error ?? '')) return batch;
     if (!(error instanceof CommandError && error.code <= 128 || error instanceof Error && error.name === 'TimeoutError')) throw error;
     await addComment(task.id, worker.actor, 'event=report kind=failed head=' + head + ' request=' + request + '\n\nReview launch: ' + error.message);
     return;

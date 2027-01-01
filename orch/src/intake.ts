@@ -212,9 +212,10 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   const promote = before?.labels.includes('follow-up') && !before.parents.length && context.intake?.selection.mode
     && ['deferred', 'open'].includes(before.status) && before.metadata['mode'] === undefined
     && before.metadata['delivery'] === undefined && !modeWords(before) && !before.metadata['worktree'];
+  const existing = promote && before ? { ...before, metadata: { ...before.metadata, mode: context.intake?.selection.mode, mode_words: '[]' } } : before;
   const authority = context.intake
-    ? taskAuthority(promote ? undefined : before, context.intake.selection, context.intake.fallback) : undefined;
-  if (authority && (!before || promote || context.intake?.selection.repo)) await requirePrHost({ mode: authority.mode, repo: authority.repo || field(before?.metadata ?? {}, 'repo') || field(epic.metadata, 'repo') || process.cwd() });
+    ? taskAuthority(existing, context.intake.selection, context.intake.fallback) : undefined;
+  if (authority && (!before || promote || context.intake?.selection.repo)) await requirePrHost({ mode: authority.mode, repo: authority.repo || field(epic.metadata, 'repo') || process.cwd() });
   if (draft) await update(draft.id, { externalRef: input.ref, actor: context.actor });
   const followUp = context.blocker && before?.status === 'deferred' && !before.parents.length && before.labels.includes('follow-up') ? before : undefined;
   let after: Bead;

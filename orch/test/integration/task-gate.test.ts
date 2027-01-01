@@ -80,7 +80,7 @@ for (const {name, comments, checks, code, required} of botCases) test('gate bot 
   const rules = required ? [{type:'required_status_checks', parameters:{required_status_checks:[{context:required}]}}] : [];
   f.seed({checks:[...onlyCi,...checks], comments, rules, ...(name === 'approval' && {protection:{required_approving_review_count:1}})});
   if (name === 'approval') assert.deepEqual(await f.codes(), ['approvals_missing']);
-  else if (name === 'required') assert.ok((await f.codes()).includes('checks_not_green'));
+  else if (name === 'required' || code === 1) assert.ok((await f.codes()).includes('checks_not_green'));
   else if (name === 'walkthrough') assert.deepEqual(await f.codes(), ['checks_not_green', 'bot_review_missing']);
   else if (code === 4) assert.deepEqual(await f.codes(), ['bot_review_missing']);
   else assert.equal((await f.gate(0, code === 3 ? f.botWindow(f.dir) : {})).value?.verdict,'ok');
@@ -492,17 +492,26 @@ test('planned gate accepts repairs after the last allowed round, but not before 
   assert.match((await f.gate()).out.stdout, new RegExp(`"reviewed":"${older}"`));
 });
 
-test('a merge commit does not erase evidence of a fixed blocker at settlement', async () => {
+test.each(['repair','target-only','fast-forward','ff-target-only'])('settlement verifies blocker repairs before landing: %s', async scenario => {
   const f = await plannedGate();
   const older = f.git(f.repo, 'rev-parse', 'HEAD');
-  const review = f.reviewAt({ head: older, report: '[{"id":"A","text":"bug"}]' });
+  const review = f.reviewAt({ head: scenario.endsWith('target-only') ? f.tip : older, report: '[{"id":"A","text":"bug"}]' });
   f.bd(['update',review,'--set-metadata','review_base_ref=main','--set-metadata','review_base='+older,'--set-metadata','repo='+f.repo]);
   await f.run(['task','finding',review,'--id','A','--outcome','fixed','--file',f.input('repaired')],f.worker);
   f.bd(['update',f.bead,'--set-metadata','review_plan=' + JSON.stringify({harness:'codex',model:'gpt-6',scopes:['api'],rounds:1})]);
-  f.git(f.repo,'merge','--no-ff','-qm','merged',f.tip);
+  let head = f.tip;
+  if (scenario.endsWith('target-only')) {
+    writeFileSync(join(f.repo,'other'),'target change');
+    f.git(f.repo,'add','other');
+    f.git(f.repo,'commit','-qm','target moved');
+    f.git(f.wt,'merge','-qm','merge target','main');
+    head = f.git(f.wt,'rev-parse','HEAD');
+  }
+  f.git(f.repo,'merge',scenario === 'fast-forward' || scenario === 'ff-target-only' ? '--ff-only' : '--no-ff','-qm','merged',head);
   f.git(f.repo,'push','-q','origin','main');
-  f.pr({state:'MERGED',mergeCommit:{oid:f.git(f.repo,'rev-parse','HEAD')}});
-  await f.run(['task','settle',f.bead,'--result','succeeded','--dry-run'], { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') });
+  f.pr({state:'MERGED',headRefOid:head,mergeCommit:{oid:f.git(f.repo,'rev-parse','HEAD')}});
+  const out = await f.run(['task','settle',f.bead,'--result','succeeded','--dry-run'], { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') }, scenario.endsWith('target-only') ? 1 : 0);
+  if (scenario.endsWith('target-only')) assert.match(out.stderr, /finding_fix_unverified/);
 });
 
 test.each(['MERGED','CLOSED'])('watch notifies after done is acknowledged: %s', async state => {

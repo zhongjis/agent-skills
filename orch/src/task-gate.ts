@@ -90,7 +90,7 @@ async function taskGate(flags: { readonly pr?: string; readonly local?: boolean;
         const additions = await scope.proofGit('diff', '--no-renames', '--name-only', '--diff-filter=A', '-z', targetTip, tip, '--');
         if (await collides(scope.repo, additions)) held.push({ code: 'source_collision', detail: 'an incoming path overlaps local files or directories' });
       }
-      const audit = await reviewAudit(task, events, tip, scope.scratchEnv);
+      const audit = await reviewAudit(task, events, tip, { env: scope.scratchEnv });
       held.push(...audit.holds);
       const verdict = held.length ? 'hold' : 'ok';
       emit(flags.json, { verdict, ...audit.evidence, holds: held, mode, head_sha: head ?? null, branch_tip: tip ?? null, target, target_tip: targetTip ?? null,

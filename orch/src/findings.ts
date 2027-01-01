@@ -12,7 +12,7 @@ import { assignments, parseFindings, reviewPlan } from './review-plan.ts';
 const workerOutcomes = ['fixed', 'listed', 'sent-to-lead'];
 const leadDecisions = ['fix', 'skip', 'defer'];
 
-import { sha, unseen, type ProofEnv } from './review-range.ts';
+import { sha, unseen, type ReviewProof, type Landing } from './review-range.ts';
 
 export async function plannedReviews(task: Bead) {
   const root = await workRoot(task);
@@ -61,7 +61,7 @@ function disposition(events: History, epic: Bead, workers: ReadonlySet<string>, 
   return { outcome, reason, open: ['open', 'sent-to-lead', 'fix'].includes(outcome) };
 }
 
-export async function reviewDecision(plan: NonNullable<ReturnType<typeof reviewPlan>>, reviews: readonly Bead[], head: string | undefined, proofEnv?: ProofEnv) {
+export async function reviewDecision(plan: NonNullable<ReturnType<typeof reviewPlan>>, reviews: readonly Bead[], head: string | undefined, proof?: ReviewProof) {
   const completed = [], pending = [];
   for (const review of reviews) {
     const result = await submitted(review);
@@ -78,7 +78,7 @@ export async function reviewDecision(plan: NonNullable<ReturnType<typeof reviewP
   if (!missing.length) reason = 'all scopes already requested at ' + head;
   if (last && head && !current.length) {
     const previous = last.review;
-    delta = await unseen(field(previous.metadata, 'repo'), head, previous, proofEnv);
+    delta = await unseen(field(previous.metadata, 'repo'), head, previous, proof);
     if (!delta.changed) reason = 'no unseen changes; open blockers remain open';
     else if (round > plan.rounds) reason = 'review round limit reached';
     else if (!completed.some(c => c.result.head === last.result.head && c.result.findings.some(f => f.blocking))) reason = 'last review had no blocking findings';
@@ -96,7 +96,7 @@ export async function openBlockers(task: Bead, { completed }: Awaited<ReturnType
     .map(item => 'Open blocker ' + review.id + ':' + item.id + '\n' + item.text));
 }
 
-export async function reviewAudit(task: Bead, events: History, head: string | undefined, proofEnv?: ProofEnv) {
+export async function reviewAudit(task: Bead, events: History, head: string | undefined, proof?: ReviewProof) {
   const plan = reviewPlan(task);
   const holds: { code: string; detail: string }[] = [];
   const findings = [];
@@ -104,7 +104,7 @@ export async function reviewAudit(task: Bead, events: History, head: string | un
   if (plan) {
     const epic = await workRoot(task);
     const { workers } = taskPullRequests(task, events);
-    const decision = await reviewDecision(plan, await plannedReviews(task), head, proofEnv);
+    const decision = await reviewDecision(plan, await plannedReviews(task), head, proof);
     for (const review of decision.pending) holds.push({code:'review_incomplete', detail:review.id});
     for (const {review, result} of decision.completed) {
       const scope = field(review.metadata, 'review_scope');
@@ -127,9 +127,10 @@ export async function reviewAudit(task: Bead, events: History, head: string | un
   ] };
 }
 
-export async function requireReviewAudit(task: Bead, events: History, heads: readonly (string | undefined)[], proofEnv?: ProofEnv) {
-  for (const head of new Set(heads)) {
-    const { holds } = await reviewAudit(task, events, head, proofEnv);
+export async function requireReviewAudit(task: Bead, events: History, heads: readonly (string | Landing)[], env: ReviewProof['env']) {
+  for (const entry of heads) {
+    const { holds } = typeof entry === 'string' ? await reviewAudit(task, events, entry, { env })
+      : await reviewAudit(task, events, entry.head, { env, landing: entry });
     if (holds.length) refused(holds.map(hold => `${hold.code} (${hold.detail})`).join('; '), { error: 'review_held' });
   }
 }

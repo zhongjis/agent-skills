@@ -1,6 +1,6 @@
 import { withLocks, requireOrchestrator } from './conversation.ts';
 import { buildCommand } from '@stricli/core';
-import { requirePermission } from './delivery.ts';
+import { permissionOf, requirePermission } from './delivery.ts';
 import { checkReviewPlanAuthor, reviewPlan, parseFindings } from './review-plan.ts';
 import { cleanHead, verifyPublication } from './publication.ts';
 import { loadPlaybook, savedPlaybook } from './playbook.ts';
@@ -271,12 +271,12 @@ async function report(v: ReportFlags): Promise<void> {
       if (v.kind === 'done') parseFindings(message);
       else if (!['blocked', 'failed', 'question'].includes(v.kind)) usage('planned review requires done, question or failed');
     }
-    const mode = pin || (!v.pr && !['done', 'pushed', 'ready-local'].includes(v.kind)) ? undefined : requirePermission(t);
+    const mode = pin || (!v.pr && !['done', 'pushed'].includes(v.kind)) ? undefined : requirePermission(t);
     if (mode === 'manual' && (v.kind === 'pushed' || v.pr !== undefined)) {
       refused('manual tasks cannot report publication', { error: 'local_publication_denied' });
     }
-    if (mode === 'manual' && (v.kind === 'ready-local' || v.kind === 'done') && v.head.length !== 40) {
-      refused('manual reports require a full 40-hex head', { error: 'local_head_invalid' });
+    if ((v.kind === 'ready-local' || v.kind === 'done') && !pin && permissionOf(t) === 'manual' && v.head.length !== 40) {
+      refused('manual reports require the full 40-hex HEAD', { error: 'local_head_invalid' });
     }
     const planned = !!t.metadata['review_plan'];
     if (v.fullPass && (!planned || mode === 'manual' || t.metadata['no_ci'] !== 'yes'

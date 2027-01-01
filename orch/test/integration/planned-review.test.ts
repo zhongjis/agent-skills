@@ -356,6 +356,22 @@ test('a plan amended to another model starts a new reviewer on the delta', async
   assert.equal(second.metadata.review_from, f.git(f.repo,'rev-parse',f.head+'^{tree}'));
 }, 20000);
 
+test('a planned round retries the same request when the draft clears', async () => {
+  const f = await repaired();
+  const term = {...f.reviewer, argv:['claude'], status:{state:'idle',app:'claude'}, screen:'────\n❯ draft\n────'};
+  f.save(f.worker, term);
+  f.commit('repair');
+  const reads = f.calls('read').length;
+  await f.run(request, f.env);
+  const wait = f.run(['inbox','wait'],{...f.env,AGENT_CONTEXT:'claude'});
+  try {
+    await testContext().waitFor(() => assert.ok(f.calls('read').length > reads), {timeout:5000});
+    f.save(f.worker, {...term, screen:'────\n❯ \n────'});
+    await testContext().waitFor(() => assert.equal(f.calls('keys').length,1), {timeout:6000});
+    assert.equal(f.history(f.task).some(c => c.text.includes('kind=failed')), false);
+  } finally { f.save(); await wait; }
+}, 15000);
+
 test('a planned round waits while its reviewer is still working', async () => {
   const f = await repaired();
   f.save(f.worker, { ...f.reviewer, status: { state: 'working', app: 'codex' } });
