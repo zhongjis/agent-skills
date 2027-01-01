@@ -608,7 +608,9 @@ for (const [scenario, paths] of [
   const base = git('rev-parse', target);
   f.bd(['update', f.task, '--set-metadata', 'base=' + target + '@' + base]);
   const first = JSON.parse((await f.start()).stdout);
-  const launched = f.state().find(t => t.address === first.address)!;
+  const launched = f.state().find(t => t.address === first.address);
+  assert.ok(launched);
+  f.bd(['comments','add',first.review,'event=report kind=done head=' + first.head + '\n\nReview complete', '--actor',first.name]);
   f.save(f.worker, { ...launched, status: { state: 'idle', app: 'codex' } });
   if (scenario === 'delete conflict') {
     f.git(f.repo, 'rm', 'change.txt');

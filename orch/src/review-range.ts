@@ -51,17 +51,22 @@ export async function reviewBase(cwd: string, ref: string, head: string): Promis
   }
 }
 
-export async function unseen(repo: string, head: string, previous: Bead) {
+export type ProofEnv = () => Promise<NodeJS.ProcessEnv>;
+
+export async function unseen(repo: string, head: string, previous: Bead, proofEnv?: ProofEnv) {
   const ref = field(previous.metadata, 'review_base_ref');
   const covered = field(previous.metadata, 'review_head');
   const oldBase = field(previous.metadata, 'review_base');
   if (!ref) return { from: '', base: '', changed: true, conflicts: [], reason: 'No recorded target; review in full.', covered };
-  const base = await reviewBase(repo, await sourceRef(repo, ref), head);
+  if (ref.startsWith('-')) refused('invalid review base ref', { error: 'invalid_review_base' });
+  const env = await proofEnv?.();
+  const base = env ? (await git(['--no-replace-objects', 'merge-base', ref, head], { cwd: repo, env })).trim()
+    : await reviewBase(repo, await sourceRef(repo, ref), head);
   const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
   try {
     const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [repo, '--base', base, '--compare', head, '--out', out,
-      ...(covered ? ['--last-reviewed', covered] : []), ...(oldBase ? ['--reviewed-base', oldBase] : [])]), 'review-diff');
-    if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !Array.isArray(scope['conflicts']) || !Array.isArray(scope['files'])) {
+      ...(covered ? ['--last-reviewed', covered] : []), ...(oldBase ? ['--reviewed-base', oldBase] : [])], env ? { env } : {}), 'review-diff');
+    if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !Array.isArray(scope['conflicts']) || !scope['conflicts'].every((path: unknown) => typeof path === 'string') || !Array.isArray(scope['files'])) {
       refused('review-diff returned no range', { error: 'review_range_missing' });
     }
     return { from: scope['from'], base, conflicts: scope['conflicts'], changed: scope['files'].length > 0, reason: typeof scope['reason'] === 'string' ? scope['reason'] : '', covered };

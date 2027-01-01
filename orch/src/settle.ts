@@ -605,11 +605,11 @@ async function settleTask(flags: SettleFlags, id: string) {
       } else if (mode === 'manual' && !urls.length) {
         requireUnpublished(task, events);
         local = await verifyLocal(scope, facts);
-        await requireReviewAudit(task, events, [local.head]);
+        await requireReviewAudit(task, events, [local.head], scope.scratchEnv);
       } else {
         if (!urls.length) refuse('published work has no recorded PR; PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
         receipts = await verifyMerges(scope, facts);
-        await requireReviewAudit(task, events, receipts.map(r => r.head));
+        await requireReviewAudit(task, events, receipts.map(r => r.head), dryRun ? scope.scratchEnv : undefined);
         const unreported = urls.find(url => !reported.has(url));
         if (unreported) refuse(`no worker of ${task.id} reported ${unreported}`, 1, { error: 'pr_unreported' });
       }

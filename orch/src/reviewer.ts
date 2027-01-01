@@ -8,7 +8,7 @@ import { modelArgs } from './models.ts';
 import { resolveChoice, reviewType } from './config.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
 import { commit, reviewBase, sha, sourceRef, unseen } from './review-range.ts';
-import { plannedReviews, reviewDecision } from './findings.ts';
+import { openBlockers, plannedReviews, reviewDecision } from './findings.ts';
 import { assignments, reviewPlan } from './review-plan.ts';
 import { assignedTask, landingWorker, type LandingWorker } from './records.ts';
 import { bindingOf, currentOwner, isConversation, withLocks, requireOrchestrator } from './conversation.ts';
@@ -202,7 +202,7 @@ export const requestReview = buildCommand({
       const { pending: open, missing: eligible, reason, round } = await reviewDecision(plan, reviews, head);
       if (open.length) refused('review_open: review still open: ' + open[0]?.id);
       if (reason) refused(reason);
-      const scope = eligible[0]!.name;
+      const scope = eligible[0]?.name ?? refused('review_scope_unknown: no eligible scope');
       const batch = plan.harness === undefined ? ' scopes=' + eligible.map(s => s.name).join(',') : '';
       const id = await addComment(task.id, worker.actor, 'event=review-request head=' + head + ' scope=' + scope + ' round=' + round + batch);
       emit(json, { request: id, scope, head, round, scopes: batch ? eligible.map(s => s.name) : [scope] }, 'request=' + id + ' scope=' + scope + ' head=' + head + '; end your turn');
@@ -224,13 +224,14 @@ export async function handOff(worker: LandingWorker, task: Bead, reviews: readon
     const choices = assignments(plan);
     if (names.every(scope => reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope))) return batch;
     const decision = await reviewDecision(plan, reviews, head);
+    const blockers = await openBlockers(task, decision);
     for (const scope of names) {
       if (reviews.some(r => r.metadata['review_request'] === request && r.metadata['review_scope'] === scope)) continue;
       const choice = choices.find(s => s.name === scope) ?? refused('review_scope_unknown: unknown scope');
       if (decision.reason) refused(decision.reason);
       const last = decision.completed.findLast(c => c.review.metadata['review_scope'] === scope)?.review;
       const handoff: Handoff = { worker, request, head, round: decision.round, delta: decision.delta,
-        focus: ['Scope: ' + scope, plan.focus, choice.focus].filter(Boolean).join('\n') };
+        focus: ['Scope: ' + scope, plan.focus, choice.focus, ...blockers].filter(Boolean).join('\n') };
       if (last && (last.metadata['requested_model'] ?? last.metadata['model_id']) === choice.model
         && (!choice.harness || last.metadata['reviewer'] === choice.harness)
         && last.metadata['model_effort'] === choice.effort

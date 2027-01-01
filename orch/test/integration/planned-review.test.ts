@@ -339,6 +339,7 @@ test('a plan amended to another model starts a new reviewer on the delta', async
   await f.next(() => assert.equal(f.calls('run').length, 2));
   const second = f.reviews().at(-1);
   assert.notEqual(second.assignee, f.name);
+  assert.ok(f.show(second.id).design.includes(findings[0]?.text));
   assert.equal(second.metadata.review_from, f.git(f.repo,'rev-parse',f.head+'^{tree}'));
 }, 20000);
 

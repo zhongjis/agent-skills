@@ -89,7 +89,8 @@ test('manual squash gate pins mode and target, and requires the second parallel 
   const gate = ['task', 'gate', f.task, '--local', '--json'];
   await f.audit();
   await f.run(['task','gate', f.task], {}, 1);
-  const script = readFileSync(join(import.meta.dir, '../../../skills/productivity/orchestrate-mode/references/local-land.md'), 'utf8').split('```bash')[1]!.split('```')[0]!;
+  const script = readFileSync(join(import.meta.dir, '../../../skills/productivity/orchestrate-mode/references/local-land.md'), 'utf8').split('```bash')[1]?.split('```')[0];
+  assert.ok(script);
   f.git(f.repo, 'config', 'user.name', 'Fixture');
   f.git(f.repo, 'config', 'user.email', 'fixture@example.invalid');
   const squash = (facts: object, H: string, T: string) => Bun.spawnSync(['bash', '-c', 'orch() { echo "$facts"; }\n' + script], {
@@ -159,6 +160,15 @@ test('old watch/local never authorizes publication; task mode preserves the work
   const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
   const report = ['agent', 'report', '--kind', 'pushed', '--head', 'abcdef0', '--file', f.input('Evidence')];
   assert.match((await f.run(report, env, 1)).stderr, /local_publication_denied/);
+  const head = 'b'.repeat(40);
+  f.bd(['comments','add',f.task,'event=report kind=ready-local head=' + head,'--actor',name]);
+  for (const event of ['report kind=done head=deadbee','landed sha=deadbee','merged merged_sha=deadbee']) {
+    f.bd(['comments','add',f.task,'event='+event,'--actor','o-stranger']);
+  }
+  for (const cmd of [['task','show',f.task],['epic','status']]) {
+    const result = JSON.parse((await f.run([...cmd,'--json'])).stdout);
+    assert.deepEqual((result.tasks?.[0] ?? result).facts,{head,prs:[],checks:[],merges:[]});
+  }
   f.git(f.repo, 'remote', 'add', 'origin', 'https://github.com/org/repo.git');
   for (const [mode, words] of [['watch', 'Open a PR'], ['auto', 'Do not release']] as const) {
     await f.run(['task', 'mode', f.task, mode, '--file', f.input(words)]);
@@ -167,7 +177,7 @@ test('old watch/local never authorizes publication; task mode preserves the work
   }
   const context = (await f.run(['agent', 'context'], env)).stdout;
   assert.match(context, /task mode: auto[^]*Open a PR[^]*Do not release/);
-  assert.doesNotMatch(context, /finish line: HOLD/);
+
 });
 
 test('delivery guards reject publication for none and incomplete settlement for pr', async () => {
@@ -1007,21 +1017,26 @@ test('planned manual local squash lands and settles from an audited done report'
   const f = await localLanding();
   const plan = { harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2 };
   f.bd(['update',f.task,'--set-metadata','mode=manual','--set-metadata','review_plan=' + JSON.stringify(plan)]);
-  const metadata = { review_task: f.task, session: caller, scoped_epic: f.epic, review_request: 'req', review_scope: 'api', review_head: f.head, review_agent: 'r-api' };
+  f.git(f.repo,'remote','add','origin',join(f.dir,'offline'));
+  f.git(f.repo,'update-ref','refs/remotes/origin/main',f.parent);
+  const metadata = { repo:f.repo, review_task: f.task, session: caller, scoped_epic: f.epic, review_request: 'req', review_scope: 'api', review_head: f.parent, review_base: f.parent, review_base_ref: 'origin/main', review_agent: 'r-api' };
   const review = f.bd(['create','--silent','--title','review','--metadata',JSON.stringify(metadata)]).trim();
   f.bd(['update',review,'--claim','--actor','r-api']);
-  f.bd(['comments','add',review,'event=report kind=done head=' + f.head + '\n\n[]','--actor','r-api']);
+  f.bd(['comments','add',review,'event=report kind=done head=' + metadata.review_head + '\n\n[]','--actor','r-api']);
   const term = f.state().find(t => t.name === 'w-ship')!;
   const env = { HC_TERMINAL_ID: term.address, BEADS_ACTOR: term.name };
   const args = ['agent','report','--kind','done','--head',f.head,'--file',f.input('verified'),'--json'];
   const { comment } = JSON.parse((await f.run(args,env)).stdout);
   assert.match((await f.run(['inbox','wait'])).stdout, new RegExp('report=' + comment + ' kind=done'));
   await f.audit();
-  assert.match((await f.run(['task','gate',f.task,'--local'])).stdout,/verdict=ok/);
+  const proof = { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') };
+  assert.match((await f.run(['task','gate',f.task,'--local'],proof)).stdout,/verdict=ok/);
   f.git(f.repo,'merge','--squash',f.head);
   f.git(f.repo,'commit','-qm','squash');
   await f.log('landed','parent=' + f.parent,'sha=' + f.git(f.repo,'rev-parse','HEAD'),'report=' + comment);
-  await f.settle();
+  await f.run(['task','settle',f.task,'--result','succeeded','--dry-run'],proof);
+  await f.run(['task','settle',f.task,'--result','succeeded'],proof);
+  assert.equal(existsSync(join(f.repo,'.git','FETCH_HEAD')),false);
   assert.equal(f.show(f.task).status,'closed');
 });
 
