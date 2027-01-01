@@ -587,7 +587,7 @@ def verified_bot(node: Json) -> str | None:
     return BOT_APPS.get(login.lower().removesuffix("[bot]")) if is_bot else None
 
 
-LIMIT_NOTICE = re.compile(r"^[\s*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b", re.I)
+LIMIT_NOTICE = re.compile(r"^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*[*#!⚠️\s]*(?:codex usage limits have been reached for (?:code|security) reviews?(?=[.!:\r\n]|$)|(?:usage|rate|review)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b", re.I)
 
 
 def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:

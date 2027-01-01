@@ -1,4 +1,4 @@
-const limited = {id:'quota', url:'u', body:'Rate limit reached', createdAt:'2026-12-01T00:00:00Z', author:{login:'coderabbitai[bot]', __typename:'Bot'}};
+const limited = {id:'quota', url:'u', body:'<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- rate_limit_status -->\n\n### Review limit reached\n', createdAt:'2026-12-01T00:00:00Z', author:{login:'coderabbitai[bot]', __typename:'Bot'}};
 const active = {id:'running', url:'u', body:'Reviewing', author:{login:'chatgpt-codex-connector', __typename:'Bot'}};
 const skipped = {name:'CodeRabbit', slug:'coderabbitai', status:'COMPLETED', conclusion:'SKIPPED'};
 const pending = {...skipped, status:'IN_PROGRESS', conclusion:null};
@@ -8,6 +8,11 @@ export const botCases = [
   {name:'limited', comments:[limited], checks:[], code:0},
   {name:'active after notice', comments:[limited], checks:[{...pending,name:'AI Review'}], code:4},
   {name:'usage notice', comments:[{...limited,author:active.author,body:"You've reached your Codex usage limits for code reviews."}], checks:[], code:0},
+  ...['code', 'security'].map(kind => ({name:kind + ' review quota', checks:[], code:0, comments:[{
+    ...limited, author:active.author,
+    body:'Codex usage limits have been reached for ' + kind + ' reviews. Please check with the admins of this repo to increase the limits by adding credits.',
+  }]})),
+  {name:'review limit subject', comments:[{...limited,body:'<!-- summary -->\n### Review limit reached handling changes'}], checks:[], code:4},
   {name:'old limit', comments:[{...limited, createdAt:'2025-01-01T00:00:00Z'}], checks:[], code:4},
   {name:'silent', comments:[active], checks:[], code:3},
   {name:'mixed', comments:[limited,active], checks:[], code:4},

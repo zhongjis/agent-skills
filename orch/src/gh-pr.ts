@@ -464,7 +464,7 @@ function skippedBot(checks: HeadChecks, name: string) {
   return !failed(checks.all.get(name)?.bucket ?? 'pending') && BOTS.some(bot => checks.byBot[bot].get(name)?.bucket === 'skipping');
 }
 
-const limitNotice = /^[\s*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b/i;
+const limitNotice = /^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*[*#!⚠️\s]*(?:codex usage limits have been reached for (?:code|security) reviews?(?=[.!:\r\n]|$)|(?:usage|rate|review)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b/i;
 
 function botReviews(pr: Pr, checks: HeadChecks) {
   return BOTS.map(bot => {
