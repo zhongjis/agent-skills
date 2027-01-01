@@ -195,7 +195,7 @@ export async function locked(key: string, { dryRun, json: quiet }: OutputFlags, 
         return { ...process.env, GIT_OBJECT_DIRECTORY: scratch, GIT_SHALLOW_FILE: join(scratch, 'shallow'), GIT_NO_LAZY_FETCH: '1' };
       };
       const proofGit: ProofGit = async (...args) => {
-        const local = permissionOf(facts.task) === 'manual';
+        const local = facts.task.status !== 'closed' && permissionOf(facts.task) === 'manual';
         if (!dryRun && !local) return gitAt(repo, '--no-replace-objects', ...args);
         const fetch = args[0] === 'fetch';
         const fetchOptions = fetch ? ['--no-auto-maintenance', '--no-write-commit-graph', '--no-recurse-submodules', '--no-prune', '--no-prune-tags'] : [];
@@ -242,12 +242,14 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
   const bead = task.id;
   const keep = !mode.full;
   const local = mode.proof?.local;
-  if (!keep && !local && requirePermission(task) === 'manual') {
+  const trusted = events.filter((e) => ownsReceipt(scope.epic, e.comment.author));
+  const squash = task.metadata['mode_words'] === undefined ? task.metadata['delivery'] === 'local-squash'
+    : trusted.some(e => e.name === 'landed');
+  if (!keep && !local && squash) {
     refuse('local squash cleanup requires orch task settle ' + task.id + ' --result succeeded', 1, { error: 'local_settle_required' });
   }
   const { ported, keepRemote } = mode;
   const name = agentName(/^w-/.test(task.assignee) ? task.assignee : [...workers].at(-1));
-  const trusted = events.filter((e) => ownsReceipt(scope.epic, e.comment.author));
   const record = async () => {
     if (dryRun) actions.push(`comment on ${bead}: event=reaped stopped=${[...stopped].join(',') || 'none'}`);
     else await addComment(bead, `o-${owner}`, `event=reaped stopped=${[...stopped].join(',') || 'none'}`);

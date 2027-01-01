@@ -427,6 +427,7 @@ test('local landing requires a valid owner receipt and refuses standalone full r
   const sha = f.git(f.repo, 'rev-parse', 'HEAD');
   f.bd(['comments', 'add', f.task, 'event=landed target=main head=' + f.head + ' parent=' + f.parent + ' sha=' + sha, '--actor', 'o-other']);
   assert.match((await f.settle(1)).stderr, /local_proof_missing/);
+  await f.log('landed', 'parent=' + f.parent, 'sha=' + sha);
   assert.match((await f.run(['task', 'reap', f.task, '--full', 'w-ship', '--keep-remote', '--dry-run'], {}, 1)).stderr, /orch task settle/);
 });
 

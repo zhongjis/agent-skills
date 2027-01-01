@@ -194,6 +194,34 @@ test('worker reap keeps unpushed work: keep-remote requires clean pushed head an
  assert.ok(f.upstream('feature')&&!f.local('feature')&&!existsSync(f.wt));
 });
 
+test.each(['manual', 'watch', 'dispatch'])('closed %s task without a PR permits verified port cleanup', async mode => {
+  const f = setup(testContext());
+  f.set('mode', mode);
+  if (mode === 'manual') f.set('mode_words', '[]');
+  else f.set('delivery', 'local');
+  f.close();
+  f.comment('event=settled result=succeeded unlanded=yes');
+  for (const cwd of [f.wt, f.repo]) writeFileSync(join(cwd, 'patch'), 'ported');
+  await f.run([...f.args, '--ported', f.repo]);
+  assert.ok(!existsSync(f.wt) && !f.local('feature') && f.upstream('feature'));
+});
+
+test('closed dispatch task with a verified merge permits full cleanup', async () => {
+  const f = setup(testContext());
+  f.set('mode', 'dispatch');
+  f.merged();
+  f.close();
+  await f.run(f.args);
+  assert.ok(!f.local('feature') && !f.upstream('feature'));
+});
+
+test('legacy local squash still requires settlement', async () => {
+  const f = setup(testContext());
+  f.set('delivery', 'local-squash');
+  f.close();
+  assert.match((await f.run(f.args, {}, 1)).stderr, /local_settle_required/);
+});
+
 test('ported cleanup requires closed/succeeded, distinct destination and reverse-applicable nonempty tracked plus untracked diff',async () =>{
   const ctx = testContext();
  const f=setup(ctx),args=[...f.args,'--ported',f.repo]; await f.run(args,{},1);f.close();await f.run(args,{},1);
