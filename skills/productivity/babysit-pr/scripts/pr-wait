@@ -587,6 +587,9 @@ def verified_bot(node: Json) -> str | None:
     return BOT_APPS.get(login.lower().removesuffix("[bot]")) if is_bot else None
 
 
+LIMIT_NOTICE = re.compile(r"^[\s>*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b", re.I | re.M)
+
+
 def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:
     first_start = checks.first_start
     own_checks = checks.by_bot.get(bot, {})
@@ -609,9 +612,13 @@ def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:
         )
         status = "done" if done else "pending"
     if any(timestamp(c.get("createdAt")) > first_start
-           and re.search(r"\b(?:usage|rate)[ -]limit(?:ed|s|ing)?\b", c["body"], re.I) for c in summaries):
+           and LIMIT_NOTICE.search(c["body"]) for c in summaries):
         status = "skipped"
     return BotReview(status, own_checks, summaries, reviews)
+
+
+def skipped_bot(checks: HeadChecks, name: str) -> bool:
+    return any(name in rows and rows[name]["bucket"] == "skipping" for rows in checks.by_bot.values())
 
 
 class Watcher:
@@ -729,7 +736,7 @@ class Watcher:
                 fail_lines.append(f"{label} failed: {name} {link}")
                 self.emit(f"fail:{head}:{name}:{link}", fail_lines[-1])
         watched = {name: c for name, c in checks.items() if name in gate or any(name in rollup.by_bot.get(bot, {}) for bot in GATING_BOTS)}
-        gate_done = bool(gate) and all(bucket(n) != "pending" and not (n in self.required and bucket(n) == "skipping") for n in gate)
+        gate_done = bool(gate) and all(bucket(n) != "pending" and not (n in self.required and skipped_bot(rollup, n)) for n in gate)
         all_done = gate_done and all(c["bucket"] != "pending" for c in watched.values())
         # Checks appear a few seconds after a push. Two identical polls in a row
         # guard against calling a half-registered set of checks finished.
@@ -950,7 +957,7 @@ def evaluate_once(repo: str, number: int) -> Snapshot:
     required = required_checks(repo, pr["baseRefName"], strict=True) if state == "OPEN" else set()
     buckets: dict[str, str] = {name: row["bucket"] for name, row in checks.all.items()}
     for name in required:
-        if buckets.get(name) in (None, "skipping"):
+        if name not in buckets or skipped_bot(checks, name):
             buckets[name] = "pending"
     passed = ("pass", "skipping")
     bots, bot_hash = bot_snapshot(pr, checks)

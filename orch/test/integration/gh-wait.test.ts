@@ -127,9 +127,9 @@ function output(result: Awaited<ReturnType<ReturnType<typeof fixture>['run']>>):
   return JSON.parse(result.stdout);
 }
 
-for (const {name, comments, checks, code} of botCases) test('watch, status and Python bot decision: ' + name, async () => {
+for (const {name, comments, checks, code, required} of botCases) test('watch, status and Python bot decision: ' + name, async () => {
   const f = fixture(testContext());
-  f.put({...ready, comments, required:name === 'required' ? ['CodeRabbit'] : [], pages:[[check(), ...checks.map(c => check(c.name,c.conclusion,c.slug))]]});
+  f.put({...ready, comments, required:required ? [required] : [], pages:[[check(), ...checks.map(c => check(c.name,c.conclusion,c.slug))]]});
   if (code === 3) {
     mkdirSync(dirname(f.timer()), {recursive:true});
     writeFileSync(f.timer(), '');

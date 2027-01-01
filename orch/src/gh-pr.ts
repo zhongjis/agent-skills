@@ -460,6 +460,12 @@ function codexReviewed(summaries: readonly Activity[], head: string): boolean {
     }
   });
 }
+function skippedBot(checks: HeadChecks, name: string) {
+  return BOTS.some(bot => checks.byBot[bot].get(name)?.bucket === 'skipping');
+}
+
+const limitNotice = /^[\s>*#!⚠️]*(?:(?:usage|rate)[ -]limits? (?:reached|exceeded|exhausted)|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b/im;
+
 function botReviews(pr: Pr, checks: HeadChecks) {
   return BOTS.map(bot => {
     const own = checks.byBot[bot];
@@ -474,7 +480,7 @@ function botReviews(pr: Pr, checks: HeadChecks) {
         summaries.some(row => row.body.includes(pr.head.slice(0, 7))));
       status = done ? 'done' : 'pending';
     }
-    if (summaries.some(row => row.created > checks.firstStart && /\b(?:usage|rate)[ -]limit(?:ed|s|ing)?\b/i.test(row.body))) status = 'skipped';
+    if (summaries.some(row => row.created > checks.firstStart && limitNotice.test(row.body))) status = 'skipped';
     return { bot, status, own, summaries, reviews };
   });
 }
@@ -551,7 +557,7 @@ export async function evaluateOnce(target: Target, options: { readonly fullRunPa
   const gating = Object.values(bots.bots);
   const buckets = new Map([...checks.all]
     .filter(([name]) => !options.prReady || checks.ci.has(name) || required.has(name))
-    .map(([name, row]) => [name, row.bucket === 'skipping' && required.has(name) ? 'pending' : row.bucket] as const));
+    .map(([name, row]) => [name, required.has(name) && skippedBot(checks, name) ? 'pending' : row.bucket] as const));
   for (const name of required) if (!buckets.has(name)) buckets.set(name, 'pending');
   const unresolved = pr.threads.filter(thread => !thread.resolved).length;
   const gate = required.size ? required : checks.ci;
@@ -806,8 +812,8 @@ export class Watcher {
     const required = this.required.names;
     const gate = required.size ? required : checks.ci;
     const at = (name: string) => {
-      const bucket = checks.all.get(name)?.bucket ?? 'pending';
-      return required.has(name) && bucket === 'skipping' ? 'pending' : bucket;
+      if (required.has(name) && skippedBot(checks, name)) return 'pending';
+      return checks.all.get(name)?.bucket ?? 'pending';
     };
     this.events = 0;
     const failures: string[] = [];
