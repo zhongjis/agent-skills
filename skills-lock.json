@@ -14,6 +14,14 @@
       "source": "benjitaylor/agentation",
       "sourceType": "github"
     },
+    "anatomy": {
+      "commit": "1482e8469b0a9e0d8cc18ea2740a01423d29ae80",
+      "computedHash": "a9a04fcc6d8e5e8229657523b02779954821b31d630617cdb6457dfd34cd0993",
+      "installMode": "copy",
+      "skillPath": "SKILL.md",
+      "source": "wheresryan22/anatomy",
+      "sourceType": "github"
+    },
     "api-design-principles": {
       "commit": "42203085cfc5736204bf0f6d436dff7e1da0bf3f",
       "computedHash": "cd8889e86d651fbc7ec5f1cdf1920cdc0fa6bd2ca6ca01b8d93e9d2f6b54c7a6",
