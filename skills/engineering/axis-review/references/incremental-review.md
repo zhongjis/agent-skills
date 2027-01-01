@@ -4,8 +4,8 @@ For any review after the first one on the same change, local or PR. The first re
 
 ## Scope
 
-- **New commits:** take the files and diff from `scripts/review-diff.sh <worktree> --last-reviewed <sha>`.
-- **Rewritten branch** (the script exits 3 because `<sha>` is not an ancestor): compare the two versions with `git range-diff <old-base>..<sha> <new-base>..<head>`. Each base is that version's merge-base with the target branch. Review the patches marked `!`, `>` or `<`; a patch marked `=` is already reviewed. If `<sha>` is no longer available, say so and run a full review.
+Run `scripts/review-diff.sh <worktree> --base <target> --last-reviewed <sha> --reviewed-base <old-merge-base>`. Use the parent branch in a stack. The script replays the reviewed work on today's merge base. Review the patch and every path in `conflicts`, even with an empty patch. If either recorded commit is missing, report the reason and review in full. Save `head` and `merge_base` for next time. A revised partial landing can show one extra file.
+
 - **Open priors:** check each earlier `[BLOCKER]` or `[MAJOR]` against the new head.
 
 A scope pinned by the caller wins over this section, and over any brief that asks to reread the cumulative diff. Read full files and callers to judge the delta. They are context, not new review scope. Give every isolated pass this scope, and judge ticket and spec coverage only where the delta affects it.

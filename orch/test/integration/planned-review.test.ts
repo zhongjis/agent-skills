@@ -244,7 +244,7 @@ test('a later planned round sends the delta to the same live reviewer and keeps 
   assert.equal(f.calls('run').length, 1);
   assert.deepEqual([first.status, second.status, second.assignee], ['closed','in_progress',f.name]);
   assert.deepEqual([second.metadata.review_from, second.metadata.review_head, second.metadata.review_previous, second.metadata.worktree],
-    [f.head, head, first.id, first.metadata.worktree]);
+    [f.git(f.repo,'rev-parse',f.head+'^{tree}'), head, first.id, first.metadata.worktree]);
   assert.notEqual(second.metadata.review_request, first.metadata.review_request);
   assert.match(f.show(second.id).design, /Inspect error handling/);
   assert.match(f.show(second.id).design, /--file <findings.json>/);
@@ -259,20 +259,19 @@ test('a later planned round resumes the saved session of a closed reviewer', asy
   await f.next(() => assert.equal(f.calls('run').length, 2));
   assert.ok(f.calls('run').at(-1)?.includes('review-session'));
   const second = f.reviews().at(-1);
-  assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.head]);
+  assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.git(f.repo,'rev-parse',f.head+'^{tree}')]);
 }, 20000);
 
 test('a planned round after a rebase covers only the patches that changed since the last review', async () => {
   const f = await repaired(resumable);
-  const fork = f.git(f.repo,'rev-parse','main');
   f.git(f.repo,'commit','--allow-empty','-qm','main moved');
   const main = f.git(f.repo,'rev-parse','main');
   f.git(f.wt,'rebase','-q','--keep-empty','main');
   const head = f.commit('repair');
   await f.next(() => assert.equal(f.calls('send').length, 1));
   const second = f.reviews().at(-1);
-  assert.deepEqual([second.assignee, second.metadata.review_from, second.metadata.review_head], [f.name, main, head]);
-  const range = `what changed from ${fork}..${f.head} to ${main}..${head}`;
+  assert.deepEqual([second.assignee, second.metadata.review_base, second.metadata.review_head], [f.name, main, head]);
+  const range = `${f.git(f.repo,'rev-parse',f.head+'^{tree}')}..${head}`;
   assert.ok(f.show(second.id).design.includes(range));
   assert.ok((await f.run(['agent','context'], { ...f.reviewerEnv, ORCH_BEAD: second.id })).stdout.includes('\nrange: ' + range));
 }, 20000);
@@ -283,7 +282,7 @@ test('a planned round stays on the delta when the reviewer session is lost', asy
   f.commit('repair');
   await f.next(() => assert.equal(f.calls('run').length, 2));
   const second = f.reviews().at(-1);
-  assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.head]);
+  assert.deepEqual([second.assignee, second.metadata.review_from], [f.name, f.git(f.repo,'rev-parse',f.head+'^{tree}')]);
 }, 20000);
 
 test('an opened PR allows one local round beyond the plan', async () => {
@@ -322,7 +321,7 @@ test('a round that failed to launch keeps the session and the last reviewed head
   await f.next(() => assert.ok(f.reviews().some((r: any) => r.metadata.review_head === head && r.status === 'in_progress')));
   assert.ok(f.calls('run').at(-1)?.includes('review-session'));
   const last = f.reviews().find((r: any) => r.metadata.review_head === head);
-  assert.deepEqual([last.assignee, last.metadata.review_from], [f.name, f.head]);
+  assert.deepEqual([last.assignee, last.metadata.review_from], [f.name, f.git(f.repo,'rev-parse',f.head+'^{tree}')]);
 }, 30000);
 
 test('a plan amended to another model starts a new reviewer on the full range', async () => {

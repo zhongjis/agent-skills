@@ -62,15 +62,20 @@ grep -q '^rename to src/new name.sh$' "$tmp/full/range.patch" && ! grep -q 'main
 checks=$((checks + 1))
 
 # Incremental scope covers only commits after the last reviewed head; head defaults to HEAD.
-json=$("$script" "$w" --last-reviewed "$first")
-assert '.mode == "incremental" and .last_reviewed == "'"$first"'" and .from == "'"$first"'"'
+json=$("$script" "$w" --base main --reviewed-base "$main" --last-reviewed "$first")
+assert '.mode == "incremental" and .last_reviewed == "'"$first"'" and .from == "'"$(git -C "$w" rev-parse "$first^{tree}")"'"'
 assert '[.files[].path] == ["src/new name.sh"] and .files[0].status == "modified"'
 assert '.patch | test("/range.patch$")'
 
 # Guards.
 check 3 'is not the pinned head' "$script" "$w" --base main --head "$first"
-check 3 'is not an ancestor' "$script" "$w" --last-reviewed "$(git -C "$w" rev-parse main)"
-check 3 'empty scope' "$script" "$w" --last-reviewed "$head"
+json=$("$script" "$w" --base main --reviewed-base "$main" --last-reviewed "$head")
+assert '.files == [] and .mode == "incremental"'
+json=$("$script" "$w" --base main --last-reviewed "$head")
+assert '.mode == "full" and (.reason | contains("base"))'
+json=$("$script" "$w" --base main --reviewed-base "$main")
+assert '.mode == "full" and (.reason | contains("commit"))'
+check 3 'merge-tree failed' env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=merge.conflictStyle GIT_CONFIG_VALUE_0=invalid "$script" "$w" --base main --last-reviewed "$first" --reviewed-base "$main"
 check 3 'not a commit: nope' "$script" "$w" --base nope
 out=$("$script" "$w" --base nope 2>&1) || true
 [ "$out" = 'not a commit: nope' ] || { printf 'FAIL: unknown base printed extra errors:\n%s\n' "$out" >&2; exit 1; }
@@ -78,7 +83,7 @@ checks=$((checks + 1))
 check 3 'is inside the worktree' "$script" "$w" --base main --out "$w/rev"
 [ ! -e "$w/rev" ] || { printf 'FAIL: --out inside the worktree was created\n' >&2; exit 1; }
 checks=$((checks + 1))
-check 1 usage "$script" "$w" --base main --last-reviewed "$first"
+check 1 usage "$script" "$w" --last-reviewed "$first"
 check 1 usage "$script" "$w" --head "$head"
 
 # Copies are detected, and user diff config does not change patch headers.
@@ -88,14 +93,14 @@ copy_base=$(git -C "$w" rev-parse HEAD)
 cp "$w/src/copy-me.sh" "$w/src/copied.sh"
 printf 'extra\n' >>"$w/src/copy-me.sh"
 git -C "$w" add -A && git -C "$w" commit -qm copy
-json=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.noprefix GIT_CONFIG_VALUE_0=true "$script" "$w" --last-reviewed "$copy_base" --out "$tmp/copy")
+json=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.noprefix GIT_CONFIG_VALUE_0=true "$script" "$w" --base main --reviewed-base "$main" --last-reviewed "$copy_base" --out "$tmp/copy")
 assert '.files[] | select(.path == "src/copied.sh") | .status == "copied" and .old_path == "src/copy-me.sh"'
 grep -q '^diff --git a/src/copy-me.sh b/src/copy-me.sh$' "$tmp/copy/range.patch"
 checks=$((checks + 1))
 
 # Labels come from the head commit's attributes, not uncommitted edits to them.
 printf '*.sh linguist-generated\n' >>"$w/.gitattributes"
-json=$("$script" "$w" --last-reviewed "$copy_base")
+json=$("$script" "$w" --base main --reviewed-base "$main" --last-reviewed "$copy_base")
 assert '.files[] | select(.path == "src/copied.sh") | .label == "code"'
 git -C "$w" checkout -q -- .gitattributes
 

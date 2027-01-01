@@ -205,16 +205,6 @@ for (const role of ['reviewer', 'council']) {
   });
 }
 
-for (const [verb, args, flag] of [
-  ['round', ['review-1', '--target', 'HEAD'], 'repin'],
-] as const) {
-  test(`CLI reviewer ${verb} rejects repeated --${flag}`, async () => {
-    const out = await run(['agent', verb, ...args, `--${flag}`, `--${flag}`]);
-    assert.equal(out.status, 2);
-    assert.match(out.stderr, new RegExp(`^Too many arguments for --${flag}[^\\n]*\\nrun: orch agent ${verb} --help\\n$`));
-  });
-}
-
 test('CLI task help lists every verb with a brief', async () => {
   const out = await run(['task', '--help']);
   assert.equal(out.status, 0, out.stderr);

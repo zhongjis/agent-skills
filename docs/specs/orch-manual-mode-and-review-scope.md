@@ -264,9 +264,9 @@ Delete: the output-format line in `SKILL.md`, which repeats `orch --skill`; "Use
 
 ## 7. Order of work and checks
 
-Each ticket ships its own instructions, docs, tests and evals, so no released version documents behavior that does not exist. Every ticket passes `nix flake check path:.` and the instruction budgets. `orch/src/skill.md` is at its limit of 525 words, so additions there need deletions. The new review reference gets its own budget.
+One worker implements ten parts in order on `w-orch-manual-mode-redesign`. Each part includes its own instructions, docs, tests and evals. Run focused tests, `bun run typecheck` in `orch/` and `bash tests/instruction-budget.sh` after each part. Keep `orch/src/skill.md` within 525 words. Give the new review reference its own budget.
 
-| # | Ticket | Needs | Main checks |
+| # | Part | Needs | Main checks |
 | --- | --- | --- | --- |
 | 1 | **Incremental range** (3.2) in the script and `orch agent round` | | One fixture per table row through both callers. Conflict, error, missing base, empty range. |
 | 2 | **Review rounds and blocking findings** (3.1, 3.3, 3.5): the finding field, one rule for request, start and audit, and the single review reference | 1 | A clean review followed by a small fix. A replaced reviewer. A clean review followed by newly requested work. A fourth request across PR creation. Open blockers with an empty range. |
@@ -279,6 +279,4 @@ Each ticket ships its own instructions, docs, tests and evals, so no released ve
 | 9 | **Switch over** (2.1, 2.3, 2.4): `manual` becomes the default, `dispatch` and `--delivery` are refused, worker landing goes away, old tasks are read or held | 7, 8 | Fresh default, `--off`, saved `dispatch`, retained and overriding flags, `manual` with `--max` and without GitHub. Every old pair, an old local squash, a pushed task without GitHub, closed tasks. No worker can land. |
 | 10 | **Remaining repairs** from section 5: council command, recovery, unclear sentences, duplicates | 9 | Council launch, recovery with a running council, a question without a task. Update the mode eval that expects backup refs. |
 
-Tickets 1, 3, 4 and 6 can start independently. Ticket 10 comes last because it edits the same instruction files as the others. Until ticket 9, new conversations keep today's default. Ticket 9 is the only step that changes behavior for running work.
-
-Collect the tickets on the branch `orch-manual-mode`, not on `main`: a development checkout runs `orch` from its source, so unfinished work on `main` would change `orch` for live sessions. Land the branch on `main` once, after every task on the old version has settled. Update `orch/RULES.md`, `orch/GLOSSARY.md`, the contracts, `publish.md`, `docs/orchestration.md` and `skills/AGENTS.md` in the ticket that changes them. `tests/skill-evals.py` must include `address-comments` in its isolated copy for ticket 5.
+Only part 9 changes the default and switches running work to the new behavior. Keep unfinished changes off `main`: a development checkout runs `orch` from its source, so changes there affect live sessions. Incorporate the latest `main`, then run `nix flake check path:.` and `nix build path:.#orch` once on the final commit. Land the branch on `main` once, after every task on the old version has settled. Update `orch/RULES.md`, `orch/GLOSSARY.md`, the contracts, `publish.md`, `docs/orchestration.md` and `skills/AGENTS.md` in the part that changes them. `tests/skill-evals.py` must include `address-comments` in its isolated copy for part 5.

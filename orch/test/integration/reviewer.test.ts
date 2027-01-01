@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -480,21 +481,9 @@ async function secondRound(f: ReturnType<typeof setup>, rewrite: boolean, status
   return { first, head, result: await f.run(['agent', 'round', ...(status === 0 ? ['--json'] : []), first.name, '--target', head], f.env, status) };
 }
 
-test('reviewer round requires a target and accepts a base only when repinning', async () => {
+test('reviewer round requires a target', async () => {
   const f = setup(testContext());
-  const args = ['agent', 'round', 'decision-999'];
-  assert.match((await f.run(args, {}, 2)).stderr, /target/);
-  assert.match((await f.run([...args, '--target', 'HEAD', '--base', 'main'], {}, 2)).stderr,
-    /error=usage message="--base requires --repin"/);
-});
-
-test('reviewer round refuses a target that does not descend from the reviewed head', async () => {
-  const ctx = testContext();
-  const f = setup(ctx);
-  const out = JSON.parse((await f.start()).stdout);
-  f.git(f.repo, 'commit', '--allow-empty', '-qm', 'unrelated');
-  assert.match((await f.run(['agent', 'round', out.name, '--target', 'main'], f.env, 1)).stderr, /not_ancestor/);
-  assert.equal(f.show(out.review).status, 'in_progress');
+  assert.match((await f.run(['agent', 'round', 'decision-999'], {}, 2)).stderr, /target/);
 });
 
 test('reviewer round closes the old bead, claims the next and sends the incremental scope to the same session', async () => {
@@ -507,13 +496,13 @@ test('reviewer round closes the old bead, claims the next and sends the incremen
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
   const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head], f.env)).stdout);
-  assert.deepEqual([next.address, next.from, next.head], [first.address, first.head, head]);
+  assert.deepEqual([next.address, next.from, next.head], [first.address, f.git(f.wt, 'rev-parse', first.head + '^{tree}'), head]);
   assert.equal(f.show(first.review).status, 'closed');
   const bead = f.show(next.review);
-  assert.deepEqual([bead.status, bead.assignee, bead.metadata.review_head, bead.metadata.review_from], ['in_progress', first.name, head, first.head]);
+  assert.deepEqual([bead.status, bead.assignee, bead.metadata.review_head, bead.metadata.review_from], ['in_progress', first.name, head, next.from]);
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model_id], ['codex', 'gpt-6']);
   assert.equal(f.git(first.worktree, 'rev-parse', 'HEAD'), head);
-  assert.match(f.history(next.review)[0]?.text ?? '', new RegExp(`^event=re-instructed agent=${first.name} .*last-reviewed=${first.head}\\n\\nCommit range for this round .*: ${first.head}\\.\\.${head}`));
+  assert.match(f.history(next.review)[0]?.text ?? '', new RegExp(`^event=re-instructed agent=${first.name} .*last-reviewed=${first.head}\\n\\nCommit range for this round .*: ${next.from}\\.\\.${head}`));
   assert.match(f.calls('send').at(-1)?.at(-1) ?? '', new RegExp(next.review));
 });
 
@@ -558,12 +547,12 @@ test('reviewer round designs carry exactly one pinned range and one report foote
   const design: string = f.show(next.review).design;
   assert.equal(design.match(/Pinned range/g)?.length, 1);
   assert.equal(design.match(/Report done at/g)?.length, 1);
-  assert.match(design, new RegExp(`${first.head}\\.\\.${head}`));
+  assert.match(design, new RegExp(`${next.from}\\.\\.${head}`));
   assert.match(design, new RegExp(`Report done at ${head}`));
   assert.match(f.show(first.review).design, /bd show .* --json \| jq/);
 });
 
-test('reviewer round --repin uses the moved remote base after a rebase without updating local refs', async () => {
+test('reviewer round uses the moved remote base after a rebase without updating local refs', async () => {
   const ctx = testContext();
   const f = setup(ctx);
   const upstream = join(f.dir, 'upstream');
@@ -583,45 +572,68 @@ test('reviewer round --repin uses the moved remote base after a rebase without u
   f.git(f.wt, 'fetch', '-q', '--no-write-fetch-head', '--refmap=', 'origin', 'main');
   f.git(f.wt, 'rebase', '--keep-empty', moved);
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head, '--repin'], f.env)).stdout);
+  const next = JSON.parse((await f.run(['agent', 'round', '--json', first.name, '--target', head], f.env)).stdout);
   const bead = f.show(next.review);
-  assert.deepEqual([bead.metadata.round, bead.metadata.review_head, bead.metadata.review_from, bead.metadata.review_base_ref], [2, head, moved, 'origin/main']);
+  assert.deepEqual([bead.metadata.round, bead.metadata.review_head, bead.metadata.review_base, bead.metadata.review_base_ref], [2, head, moved, 'origin/main']);
   assert.equal(f.git(f.repo, 'rev-parse', 'main'), original);
   assert.equal(f.git(f.repo, 'rev-parse', 'origin/main'), original);
 });
 
-test('reviewer round --repin --base HEAD resolves the base from the source checkout', async () => {
-  const ctx = testContext();
-  const f = setup(ctx);
+for (const [scenario, paths] of [
+  ['new commit', ['repair']], ['clean rebase', []], ['clean merge', []], ['squashed rebase', []],
+  ['merge conflict', ['change.txt']], ['delete conflict', ['change.txt']], ['amended parent', []],
+  ['replayed merge', []], ['dropped file', ['change.txt']], ['revised first half', ['change.txt']],
+] as const) test('review script and round agree: ' + scenario, async () => {
+  const f = setup(testContext());
+  const git = (...args: string[]) => f.git(f.wt, ...args);
+  const target = scenario === 'amended parent' ? 'parent' : 'main';
+  const edit = (cwd: string, path: string, body: string) => {
+    writeFileSync(join(cwd, path), body);
+    f.git(cwd, 'add', path);
+    f.git(cwd, 'commit', '-qm', body);
+  };
+  if (target === 'parent') f.git(f.repo, 'switch', '-qc', target);
+  if (['amended parent', 'replayed merge', 'delete conflict'].includes(scenario)) {
+    edit(f.repo, scenario === 'delete conflict' ? 'change.txt' : 'parent', 'parent');
+    if (scenario === 'delete conflict') git('merge', '-q', '-s', 'ours', '--no-edit', target);
+    else git('merge', '-q', '--no-edit', target);
+  }
+  if (scenario === 'revised first half') edit(f.wt, 'later', 'second half');
+  const base = git('rev-parse', target);
+  f.bd(['update', f.task, '--set-metadata', 'base=' + target + '@' + base]);
   const first = JSON.parse((await f.start()).stdout);
-  const original = f.git(f.repo, 'rev-parse', 'main');
-  f.bd(['update', first.review, '--unset-metadata', 'review_base_ref', '--set-metadata', `review_base=${first.head}`]);
-  const launched = f.state().find(({ address }) => address === first.address);
-  assert.ok(launched);
+  const launched = f.state().find(t => t.address === first.address)!;
   f.save(f.worker, { ...launched, status: { state: 'idle', app: 'codex' } });
-  f.git(f.wt, 'commit', '--allow-empty', '-qm', 'repair');
-  const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const args = ['agent', 'round', first.name, '--target', head, '--repin'];
-  assert.match((await f.run(args, f.env, 1)).stderr, /no review base ref/);
-  assert.match((await f.run([...args, '--base', 'missing-base'], f.env, 1)).stderr, /^error=invalid_commit message="not a commit: missing-base/);
-  assert.equal(f.show(first.review).status, 'in_progress');
-  const next = JSON.parse((await f.run([...args, '--json', '--base', 'HEAD'], f.env)).stdout);
-  assert.deepEqual([f.show(next.review).metadata.review_from, f.show(next.review).metadata.review_base_ref], [original, 'HEAD']);
-  const live = f.state().find(({ address }) => address === next.address);
-  assert.ok(live);
-  f.save(f.worker, { ...live, status: { state: 'idle', app: 'codex' } });
-  f.git(f.repo, 'checkout', '-q', '--detach', first.head);
-  const moved = JSON.parse((await f.run(['agent', 'round', '--json', next.name, '--target', head, '--repin'], f.env)).stdout);
-  assert.equal(f.show(moved.review).metadata.review_from, first.head);
-});
-
-test('reviewer round without --repin names it when the head was rewritten', async () => {
-  const ctx = testContext();
-  const f = setup(ctx);
-  const { first, result } = await secondRound(f, true, 1);
-  assert.match(result.stderr, /not_ancestor.*--repin/);
-  assert.match(result.stderr, new RegExp(`next="orch agent round ${first.name} --target \\S+ --repin"`));
-  assert.equal(f.show(first.review).status, 'in_progress');
+  if (scenario === 'delete conflict') {
+    f.git(f.repo, 'rm', 'change.txt');
+    f.git(f.repo, 'commit', '-qm', 'delete');
+  } else if (scenario === 'replayed merge' || target === 'parent') {
+    f.git(f.repo, 'commit', '--amend', '-qm', 'reword');
+  } else edit(f.repo, ['merge conflict', 'revised first half'].includes(scenario) ? 'change.txt' : 'other', 'upstream');
+  if (scenario === 'clean merge') git('merge', '-q', '--no-edit', target);
+  else if (scenario === 'delete conflict' || scenario === 'merge conflict') git('merge', '-q', '-s', 'ours', '--no-edit', target);
+  else if (scenario === 'revised first half') git('rebase', '--onto', target, 'HEAD~1');
+  else if (scenario === 'replayed merge' || target === 'parent') {
+    const tree = git('rev-parse', 'HEAD^{tree}');
+    const replay = git('commit-tree', tree, '-p', target, ...(scenario === 'replayed merge' ? ['-p', 'HEAD^1'] : []), '-m', 'replay');
+    git('switch', '-qc', 'replayed', replay);
+  }
+  else if (scenario === 'dropped file') { git('rm', 'change.txt'); git('commit', '-qm', 'drop'); }
+  else {
+    git('rebase', target);
+    if (scenario === 'new commit') edit(f.wt, 'repair', 'fix');
+    if (scenario === 'squashed rebase') {
+      git('commit', '--allow-empty', '-qm', 'more');
+      git('switch', '-qc', 'squashed', git('commit-tree', git('rev-parse', 'HEAD^{tree}'), '-p', target, '-m', 'squashed'));
+    }
+  }
+  const head = git('rev-parse', 'HEAD');
+  const diff = JSON.parse(execFileSync(reviewDiff, [f.wt, '--base', target, '--last-reviewed', first.head, '--reviewed-base', base, '--out', join(f.dir, 'patch')], {encoding:'utf8', env: {...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1'}}));
+  assert.deepEqual(diff.files.map((file: {path: string}) => file.path), paths);
+  const next = JSON.parse((await f.run(['agent','round',first.name,'--target',head,'--json'], f.env)).stdout);
+  assert.equal(next.from, diff.from, git('diff', diff.from, next.from));
+  assert.deepEqual(next.conflicts, diff.conflicts);
+  assert.equal(f.show(next.review).metadata.review_base, git('merge-base', target, head));
 });
 
 function reportDone(f: ReturnType<typeof setup>, out: { readonly review: string; readonly name: string; readonly head: string }, body = '') {
@@ -852,7 +864,7 @@ test('a closed reviewer resumes its saved session in a recreated checkout on the
   assert.equal(f.git(first.worktree, 'rev-parse', 'HEAD'), head);
   const bead = f.show(next.review);
   assert.deepEqual([bead.status, bead.assignee, bead.metadata.review_from, bead.metadata.review_previous, bead.metadata.resume_session],
-    ['in_progress', first.name, first.head, first.review, undefined]);
+    ['in_progress', first.name, f.git(f.wt, 'rev-parse', first.head + '^{tree}'), first.review, undefined]);
   assert.notEqual(f.show(bead.metadata.scoped_epic).status, 'closed');
 });
 

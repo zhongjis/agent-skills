@@ -124,7 +124,7 @@ const usageLines = [
   'orch agent context',
   'orch agent notes --file <path|-> [--json | --text]',
   'orch agent report --kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json | --text]',
-  'orch agent round <name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]',
+  'orch agent round <name> --target <commit> [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]',
   'orch agent ls [--role <worker|reviewer|council>] [--json | --text]',
   'orch agent watch <name> [--timeout <dur>] [--json | --text]',
   'orch agent result <name> [--report <report-id>] [--json | --text]',

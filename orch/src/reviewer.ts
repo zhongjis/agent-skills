@@ -379,7 +379,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
       const title = `Review ${task?.id ?? head.slice(0, 12)}`;
       epic = handoff && current ? current.id : await reviewEpicUnlocked(owner, { open: current, title, repo }, signal);
       bead = await createReview({ title: `${title} round ${handoff?.round ?? 1}`, design, owner, epic, metadata: {
-        session: owner, review_head: head, review_from: from, round: handoff?.round ?? 1, ...(handoff && { review_request: handoff.request }), worktree, repo, review_agent: name, ...modelMetadata(chosen), ...(v.model !== chosen.model && { requested_model: v.model }), ...(choice.effort && { model_effort: choice.effort }),
+        session: owner, review_head: head, review_base: from, review_from: from, round: handoff?.round ?? 1, ...(handoff && { review_request: handoff.request }), worktree, repo, review_agent: name, ...modelMetadata(chosen), ...(v.model !== chosen.model && { requested_model: v.model }), ...(choice.effort && { model_effort: choice.effort }),
         scoped_epic: epic,
         ...(baseRef === undefined ? {} : { review_base_ref: baseRef }), review_brief: body,
         ...(task ? { review_task: task.id } : {}), ...(v.scope ? { review_scope: v.scope } : {}) } });
@@ -450,11 +450,10 @@ export async function closedReview(name: string, owner: TerminalId): Promise<Rev
   return review(id, owner);
 }
 
-type RoundFlags = { readonly json: boolean; readonly confirmSameModelFamily: boolean; readonly target: string; readonly repin: boolean; readonly base?: string; readonly harness?: string; readonly model?: string; readonly author?: string };
+type RoundFlags = { readonly json: boolean; readonly confirmSameModelFamily: boolean; readonly target: string; readonly harness?: string; readonly model?: string; readonly author?: string };
 
 async function round(flags: RoundFlags, subject: string): Promise<void> {
   const target = flags.target;
-  if (flags.base !== undefined && !flags.repin) usage('--base requires --repin');
   const { harness, model } = flags;
   if ((harness === undefined) !== (model === undefined)) usage('--harness and --model go together');
   const selection = harness !== undefined && model !== undefined ? selectModel({ harness, model }) : undefined;
@@ -482,7 +481,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     if (selection && recordedModel && (selection.kind !== recordedKind || selection.model !== recordedModel)) {
       refused(`${prev.bead.id} records ${recordedKind} ${recordedModel}; a round keeps the reviewer's kind and model`, { error: 'review_model_recorded' });
     }
-    await advance({ owner, prev, target, json: flags.json, covered: prev.head, range: flags.repin ? 'full' : 'incremental', base: flags.base, epic: pinnedEpic,
+    await advance({ owner, prev, target, json: flags.json, previous: prev.bead, epic: pinnedEpic,
       ...(selection && !recordedModel ? { choose: async () => {
         const task = prev.task ? await show(beadId(prev.task)) : undefined;
         return selection.reviewAgainst({ ...flags, role: 'reviewer', owner, task, excluded: isFamily(excluded) ? excluded : undefined });
@@ -502,8 +501,7 @@ async function continuePlanned(id: BeadId, handoff: Handoff, last: Bead): Promis
     const latest = (await reviewerRounds(last.assignee, owner)).at(-1) ?? last;
     const serving = await currentBead(last.assignee);
     if (serving && serving !== latest.id) refused('review assignment changed', { error: 'review_assignment_changed' });
-    await advance({ owner, prev: await review(latest.id, owner), target: handoff.head, covered: field(last.metadata, 'review_head'),
-      range: 'auto', epic: active?.id, handoff, brief: [taskBrief(task), handoff.focus].join('\n\n') }, signal);
+    await advance({ owner, prev: await review(latest.id, owner), target: handoff.head, previous: last, epic: active?.id, handoff, brief: [taskBrief(task), handoff.focus].join('\n\n') }, signal);
   });
 }
 
@@ -513,24 +511,32 @@ type NextRound = {
   /** The reviewer's latest round: it holds the name, checkout, model and saved session. */
   readonly prev: Review;
   readonly target: string;
-  /** The last head this reviewer assessed, where an incremental range starts. */
-  readonly covered: string;
-  /** `auto` follows a rewritten branch; `incremental` refuses one; `full` repeats the whole range of an unrewritten branch. */
-  readonly range: 'incremental' | 'full' | 'auto';
-  readonly base?: string | undefined;
+  readonly previous: Bead;
   readonly epic: BeadId | undefined;
   readonly choose?: () => Promise<ReviewModel>;
   readonly handoff?: Handoff;
   readonly brief?: string;
 };
 
-async function descends(ancestor: string, head: string, cwd: string): Promise<boolean> {
-  try { await git(['--no-replace-objects', 'merge-base', '--is-ancestor', ancestor, head], { cwd }); return true; }
-  catch (error) { if (error instanceof CommandError && error.code === 1) return false; throw error; }
+async function unseen(repo: string, head: string, previous: Bead) {
+  const ref = field(previous.metadata, 'review_base_ref');
+  const covered = field(previous.metadata, 'review_head');
+  const oldBase = field(previous.metadata, 'review_base');
+  if (!ref) return { from: '', base: '', conflicts: [], reason: 'No recorded target; review in full.', covered };
+  const base = await reviewBase(repo, await sourceRef(repo, ref), head);
+  const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
+  try {
+    const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [repo, '--base', base, '--compare', head, '--out', out,
+      ...(covered ? ['--last-reviewed', covered] : []), ...(oldBase ? ['--reviewed-base', oldBase] : [])]), 'review-diff');
+    if (!object(scope) || typeof scope['from'] !== 'string' || !sha.test(scope['from']) || !Array.isArray(scope['conflicts'])) {
+      refused('review-diff returned no range', { error: 'review_range_missing' });
+    }
+    return { from: scope['from'], base, conflicts: scope['conflicts'], reason: str(scope['reason']), covered };
+  } finally { await rm(out, { recursive: true, force: true }); }
 }
 
 /** Every later round, requested by a lead or a planned task: the same reviewer moves to a new head and a new review bead. */
-async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, handoff, ...input }: NextRound, signal: AbortSignal): Promise<void> {
+async function advance({ owner, prev, target, previous, epic: pinnedEpic, handoff, ...input }: NextRound, signal: AbortSignal): Promise<void> {
   const reopen = prev.bead.status === 'closed';
   const recordedModel = field(prev.bead.metadata, 'model_id');
   const recordedKind = str(prev.bead.metadata['reviewer']);
@@ -556,16 +562,8 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
   const saved = term?.state === 'live' ? undefined : term ? sessionOf(term)
     : (await reviewerRounds(prev.name, owner)).map((row) => savedSession(row.metadata)).findLast((session) => session !== undefined);
   const session = saved?.kind === launchAs?.kind ? saved : undefined;
-  const continuous = await descends(covered, head, cwd);
-  if (range === 'incremental' && !continuous) {
-    refused(`not_ancestor: ${covered} is not an ancestor of ${head}; if the branch was rebased, rerun with --repin to review the patches that changed`, { error: 'not_ancestor', next: `orch agent round ${prev.name} --target ${head} --repin` });
-  }
-  const full = range === 'full' && continuous;
-  const baseRef = input.base ?? field(prev.bead.metadata, 'review_base_ref');
-  if ((full || !continuous) && !baseRef) refused(`${prev.bead.id} records no review base ref; pass --base <ref>`, { error: 'review_base_missing' });
-  const base = full || !continuous ? await reviewBase(prev.repo, await sourceRef(prev.repo, baseRef), head) : covered;
-  const reviewed = continuous ? `${base}..${head}`
-    : `what changed from ${await reviewBase(prev.repo, base, covered)}..${covered} to ${base}..${head} (rewritten branch)`;
+  const { from, base, conflicts, reason, covered } = await unseen(prev.repo, head, previous);
+  const reviewed = from ? `${from}..${head}` : head;
   const relaunch = term?.state === 'live' ? undefined
     : launchAs ?? refused(`${prev.bead.id} records no reviewer kind and model; rerun with --harness <harness> --model <id>`, { error: 'review_model_missing' });
   if (term?.state === 'live' && (await effectiveStatus(term)).status === 'working') refused(`${prev.name} is still working on ${prev.bead.id}`, { error: 'reviewer_still_working' });
@@ -575,10 +573,10 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
   if (session && term) await update(prev.bead.id, { actor: prev.name, set: { resume_kind: session.kind, resume_session: session.session } });
   if (!reopen) await closeBead(prev.bead.id, { actor: prev.name });
   const n = prev.round + 1;
-  const lead = full ? `Review round ${n}: review the full range again.`
+  const lead = reason ? `Review round ${n}: ${reason}`
     : `Incremental review round ${n}: review only ${reviewed}; earlier rounds covered up to ${covered}.`;
   const brief = input.brief ?? prev.brief;
-  const design = [lead, brief, `Pinned range: ${reviewed} in ${prev.worktree}.`, footer(head, handoff !== undefined)].filter(Boolean).join('\n\n');
+  const design = [lead, brief, conflicts.length ? `Always review conflicted paths: ${JSON.stringify(conflicts)}` : '', `Pinned range: ${reviewed} in ${prev.worktree}.`, footer(head, handoff !== undefined)].filter(Boolean).join('\n\n');
   const { resume_kind: _kind, resume_session: _session, ...kept } = prev.bead.metadata;
   const epic = pinnedEpic ?? (reopen ? await reviewEpicUnlocked(owner, { open: (await activeEpics(owner))[0], title: `Review ${prev.task || prev.head.slice(0, 12)}`, repo: prev.repo }, signal) : undefined);
   const bead = await createReview({
@@ -590,13 +588,13 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
       ...kept,
       ...(epic ? { scoped_epic: epic, session: owner } : {}),
       review_head: head,
-      review_from: base,
+      review_from: from,
+      review_base: base,
       review_range: reviewed,
       round: n,
       review_previous: prev.bead.id,
       review_brief: brief,
       ...(handoff ? { review_request: handoff.request } : {}),
-      ...(baseRef ? { review_base_ref: baseRef } : {}),
       ...(chosen ? modelMetadata(chosen) : {}),
     },
   });
@@ -632,8 +630,8 @@ async function advance({ owner, prev, target, covered, range, epic: pinnedEpic, 
     await stamp(address, 're-instructed');
     if (handoff) return;
     if (chosen?.warning) console.error(chosen.warning);
-    emit(input.json ?? false, { role: 'reviewer', review: bead, name: prev.name, address, head, from: base },
-      `Round ${n} for ${prev.name} at ${address} (${bead})\n  Range  ${base}..${head}`);
+    emit(input.json ?? false, { role: 'reviewer', review: bead, name: prev.name, address, head, from, conflicts, ...(reason && { reason }) },
+      `Round ${n} for ${prev.name} at ${address} (${bead})\n  Range  ${reviewed}${reason ? `\n  ${reason}` : ''}${conflicts.length ? `\n  Conflicts  ${JSON.stringify(conflicts)}` : ''}`);
   } catch (cause) {
     const error = launchFailure(cause, handoff);
     if (error instanceof CommandError && error.code !== exit.uncertain) {
@@ -771,11 +769,9 @@ export const roundCommand = buildCommand({
     flags: {
       target: requiredFlag('Commit to review next.', 'commit'),
       ...outputFlags, ...modelFamilyFlags,
-      repin: { kind: 'boolean', default: false, brief: 'After a rewrite, review the patches that changed; otherwise review the full range again.' },
-      base: stringFlag('Override the saved base ref when repinning.', 'ref'),
       harness: stringFlag('Reviewer harness for a review that records none; requires --model.', 'harness'),
       model: stringFlag('Model ID for a review that records none; requires --harness.', 'id'),
     },
   },
-  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--repin [--base <ref>]] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]') },
+  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]') },
 });
