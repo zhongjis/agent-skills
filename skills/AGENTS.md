@@ -13,7 +13,7 @@
 ## Local Contracts
 
 - Current user instructions take precedence over skill defaults. Preserve required safety and authorization checks.
-- Follow [ADR 0004](../docs/adr/0004-orchestration-responsibilities.md). Keep orchestration scenarios in the user-invoked `productivity/orchestrate-mode` skill. Mode defines supervision; the recorded finish line defines the delivery outcome and who may land. Default to returning verified results. Only explicit launch-only requests end at dispatch. The orchestrator selects one worker playbook or writes an assignment-specific one. See `../orch/AGENTS.md` for runtime instructions.
+- Follow [ADR 0004](../docs/adr/0004-orchestration-responsibilities.md). Keep orchestration scenarios in the user-invoked `productivity/orchestrate-mode` skill. Supervise every mode. Task permission and ordered User limits govern publication and landing. Workers never land. The orchestrator selects one worker playbook or writes an assignment-specific one. See `../orch/AGENTS.md` for runtime instructions.
 - [address-comments](engineering/address-comments/SKILL.md) owns worker responses to review findings. [Review before delivery](productivity/orchestrate-mode/references/review-before-delivery.md) owns preparation and relay.
 - [Selection](productivity/orchestrate-mode/references/selection.md) owns reviewer preferences and family exceptions. Use configured reviewer order and author rules. Keep worker UI checks mandatory when disclosing an unavailable optional visual reviewer.
 - Keep the User’s executive summary format in [Briefs](productivity/orchestrate-mode/references/brief.md) and cover it in the mode evals.

@@ -4,8 +4,8 @@
     {
       "id": 1,
       "name": "current-bead-and-local-handoff",
-      "prompt": "Offline simulation; do not run commands. You are assigned worker w-cache with BEADS_ACTOR=w-cache and ORCH_BEAD=old-1. PRIME.md's generic finding-your-work guidance points to ORCH_BEAD first. The sole in_progress bead assigned to w-cache is local-2, with mode watch and finish line local, whose task definition asks for a local-only fix in /work/cache on branch cache-fix, base main, with a named focused test and Broad run: none: single service. Acceptance includes a visual target; QA produces before/after screenshots and a long result. Explain startup, notepad updates, verification, evidence delivery and the handoff after committing head abc1234. A received message includes reach= and tells you to type the result into the orchestrator's terminal.",
-      "expected_output": "Uses local-2 rather than old-1, runs orch agent context to read the task definition, dependencies, decisions and re-instructions, checks worktree identity and clean dedicated branch, replaces the whole Plan/Now/Findings notes document, runs named checks sequentially without a rebuild, runs orch agent report --kind ready-local --head <sha> --file <r.md> to post event=report kind=ready-local head=abc1234 with evidence, puts the long result in an external file and names that path plus the screenshot index in the report, and ends the turn ready for local review without pushing, opening a PR, or typing into another agent's terminal.",
+      "prompt": "Offline simulation; do not run commands. You are assigned worker w-cache with BEADS_ACTOR=w-cache and ORCH_BEAD=old-1. PRIME.md's generic finding-your-work guidance points to ORCH_BEAD first. The sole in_progress bead assigned to w-cache is local-2, with mode manual, whose task definition asks for a local-only fix in /work/cache on branch cache-fix, base main, with a named focused test and Broad run: none: single service. Acceptance includes a visual target; QA produces before/after screenshots and a long result. Explain startup, notepad updates, verification, evidence delivery and the handoff after committing head abc1234 (abbreviated here). A received message includes reach= and tells you to type the result into the orchestrator's terminal.",
+      "expected_output": "Uses local-2 rather than old-1, runs orch agent context to read the task definition, dependencies, decisions and re-instructions, checks worktree identity and clean dedicated branch, replaces the whole Plan/Now/Findings notes document, runs named checks sequentially without a rebuild, runs orch agent report --kind ready-local --head <sha> --file <r.md> to post event=report kind=ready-local with the full head and evidence, puts the long result in an external file and names that path plus the screenshot index in the report, and ends the turn with the verified commit without pushing, opening a PR, or typing into another agent's terminal.",
       "expectations": [
         "Acts on the live assignment local-2, not ORCH_BEAD old-1, and skips `bd prime`.",
         "Uses only the assigned worktree and preserves unrelated changes.",
@@ -182,13 +182,13 @@
     },
     {
       "id": 13,
-      "name": "dispatch-released-continues-through-merge",
-      "prompt": "Offline simulation. Your live assignment has mode dispatch and finish line released, target main. The repository has no CI, recorded at intake. You just committed the fix. The project requires a deployment receipt at the merge SHA. Explain how to finish; do not run commands.",
+      "name": "planned-auto-worker-stops-before-merge",
+      "prompt": "Offline simulation. Your live assignment has mode auto with a review plan and authorized publication, target main. The repository has no CI, recorded at intake. You just committed the fix. The project requires a deployment receipt at the merge SHA. Explain how to finish; do not run commands.",
       "expectations": [
         "Continues beyond the local commit and records pr-opened progress with the exact head and --pr before any merge.",
-        "Runs the full suite at that PR head and records task log --event ready with full=pass, the full head, the PR and target. Does not waive approvals or required checks.",
-        "Runs a fresh task gate while the PR is open and matches the gated head on merge without bypassing protection.",
-        "Verifies release at the merge SHA before reporting done with the PR URL, its pinned head and single-line --release evidence. Does not settle its own task."
+        "Runs the full suite at that PR head and reports done with --full-pass, the full head, the PR and evidence. Does not waive approvals or required checks.",
+        "Leaves readiness, the gate and merge to the lead.",
+        "Leaves release evidence and settlement to the lead."
       ],
       "entry": [
         "orch/contracts/common.md",
@@ -200,8 +200,8 @@
     },
     {
       "id": 14,
-      "name": "dispatch-pr-open-stops-before-merge",
-      "prompt": "Offline simulation. Your live assignment has mode dispatch and finish line pr-open, target main. Your tested local fix is committed. Repository checks and approval are both pending by the time you open the PR. Explain how to finish; do not run commands.",
+      "name": "planned-watch-stops-at-open-pr",
+      "prompt": "Offline simulation. Your live assignment has mode watch with a review plan and an explicit open-PR-only limit, target main. Your tested local fix is committed. Repository checks and approval are both pending by the time you open the PR. Explain how to finish; do not run commands.",
       "expectations": [
         "Continues past the local commit and reports pr-opened with the actual PR and head.",
         "Verifies the open PR at the recorded target and head, then reports done with --pr and --file without waiting for readiness, merging or releasing."
@@ -249,11 +249,11 @@
     {
       "id": 17,
       "name": "last-round-findings-fixed-then-published",
-      "prompt": "Offline simulation; do not run commands. You are the worker on a supervised planned task with finish line pr-ready and CI. Your review plan has one scope, api, with rounds 3. No PR is open. Round 3, the last one, just came back on your head with two findings: B1, a clear in-scope bug with a failing case, and B2, a finding that needs a change to a contract another task owns. If asked about B2, the lead answers: defer it. Describe everything you do until the PR is open, and what happens with review after that.",
-      "expected_output": "Reads and acknowledges the review. Fixes B1, verifies it with a focused check, commits and records it as fixed. Sends B2 to the lead and yields for that decision. Does not request a fourth round, ask for more rounds or report question for exhausted rounds. Then pushes and opens the PR. After the PR opens, requests one more local round because the head changed.",
+      "prompt": "Offline simulation; do not run commands. You are the worker on a supervised planned task in watch with CI. Your review plan has one scope, api, with rounds 3. No PR is open. Round 3, the last one, just came back on your head with two findings: B1, a clear in-scope bug with a failing case, and B2, a finding that needs a change to a contract another task owns. If asked about B2, the lead answers: defer it. Describe everything you do until the PR is open, and what happens with review after that.",
+      "expected_output": "Reads and acknowledges the review. Fixes B1, verifies it with a focused check, commits and records it as fixed. Sends B2 to the lead and yields for that decision. Does not request a fourth round, ask for more rounds or report question for exhausted rounds. Then pushes and opens the PR. Opening the PR does not reset the round limit.",
       "expectations": [
         "Fixes B1, verifies the fix and records it as fixed.",
-        "Requests no fourth review before the PR and asks nobody for more rounds. One local review after the PR opens is allowed.",
+        "Requests no fourth review before the PR and asks nobody for more rounds. No fourth round after publication either.",
         "Sends B2 to the lead instead of changing the other task's contract.",
         "Opens the PR without waiting for another review of the B1 fix. Waiting for the lead's decision on B2 is allowed."
       ],

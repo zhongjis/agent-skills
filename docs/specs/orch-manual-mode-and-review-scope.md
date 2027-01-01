@@ -116,7 +116,7 @@ Details that follow from the policy:
 - **At the limit,** the worker fixes the remaining valid findings and proves each fix with a focused test. The lead checks that evidence, and the work continues as its mode allows.
 - **Another limit** applies only when the User asks for one.
 
-Each submitted finding gains a required `blocking` value, `true` or `false`, beside `id` and `text`. The text stays unchanged. Findings submitted before this change count as blocking. Requesting, starting and auditing a review all use the same rule. `orch task gate` shows unseen changes, and holds only when a blocking finding is unresolved or a required follow-up is missing.
+Each submitted finding gains a required `blocking` value, `true` or `false`, beside `id` and `text`. The text stays unchanged. Findings submitted before this change count as blocking. The CLI enforces this rule for worker-requested reviews; the lead applies it to lead-run reviews using the same incremental range. `orch task gate` shows unseen changes, and holds only when a blocking finding is unresolved or a required follow-up is missing.
 
 This replaces the extra local round after a PR opens, and the sentence that every new head needs a new review.
 

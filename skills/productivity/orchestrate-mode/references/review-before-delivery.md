@@ -4,7 +4,7 @@ Before review send `orch agent send <worker> --skill address-comments --file <no
 
 **Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Follow the [review policy](review-policy.md). When the User grants a round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold unresolved blockers. At a push or open-PR limit, verify that step and [settle](settle.md) unlanded. Otherwise in manual tell the User the commit is ready. For PRs [record readiness](pull-request.md) and require a clear `orch task gate` before announcing readiness. In watch wait for the User; in auto [merge](merge.md).
 
-**Without a plan:** On remote or requested squash `ready-local`, keep worker idle during review and reviewers idle during repairs.
+**Without a plan:** In manual, skip to the claims audit unless the User requested review. Otherwise review at `ready-local`. Keep the worker idle during review and reviewers idle during repairs.
 
 1. Size the branch with the `axis-review` script at the recorded base and reported head. High is mandatory for migrations, auth or public API, or when the script rates it high. Follow [Code review](../scenarios/code-review.md).
 2. Give the review ticket, decisions, pinned range, size/level, targets, screenshots and the instruction to use `axis-review` in the brief.

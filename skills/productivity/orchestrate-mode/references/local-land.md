@@ -1,8 +1,8 @@
 # Local land
 
-**Entry:** Only the lead may squash, only in manual mode and only when the stored User words request it. Never push. Keep the worker idle. Use [Review before delivery](review-before-delivery.md) and audit claims. Set `report` to the audited report ID (planned: `done`).
+**Entry:** Only the lead may squash, only in manual mode and only when the stored User words request it. Never push. Keep the worker idle. Review only on User request. Always [audit claims](review-before-delivery.md#claims-audit). Set `report` to the audited report ID (planned: `done`).
 
-Run `orch task gate "$task" --local --json`. Pin reviewed worker head `H` and target tip `T`. If the target moved, have the worker merge it and rerun tests. Apply [review policy](review-policy.md) to unseen changes, renew the report and claims, then gate again.
+Run `orch task gate "$task" --local --json`. Pin audited worker head `H` and target tip `T`. If the target moved, have the worker merge it and rerun tests. For requested reviews apply [review policy](review-policy.md) to unseen changes, renew the report and claims, then gate again.
 
 Use the owning session. Set `source` to the clean checkout on the agreed `target`, not the `worker_branch` checkout. Exclude other writers and Git operations. Set `message`. Leave hooks enabled. Never switch branches or stash. Run as one block:
 

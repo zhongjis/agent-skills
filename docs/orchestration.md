@@ -35,7 +35,7 @@ Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the r
 | “Compare these three implementations.” | Investigate | Workers using comparable evidence |
 | “Fix it and open a PR.” | Deliver | Worker with a selected playbook |
 
-[Conversation mode](adr/0005-conversation-ownership.md) persists independently of tracked work. Use `orch mode on --mode watch` for supervised work, `orch mode status` to inspect settings and `orch mode off` to disable coordination. A new epic inherits saved settings. The default is manual, including after `--off`.
+[Conversation mode](adr/0005-conversation-ownership.md) persists independently of tracked work. Use `orch mode on --mode watch` for PRs the User merges, `orch mode status` to inspect settings and `orch mode off` to disable coordination. A new epic inherits saved settings. The default is manual, including after `--off`.
 
 Record agreed phases before settlement. Once all tasks and reviews are closed and required cleanup succeeds, the work epic closes. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
 
