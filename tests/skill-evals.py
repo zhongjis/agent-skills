@@ -13,6 +13,7 @@ from pathlib import Path
 SUITES = ["orchestrate-mode", "orch"]
 SKILL_DIR = "skills/productivity"
 REFERENCED_SKILLS = (
+    "skills/engineering/address-comments",
     "skills/engineering/axis-review",
     "skills/engineering/programming",
     "skills/engineering/refactor",

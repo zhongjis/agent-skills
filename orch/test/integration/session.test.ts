@@ -499,7 +499,7 @@ test('worker context picks the newest active assignment and prints its inputs, d
   const f = sessionFixture(ctx, { beads: [a, old, prerequisite, fresh], comments: { [fresh.id]: [
     comment('1', 'event=re-instructed agent=w-a\n\nprevious run instruction'),
     comment('2', 'event=dispatched agent=w-a terminal=t-1 kind=pi', '2026-01-01T00:01:00Z'),
-    comment('9', 'event=re-instructed agent=w-a\n\nfirst instruction', later),
+    comment('9', 'event=re-instructed agent=w-a skill=address-comments\n\nfirst instruction', later),
     comment('10', 'event=re-instructed agent=w-a\n\nsecond instruction', later),
     comment('11', 'event=re-instructed agent=w-other\n\nignore', later),
     comment('12', 'event=decided question=q-old by=user q=x a=y\n\nuse y', later),
@@ -508,7 +508,7 @@ test('worker context picks the newest active assignment and prints its inputs, d
   const out = await f.run(['agent', 'context'], { BEADS_ACTOR: 'w-a', ORCH_BEAD: old.id, HC_TERMINAL_ID: undefined });
   assert.equal(out.status, 0, out.stderr);
   for (const expected of ['ORCH_ASSETS_DIR fixture', 'assigned-new:', 'keep the notepad', 'blocks prereq: Build the schema \\[closed\\]', 'discovered-from assigned-old: assigned-old',
-    'OPEN QUESTION\\n\\[comment 13\\][\\s\\S]*which flag', 'DECISIONS\\n\\[comment 12\\][\\s\\S]*use y', 'first instruction[\\s\\S]*second instruction']) assert.match(out.stdout, new RegExp(expected));
+    'OPEN QUESTION\\n\\[comment 13\\][\\s\\S]*which flag', 'DECISIONS\\n\\[comment 12\\][\\s\\S]*use y', 'skill=address-comments[\\s\\S]*first instruction[\\s\\S]*second instruction']) assert.match(out.stdout, new RegExp(expected));
   assert.doesNotMatch(out.stdout, /previous run instruction|ignore|parent-child/);
 });
 

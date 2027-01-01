@@ -186,7 +186,7 @@ test('native skill send types one Claude pointer only at an empty prompt', async
     assert.match((await f.run(args, env, 1)).stderr, /prompt/);
   }
   assert.equal(f.calls('keys').length, 0);
-  assert.match(f.history(f.bead).at(-1)?.text ?? '', /private body/);
+  assert.match(f.history(f.bead).at(-1)?.text ?? '', /skill=address-comments\n\nprivate body/);
   f.save({ ...f.term, screen: '────\n❯ \n────' });
   await f.run(args, env);
   const line = f.calls('keys')[0]?.slice(3, -1).map(k => k === 'space' ? ' ' : k).join('') ?? '';

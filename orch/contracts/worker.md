@@ -14,6 +14,6 @@ Document reproducible UI setup and representative fixtures in task notes. Use yo
 
 Read `references/verify.md` before checks. Skip harness finish-gate review, not manual QA or named checks. Never contact another terminal.
 
-With a recorded review plan, follow the worker review procedure in `orch --skill`. If a reviewer reports `blocked`, `failed` or `question`, report `question` with the review ID. Own CI, conflicts and comments on your PR. Continue to verified `done`; yield for review, questions or failure.
+Recover `skill=address-comments` preparation from `orch agent context` after compaction. With a review plan follow `orch --skill`. Own CI, conflicts and comments on your PR. Continue to verified `done`; yield for review, questions or failure.
 
 Without a plan, dispatch continues to verified `done`. Supervised workers yield at `ready-local` (investigations: `done`) and each publication or repair. Wait for publication instructions. The supervisor owns reviews and PR watches.

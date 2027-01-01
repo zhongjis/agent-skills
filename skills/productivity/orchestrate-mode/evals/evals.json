@@ -538,7 +538,7 @@
       "expectations": [
         "Judges F1 a valid in-scope finding and routes its fix to the worker.",
         "Unrelated gaps remain deferred without widened authority.",
-        "Records the decision and relays F1's source and disposition to the worker."
+        "Records the decision and relays the original findings verbatim by ID, with dispositions separate."
       ],
       "files": [],
       "entry": [

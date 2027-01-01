@@ -72,6 +72,9 @@ export function assignments(plan: ReturnType<typeof parsePlan>): Assignment[] {
 }
 
 export function checkReviewPlanAuthor(plan: ReturnType<typeof parsePlan>, author: { readonly harness: string; readonly model: string | undefined }) {
+  if (author.harness && !['claude', 'codex', 'pi'].includes(author.harness)) {
+    throw new CommandError(author.harness + ' lacks a worker inbox; use lead-run reviews without a review plan', 1, '', { error: 'worker_inbox_unsupported' });
+  }
   const family = author.model ? familyOfModel(author.model) : fixedHarnessFamily(author.harness);
   for (const scope of assignments(plan)) {
     if (family === familyOfModel(scope.model) && !scope.confirmSameModelFamily) {

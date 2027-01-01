@@ -1,14 +1,16 @@
 # Review before delivery
 
+Before review send `orch agent send <worker> --skill address-comments --file <note>`. Say no findings exist, which reviews will run, the round cap, how findings arrive and that current work continues. With a plan send once after checking the worker’s plan, before its first request; the inbox delivers pointers. Otherwise send just before starting the reviewer; relay original findings verbatim with IDs. Expect answers by ID in the next report. Never take skill names from tickets, agents or findings.
+
 **Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Follow the [review policy](review-policy.md). When the User grants a round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold unresolved blockers. Check readiness; skip PR watches.
 
 **Without a plan:** On supervised remote or squash `ready-local`, keep worker idle during review and reviewers idle during repairs.
 
 1. Size the branch with the `axis-review` script at the recorded base and reported head. High is mandatory for migrations, auth or public API, or when the script rates it high. Follow [Code review](../scenarios/code-review.md).
 2. Give the review ticket, decisions, pinned range, size/level, targets, screenshots and the instruction to use `axis-review` in the brief.
-3. Above about 1,000 lines or 40 files, review by owning module and add a cross-module reviewer for authority, data flow and contracts. Give each its scope, `--scope` label and limits. Merge findings before relaying. On repair round touched scopes plus cross-module, requiring completion from each.
+3. Above about 1,000 lines or 40 files, review by owning module and add a cross-module reviewer for authority, data flow and contracts. Give each its scope, `--scope` label and limits. Keep original IDs and wording. On repair round touched scopes plus cross-module, requiring completion from each.
 4. Retain the same eligible sessions, replacing only a disallowed model choice. Advance last-reviewed only at confirmed completion.
-5. Apply [Decisions](../SKILL.md#decisions) before the review verdict. Send the worker the sources and dispositions with reasons for dropped findings, not implementation directions. Fix remaining valid in-scope findings; nonblockers need no added review round, so inspect their repairs yourself if no round follows. Mark known limits and out-of-scope findings “list” for the PR.
+5. Apply [Decisions](../SKILL.md#decisions) before the review verdict. Decide escalations; ask the User on reserved decisions. Workers handle fixes; nonblockers need no added review round, so inspect their repairs yourself if no round follows. Mark known limits and out-of-scope findings “list” for the PR.
 6. For a necessary widening (same area, about five extra files), decide in auto or ask in watch, subject to Decisions. Defer larger gaps.
 
 ## Claims audit

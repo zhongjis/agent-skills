@@ -25,6 +25,14 @@ function setup(ctx: Context, key = 'ship', extra: readonly string[] = []) {
   return { ...f, task, root, show, start, fast: fastClock(f.dir) };
 }
 
+for (const kind of ['copilot', 'grok', 'agy']) test('worker plan needs inbox support: ' + kind, async () => {
+  const f = setup(testContext());
+  const plan = { scopes: ['main'], harness: 'claude', model: 'opus', rounds: 2 };
+  f.bd(['update', f.task, '--set-metadata', 'review_plan=' + JSON.stringify(plan)]);
+  assert.match((await f.start(['--harness', kind], {}, 1)).stderr, /lead-run review/);
+  assert.equal(f.show(f.task).status, 'open');
+});
+
 test('worker start claims, provisions the worktree, launches with identity and confirms the first turn', async () => {
   const ctx = testContext();
   const f = setup(ctx);

@@ -154,6 +154,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
     };
     // A question about completed work must not supersede its report.
     const event = inactive ? 'conversation' : 're-instructed';
+    const skillField = flags.skill ? ' skill=' + flags.skill : '';
     const message = (instruction: string) => inactive
       ? `Bead ${bead} is ${current.status}. Answer in this conversation only. Read orch agent context for comment ${instruction}. Do not modify files, report, or reopen the bead.`
       : note(bead, name, instruction);
@@ -192,7 +193,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       let address: TerminalId;
       try {
         await launchGuards(l, owner);
-        instruction = await record(bead, owner, `event=${event} agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
+        instruction = await record(bead, owner, `event=${event} agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}${skillField}`, text);
         address = await launch(l, owner, { context: 'orch:worker', labels, prompt: bootstrap(message(instruction), l, flags.skill), args: recordedModelArgs(resumed.kind, current.metadata) });
       } catch (error) {
         if (!retained && scratch && error instanceof CommandError && error.code !== 3) await removeConversationDir(cwd, scratch);
@@ -228,7 +229,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       term = after;
     }
     if (!flags.clear) await slot(owner, name);
-    const instruction = await record(bead, owner, `event=${event} agent=${name} terminal=${term.address}`, text);
+    const instruction = await record(bead, owner, `event=${event} agent=${name} terminal=${term.address}${skillField}`, text);
     const prompt = flags.clear ? bootstrap(message(instruction), { kind }) : message(instruction);
     try { await sendPointer(term, prompt, flags.skill); }
     catch (error) {
@@ -278,7 +279,7 @@ async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, text: 
   const l: Launch = { name: term.name, cwd: await realpath(term.cwd), kind: 'pi', bead };
   await launchGuards(l, owner);
   const row = await show(bead);
-  const instruction = await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address}`, text);
+  const instruction = await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address}${skill ? ' skill=' + skill : ''}`, text);
   const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(note(bead, term.name, instruction), l, skill), args: recordedModelArgs('pi', row.metadata) });
   if (await confirm(address, l) !== 'working') uncertain(`restarted ${term.name} as ${address} after /new exited Pi, but no turn started`);
   await hc(['rm', term.address]).catch(() => uncertain(`delivery confirmed but could not remove ${term.address}`));

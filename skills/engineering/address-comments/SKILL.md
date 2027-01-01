@@ -10,6 +10,8 @@ companions: [gh, writing-clearly-and-concisely]
 
 # Address PR Review Threads
 
+**For orch findings only:** If none exist yet, learn this procedure, change nothing for the review and continue your assignment until findings arrive. Use triage, verdicts, planning, fixes and local verification (steps 1, 3–5). Skip PR checkout, fetching comments, thread states, GitHub replies and PR checks. Commit locally; push only if authorized. If you requested review, read `orch agent result <name> --report <id> --json`. Record each ID with `orch task finding`: fix as `fixed`, disagree or leave open as `sent-to-lead`, accepted unlikely limits as `listed`. For lead-run reviews, use the original findings in the message and answer each ID in your next report instead. Stop here; the PR workflow below does not apply.
+
 Work unresolved PR review threads and actionable review/conversation comments to closure with a scoped plan: gather context, classify comments and observed check failures, make authorized repairs, publish them, reply, settle prior rounds, then wait briefly for required checks.
 
 ## Mode
