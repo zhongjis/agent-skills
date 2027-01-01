@@ -14,14 +14,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { listTasks, readyTasks } from './session.ts';
-import { eventField, byCommentCreation, parseEvent } from './events.ts';
+import { eventField, byCommentCreation, parseEvent, parseHistory, recordedFacts, taskPullRequests } from './events.ts';
 import { assignedAgent, modeOfEpic, requireAgyExclusive, requireLiveAssignment } from './launch.ts';
 import { settle, reapCommand } from './settle.ts';
 import { maybeTerminal } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
-import { dispatchModes, emit, isDispatchMode, outputFlags, modeFlags, modeOf, type DispatchMode, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { dispatchModes, permissions, type TaskMode, type Permission, emit, isTaskMode, outputFlags, modeFlags, modeOf, type DispatchMode, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
 
-import { deliveries, finishLine, normalizeDelivery } from './delivery.ts';
+import { deliveries, finishLine, modeWords, normalizeDelivery } from './delivery.ts';
 
 const handoffModes = ['plain', 'dispatch', 'watch', 'auto'] as const;
 type HandoffMode = typeof handoffModes[number];
@@ -30,8 +30,8 @@ type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
 type Delivery = typeof deliveries[number];
-type Selection = { readonly repo?: string; readonly reviewPlan?: string; readonly mode?: DispatchMode; readonly delivery?: Delivery; readonly independentReview: boolean; readonly noCi: boolean };
-type InheritedAuthority = { readonly mode: DispatchMode; readonly delivery: Delivery };
+type Selection = { readonly repo?: string; readonly reviewPlan?: string; readonly mode?: TaskMode; readonly delivery?: Delivery; readonly independentReview: boolean; readonly noCi: boolean };
+type InheritedAuthority = { readonly mode: TaskMode; readonly delivery?: Delivery };
 const defaultDelivery = { dispatch: 'local', watch: 'pr-ready', auto: 'released' } as const;
 
 function requireDispatchDelivery(mode: DispatchMode, delivery: string, independentReview: boolean): void {
@@ -50,41 +50,48 @@ function taskAuthority(existing: Bead | undefined, requested: Selection, fallbac
   const expectedMode = inherited?.mode ?? requested.mode;
   const expectedDelivery = inherited?.delivery ?? requested.delivery;
   const mode = saved?.['mode'] ?? (existing ? requested.mode : expectedMode ?? fallback);
-  if (!isDispatchMode(mode)) recover('mode');
+  if (!isTaskMode(mode)) recover('mode');
+  const words = existing ? modeWords(existing) : mode === 'manual' ? [] : undefined;
+  if (words && (expectedDelivery || expectedMode && !inherited && expectedMode !== mode)) taskUsage('use orch task mode to change the recorded permission');
   const savedDelivery = saved?.['delivery'] ?? undefined;
-  const rawDelivery = savedDelivery ?? (existing ? requested.delivery : expectedDelivery ?? defaultDelivery[mode]);
+  const rawDelivery = savedDelivery ?? (existing ? requested.delivery : expectedDelivery ?? (mode === 'manual' ? undefined : defaultDelivery[mode]));
   const endpoint = deliveries.find(value => value === rawDelivery);
-  if (!endpoint) recover('delivery');
   const recorded = existing && reviewPlan(existing);
   // A batch plan seeds its targets; a target's recorded plan survives reconciliation.
   const plan = requested.reviewPlan && !(inherited && recorded) ? parsePlan(requested.reviewPlan) : recorded;
   if (recorded && JSON.stringify(plan) !== JSON.stringify(recorded)) taskUsage('preserve the recorded review plan; use orch task amend-review');
   if (plan && existing) checkReviewPlanAuthor(plan, recordedReviewAuthor(existing));
   const independentReview = !!plan || requested.independentReview || saved?.['independent_review'] === 'yes';
-  requireDispatchDelivery(mode, endpoint, independentReview && !plan);
-  const delivery = normalizeDelivery(mode, endpoint);
-  if (!delivery) taskUsage(`invalid delivery ${endpoint} for mode ${mode}`);
-  if ((expectedMode && expectedMode !== mode) || (expectedDelivery && normalizeDelivery(mode, expectedDelivery) !== delivery)) {
-    taskUsage('preserve the recorded task mode and delivery');
-  }
+  const binding = () => {
+    if (words) return { mode_words: JSON.stringify(words) };
+    if (!endpoint || mode === 'manual') return recover('delivery');
+    requireDispatchDelivery(mode, endpoint, independentReview && !plan);
+    const delivery = normalizeDelivery(mode, endpoint);
+    if (!delivery) taskUsage(`invalid delivery ${endpoint} for mode ${mode}`);
+    if ((expectedMode && expectedMode !== mode) || (expectedDelivery && normalizeDelivery(mode, expectedDelivery) !== delivery)) {
+      taskUsage('preserve the recorded task mode and delivery');
+    }
+    return { delivery: savedDelivery === undefined ? delivery : endpoint };
+  };
   const savedRepo = field(saved ?? {}, 'repo');
   if (requested.repo && savedRepo && savedRepo !== requested.repo && saved?.['worktree']) {
     taskUsage(`${existing?.id} already has a worktree of ${savedRepo}; add a new task for ${requested.repo}`);
   }
   const repo = requested.repo ?? savedRepo;
-  return { mode, delivery: savedDelivery === undefined ? delivery : endpoint,
+  return { mode, ...binding(),
     ...(independentReview && { independent_review: 'yes' }),
     ...(plan && { review_plan: JSON.stringify(plan) }),
     ...((requested.noCi || saved?.['no_ci'] === 'yes') && { no_ci: 'yes' }), ...(repo && { repo }) };
 }
 
 /** `orch epic start` checks only the epic's repository, so a task's own --repo needs the same check. */
-async function requirePrHost({ repo, mode, delivery }: { readonly repo?: string; readonly mode: DispatchMode; readonly delivery: Delivery }): Promise<void> {
+async function requirePrHost({ repo, mode, delivery }: { readonly repo?: string; readonly mode: TaskMode; readonly delivery?: Delivery }): Promise<void> {
+  if (mode === 'manual') return;
   const line = normalizeDelivery(mode, delivery);
   if (!repo || line === 'local' || line === 'local-squash' || line === 'pushed') return;
   const origins = await sourceOrigins(repo);
   if (!githubRepoOf(origins)) {
-    throw new CommandError(`no_pr_host: ${repo} origin ${origins.join(', ') || 'none'} is not a supported PR host; ${delivery} needs GitHub PRs`, 1, '', { error: 'no_pr_host' });
+    throw new CommandError(`no_pr_host: ${repo} origin ${origins.join(', ') || 'none'} is not a supported PR host; ${delivery ?? mode} needs GitHub PRs`, 1, '', { error: 'no_pr_host' });
   }
 }
 
@@ -288,7 +295,7 @@ function savedAuthority(task: Bead) {
   const mode = field(task.metadata, 'mode'), delivery = field(task.metadata, 'delivery');
   const independentReview = field(task.metadata, 'independent_review'), noCi = field(task.metadata, 'no_ci'), repo = field(task.metadata, 'repo');
   const plan = reviewPlan(task);
-  return { ...(mode && { mode }), ...(delivery && { delivery }), ...(plan && { review_plan: JSON.stringify(plan) }),
+  return { ...(mode && { mode }), ...(modeWords(task) && { mode_words: JSON.stringify(modeWords(task)) }), ...(delivery && { delivery }), ...(plan && { review_plan: JSON.stringify(plan) }),
     ...(independentReview && { independent_review: independentReview }), ...(noCi && { no_ci: noCi }), ...(repo && { repo }) };
 }
 
@@ -774,11 +781,11 @@ const authorityFlags = {
   repo: stringFlag("Git repository the worker starts in, when it is not the epic's.", 'path'),
   reviewPlan: stringFlag('Lead-selected reviewer, scopes, round limit and focus (JSON).', 'path'),
   delivery: { kind: 'enum', values: deliveries, optional: true, brief: 'Finish line. Defaults to local for dispatch, pr-ready for watch and released for auto.' },
-  mode: { kind: 'enum', values: dispatchModes, optional: true, brief: "The task's own mode, overriding the epic default at intake." },
+  mode: { kind: 'enum', values: [...dispatchModes, 'manual'], optional: true, brief: "The task's own mode, overriding the epic default at intake." },
   independentReview: { kind: 'boolean', default: false, withNegated: false, brief: 'Record that the task requires an independent review (watch or auto).' },
   noCi: { kind: 'boolean', default: false, withNegated: false, brief: 'Record that the repository has no CI.' },
 } as const;
-const authorityUsage = '[--repo <path>] [--mode <dispatch|watch|auto>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci]';
+const authorityUsage = '[--repo <path>] [--mode <dispatch|watch|auto|manual>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--independent-review] [--review-plan <path>] [--no-ci]';
 
 const importCommand = buildCommand({
   func: importTicket,
@@ -801,6 +808,35 @@ const addCommand = buildCommand({
     file: requiredFlag('Read a task definition from a file or stdin (-).', 'path|-'),
     key: stringFlag('Dispatch key for the task.', 'slug'), ...authorityFlags } },
   docs: { brief: 'Add or reconcile a task from a Markdown document.', ...usageLine(`--file <path|-> [--key <slug>] ${authorityUsage} [--json | --text]`) },
+});
+
+const taskMode = buildCommand({
+  func: async (flags: { readonly file: string; readonly json: boolean }, id: string, mode: Permission) => {
+    const owner = await requireOrchestrator();
+    if (!isBeadId(id) || !permissions.includes(mode)) taskUsage('orch task mode <task> <manual|watch|auto> --file <words>');
+    const words = (await readInput(flags.file)).trim();
+    if (!words) taskUsage('provide the User’s words in --file');
+    const epic = await sessionId();
+    await withLocks({ session: owner, group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
+      const root = await openEpic(epic, owner);
+      const task = await show(id);
+      const [parent] = task.parents;
+      if (!isSessionTask(task, epic, parent && parent !== epic ? await show(parent) : undefined)) {
+        throw new CommandError(id + ' is not an open task of ' + epic, 1, '', { error: 'task_not_in_session' });
+      }
+      const repo = field(task.metadata, 'repo') || field(root.metadata, 'repo') || process.cwd();
+      await requirePrHost({ mode, repo });
+      const entries = [...(modeWords(task) ?? []), words];
+      await update(id, { actor: 'o-' + owner, set: { mode, mode_words: JSON.stringify(entries) }, unset: ['delivery'] });
+      emit(flags.json, { bead: id, mode, mode_words: entries }, [id + ' ' + mode, ...entries].join('\n'));
+    });
+  },
+  parameters: {
+    positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String },
+      { placeholder: 'mode', brief: 'Permission.', parse: (value: string) => value as Permission }] },
+    flags: { ...outputFlags, file: requiredFlag('User words authorizing the change or limit.', 'words') },
+  },
+  docs: { brief: 'Set task permission and append the User’s words.', ...usageLine('<task> <manual|watch|auto> --file <words> [--json | --text]') },
 });
 
 const amendReviewCommand = buildCommand({
@@ -863,9 +899,12 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
         if (assignment.bead !== bead.id) throw denied;
       }
     }
+    const words = modeWords(bead);
+    const parsed = parseHistory(history);
+    const facts = words && recordedFacts(bead, parsed, taskPullRequests(bead, parsed).urls);
     if (!flags.json) {
       const lines = [`${bead.id}  ${bead.title}`, `Status  ${bead.status}    Assignee  ${bead.assignee || 'unassigned'}`];
-      for (const [label, value] of [['Mode', bead.metadata['mode']], ['Delivery', bead.metadata['delivery']],
+      for (const [label, value] of [['Mode', bead.metadata['mode']], ['User words', words?.join('\n')], ['Recorded facts', facts && JSON.stringify(facts)], ['Delivery', bead.metadata['delivery']],
         ['Branch', bead.metadata['branch']], ['Target', bead.metadata['target']], ['Worktree', bead.metadata['worktree']],
         ['Model', bead.metadata['model_id']], ['Parent', bead.parent], ['Source', bead.ref],
         ['Description', bead.description], ['Acceptance', bead.acceptance], ['Design', bead.design], ['Notes', bead.notes]]) {
@@ -880,7 +919,7 @@ const showCommand = buildCommand<{ readonly json: boolean }, readonly [string]>(
         author: comment.author, created_at: comment.created_at, body: event.body }] : [];
     });
     const mode = bead.metadata['mode'];
-    emit(true, { id: bead.id, title: bead.title, status: bead.status, mode: isDispatchMode(mode) ? mode : null, issue_type: bead.issueType, assignee: bead.assignee || null,
+    emit(true, { id: bead.id, title: bead.title, status: bead.status, mode: isTaskMode(mode) ? mode : null, ...(words && { mode_words: words, facts }), issue_type: bead.issueType, assignee: bead.assignee || null,
       external_ref: bead.ref || null, parent: bead.parent ?? null, parents: bead.parents, labels: bead.labels,
       dependencies: bead.deps, created_at: bead.created_at, updated_at: bead.updated, closed_at: bead.closedAt || null,
       description: bead.description, acceptance: bead.acceptance, design: bead.design, notes: bead.notes,
@@ -928,7 +967,7 @@ const handoffCommand = buildCommand({
 export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
-    import: importCommand, add: addCommand, amendReview: amendReviewCommand, show: showCommand, ls: lsCommand,
+    import: importCommand, add: addCommand, mode: taskMode, amendReview: amendReviewCommand, show: showCommand, ls: lsCommand,
     log, ack, ask, answer, finding, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

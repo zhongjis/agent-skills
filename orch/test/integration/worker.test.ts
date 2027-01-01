@@ -100,6 +100,39 @@ test('dispatch refuses local squash delivery before claiming', async () => {
   assert.equal(f.show(f.task).status, 'open');
 });
 
+test('manual workers start and report without a finish line', async () => {
+  const f = setup(testContext());
+  await f.run(['task', 'mode', f.task, 'manual', '--file', f.input('Keep local')]);
+  const { address, name, worktree } = JSON.parse((await f.start()).stdout);
+  const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
+  const head = f.git(worktree, 'rev-parse', 'HEAD');
+  await f.run(['agent', 'report', '--kind', 'ready-local', '--head', head, '--file', f.input('Tested')], env);
+  for (const cmd of [['task', 'show', f.task], ['epic', 'status']]) {
+    const result = JSON.parse((await f.run([...cmd, '--json'])).stdout);
+    const row = result.tasks?.[0] ?? result;
+    assert.deepEqual(row.facts, { head, prs: [], checks: [], merges: [] });
+    assert.deepEqual(row.mode_words, ['Keep local']);
+  }
+});
+
+test('old watch/local never authorizes publication; task mode preserves the worker', async () => {
+  const f = setup(testContext());
+  f.bd(['update', f.task, '--set-metadata', 'delivery=local']);
+  const { address, name } = JSON.parse((await f.start()).stdout);
+  const env = { HC_TERMINAL_ID: address, BEADS_ACTOR: name, ORCH_BEAD: f.task };
+  const report = ['agent', 'report', '--kind', 'pushed', '--head', 'abcdef0', '--file', f.input('Evidence')];
+  assert.match((await f.run(report, env, 1)).stderr, /local_publication_denied/);
+  f.git(f.repo, 'remote', 'add', 'origin', 'https://github.com/org/repo.git');
+  for (const [mode, words] of [['watch', 'Open a PR'], ['auto', 'Do not release']] as const) {
+    await f.run(['task', 'mode', f.task, mode, '--file', f.input(words)]);
+    assert.equal(f.show(f.task).assignee, name);
+    assert.equal(f.show(f.task).metadata.mode, mode);
+  }
+  const context = (await f.run(['agent', 'context'], env)).stdout;
+  assert.match(context, /task mode: auto[^]*Open a PR[^]*Do not release/);
+  assert.doesNotMatch(context, /finish line: HOLD/);
+});
+
 test('delivery guards reject publication for none and incomplete settlement for pr', async () => {
   const f = setup(testContext());
   f.bd(['update', f.task, '--set-metadata', 'delivery=none']);

@@ -6,6 +6,26 @@ import { intakeFixture, records } from '../fixtures/intake.ts';
 const url = 'https://linear.app/team/issue/TEST-1';
 const args = ['task', 'import', url, '--key', 'test-1'];
 
+test('manual intake and mode words survive re-import and remain ordered', async () => {
+  const f = intakeFixture(testContext());
+  const { bead } = JSON.parse(f.ok(await f.run([...args, '--mode', 'manual', '--json'])));
+  const update = ['task', 'mode', bead, 'manual', '--file', f.env['INTAKE_FIXTURE'] + '/words'];
+  f.write('words', 'Squash into main.');
+  assert.match((await f.run(update, { INTAKE_MODE: 'worker' })).stderr, /role_denied/);
+  f.ok(await f.run(update));
+  f.write('words', 'Wait for me.');
+  f.ok(await f.run(update));
+  f.ok(await f.run(args, { INTAKE_BODY: 'Changed remotely' }));
+  const row = JSON.parse(f.ok(await f.run(['task', 'show', bead, '--json'])));
+  assert.equal(row.mode, 'manual');
+  assert.equal(row.metadata.delivery, undefined);
+  assert.deepEqual(row.mode_words, ['Squash into main.', 'Wait for me.']);
+  for (const command of [['task', 'show', bead], ['epic', 'status']]) {
+    assert.match(f.ok(await f.run(command)), /manual[^]*Squash into main\.[^]*Wait for me\./);
+  }
+  for (const mode of ['watch', 'auto']) assert.match((await f.run(['task', 'mode', bead, mode, ...update.slice(4)])).stderr, /no_pr_host/);
+});
+
 test('task import selectively pulls one canonical ticket and refuses a claimed bead without pulling', async () => {
   const ctx = testContext();
   const f = intakeFixture(ctx);

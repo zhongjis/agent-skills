@@ -187,7 +187,7 @@ export function terminalError(fact: TerminalFact) {
 const launchGrace = 90_000;
 
 export async function prNotice(task: Bead, comments: readonly BeadComment[], options: { readonly owner: TerminalId; readonly signal?: AbortSignal }) {
-  if (!task.metadata['review_plan'] || task.status === 'closed' || finishLine(task, false) !== 'pr-ready') return;
+  if (!task.metadata['review_plan'] || task.status === 'closed' || (finishLine(task, false) !== 'pr-ready' && !(task.metadata['mode_words'] && task.metadata['mode'] !== 'manual'))) return;
   const events = comments.flatMap(comment => {
     const e = parseEvent(comment);
     return e ? [{ ...e, comment }] : [];

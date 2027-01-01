@@ -1,5 +1,5 @@
 import { reviewPlan } from './review-plan.ts';
-import { finishLine } from './delivery.ts';
+import { finishLine, modeWords } from './delivery.ts';
 import { takeover } from './takeover.ts';
 import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBinding, type Settings, withLocks, requireOrchestrator, offFence } from './conversation.ts';
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
@@ -14,11 +14,11 @@ import { constants, existsSync } from 'node:fs';
 import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { listener, prNotice, problem, resetDeliveries } from './notifications.ts';
 import { encode, type TerminalFact } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, finished, parseEvent, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
+import { byCommentId, byCommentCreation, commentStamp, eventField, finished, parseEvent, parseHistory, recordedFacts, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { agentFact, observeTerminals, watch } from './watch.ts';
-import { dispatchModes, emit, isDispatchMode, outputFlags, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
+import { dispatchModes, emit, isTaskMode, outputFlags, requiredFlag, modeOf, type DispatchMode, type ModeFlags, stringFlag, supervises, usageLine } from './flags.ts';
 
 export type ActiveSession = { readonly epic: BeadId; readonly mode: string };
 
@@ -498,11 +498,8 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
     if (live) terminal = term?.address;
     const line = firstLine(latest?.text ?? '');
     const recordedMode = task.metadata['mode'];
-    const mode = isDispatchMode(recordedMode) ? recordedMode : null;
-    const parsed = events.flatMap((comment) => {
-      const event = parseEvent(comment);
-      return event ? [{ ...event, comment }] : [];
-    });
+    const mode = isTaskMode(recordedMode) ? recordedMode : null;
+    const parsed = parseHistory(events);
     let prs: readonly string[] = [];
     if (index < tasks.length) {
       try { prs = taskPullRequests(task, parsed).urls; }
@@ -512,9 +509,10 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
         if (options.attention === 'all' && task.status !== 'closed') attention.push({ task: task.id, reason: 'invalid_pr_metadata', comment: null });
       }
     }
+    const words = modeWords(task);
     const row = { id: task.id, key: task.key ?? null, status: task.status, agent: worker ?? null,
       terminal: terminal ?? null, pr: field(task.metadata, 'pr_url') || null,
-      mode, prs,
+      mode, ...(words && { mode_words: words, facts: recordedFacts(task, parsed, prs) }), prs,
       latest: latest ? line.slice('event='.length) : null, since: latest?.created_at ?? task.created_at };
     const activity = live && worker ? terminalState(term ?? undefined) : '';
     const flag = (reason: Attention['reason'], comment: string | null = null) => attention.push({ task: task.id, reason, comment });
@@ -557,7 +555,8 @@ function renderStatus({ rows, notes, attention, live, state }: StatusView): stri
   for (const { task, evidence } of rows) {
     const latest = (task.latest ?? '').replace(/ terminal=\S+/, '');
     const cells = [task.key ?? task.id, task.agent ?? '',
-      latest.split(' ', 1)[0] ?? '', task.status, [latest.replace(/^[^ ]+ ?/, ''), ...evidence].filter(Boolean).join(' '), task.since, task.mode ?? '', task.prs.join(' ')];
+      latest.split(' ', 1)[0] ?? '', task.status, [latest.replace(/^[^ ]+ ?/, ''), ...evidence].filter(Boolean).join(' '), task.since, [task.mode, ...task.mode_words ?? []].join(' '), task.prs.join(' ')];
+    if (task.facts) cells[4] += ' ' + JSON.stringify(task.facts);
     if (task.live !== undefined) cells.push(task.live);
     text += `| ${cells.map((cell) => cell.replace(/[\r\n\t]/g, ' ').replaceAll('|', '&#124;')).join(' | ')} |\n`;
   }
@@ -795,9 +794,10 @@ async function workerContext() {
   const source = role === 'reviewer' && isBeadId(reviewTask) ? await show(reviewTask, 'optional') : shown;
   const taskMode = source?.metadata['mode'];
   const plan = source && reviewPlan(source);
+  const words = source && modeWords(source);
   const line = source && finishLine(source, false);
   const fields = [`role: ${role}`, `actor: ${actor || '(unset)'}`, `bead: ${bead}`,
-    `task mode: ${isDispatchMode(taskMode) ? taskMode : '(none)'}`, `finish line: ${line || 'HOLD: recover the original mode and delivery'}`,
+    `task mode: ${isTaskMode(taskMode) ? taskMode : '(none)'}`, ...(words ? words.map(word => 'User: ' + word) : [`finish line: ${line || 'HOLD: recover the original mode and delivery'}`]),
     ...(plan ? ['review plan: ' + JSON.stringify(plan)] : []),
     ...(source?.metadata['no_ci'] === 'yes' ? ['no CI: full run required at the exact PR head'] : []), `checkout: ${field(shown.metadata, 'worktree') || '(none)'}`];
   const previous = shown.metadata['review_previous'];

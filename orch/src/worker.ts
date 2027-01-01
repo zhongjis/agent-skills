@@ -284,7 +284,7 @@ async function report(v: ReportFlags): Promise<void> {
       else if (!['blocked', 'failed', 'question'].includes(v.kind)) usage('planned review requires done, question or failed');
     }
     const line = pin ? undefined : finishLine(t, v.kind === 'done' || v.kind === 'pushed' || v.pr !== undefined);
-    if ((line === 'local-squash' || line === 'local') && (v.kind === 'pushed' || v.pr !== undefined)) {
+    if ((t.metadata['mode'] === 'manual' || line === 'local-squash' || line === 'local') && (v.kind === 'pushed' || v.pr !== undefined)) {
       refused('local tasks cannot report publication', { error: 'local_publication_denied' });
     }
     if (line === 'local-squash' && v.head.length !== 40) {

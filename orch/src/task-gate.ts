@@ -61,6 +61,7 @@ async function taskGate(flags: { readonly pr?: string; readonly json: boolean },
     const { task, events, urls, workers } = facts;
     if (worker) await requireLandingAssignment(task, worker);
     const line = finishLine(task);
+    if (task.metadata['mode'] === 'manual') refuse('manual mode forbids PR landing', 1, { error: 'no_landing' });
     const local = line === 'local-squash';
     if (line === 'local' || line === 'pushed' || line === 'pr-open') refuse(`no landing for --delivery ${line}`, 1, { error: 'no_landing' });
     if (local) requireUnpublished(task, events);

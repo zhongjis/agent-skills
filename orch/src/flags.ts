@@ -33,9 +33,13 @@ export async function readTextFlag(name: string, value: string | undefined, file
 }
 
 /** Epic start and task handoff share one `--mode`; each route names its own modes and default. */
-export type Mode = 'plain' | 'dispatch' | 'watch' | 'auto';
+export type Mode = 'plain' | 'manual' | 'dispatch' | 'watch' | 'auto';
 /** The modes that dispatch work: an epic's default and a task's own merge authority. */
 export const dispatchModes = ['dispatch', 'watch', 'auto'] as const;
+export const permissions = ['manual', 'watch', 'auto'] as const;
+export type Permission = typeof permissions[number];
+export type TaskMode = DispatchMode | Permission;
+export const isTaskMode = (mode: unknown): mode is TaskMode => mode === 'manual' || isDispatchMode(mode);
 export type DispatchMode = typeof dispatchModes[number];
 
 export function isDispatchMode(value: unknown): value is DispatchMode {
@@ -49,6 +53,7 @@ export function dispatchModeOf(flags: string): DispatchMode {
 }
 export type ModeFlags<M extends Mode = Mode> = { readonly mode: M; readonly track: boolean; readonly max?: string };
 const modeTraits: Readonly<Record<Mode, { readonly dispatches: boolean; readonly supervises: boolean }>> = {
+  manual: { dispatches: true, supervises: true },
   plain: { dispatches: false, supervises: false },
   dispatch: { dispatches: true, supervises: false },
   watch: { dispatches: true, supervises: true },

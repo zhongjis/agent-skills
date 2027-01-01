@@ -26,7 +26,7 @@ export function bd(args: readonly string[], options?: RunOptions): Promise<strin
 export type MetaKey =
   | 'agent_harness' | 'base' | 'batch' | 'blocked_question' | 'blocked_reason' | 'branch' | 'checkout_identity'
   | 'handoff_receipt' | 'handoff_signature' | 'handoff_tab' | 'handoff_terminal' | 'head_sha' | 'key'
-  | 'independent_review' | 'merged_sha' | 'mode' | 'model' | 'model_id' | 'model_effort' | 'requested_model' | 'no_ci'
+  | 'independent_review' | 'merged_sha' | 'mode_words' | 'mode' | 'model' | 'model_id' | 'model_effort' | 'requested_model' | 'no_ci'
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
   | 'review_agent' | 'review_base' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from' | 'review_range'
   | 'review_head' | 'review_plan' | 'review_request' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'

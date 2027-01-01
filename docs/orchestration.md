@@ -16,6 +16,10 @@ The [raw interfaces](specs/orch-epic-and-entity-naming.md#output-formats) take n
 
 Only explicit invocation enables [orchestrate-mode](../skills/productivity/orchestrate-mode/SKILL.md). Reading a scenario or reference leaves mode unchanged. See [ADR 0004](adr/0004-orchestration-responsibilities.md) and the [glossary](../orch/GLOSSARY.md).
 
+## Task permissions
+
+Use `orch task mode <task> <manual|watch|auto> --file <words>` only at the User’s request. Quote their words, even when adding a limit without changing mode. Every limit remains binding until later words lift it. The worker and branch stay assigned. Watch and auto require a GitHub origin. Check `orch task show` or `orch epic status` for recorded evidence, not live readiness. Workers recover limits with `orch agent context`.
+
 ## What counts as finished
 
 Choose the endpoint from the request. For a question, check and combine the findings. For a local fix, return the tested worker commit. Only an explicit request to leave workers running ends after confirmed launch. The [evaluation](evals/orchestration-outcomes.md) explains the choice.

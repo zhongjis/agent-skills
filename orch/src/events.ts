@@ -57,7 +57,11 @@ export function byCommentCreation(a: BeadComment, b: BeadComment): number {
 }
 
 export async function history(bead: BeadId, signal?: AbortSignal) {
-  return (await comments(bead, { signal })).toSorted(byCommentCreation).flatMap((comment) => {
+  return parseHistory(await comments(bead, { signal }));
+}
+
+export function parseHistory(rows: readonly BeadComment[]) {
+  return rows.toSorted(byCommentCreation).flatMap((comment) => {
     const event = parseEvent(comment);
     return event ? [{ ...event, comment }] : [];
   });
@@ -114,6 +118,16 @@ export async function taskFacts(id: string) {
   if (!isBeadId(id)) throw new CommandError('invalid task ID', 2);
   const [task, events] = await Promise.all([show(id), history(id)]);
   return { task, events, ...taskPullRequests(task, events) };
+}
+
+/** Recorded evidence only. A status read neither contacts GitHub nor certifies readiness. */
+export function recordedFacts(task: Bead, events: History, prs: readonly string[]) {
+  const report = events.findLast(e => e.name === 'report' && e.fields.has('head'));
+  const head = report?.fields.get('head') ?? task.metadata['head_sha'] ?? null;
+  const checks = events.filter(e => e.name === 'ready' && e.fields.get('head') === head && prs.includes(e.fields.get('pr') ?? ''))
+    .map(e => ({ pr: e.fields.get('pr'), head, full: e.fields.get('full') ?? null }));
+  const merges = events.filter(e => e.name === 'merged' || e.name === 'landed').map(e => ({ pr: e.fields.get('pr') ?? null, sha: e.fields.get('merged_sha') ?? e.fields.get('sha') }));
+  return { head, prs, checks, merges };
 }
 
 export function requireUnpublished(task: Bead, events: History) {
