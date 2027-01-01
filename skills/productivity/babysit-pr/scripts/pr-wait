@@ -587,7 +587,7 @@ def verified_bot(node: Json) -> str | None:
     return BOT_APPS.get(login.lower().removesuffix("[bot]")) if is_bot else None
 
 
-LIMIT_NOTICE = re.compile(r"^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*[*#!⚠️\s]*(?:codex usage limits have been reached for (?:code|security) reviews?(?=[.!:\r\n]|$)|(?:usage|rate|review)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b", re.I)
+LIMIT_NOTICE = re.compile(r"^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*[*#!⚠️\s]*(?:(?:codex usage limits have been reached for code reviews|the account paying for this security review has reached its codex usage limits)(?=[.!:\r\n]|$)|(?:usage|rate|review)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b", re.I)
 
 
 def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:
@@ -611,7 +611,7 @@ def classify_bot(bot: str, pr: Json, checks: HeadChecks) -> BotReview:
             codex_reviewed(summaries, head) if bot == "codex" else any(head[:7] in s["body"] for s in summaries)
         )
         status = "done" if done else "pending"
-    if not own_checks and any(timestamp(c.get("createdAt")) > first_start
+    if not (own_checks and status == "pending") and any(timestamp(c.get("createdAt")) > first_start
            and LIMIT_NOTICE.search(c["body"]) for c in summaries):
         status = "skipped"
     return BotReview(status, own_checks, summaries, reviews)

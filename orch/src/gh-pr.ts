@@ -464,7 +464,7 @@ function skippedBot(checks: HeadChecks, name: string) {
   return !failed(checks.all.get(name)?.bucket ?? 'pending') && BOTS.some(bot => checks.byBot[bot].get(name)?.bucket === 'skipping');
 }
 
-const limitNotice = /^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*[*#!⚠️\s]*(?:codex usage limits have been reached for (?:code|security) reviews?(?=[.!:\r\n]|$)|(?:usage|rate|review)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b/i;
+const limitNotice = /^\s*(?:<!--(?:(?!-->)[\s\S])*-->\s*)*[*#!⚠️\s]*(?:(?:codex usage limits have been reached for code reviews|the account paying for this security review has reached its codex usage limits)(?=[.!:\r\n]|$)|(?:usage|rate|review)[ -]limits? (?:reached|exceeded|exhausted)(?=[ \t]*(?:[.!:*\r\n]|$))|(?:you|we)(?: have|'ve)? (?:reached|exceeded|hit) (?:your |the |our )?(?:codex )?(?:usage|rate)[ -]limits?|rate[ -]limited(?=[.!]?\s*$))\b/i;
 
 function botReviews(pr: Pr, checks: HeadChecks) {
   return BOTS.map(bot => {
@@ -480,7 +480,7 @@ function botReviews(pr: Pr, checks: HeadChecks) {
         summaries.some(row => row.body.includes(pr.head.slice(0, 7))));
       status = done ? 'done' : 'pending';
     }
-    if (!own.size && summaries.some(row => row.created > checks.firstStart && limitNotice.test(row.body))) status = 'skipped';
+    if (!(own.size && status === 'pending') && summaries.some(row => row.created > checks.firstStart && limitNotice.test(row.body))) status = 'skipped';
     return { bot, status, own, summaries, reviews };
   });
 }

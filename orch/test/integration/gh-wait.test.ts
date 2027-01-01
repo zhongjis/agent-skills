@@ -127,7 +127,7 @@ function output(result: Awaited<ReturnType<ReturnType<typeof fixture>['run']>>):
   return JSON.parse(result.stdout);
 }
 
-for (const {name, comments, checks, code, required} of botCases) test('watch, status and Python bot decision: ' + name, async () => {
+for (const {name, comments, checks, code, required, bots} of botCases) test('watch, status and Python bot decision: ' + name, async () => {
   const f = fixture(testContext());
   f.put({...ready, comments, required:required ? [required] : [], pages:[[check(), ...checks.map(c => check(c.name,c.conclusion,c.slug))]]});
   if (code === 3) {
@@ -138,6 +138,7 @@ for (const {name, comments, checks, code, required} of botCases) test('watch, st
   for (const engine of ['orch','python'] as const) {
     const result = await f.run(engine,[prUrl,...once]);
     assert.equal(result.status, code, result.stderr + result.stdout);
+    if (bots) assert.deepEqual(JSON.parse(result.stdout).bots, bots);
   }
   const stream = spawnSync('python3', ['-c',
     'import runpy,sys; m=runpy.run_path(sys.argv[1]); target=m["parse_target"]("1","o/r"); lock=m["lock"](*target); w=m["Watcher"](*target,"ready",5,int(sys.argv[2])); w.poll(); w.poll(); sys.exit(4)',

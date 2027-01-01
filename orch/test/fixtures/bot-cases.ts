@@ -8,10 +8,15 @@ export const botCases = [
   {name:'limited', comments:[limited], checks:[], code:0},
   {name:'active after notice', comments:[limited], checks:[{...pending,name:'AI Review'}], code:4},
   {name:'usage notice', comments:[{...limited,author:active.author,body:"You've reached your Codex usage limits for code reviews."}], checks:[], code:0},
-  ...['code', 'security'].map(kind => ({name:kind + ' review quota', checks:[], code:0, comments:[{
+  {name:'completed after notice', comments:[limited], checks:[{...skipped,conclusion:'SUCCESS'}], code:0, bots:{coderabbit:'skipped'}},
+  {name:'code review quota', checks:[], code:0, comments:[{
     ...limited, author:active.author,
-    body:'Codex usage limits have been reached for ' + kind + ' reviews. Please check with the admins of this repo to increase the limits by adding credits.',
-  }]})),
+    body:'Codex usage limits have been reached for code reviews. Please check with the admins of this repo to increase the limits by adding credits.',
+  }]},
+  {name:'security review quota', checks:[], code:0, comments:[{
+    ...limited, author:active.author,
+    body:'The account paying for this security review has reached its Codex usage limits. The payer can check the [Codex usage dashboard](...)',
+  }]},
   {name:'review limit subject', comments:[{...limited,body:'<!-- summary -->\n### Review limit reached handling changes'}], checks:[], code:4},
   {name:'old limit', comments:[{...limited, createdAt:'2025-01-01T00:00:00Z'}], checks:[], code:4},
   {name:'silent', comments:[active], checks:[], code:3},
