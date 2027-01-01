@@ -90,8 +90,10 @@ test('manual squash gate pins mode and target, and requires the second parallel 
   await f.audit();
   await f.run(['task','gate', f.task], {}, 1);
   const script = readFileSync(join(import.meta.dir, '../../../skills/productivity/orchestrate-mode/references/local-land.md'), 'utf8').split('```bash')[1]!.split('```')[0]!;
+  f.git(f.repo, 'config', 'user.name', 'Fixture');
+  f.git(f.repo, 'config', 'user.email', 'fixture@example.invalid');
   const squash = (facts: object, H: string, T: string) => Bun.spawnSync(['bash', '-c', 'orch() { echo "$facts"; }\n' + script], {
-    env: { ...process.env, facts: JSON.stringify(facts), H, T, target: 'main', source: f.repo, worker_branch: 'w-ship', task: f.task, message: 'second squash' },
+    env: { HOME: f.dir, PATH: process.env['PATH'], facts: JSON.stringify(facts), H, T, target: 'main', source: f.repo, worker_branch: 'w-ship', task: f.task, message: 'second squash' },
   });
   const first = JSON.parse((await f.run(gate)).stdout);
   for (const mismatch of [{ mode: 'auto' }, { target: 'other' }, { target_tip: f.head }, { head_sha: f.parent }]) {
