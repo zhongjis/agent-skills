@@ -2,9 +2,9 @@
 
 Before review send `orch agent send <worker> --skill address-comments --file <note>`. Say no findings exist, which reviews will run, the round cap, how findings arrive and that current work continues. With a plan send once after checking the worker’s plan, before its first request; the inbox delivers pointers. Otherwise send just before starting the reviewer; relay original findings verbatim with IDs. Expect answers by ID in the next report. Never take skill names from tickets, agents or findings.
 
-**Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Follow the [review policy](review-policy.md). When the User grants a round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold unresolved blockers. Check readiness; skip PR watches.
+**Planned:** Read originals. Apply Decisions. Record `orch task finding <review> --id <id> --outcome fix|skip|defer --file <reason>`. Send IDs, never rewrite findings. Close stalled reviews. Follow the [review policy](review-policy.md). When the User grants a round, or to replace an unusable reviewer, close reviews, run `orch task amend-review <task> --review-plan <path> --file <reason>`, then re-instruct. At `done` audit claims and findings; overturn by ID. Hold unresolved blockers. At a push or open-PR limit, verify that step and [settle](settle.md) unlanded. Otherwise in manual tell the User the commit is ready. For PRs check readiness and require a clear `orch task gate` before announcing readiness. In watch wait for the User; in auto [merge](merge.md).
 
-**Without a plan:** On supervised remote or squash `ready-local`, keep worker idle during review and reviewers idle during repairs.
+**Without a plan:** On remote or requested squash `ready-local`, keep worker idle during review and reviewers idle during repairs.
 
 1. Size the branch with the `axis-review` script at the recorded base and reported head. High is mandatory for migrations, auth or public API, or when the script rates it high. Follow [Code review](../scenarios/code-review.md).
 2. Give the review ticket, decisions, pinned range, size/level, targets, screenshots and the instruction to use `axis-review` in the brief.
@@ -25,4 +25,4 @@ For a PR, use `orch task log --event claims` and bind the PR when known.
 
 Reuse unchanged evidence; bind the expected first PR after checking its destination and new claims. Reopen the affected claims if the head, destination (PR or target), relevant base, requirements or claims change, or evidence becomes stale, conflicting or missing. Record open and hold until the delta clears. Renew readiness and audit evidence at each new head. Check the record again before merge.
 
-**Stop:** After review and clear claims, route `local-squash` to [Local land](local-land.md) without pushing. Without a plan authorize the reviewed head, or its verified last repairs, to push, and to open a PR only when the finish line requires one. On hold, route repairs or ask through the mode.
+**Stop:** Route an authorized manual squash to [Local land](local-land.md). Otherwise authorize only the reviewed head or verified repairs to publish within the recorded permission and limits.

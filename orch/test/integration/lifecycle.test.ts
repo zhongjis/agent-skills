@@ -18,6 +18,70 @@ async function dispatch(delivery: string) {
   return { ...f, worker, report, settle };
 }
 
+async function permission() {
+  const f = await dispatch('local');
+  const mode = (value: string, words: string) => f.run(['task', 'mode', f.bead, value, '--file', f.input(words)]);
+  await mode('manual', 'Keep it local');
+  return { ...f, mode };
+}
+
+test('permission follows the same commit from manual to watch to auto with release excluded', async () => {
+  const f = await permission();
+  const flags = ['--pr', url];
+  await f.report('ready-local');
+  await f.report('pushed', 1);
+  await f.report('pr-opened', 1, { flags });
+  await f.settle(1);
+  await f.mode('watch', 'Open a PR');
+  await f.report('pushed');
+  await f.report('pr-opened', 0, { flags });
+  await f.settle(1);
+  await f.mode('auto', 'Merge it, do not release');
+  assert.match((await f.run(['agent', 'context'], f.worker)).stdout, /Merge it, do not release/);
+  f.squash();
+  await f.settle(1);
+  await f.settle(1, ['--file', f.input('  ')]);
+  await f.settle(0, ['--file', f.input('User: do not release')]);
+  assert.equal(f.status(), 'closed');
+});
+
+test('permission unlanded requires a reason, retains the branch and releases a dependent', async () => {
+  const f = await permission();
+  const next = f.bd(['create', 'Dependent', '--parent', f.epic, '--silent']).trim();
+  f.bd(['dep', 'add', next, f.bead]);
+  const ready = async () => (await f.run(['task', 'ls', '--ready'])).stdout.includes(next);
+  await f.report('ready-local');
+  await f.settle(1, ['--unlanded']);
+  assert.equal(await ready(), false);
+  await f.settle(0, ['--unlanded', '--file', f.input('That is all; release dependent')]);
+  assert.equal(await ready(), true);
+  assert.equal(f.git(f.repo, 'rev-parse', 'feature'), f.tip);
+});
+
+test('permission planned done at push and PR limits checks no later step', async () => {
+  const f = await permission();
+  await f.mode('watch', 'Push only');
+  f.bd(['update', f.bead, '--set-metadata', 'review_plan=' + JSON.stringify({ harness: 'codex', model: 'gpt-6', scopes: ['api'], rounds: 2, focus: 'Inspect' })]);
+  await f.report('done');
+  await f.mode('watch', 'Open the PR, do not wait for checks');
+  Object.assign(f.prState, { isDraft: true }); f.host.save();
+  await f.report('done', 0, { flags: ['--pr', url] });
+});
+
+test('permission unlanded refuses closed PRs but ignores replacements and accepts an open PR', async () => {
+  const f = await permission();
+  await f.mode('watch', 'Only open the PR');
+  await f.report('pr-opened', 0, { flags: ['--pr', url] });
+  f.prState.state = 'CLOSED'; f.host.save();
+  const reason = ['--unlanded', '--file', f.input('Only open the PR')];
+  await f.settle(1, reason);
+  const replacement = url.replace(/7$/, '8');
+  f.host.db.prs[replacement] = { ...f.prState, url: replacement, state: 'OPEN' }; f.host.save();
+  await f.report('pr-opened', 0, { flags: ['--pr', replacement, '--replaces', url] });
+  await f.settle(0, reason);
+  assert.ok(f.upstream('feature'));
+});
+
 test('dispatch local done checks clean HEAD; question, failed and blocked remain reports', async () => {
   const f = await dispatch('local');
   assert.match((await f.run(['agent', 'context'], f.worker)).stdout, /finish line: local/);

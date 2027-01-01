@@ -302,6 +302,10 @@ async function report(v: ReportFlags): Promise<void> {
       const known = t.metadata['pr_url'] === v.replaces || recorded?.urls.includes(v.replaces) || recorded?.reported.has(v.replaces);
       if (!known) refused('--replaces does not name a PR of this task', { error: 'replacement_pr_unknown' });
     }
+    if (t.metadata['mode_words'] && v.kind === 'done') {
+      await cleanHead(t, v.head);
+      if (v.pr) await verifyPublication(t, await history(bead), { line: 'pr-open', pending: v });
+    }
     if (v.kind === 'done' && (dispatch || planned) && line) {
       if (dispatch && (line === 'merged' || line === 'released') && (!v.pr || !message)) refused('include --pr and nonempty merge evidence', { error: 'merge_evidence_missing' });
       if (line === 'local' || line === 'local-squash') {

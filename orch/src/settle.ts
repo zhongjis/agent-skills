@@ -518,7 +518,7 @@ async function verifyMerges(scope: Scope, { task, urls }: Pick<Facts, 'task' | '
   const merges: Merge[] = [];
   // Legacy auto/pr accepts final-stack ancestry; explicit released requires the recorded target.
   const recorded = task.metadata['delivery'];
-  const target = recorded === 'merged' || recorded === 'released' ? field(task.metadata, 'target') : undefined;
+  const target = task.metadata['mode_words'] || recorded === 'merged' || recorded === 'released' ? field(task.metadata, 'target') : undefined;
   for (const url of urls) merges.push(await verifyPr(scope, { authorized, targets: target ? [target] : targets, target }, url));
   return merges;
 }
@@ -560,7 +560,7 @@ async function verifyPr(scope: Scope, { authorized, targets, target: expected }:
 }
 
 const settleResults = ['succeeded', 'failed', 'blocked', 'uncertain'] as const;
-type SettleFlags = OutputFlags & { readonly result: (typeof settleResults)[number]; readonly file?: string };
+type SettleFlags = OutputFlags & { readonly unlanded?: boolean; readonly result: (typeof settleResults)[number]; readonly file?: string };
 type Pending = { readonly guard: string; readonly branch: string | null; readonly step: string | null; readonly message: string };
 
 async function settleTask(flags: SettleFlags, id: string) {
@@ -571,6 +571,11 @@ async function settleTask(flags: SettleFlags, id: string) {
     if (task.metadata['review_head'] && task.metadata['review_agent']) refuse(`${task.id} is a review bead, not a task`, 1, { error: 'settle_review_bead', next: `orch agent close ${field(task.metadata, 'review_agent')}` });
     const own = events.filter(e => ownsReceipt(scope.epic, e.comment.author));
     const line = finishLine(task, result === 'succeeded');
+    const marked = !!task.metadata['mode_words'];
+    if (flags.unlanded && (!marked || result !== 'succeeded' || !evidence.trim())) refuse('--unlanded requires a permission task, --result succeeded and a reason in --file', 1, { error: 'unlanded_reason_required' });
+    if (marked && result === 'succeeded' && task.metadata['mode'] === 'auto' && !evidence.trim()) {
+      refuse('include release evidence or the User’s exclusion with --file', 1, { error: 'release_evidence_missing' });
+    }
     if (line === 'local-squash' || line === 'local') requireUnpublished(task, events);
     const targets = result === 'succeeded' && urls.length && line !== 'pr-open' && line !== 'pushed' ? await landingTargets(task) : [];
     let local: Awaited<ReturnType<typeof verifyLocal>> | undefined;
@@ -599,7 +604,9 @@ async function settleTask(flags: SettleFlags, id: string) {
     let projectedTask = task;
     if (result === 'succeeded') {
       let heads: readonly (string | undefined)[] = [];
-      if (line === 'pushed' || line === 'pr-open') heads = await verifyPublication(task, events, { line });
+      if (flags.unlanded) {
+        if (urls.length) await verifyPublication(task, events, { line: 'pr-open' });
+      } else if (line === 'pushed' || line === 'pr-open') heads = await verifyPublication(task, events, { line });
       else if (line === 'local-squash' || task.metadata['mode'] === 'manual' && !urls.length) {
         requireUnpublished(task, events);
         local = await verifyLocal(scope, facts);
@@ -608,6 +615,7 @@ async function settleTask(flags: SettleFlags, id: string) {
       else if (line !== 'local') {
         if (!urls.length) refuse('published work has no recorded PR; PR delivery requires a recorded PR', 1, { error: 'published_pr_missing' });
         receipts = await verifyMerges(scope, facts, targets);
+        if (marked) await requireReviewAudit(task, events, receipts.map(r => r.head));
         const unreported = urls.find(url => !reported.has(url));
         if (unreported) refuse(`no worker of ${task.id} reported ${unreported}`, 1, { error: 'pr_unreported' });
         if (line === 'released' && !evidence.trim() && !own.some(e => e.name === 'settled' && e.fields.get('result') === 'succeeded' && e.body.trim())) {
@@ -648,7 +656,7 @@ async function settleTask(flags: SettleFlags, id: string) {
       }
     }
     if (own.findLast(e=>e.name==='settled')?.fields.get('result') !== result) {
-      await comment(`event=settled result=${result}${evidence?`\n\n${evidence}`:''}`);
+      await comment(`event=settled result=${result}${flags.unlanded ? ' unlanded=yes' : ''}${evidence?`\n\n${evidence}`:''}`);
     }
     const attempt = async (what: string, run: () => Promise<void>) => {
       try { await run(); }
@@ -701,6 +709,7 @@ export const settle = buildCommand({
   func: settleTask,
   parameters: {
     flags: {
+      unlanded: { kind: 'boolean', optional: true, withNegated: false, brief: 'Release dependents and keep the branch. Give the reason in --file.' },
       result: { kind: 'enum', values: settleResults, brief: 'Task result.' },
       file: stringFlag('Read evidence from a file or stdin (-).', 'path|-'),
       dryRun: { kind: 'boolean', default: false, withNegated: false, brief: 'Check and preview settlement without changing anything.' },
@@ -708,7 +717,7 @@ export const settle = buildCommand({
     },
     positional: { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] },
   },
-  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Pushed and open PR deliveries keep the branch. Later finish lines require verified merges; released also needs --file evidence.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--file <path|->] [--dry-run] [--json | --text]') },
+  docs: { brief: 'Record the result. Local squash success requires a verified landed event. Pushed and open PR deliveries keep the branch. Later finish lines require verified merges; released also needs --file evidence.', ...usageLine('<task> --result <succeeded|failed|blocked|uncertain> [--unlanded] [--file <path|->] [--dry-run] [--json | --text]') },
 });
 
 const taskPositionals = { kind: 'tuple', parameters: [{ placeholder: 'task', brief: 'Task bead ID.', parse: String }] } as const;
