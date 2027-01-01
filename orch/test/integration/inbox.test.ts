@@ -376,7 +376,7 @@ appendFileSync('sent', process.argv[2] + '\\n');
     await until(f.dir, () => existsSync(join(f.dir, 'subscribed')));
     assert.ok(!existsSync(sent));
     f.save({ ...f.read(), terminalSnapshots: idleLead, terminalScreens: { 't-other': 'changed' }, terminals: [{ ...agent, status: 'working' }, blocked] });
-    await until(f.dir, () => existsSync(sent));
+    await until(f.dir, () => existsSync(sent) && readFileSync(sent, 'utf8').endsWith('\n'));
     assert.equal(readFileSync(sent, 'utf8'), 'task=other agent=w-other report=- kind=terminal_error count=2\n');
   } finally { child.kill(); await child.exited; }
 });
