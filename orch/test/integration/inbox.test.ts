@@ -468,7 +468,10 @@ test.each(['bd','hc'])('detached waiter recovers after %s outage', async tool =>
   const f = fixture(testContext(), { beads: [epic,task], comments: { task: [report('1')] }, outage: tool === 'bd' });
   const marker = join(f.dir,'hc-offline');
   if (tool === 'hc') writeFileSync(marker, '');
-  writeFileSync(join(f.bin,'deliver'), '#!' + process.execPath + '\n' + "import { writeFileSync } from 'node:fs'; writeFileSync('sent',process.argv[2]);", { mode: 0o755 });
+  writeFileSync(join(f.bin,'deliver'), '#!' + process.execPath + '\n' + `import { renameSync, writeFileSync } from 'node:fs';
+const tmp = 'sent.' + process.pid;
+writeFileSync(tmp, process.argv[2]);
+renameSync(tmp, 'sent');`, { mode: 0o755 });
   const child = detached(f);
   try {
     const reader = child.stderr.getReader();
