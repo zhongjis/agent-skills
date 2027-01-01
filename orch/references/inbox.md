@@ -19,16 +19,25 @@ Always set `ORCH_INBOX_PID` to the harness PID. Read exit status separately from
 | 129, 130, 131 | SIGHUP, SIGINT, SIGQUIT respectively. Interrupted, not a wake. |
 | 143 | SIGTERM, including when a hook timeout terminates the waiter. Not a wake. |
 
-For a planned worker, keep the waiter outside the worker’s background jobs. It launches the requested review after worker idle and delivers only after reviewer idle and slot availability. Both waiter shapes retry temporary read failures with backoff. Each child read and delivery command has a 30-second timeout; timeouts are retried. The first failure and changes go to stderr and listener status shows the failure. Apply the exit actions above rather than silently stopping. After an unexpected interruption, restart after a delay if the lead still owns this terminal. Never turn a failure into a report wake.
+Run planned workers’ waiters outside their background jobs. Launch reviews after worker idle; deliver after reviewer idle and slot availability. Both waiters retry temporary read failures and 30-second read/delivery timeouts with backoff. Log first and changed failures to stderr and listener status. After interruption restart with delay if still owned. Never wake on failure.
 
 `orch inbox wait --deliver <command>` stays running even without mode or work. It invokes one executable directly (no shell) with one pointer argument and the waiter's inherited environment. Use the inherited harness ID. Exit 0 **from the executable** confirms delivery; other results retry with backoff. Never fall back to typing into terminals.
 
 ## Harness recipes
 
+| Agent | Start / resume | Skill | Inbox | Worker review plan | After compaction |
+| --- | --- | --- | --- | --- | --- |
+| claude | claude / --resume | `/name` | Stop hook | Herdr | agent context |
+| codex | codex / resume | `$name` | queue | Herdr | agent context |
+| pi | pi / --session | `$skill:name` | extension | Herdr | agent context |
+| grok | grok / --resume | `/name` | manual | unsupported | agent context |
+| agy | agy / --conversation (untested) | `/name` | untested | unsupported | untested |
+| copilot | copilot / --resume (untested) | `/name` | manual | unsupported | untested |
+
 Supervise detached waiters too. Report failures and restart after a delay.
 
-- **Claude Code:** Use `SessionStart` and `Stop` hooks with `asyncRewake: true` to run `orch inbox wait`. Only on waiter exit 0 **with a pointer**, emit the pointer as hook output and exit **2** to wake Claude. On empty success, 4, or 5, exit 0 without a wake. Restart failed waits after a delay inside the hook per the protocol, without waiting for another turn. Never pass the waiter's usage exit 2 through as a hook wake. `Stop` starts the next wait after a turn. Set a long explicit hook timeout; Claude discards timed-out hook output. Test idle expiry: if it strands the listener, cancel the waiter just before expiry and emit an intentional no-items wake so the next `Stop` rearms it.
-- **Pi:** The extension runs one-shot waits for the recipient. On a pointer, call `pi.sendMessage` with `triggerTurn: true` and `deliverAs: "followUp"`, then wait again. On 4, delay before trying again while the session lives (or rearm on mode/work activity); neither stop permanently nor spin. On 5, defer to the existing waiter. Restart failed waits after a delay per the protocol; stop on teardown or empty success.
+- **Claude Code:** Run one-shot waits in `SessionStart` and `Stop` hooks with `asyncRewake: true`. Only exit 0 with a pointer warrants hook output and hook exit **2**. Otherwise follow the table, retry failures inside the hook and exit 0. Never propagate usage exit 2. Set a long hook timeout; Claude discards expired output. If idle expiry strands the waiter, cancel before expiry and wake explicitly without items to rearm on `Stop`.
+- **Pi:** On a pointer call `pi.sendMessage` with `triggerTurn: true` and `deliverAs: "followUp"`. Repeat one-shot waits per table until teardown or empty success.
 - **Codex:** Start a detached `--deliver` waiter from the session hook. The executable calls `codex queue --thread "$CODEX_THREAD_ID" --message "$1"` and returns that command's status. Start and resume Codex with `--no-daemon`.
 - **agy:** Start a detached `--deliver` waiter from the session hook. The executable calls `agy agentapi send-message "$ANTIGRAVITY_CONVERSATION_ID" "$1"` and returns that command's status. This path is unverified; keep manual watch until live verification shows it reaches the open lead session.
 

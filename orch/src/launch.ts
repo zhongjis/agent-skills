@@ -188,9 +188,42 @@ export function pointer(bead: BeadId, name: string): string {
   return `Run orch agent context, and work the bead it prints (expected ${bead}). It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`;
 }
 
-/** The playbook and review brief are read from context. Pi also takes ulw. */
-export function bootstrap(text: string, agent: { readonly kind: string }): string {
-  return agent.kind === 'pi' ? text + ' ulw' : text;
+const skillForms = {
+  claude: '/', grok: '/', agy: '/', copilot: '/', codex: '$', pi: '$skill:',
+} satisfies Record<Kind, string>;
+
+function skillMessage(text: string, kind: string, skill?: string) {
+  if (!skill) return text;
+  if (!isKind(kind)) return refused('unknown harness for skill invocation');
+  const prefix = skillForms[kind];
+  // hc prefixes sends with a sender tag. Inline skill tokens need a word boundary.
+  if (kind === 'codex') return 'Use ' + prefix + skill + ' for this instruction. ' + text;
+  return prefix === '/' ? '/' + skill + ' ' + text : text + ' ' + prefix + skill;
+}
+
+export function bootstrap(text: string, agent: { readonly kind: string }, skill?: string): string {
+  return skillMessage(text, agent.kind, skill) + (agent.kind === 'pi' ? ' ulw' : '');
+}
+
+export async function requireEmptyPrompt(term: Terminal) {
+  const kind = kindOf(term);
+  if (kind !== 'claude' && kind !== 'grok') return;
+  const rows = (await hc(['read', term.address, '--lines', '0'])).trimEnd().split('\n');
+  const i = rows.findLastIndex(line => kind === 'claude' ? /^\s*❯/.test(line) : /│\s*❯/.test(line));
+  const empty = kind === 'claude'
+    ? /^─+$/.test(rows[i - 1]?.trim() ?? '') && /^❯$/.test(rows[i]?.trim() ?? '') && /^─+$/.test(rows[i + 1]?.trim() ?? '')
+    : /╭─+╮\s*$/.test(rows[i - 1] ?? '') && /│\s*❯\s*│\s*$/.test(rows[i] ?? '') && /╰─/.test(rows[i + 1] ?? '');
+  if (!empty || !['idle', 'done'].includes(term.status)) refused('Cannot verify an empty prompt; leave the instruction pending.', { error: 'prompt_not_empty' });
+}
+
+export async function sendPointer(term: Terminal, text: string, skill?: string) {
+  const kind = kindOf(term);
+  const message = skillMessage(text, kind, skill);
+  if (skill && (kind === 'claude' || kind === 'grok')) {
+    await requireEmptyPrompt(term);
+    return typeCommand(term.address, message);
+  }
+  await hc(['send', term.address, message]);
 }
 
 const sessionId = /^[A-Za-z0-9_][A-Za-z0-9_.:-]*$/;
@@ -473,6 +506,7 @@ export function keys(text: string): readonly string[] {
   if (!/^\/\S/.test(text) || /[\r\n]/.test(text)) refused('only a one-line slash command can be typed', { error: 'invalid_slash_command' });
   return [...text].map((c) => {
     if (c === ' ') return 'space';
+    if (c === '_') return 'shift+-';
     if (/^[A-Z]$/.test(c)) return `shift+${c.toLowerCase()}`;
     if (/^[a-z0-9',./;=[\\\]`-]$/.test(c)) return c;
     return refused(`cannot type ${JSON.stringify(c)} as a key`, { error: 'unsupported_terminal_key' });

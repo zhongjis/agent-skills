@@ -169,6 +169,31 @@ test('agent screen caps the screen and refuses an agent of another orchestrator'
   assert.match((await f.run(['agent', 'screen', f.name], {}, 1)).stderr, /^error=agent_owner_mismatch message=".*belongs to another owner/);
 });
 
+test('skill names cannot carry instructions or paths', async () => {
+  const f = setup(testContext());
+  for (const skill of ['../tdd', 'a b', '/new', 'tdd\nnext', '$name']) {
+    assert.match((await f.run(['agent', 'send', f.name, '--skill', skill, '--file', f.input('work')], {}, 2)).stderr, /bare skill name/);
+  }
+  assert.equal(f.history(f.bead).length, 0);
+});
+
+test('native skill send types one Claude pointer only at an empty prompt', async () => {
+  const f = setup(testContext(), 'w-agent', 'claude-code');
+  const args = ['agent', 'send', f.name, '--skill', 'address-comments', '--file', f.input('private body')];
+  const env = { AGENT_CONTEXT: 'claude' };
+  for (const draft of ['draft', '\ncontinued']) {
+    f.save({ ...f.term, screen: '────\n❯ ' + draft + '\n────' });
+    assert.match((await f.run(args, env, 1)).stderr, /prompt/);
+  }
+  assert.equal(f.calls('keys').length, 0);
+  assert.match(f.history(f.bead).at(-1)?.text ?? '', /private body/);
+  f.save({ ...f.term, screen: '────\n❯ \n────' });
+  await f.run(args, env);
+  const line = f.calls('keys')[0]?.slice(3, -1).map(k => k === 'space' ? ' ' : k).join('') ?? '';
+  assert.ok(line.startsWith('/address-comments ') && line.includes(f.bead) && !line.includes('private body'));
+  assert.equal(f.calls('send').length, 0);
+});
+
 test('steer records the full instruction once and delivers only a pointer', async () => {
   const ctx = testContext();
   const f = setup(ctx);

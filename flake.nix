@@ -115,7 +115,8 @@
               }
               ''
                     export HOME="$TMPDIR"
-                    mkdir -p orch
+                    mkdir -p orch docs
+                    cp ${./docs/orchestration.md} docs/orchestration.md
                     cp -r ${./orch/src} orch/src
                     cp -r ${./orch/test} orch/test
                     cp ${./orch/RULES.md} orch/RULES.md

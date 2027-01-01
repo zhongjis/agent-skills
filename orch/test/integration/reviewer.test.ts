@@ -21,6 +21,7 @@ test('reviewer start pins a detached checkout and launches a parentless review',
   const bead = f.show(out.review);
   assert.equal(bead.parent, undefined);
   assert.deepEqual([bead.status, bead.assignee, bead.metadata.session, bead.metadata.review_task, bead.metadata.review_head], ['in_progress', out.name, caller, f.task, head]);
+  assert.match(f.calls('run').at(-1)?.at(-1) ?? '', /^Use \$axis-review /);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['main', f.git(f.repo, 'rev-parse', 'main')]);
   assert.equal(bead.metadata.same_family, false);
   assert.equal(f.git(worktree, 'rev-parse', 'HEAD'), head);
@@ -127,7 +128,8 @@ test('reviewer starts Pi with --model and its brief in one launch', async () => 
   assert.deepEqual(launched?.argv.slice(-4, -1), ['pi', '--model', 'openai/gpt-6']);
   const prompt = launched?.argv.at(-1) ?? '';
   assert.match(prompt, new RegExp(`orch agent context.*expected ${out.review}`));
-  assert.doesNotMatch(prompt, /\$skill:|axis-review/);
+  assert.match(prompt, / \$skill:axis-review ulw$/);
+  assert.doesNotMatch(prompt, /prose-only/);
   assert.match(prompt, / ulw$/);
   assert.match(f.show(out.review).design, /Use axis-review/);
   const bead = f.show(out.review);
@@ -155,7 +157,7 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
   assert.ok(launched);
   assert.deepEqual(launched.argv.slice(-5, -1), ['copilot', '--model', 'gpt-6', '-i']);
   const prompt = launched.argv.at(-1) ?? '';
-  assert.ok(prompt.startsWith('Run orch agent context') && prompt.includes(out.review));
+  assert.ok(prompt.startsWith('/axis-review Run orch agent context') && prompt.includes(out.review));
   f.bd(['update', out.review, '--notes', '## Findings\n- none']);
   reportDone(f, out);
   assert.equal((await f.run(['agent', 'result', out.name])).stdout, '## Findings\n- none');
@@ -204,14 +206,14 @@ test('a Copilot reviewer starts with --model and serves findings, a round, steer
 });
 
 for (const harness of ['claude', 'codex']) {
-  test(`reviewer ${harness} reads the review method from the brief without injecting it into the prompt`, async () => {
+  test(`reviewer ${harness} starts axis-review without injecting skills from the brief`, async () => {
     const f = setup(testContext());
     const file = f.input('Use axis-review. Example: $skill:prose-only');
     const selection = harness === 'claude' ? ['--harness', harness, '--model', 'opus', '--confirm-same-model-family'] : f.codex;
     const out = JSON.parse((await f.start([...selection, '--file', file])).stdout);
     const prompt = f.state().find(({ address }) => address === out.address)?.argv.at(-1) ?? '';
-    assert.match(prompt, /^Run orch agent context/);
-    assert.doesNotMatch(prompt, /prose-only|axis-review/);
+    assert.match(prompt, harness === 'claude' ? /^\/axis-review Run orch agent context/ : /^Use \$axis-review for this instruction\. Run orch agent context/);
+    assert.doesNotMatch(prompt, /prose-only/);
     assert.match(f.show(out.review).design, /Use axis-review/);
   });
 }
@@ -389,6 +391,7 @@ test('reviewer start --target without an open epic opens a mode-off epic that cl
   assert.equal(bead.metadata.session, caller);
   assert.equal(bead.metadata.review_task, undefined);
   assert.equal(bead.metadata.review_base_ref, undefined);
+  assert.match(f.calls('run').at(-1)?.at(-1) ?? '', /^Run orch agent context/);
   assert.match(bead.design, /^Review the plan in docs\/plan\.md\./);
   assert.match(out.name, /^r-t-decisions$/);
   const [epic, ...others] = JSON.parse(f.bd(['list', '--type', 'epic', '--metadata-field', `session=${caller}`, '--status', 'open', '--json']));
@@ -404,7 +407,7 @@ test('reviewer start records the declared base and range for a standalone target
   const ctx = testContext();
   const f = setup(ctx);
   const head = f.git(f.wt, 'rev-parse', 'HEAD');
-  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--json', '--target', head, '--file', f.input('Review the change.'), '--base', 'main', '--author', 'claude', ...f.codex], f.env)).stdout);
+  const out = JSON.parse((await f.runIn(f.repo, ['agent', 'start', 'reviewer', '--json', '--target', head, '--file', f.input('Review the change.'), '--skill', 'axis-review', '--base', 'main', '--author', 'claude', ...f.codex], f.env)).stdout);
   const bead = f.show(out.review);
   assert.deepEqual([bead.metadata.review_base_ref, bead.metadata.review_from], ['main', f.git(f.repo, 'rev-parse', 'main')]);
 });
@@ -503,7 +506,9 @@ test('reviewer round closes the old bead, claims the next and sends the incremen
   assert.deepEqual([bead.metadata.reviewer, bead.metadata.model_id], ['codex', 'gpt-6']);
   assert.equal(f.git(first.worktree, 'rev-parse', 'HEAD'), head);
   assert.match(f.history(next.review)[0]?.text ?? '', new RegExp(`^event=re-instructed agent=${first.name} .*last-reviewed=${first.head}\\n\\nCommit range for this round .*: ${next.from}\\.\\.${head}`));
-  assert.match(f.calls('send').at(-1)?.at(-1) ?? '', new RegExp(next.review));
+  const sent = f.calls('send').at(-1)?.at(-1) ?? '';
+  assert.match(sent, /^Use \$axis-review for this instruction\. Review bead /);
+  assert.ok(sent.includes(next.review));
 });
 
 test('reviewer round resumes a finished reviewer with its recorded kind, model and brief', async () => {
@@ -522,7 +527,8 @@ test('reviewer round resumes a finished reviewer with its recorded kind, model a
   const { reviewer, model_id, review_brief } = f.show(next.review).metadata;
   assert.deepEqual([reviewer, model_id, review_brief], ['pi', 'openai/gpt-6', f.show(first.review).metadata.review_brief]);
   const prompt = f.calls('run').at(-1)?.at(-1) ?? '';
-  assert.doesNotMatch(prompt, /\$skill:|axis-review/);
+  assert.match(prompt, / \$skill:axis-review ulw$/);
+  assert.doesNotMatch(prompt, /prose-only/);
   assert.match(prompt, new RegExp(`Review bead ${next.review}.*orch agent context`));
   assert.doesNotMatch(prompt, /orchestrate-worker/);
 });

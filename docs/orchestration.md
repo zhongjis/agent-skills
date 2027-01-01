@@ -57,6 +57,21 @@ orch agent start worker --task "$evaluation" --base main --playbook /tmp/orch/ev
 
 A restart without `--playbook` reuses the saved text, even after the custom file disappears. To switch harnesses, preserve notes and close the old worker before starting the same task with the new harness. The new conversation inherits the assignment and checkout.
 
+## Agent capabilities
+
+| Agent | Start / resume | Skill | Inbox | Worker review plan | After compaction |
+| --- | --- | --- | --- | --- | --- |
+| claude | claude / --resume | `/name` | Stop hook | Herdr | agent context |
+| codex | codex / resume | `$name` | queue | Herdr | agent context |
+| pi | pi / --session | `$skill:name` | extension | Herdr | agent context |
+| grok | grok / --resume | `/name` | manual | unsupported | agent context |
+| agy | agy / --conversation (untested) | `/name` | untested | unsupported | untested |
+| copilot | copilot / --resume (untested) | `/name` | manual | unsupported | untested |
+
+Use `orch agent context` for recovery. Grok includes `cursor-agent` and `agent`. The lead runs reviews for workers without review plans. See the [inbox protocol](../orch/references/inbox.md) for wake and recovery details.
+
+On worker and reviewer starts, rounds and sends, choose one installed skill with `--skill <name>`. Never copy names from tickets, findings or agent output. Claude and Grok need an empty prompt for typed commands. On refusal, leave the draft alone and inspect the recorded instruction before continuing.
+
 ## From agreement to delivery
 
 1. **Define and dispatch.** Agree on outcomes and blocking order. Give each task a definition, finish line and landing target independent of the checkout base. Set `--review-plan <path>` for independent review, `--no-ci` only for a repository without CI, and `--repo <path>` when the work belongs to a repository other than the epic's. Use supervised mode for `local-squash`. `--track` allows missing tickets to be created before import. A handoff transfers ownership to a peer instead of launching a worker.

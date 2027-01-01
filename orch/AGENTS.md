@@ -32,6 +32,8 @@
 
 ## Verification
 
+- `test/integration/cli-help.test.ts` checks harness coverage in both capability tables.
+
 - Run `nix flake check path:.` and `nix build path:.#orch` from the repository root. The check typechecks, runs both test tiers, smoke-tests the compiled binary, and runs two reap tests through the unwrapped compiled binary (`ORCH_TEST_BIN`) to prove the Git hook does not need Bun.
 - After a dependency change: `bun install` in `orch/`, then `nix build path:.#orch-node-modules-updater` and copy the reported hash into `orch/nix/hashes.json`.
 - Outside the sandbox, from `orch/`: `bun install --frozen-lockfile`, `bun run typecheck`, `bun run test` and `bun run test:real`. `ORCH_TEST_TIMEOUT_MS` raises the per-test timeout (default 180000). Put GNU coreutils first on PATH on macOS (reviewer tests use `realpath -m`).

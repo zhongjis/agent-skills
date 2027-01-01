@@ -79,6 +79,7 @@ export function argvParts(argv: readonly string[]) {
 export function kindOf(t: Terminal): string {
   const exe = basename(argvParts(t.argv).cmd[0] ?? '');
   const app = t.app === 'claude-code' ? 'claude' : t.app;
+  if ([app, exe, t.program].some(k => k === 'cursor-agent' || k === 'agent')) return 'grok';
   return [app, exe, t.program].includes('codex') ? 'codex' : [app, exe, t.program].find(k => ['pi','claude','agy','copilot','grok'].includes(k)) ?? '';
 }
 function labelBgCount(labels: Terminal['labels']): number | undefined {

@@ -8,7 +8,7 @@ Pin the version. Give each reviewer a self-contained read-only brief with intent
 
 Use the same caller terminal throughout. For uncommitted work, commit only the scoped snapshot in a separate checkout and keep it local.
 
-1. Read `orch --skill`, [select reviewers](selection.md) and honor requested counts. Start them with `orch agent start reviewer`. For a standalone review supply the pinned target and any range base. For a task use `--task`, verify the checkout head against the report, and supply caller-selected scope and method. Keep the returned IDs. Follow the refusal's safe action; inspect uncertain launches before retrying.
+1. Read `orch --skill`, [select reviewers](selection.md) and honor requested counts. Start them with `orch agent start reviewer`. For standalone reviews pin `--target` and any base. Add `--skill axis-review` on code starts and rounds, never plans. Task reviews default to it. For a task use `--task`, verify the checkout head against the report, and supply caller-selected scope and method. Keep the returned IDs. Follow the refusal's safe action; inspect uncertain launches before retrying.
 2. Wait for capacity instead of skipping older slot waits.
 3. Watch with the caller's active watcher or `orch epic watch --agent <name>`. Read `orch agent result <name> --json`; handle the exact report and acknowledge it on its review bead. A blocked report is incomplete; inspect the bead and agent and send needed clarification. Keep watching a pending review.
 4. Use `orch agent round` when the [review policy](review-policy.md) calls for another round. Keep the same eligible reviewer and scope; advance the reviewed head only after a done report. If a replacement model is needed, apply [selection](selection.md) again.

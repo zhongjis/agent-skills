@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildCommand } from '@stricli/core';
-import { emit, outputFlags, modelFamilyFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, modelFamilyFlags, requiredFlag, skillFlag, stringFlag, usageLine } from './flags.ts';
 import { modelArgs } from './models.ts';
 import { resolveChoice, reviewType } from './config.ts';
 import { selectModel, type ReviewModel } from './model-selection.ts';
@@ -22,7 +22,7 @@ import type { TerminalId } from './hc.ts';
 import { fleet, maybeTerminal, namedAgent, str } from './activity.ts';
 import { closeBrowser, inside, removeTerm } from './resources.ts';
 import { history, currentReports, parseEvent } from './events.ts';
-import { currentBead, beadId, bootstrap, confirm, isFamily, isKind, launch, launchGuards, record, refused, requireAgyExclusive, saveSession, savedSession, sessionOf, slot, stamp, effectiveStatus } from './launch.ts';
+import { currentBead, beadId, bootstrap, sendPointer, confirm, isFamily, isKind, launch, launchGuards, record, refused, requireAgyExclusive, saveSession, savedSession, sessionOf, slot, stamp, effectiveStatus } from './launch.ts';
 import type { Launch, Terminal } from './launch.ts';
 
 // orch agent start reviewer, round, result and close (docs/specs/orch-agent-consolidation.md). Review beads are parentless with
@@ -173,13 +173,14 @@ const footer = (head: string, planned: boolean) => [
 ].join('\n\n');
 
 type StartFlags = {
+  readonly skill?: string;
   readonly json: boolean;
   readonly confirmSameModelFamily: boolean;
   readonly task?: string; readonly target?: string; readonly file?: string;
   readonly harness?: string; readonly effort?: string; readonly model: string; readonly author?: string; readonly base?: string; readonly scope?: string;
 };
 
-const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json | --text]';
+const startUsage = '(--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--skill <name>] [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json | --text]';
 
 async function pendingRequest(task: Bead) {
   const events = await history(task.id);
@@ -343,7 +344,7 @@ async function start(v: StartFlags, handoff?: Handoff): Promise<void> {
       const prompt = bootstrap(
         `Run orch agent context, and review the bead it prints (expected ${bead}) per its design. `
         + `It includes your re-instructions since dispatch. Later instructions arrive as new messages; never poll the bead for them.`,
-        l,
+        l, v.skill ?? (task ? 'axis-review' : undefined),
       );
       const parent = handoff && await leadTerminal(owner);
       const address = await launchReviewer(l, owner, { role: 'reviewer', prompt, model: chosen.model, effort: choice.effort, assigned: true, ...(parent && { parent }) });
@@ -404,7 +405,7 @@ export async function closedReview(name: string, owner: TerminalId): Promise<Rev
   return review(id, owner);
 }
 
-type RoundFlags = { readonly json: boolean; readonly confirmSameModelFamily: boolean; readonly target: string; readonly harness?: string; readonly model?: string; readonly author?: string };
+type RoundFlags = { readonly skill?: string; readonly json: boolean; readonly confirmSameModelFamily: boolean; readonly target: string; readonly harness?: string; readonly model?: string; readonly author?: string };
 
 async function round(flags: RoundFlags, subject: string): Promise<void> {
   const target = flags.target;
@@ -435,7 +436,7 @@ async function round(flags: RoundFlags, subject: string): Promise<void> {
     if (selection && recordedModel && (selection.kind !== recordedKind || selection.model !== recordedModel)) {
       refused(`${prev.bead.id} records ${recordedKind} ${recordedModel}; a round keeps the reviewer's kind and model`, { error: 'review_model_recorded' });
     }
-    await advance({ owner, prev, target, json: flags.json, previous: prev.bead, epic: pinnedEpic,
+    await advance({ owner, prev, target, skill: flags.skill, json: flags.json, previous: prev.bead, epic: pinnedEpic,
       ...(selection && !recordedModel ? { choose: async () => {
         const task = prev.task ? await show(beadId(prev.task)) : undefined;
         return selection.reviewAgainst({ ...flags, role: 'reviewer', owner, task, excluded: isFamily(excluded) ? excluded : undefined });
@@ -460,6 +461,7 @@ async function continuePlanned(id: BeadId, handoff: Handoff, last: Bead): Promis
 }
 
 type NextRound = {
+  readonly skill?: string | undefined;
   readonly json?: boolean;
   readonly owner: TerminalId;
   /** The reviewer's latest round: it holds the name, checkout, model and saved session. */
@@ -547,12 +549,13 @@ async function advance({ owner, prev, target, previous, epic: pinnedEpic, handof
     if (prev.task) await bumpReviewRound(beadId(prev.task), owner);
     const scope = `Commit range for this round (supersedes any commit range in the following instructions; any path or axis limit in them still applies): ${reviewed}`;
     const l: Launch = { name: prev.name, cwd: prev.worktree, kind: relaunch?.kind ?? recordedKind, bead };
-    const prompt = bootstrap(roundPointer(bead, prev.name), l);
+    const skill = input.skill ?? (prev.task ? 'axis-review' : undefined);
+    const prompt = bootstrap(roundPointer(bead, prev.name), l, skill);
     const instruct = (where: string) => record(bead, owner, `event=re-instructed agent=${prev.name} ${where} bead=${bead} last-reviewed=${covered}`, `${scope}\n\n${design}`);
     let address: TerminalId;
     if (term?.state === 'live') {
       const instruction = await instruct(`terminal=${term.address}`);
-      try { await hc(['send', term.address, roundPointer(bead, prev.name, instruction)]); }
+      try { await sendPointer(term, roundPointer(bead, prev.name, instruction), skill); }
       catch (error) { if (error instanceof CommandError) uncertain(`round delivery to ${prev.name} failed: ${error.message}`); throw error; }
       if (await confirm(term.address, l, term) !== 'working') uncertain(`round delivery to ${prev.name} not confirmed`);
       address = term.address;
@@ -692,6 +695,7 @@ export const startReviewer = buildCommand({
       effort: stringFlag('Override reasoning effort.', 'level'),
       harness: stringFlag('Reviewer harness.', 'harness'),
       model: requiredFlag('Model ID for that harness; list them with orch agent models --harness <harness>.', 'id'),
+      skill: skillFlag,
       ...outputFlags, ...modelFamilyFlags,
       scope: stringFlag('Split-review scope (module group or cross) appended to the reviewer name.', 'name'),
     },
@@ -705,10 +709,11 @@ export const roundCommand = buildCommand({
     positional: reviewPositionals,
     flags: {
       target: requiredFlag('Commit to review next.', 'commit'),
+      skill: skillFlag,
       ...outputFlags, ...modelFamilyFlags,
       harness: stringFlag('Reviewer harness for a review that records none; requires --model.', 'harness'),
       model: stringFlag('Model ID for a review that records none; requires --harness.', 'id'),
     },
   },
-  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]') },
+  docs: { brief: 'Review a new commit in the same checkout.', ...usageLine('<name> --target <commit> [--skill <name>] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]') },
 });

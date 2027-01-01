@@ -4,6 +4,14 @@ export function stringFlag(brief: string, placeholder = 'value') {
   return { kind: 'parsed', optional: true, parse: String, brief, placeholder } as const;
 }
 
+export const skillFlag = {
+  ...stringFlag('Invoke one installed skill by bare name.', 'name'),
+  parse(name: string) {
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) usage('--skill requires a bare skill name');
+    return name;
+  },
+};
+
 export function requiredFlag(brief: string, placeholder = 'value') {
   return { kind: 'parsed', parse: String, brief, placeholder } as const;
 }

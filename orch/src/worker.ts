@@ -15,7 +15,7 @@ import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
 import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
 import { history, reportKinds, requireUnpublished, taskPullRequests, withPullRequest } from './events.ts';
-import { emit, isDispatchMode, outputFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, isDispatchMode, outputFlags, requiredFlag, skillFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, savedSession, slot, stamp, withAssignmentLock } from './launch.ts';
 import type { Launch } from './launch.ts';
 import { modelArgs } from './models.ts';
@@ -129,6 +129,7 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
 }
 
 type StartFlags = {
+  readonly skill?: string;
   readonly json: boolean;
   readonly task: string;
   readonly file?: string;
@@ -232,7 +233,7 @@ async function start(flags: StartFlags): Promise<void> {
       ...(description ? { description } : {}), ...(acceptance ? { acceptance } : {}), ...(designText ? { design: designText } : {}),
       set: { repo, worktree, branch, base: pinnedBase, target, checkout_identity: identity,
         ...(playbook ? { playbook } : {}) } });
-    const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), l), args: modelArgs(kind, model, effort) });
+    const address = await launch(l, owner, { context: 'orch:worker', labels: ['orch-role=worker'], prompt: bootstrap(pointer(task, worker), l, flags.skill), args: modelArgs(kind, model, effort) });
     const result = await confirm(address, l, undefined, { assigned: !resume });
     // Record the author kind and model only once this launch has a terminal: a refused restart keeps the last author.
     await update(task, { ifAssignee: worker, actor: `o-${owner}`, set: { agent_harness: kind, ...(effort && { model_effort: effort }), ...(model === undefined ? {} : { model_id: model }) },
@@ -353,13 +354,14 @@ export const startWorker = buildCommand({
       model: stringFlag('Model ID for that harness (recorded on the task); list them with orch agent models --harness <harness>.', 'id'),
       resume: stringFlag('Resume the given agent session.', 'session'),
       base: stringFlag('Checkout base ref and start of the review range. Its branch becomes the landing target unless overridden or already recorded. Remote HEAD aliases require --target.', 'ref'),
+      skill: skillFlag,
       playbook: stringFlag('First launch requires feature, bug-fix, refactoring, investigation or an absolute .md path. Omit to reuse the saved playbook.', 'name|path'),
       delivery: { kind: 'enum', values: deliveries, optional: true, brief: 'Confirm the recorded finish line.' },
       target: stringFlag('Record a different landing branch, or supply one when --base is not a branch.', 'branch'),
       name: stringFlag('Choose the worker name.', 'name'),
     },
   },
-  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json | --text]') },
+  docs: { brief: 'Start a worker in a task worktree.', ...usageLine('--task <task> [--skill <name>] [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json | --text]') },
 });
 
 export const reportCommand = buildCommand({

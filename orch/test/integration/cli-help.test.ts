@@ -1,3 +1,4 @@
+import { kinds } from '../../src/models.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
@@ -16,6 +17,13 @@ function commandGuide() {
   assert.equal(out.status, 0, out.stderr);
   return out.stdout;
 }
+
+test('each harness has a capability row in both guides', async () => {
+  for (const path of ['../../references/inbox.md', '../../../docs/orchestration.md']) {
+    const guide = await readFile(new URL(path, import.meta.url), 'utf8');
+    for (const kind of kinds) assert.ok(guide.includes('| ' + kind + ' |'), 'Add the ' + kind + ' row to ' + path);
+  }
+});
 
 test('CLI command guide links to the inbox adapter protocol', async () => {
   const guide = commandGuide();
@@ -124,14 +132,14 @@ const usageLines = [
   'orch agent context',
   'orch agent notes --file <path|-> [--json | --text]',
   'orch agent report --kind <ready-local|pushed|pr-opened|blocked|question|failed|done> --head <sha> --file <path|-> [--pr <url>] [--replaces <url>] [--release <evidence>] [--full-pass] [--json | --text]',
-  'orch agent round <name> --target <commit> [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]',
+  'orch agent round <name> --target <commit> [--skill <name>] [--harness <harness> --model <id> [--author <agent|family>] [--confirm-same-model-family]] [--json | --text]',
   'orch agent ls [--role <worker|reviewer|council>] [--json | --text]',
   'orch agent watch <name> [--timeout <dur>] [--json | --text]',
   'orch agent result <name> [--report <report-id>] [--json | --text]',
   'orch agent close <name> [--json | --text]',
   'orch agent status <name> [--json | --text]',
   'orch agent screen <name> [--lines <n>]',
-  'orch agent send <name> --file <path|-> [--clear | --handoff] [--ack <report-id>] [--json | --text]',
+  'orch agent send <name> --file <path|-> [--skill <name>] [--clear | --handoff] [--ack <report-id>] [--json | --text]',
   'orch agent compact <name> [--file <path|->] [--json | --text]',
   'orch agent interrupt <name> [--json | --text]',
   'orch agent kill <name> [--json | --text]',
@@ -141,10 +149,10 @@ const usageLines = [
   'orch gh status commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--json | --text]',
   'orch gh watch pr (<pr> | --task <task>) [--repo <owner/name>] [--until <checks|ready|merged|next-event>] [--interval <sec>] [--timeout <dur>] [--json | --text]',
   'orch gh watch commit <sha> [--repo <owner/name>] [--workflow <file-or-id>] [--interval <sec>] [--timeout <dur>] [--json | --text]',
-  'orch agent start worker --task <task> [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json | --text]',
+  'orch agent start worker --task <task> [--skill <name>] [--playbook <name|path>] [--file <path|->] [--harness <harness>] [--model <id>] [--effort <level>] [--resume <session>] [--base <ref>] [--target <branch>] [--delivery <local|local-squash|pushed|pr-open|pr-ready|merged|released|none|pr>] [--name <name>] [--json | --text]',
   'orch task finding <review> --id <id> --outcome <choice> --file <path|-> [--json | --text]',
   'orch agent request-review [--json | --text]',
-  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json | --text]',
+  'orch agent start reviewer (--task <task> [--file <path|->] | --target <commit> --file <path|-> [--base <ref>]) [--skill <name>] [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--scope <name>] [--confirm-same-model-family] [--json | --text]',
   'orch agent start council --file <path|-> [--harness <harness>] --model <id> [--effort <level>] [--author <agent|family>] [--confirm-same-model-family] [--target <commit-ish>] [--json | --text]',
 ] as const;
 

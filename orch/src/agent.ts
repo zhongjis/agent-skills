@@ -18,16 +18,16 @@ import { activeEpics, workRoot, children, field, show, metadataField, readBeads,
 import { modelFlag, models } from './models.ts';
 import { currentReports, wakesLead } from './events.ts';
 import { CommandError, executable, readInput, uncertain, usage } from './exec.ts';
-import { emit, outputFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
+import { emit, outputFlags, requiredFlag, skillFlag, stringFlag, usageLine } from './flags.ts';
 import { callerTerminal, hc, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet, kindOf, maybeTerminal, namedAgent, snapshot, str } from './activity.ts';
-import { agentName, publicName, roleOf, beadId, bootstrap, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, saveSession, savedSession, slot, stamp, typeCommand } from './launch.ts';
+import { agentName, publicName, roleOf, beadId, bootstrap, recordedModelArgs, confirm, currentBead, effectiveStatus, encode, envOf, familyOf, launch, launchGuards, owned, record, refused, refuseMissingProgram, relaunch, resumeOf, saveSession, savedSession, slot, stamp, typeCommand, sendPointer, requireEmptyPrompt } from './launch.ts';
 import type { Launch, Role, Terminal } from './launch.ts';
 
 // orch agent status|screen|send|compact|interrupt|kill|revive <name> (docs/specs/orch-epic-and-entity-naming.md).
 
-type SendFlags = { readonly json: boolean; readonly file: string; readonly clear: boolean; readonly handoff: boolean; readonly ack?: string };
+type SendFlags = { readonly skill?: string; readonly json: boolean; readonly file: string; readonly clear: boolean; readonly handoff: boolean; readonly ack?: string };
 
 /** Read-only verbs: any caller with hc; an orchestrator sees only its own agents. */
 async function readable(target: string) {
@@ -105,9 +105,10 @@ const savedLabels = (term: Terminal) => Object.entries(term.labels).flatMap(([k,
   && (!/^(resume(?:\.pid)?|hibernated|hibernate|settled|snoozed|orch\.in|where)$|^herdr\./.test(k) || (k === 'hibernate' && v === 'ok')) ? [[k, v] as const] : []);
 
 async function send(flags: SendFlags, target: string): Promise<void> {
+  if (flags.skill && flags.handoff) usage('--skill cannot accompany --handoff');
   if (flags.clear && flags.handoff) usage('--clear and --handoff are mutually exclusive');
   if (target.startsWith('c-')) {
-    if (flags.ack !== undefined || flags.clear || flags.handoff) usage('council follow-ups take only --file and output flags');
+    if (flags.ack !== undefined || flags.skill || flags.clear || flags.handoff) usage('council follow-ups take only --file and output flags');
     return council.ask(flags, target);
   }
   const file = flags.file;
@@ -192,7 +193,7 @@ async function send(flags: SendFlags, target: string): Promise<void> {
       try {
         await launchGuards(l, owner);
         instruction = await record(bead, owner, `event=${event} agent=${name} session=${encode(resumed.session)} kind=${resumed.kind} worktree=${encode(l.cwd)}`, text);
-        address = await launch(l, owner, { context: 'orch:worker', labels, prompt: bootstrap(message(instruction), l), args: recordedModelArgs(resumed.kind, current.metadata) });
+        address = await launch(l, owner, { context: 'orch:worker', labels, prompt: bootstrap(message(instruction), l, flags.skill), args: recordedModelArgs(resumed.kind, current.metadata) });
       } catch (error) {
         if (!retained && scratch && error instanceof CommandError && error.code !== 3) await removeConversationDir(cwd, scratch);
         throw error;
@@ -216,11 +217,12 @@ async function send(flags: SendFlags, target: string): Promise<void> {
         const instruction = await handoff(term, owner, bead, kind, before, text);
         return delivered(term.address, instruction);
       }
+      if (flags.skill) await requireEmptyPrompt(term);
       await typeCommand(term.address, '/new');
       const after = await settle(term, before, kind === 'pi' ? newMarker.pi : newMarker.claude);
       if (!after && kind !== 'pi') uncertain(`${name} exited after /new`);
       if (!after) {
-        const { address, instruction } = await restartPi(term, owner, bead, text);
+        const { address, instruction } = await restartPi(term, owner, bead, text, flags.skill);
         return delivered(address, instruction);
       }
       term = after;
@@ -228,8 +230,9 @@ async function send(flags: SendFlags, target: string): Promise<void> {
     if (!flags.clear) await slot(owner, name);
     const instruction = await record(bead, owner, `event=${event} agent=${name} terminal=${term.address}`, text);
     const prompt = flags.clear ? bootstrap(message(instruction), { kind }) : message(instruction);
-    try { await hc(['send', term.address, prompt]); }
+    try { await sendPointer(term, prompt, flags.skill); }
     catch (error) {
+      if (error instanceof CommandError && error.info.error === 'prompt_not_empty') throw error;
       if (error instanceof CommandError) uncertain(`delivery to ${name} failed after recording the instruction: ${error.message}`);
       throw error;
     }
@@ -271,12 +274,12 @@ function temporaryPath(lines: readonly string[]): string {
 }
 
 /** Pi's /new can exit Pi: remove the finished terminal and start fresh with the bead bootstrap. */
-async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, text: string) {
+async function restartPi(term: Terminal, owner: TerminalId, bead: BeadId, text: string, skill?: string) {
   const l: Launch = { name: term.name, cwd: await realpath(term.cwd), kind: 'pi', bead };
   await launchGuards(l, owner);
   const row = await show(bead);
   const instruction = await record(bead, owner, `event=re-instructed agent=${term.name} terminal=${term.address}`, text);
-  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(note(bead, term.name, instruction), l), args: recordedModelArgs('pi', row.metadata) });
+  const address = await launch(l, owner, { context: 'orch:worker', labels: [`orch-role=${roleOf(term)}`], prompt: bootstrap(note(bead, term.name, instruction), l, skill), args: recordedModelArgs('pi', row.metadata) });
   if (await confirm(address, l) !== 'working') uncertain(`restarted ${term.name} as ${address} after /new exited Pi, but no turn started`);
   await hc(['rm', term.address]).catch(() => uncertain(`delivery confirmed but could not remove ${term.address}`));
   return { address, instruction };
@@ -636,11 +639,12 @@ export const routes = buildRouteMap({
       func: send,
       parameters: { positional: subject, flags: {
         ...outputFlags, file: requiredFlag('Read instructions from a file or stdin (-).', 'path|-'),
+        skill: skillFlag,
         clear: { kind: 'boolean', default: false, brief: 'Clear history before sending.' },
         handoff: { kind: 'boolean', default: false, brief: 'Summarize history and send in a fresh context.' },
         ack: stringFlag('Acknowledge a report after confirmed delivery.', 'report-id'),
       } },
-      docs: { brief: 'Send instructions or resume a saved conversation. Inactive assignments remain read-only.', ...usageLine('<name> --file <path|-> [--clear | --handoff] [--ack <report-id>] [--json | --text]') },
+      docs: { brief: 'Send instructions or resume a saved conversation. Inactive assignments remain read-only.', ...usageLine('<name> --file <path|-> [--skill <name>] [--clear | --handoff] [--ack <report-id>] [--json | --text]') },
     }),
     compact: buildCommand({
       func: compact,
