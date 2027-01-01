@@ -18,7 +18,7 @@ export type Github = {
 };
 
 // Fields `gh pr view --json` knows; real gh refuses an unknown one and prints only the requested ones.
-const prFields = new Set(['url', 'state', 'baseRefName', 'headRefOid', 'mergeCommit', 'mergedAt', 'isDraft', 'mergeable', 'reviewDecision', 'autoMergeRequest', 'latestReviews']);
+const prFields = new Set(['url', 'state', 'baseRefName', 'baseRefOid', 'headRefOid', 'mergeCommit', 'mergedAt', 'isDraft', 'mergeable', 'reviewDecision', 'autoMergeRequest', 'latestReviews']);
 
 /** Shared gh behavior for the in-process fake and subprocess adapter. */
 export function ghTool(file: string, repo: string, remote: string): ToolFake {

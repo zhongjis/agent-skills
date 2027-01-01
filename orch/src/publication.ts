@@ -38,7 +38,7 @@ export async function readFact<T>(name: string, read: () => Promise<T>): Promise
 }
 
 export async function publicationPr(cwd: string, url: string) {
-  const pr: unknown = await readFact(url, async () => JSON.parse(await gh(['pr', 'view', url, '--json', 'url,state,headRefOid,baseRefName,mergeCommit'], { cwd })));
+  const pr: unknown = await readFact(url, async () => JSON.parse(await gh(['pr', 'view', url, '--json', 'url,state,headRefOid,baseRefName,baseRefOid,mergeCommit'], { cwd })));
   if (!object(pr)) uncertain(`unreadable PR facts for ${url}`);
   const identity = field(pr, 'url'), head = field(pr, 'headRefOid'), base = field(pr, 'baseRefName');
   const state = pr['state'], merge = pr['mergeCommit'];
@@ -47,7 +47,7 @@ export async function publicationPr(cwd: string, url: string) {
   }
   const sha = object(merge) ? field(merge, 'oid') : '';
   if (state === 'MERGED' && !/^[a-f0-9]{40}$/.test(sha)) uncertain(`unreadable merge commit for ${url}`);
-  return { url: identity.toLowerCase(), head, base, state, sha };
+  return { url: identity.toLowerCase(), head, base, state, sha, baseOid: field(pr, 'baseRefOid') };
 }
 
 export async function cleanHead(task: Bead, head: string) {

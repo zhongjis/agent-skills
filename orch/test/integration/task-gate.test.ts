@@ -492,7 +492,7 @@ test('planned gate accepts repairs after the last allowed round, but not before 
   assert.match((await f.gate()).out.stdout, new RegExp(`"reviewed":"${older}"`));
 });
 
-test.each(['repair','target-only','fast-forward','ff-target-only'])('settlement verifies blocker repairs before landing: %s', async scenario => {
+test.each(['repair','target-only','fast-forward','ff-target-only','ff-rebase-target-only','ff-unknown'])('settlement verifies blocker repairs before landing: %s', async scenario => {
   const f = await plannedGate();
   const older = f.git(f.repo, 'rev-parse', 'HEAD');
   const review = f.reviewAt({ head: scenario.endsWith('target-only') ? f.tip : older, report: '[{"id":"A","text":"bug"}]' });
@@ -504,13 +504,16 @@ test.each(['repair','target-only','fast-forward','ff-target-only'])('settlement 
     writeFileSync(join(f.repo,'other'),'target change');
     f.git(f.repo,'add','other');
     f.git(f.repo,'commit','-qm','target moved');
-    f.git(f.wt,'merge','-qm','merge target','main');
+    if (scenario === 'ff-rebase-target-only') f.git(f.wt,'rebase','-q','main');
+    else f.git(f.wt,'merge','-qm','merge target','main');
     head = f.git(f.wt,'rev-parse','HEAD');
   }
-  f.git(f.repo,'merge',scenario === 'fast-forward' || scenario === 'ff-target-only' ? '--ff-only' : '--no-ff','-qm','merged',head);
+  const baseRefOid = scenario === 'ff-unknown' ? head : f.git(f.repo,'rev-parse','main');
+  f.git(f.repo,'merge',scenario === 'fast-forward' || scenario.startsWith('ff-') ? '--ff-only' : '--no-ff','-qm','merged',head);
   f.git(f.repo,'push','-q','origin','main');
-  f.pr({state:'MERGED',headRefOid:head,mergeCommit:{oid:f.git(f.repo,'rev-parse','HEAD')}});
-  const out = await f.run(['task','settle',f.bead,'--result','succeeded','--dry-run'], { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') }, scenario.endsWith('target-only') ? 1 : 0);
+  f.pr({state:'MERGED',baseRefOid,headRefOid:head,mergeCommit:{oid:f.git(f.repo,'rev-parse','HEAD')}});
+  const out = await f.run(['task','settle',f.bead,'--result','succeeded','--dry-run'], { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') }, scenario.endsWith('target-only') || scenario === 'ff-unknown' ? 1 : 0);
+  if (scenario === 'ff-unknown') assert.match(out.stderr, /review_held/);
   if (scenario.endsWith('target-only')) assert.match(out.stderr, /finding_fix_unverified/);
 });
 

@@ -51,16 +51,14 @@ export async function reviewBase(cwd: string, ref: string, head: string): Promis
   }
 }
 
-export type Landing = { readonly head: string; readonly sha: string; readonly target: string };
+export type Landing = { readonly head: string; readonly sha: string; readonly target: string; readonly baseOid: string };
 export type ReviewProof = { readonly env: () => Promise<NodeJS.ProcessEnv>; readonly landing?: Landing };
 
-async function preLandingRef(repo: string, ref: string, oldBase: string, { head, sha: merge, target }: Landing, env: NodeJS.ProcessEnv) {
+function preLandingRef(ref: string, { head, sha: merge, target, baseOid }: Landing) {
   if (![target, 'origin/' + target, 'refs/heads/' + target, 'refs/remotes/origin/' + target].includes(ref)) return ref;
   if (merge !== head) return merge + '^1';
-  if (!sha.test(oldBase)) refused('missing pre-landing base', { error: 'review_held' });
-  // A fast-forward has no landing commit. Exclude target updates merged into the worker branch.
-  const sync = (await git(['--no-replace-objects', 'rev-list', '--first-parent', '--merges', '-1', oldBase + '..' + head], { cwd: repo, env })).trim();
-  return sync ? sync + '^2' : oldBase;
+  if (!sha.test(baseOid) || baseOid === head) refused('missing pre-landing base', { error: 'review_held' });
+  return baseOid;
 }
 
 export async function unseen(repo: string, head: string, previous: Bead, proof?: ReviewProof) {
@@ -70,9 +68,12 @@ export async function unseen(repo: string, head: string, previous: Bead, proof?:
   if (!ref) return { from: '', base: '', changed: true, conflicts: [], reason: 'No recorded target; review in full.', covered };
   if (ref.startsWith('-')) refused('invalid review base ref', { error: 'invalid_review_base' });
   const env = await proof?.env();
-  const target = proof?.landing && env ? await preLandingRef(repo, ref, oldBase, proof.landing, env) : ref;
+  const target = proof?.landing ? preLandingRef(ref, proof.landing) : ref;
   const base = env ? (await git(['--no-replace-objects', 'merge-base', target, head], { cwd: repo, env })).trim()
     : await reviewBase(repo, await sourceRef(repo, ref), head);
+  if (proof?.landing?.sha === head && target === proof.landing.baseOid && base !== target) {
+    refused('fast-forward base is not an ancestor of the PR head', { error: 'review_held' });
+  }
   const out = await mkdtemp(join(tmpdir(), 'orch-review-'));
   try {
     const scope = json(await run(process.env['ORCH_REVIEW_DIFF'] ?? 'review-diff.sh', [repo, '--base', base, '--compare', head, '--out', out,

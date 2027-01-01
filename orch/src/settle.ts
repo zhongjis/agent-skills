@@ -552,7 +552,7 @@ async function verifyPr(scope: Scope, { authorized, targets, target: expected }:
   await ensureCommit(proofGit, sha);
   for (const target of targets) {
     const tip = await githubTip(scope, target, authorized);
-    if (await succeeds(proofGit('merge-base', '--is-ancestor', sha, tip))) return { url, sha, head: pr.head, target, tip };
+    if (await succeeds(proofGit('merge-base', '--is-ancestor', sha, tip))) return { url, sha, head: pr.head, target, tip, baseOid: pr.baseOid };
   }
   refuse(`merge ${sha} is not on GitHub's ${targets.join(' or ')}`, 1, { error: 'pr_merge_not_on_target' });
 }
