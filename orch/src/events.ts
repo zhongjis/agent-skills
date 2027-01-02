@@ -67,12 +67,18 @@ export function parseHistory(rows: readonly BeadComment[]) {
   });
 }
 
+export function taskOutcome(task: Bead, events: readonly Recorded[]) {
+  if (task.status !== 'closed') return 'unsettled';
+  const last = events.findLast(event => event.name === 'settled' || event.name === 'handed-off');
+  return taskEnding(task) ?? (last?.name === 'handed-off' ? 'handed_off'
+    : last?.fields.get('result') === 'succeeded' ? 'succeeded' : 'closed');
+}
+
 /** Takeover requires completion evidence; a handed-off batch may leave open children. */
 export function finished(epic: Bead, task: Bead, log: readonly BeadComment[]): boolean {
-  if (taskEnding(task)) return true;
-  const last = log.filter(c => ownsReceipt(epic, c.author)).map(parseEvent)
-    .findLast(event => event?.name === 'settled' || event?.name === 'handed-off');
-  return last?.name === 'handed-off' ? task.metadata['batch'] !== true : last?.fields.get('result') === 'succeeded';
+  const outcome = taskOutcome(task, parseHistory(log.filter(c => ownsReceipt(epic, c.author))));
+  return outcome === 'succeeded' || outcome === 'canceled' || outcome === 'replaced'
+    || (outcome === 'handed_off' && task.metadata['batch'] !== true);
 }
 
 export async function currentReports(bead: BeadId, name: string, root: Bead, head?: string, signal?: AbortSignal) {

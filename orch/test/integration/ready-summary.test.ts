@@ -123,7 +123,9 @@ test('summary refuses no mode or conflicting views and counts closed endings and
   const completed = bead('completed', { parent: epic.id, status: 'closed' });
   const batch = bead('batch', { parent: epic.id });
   const children = ['first', 'second', 'third'].map((key) => bead(key, { parent: batch.id, status: 'closed', metadata: { key, ending: key === 'second' ? 'replaced' : undefined } }));
-  const f = sessionFixture(ctx, { beads: [epic, completed, batch, ...children, bead('open', { parent: epic.id, metadata: { ending: 'canceled' } })] });
+  const f = sessionFixture(ctx, { beads: [epic, completed, batch, ...children,
+    bead('canceled', { parent: epic.id, status: 'closed', metadata: { ending: 'canceled' } }),
+    bead('legacy', { parent: epic.id, status: 'closed' }), bead('open', { parent: epic.id, metadata: { ending: 'canceled' } })] });
   assert.match((await f.run(['epic', 'status', epic.id, '--summary'])).stderr, /^error=session_mode_missing message="no event=mode/);
   assert.match((await f.run(['epic', 'status', epic.id, '--live', '--summary'])).stderr, /usage/);
   f.save({ ...f.read(), comments: {
@@ -133,5 +135,5 @@ test('summary refuses no mode or conflicting views and counts closed endings and
     third: [comment('7', 'event=handed-off handoff=peer')],
   } });
   const out = await f.run(['epic', 'status', epic.id, '--summary']);
-  assert.deepEqual(out, { status: 0, stdout: '5 tasks, 0h00m, 2 succeeded, 1 replaced, 1 handed off, 1 unsettled, PRs merged 2 of 2 agreed\n', stderr: '' });
+  assert.deepEqual(out, { status: 0, stdout: '7 tasks, 0h00m, 2 succeeded, 1 canceled, 1 replaced, 1 handed off, 1 closed, 1 unsettled, PRs merged 2 of 2 agreed\n', stderr: '' });
 });

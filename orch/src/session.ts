@@ -5,7 +5,7 @@ import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBindi
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { taskEnding, isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
+import { isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
 import { CommandError, sha256, stateDir, executable, run, inline, usage, git } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
@@ -14,7 +14,7 @@ import { constants, existsSync } from 'node:fs';
 import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { listener, prNotice, problem, resetDeliveries } from './notifications.ts';
 import { encode, type TerminalFact } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, parseHistory, recordedFacts, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
+import { taskOutcome, byCommentCreation, commentStamp, eventField, parseEvent, parseHistory, recordedFacts, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { agentFact, observeTerminals, watch } from './watch.ts';
@@ -578,12 +578,9 @@ function statusJson({ epic, rows, notes, attention, state }: StatusView) {
 }
 
 function summaryEvents(history: readonly BeadComment[]) {
-  return history.flatMap(({ author, text, created_at, id }) => {
-    const line = firstLine(text);
-    const name = /^event=([a-z-]+)( |$)/.exec(line)?.[1];
-    if (!name || !author.startsWith('o-')) return [];
-    return [{ name, line, stamp: commentStamp(created_at), id }];
-  }).toSorted((a, b) => compareText(a.stamp, b.stamp) || byCommentId(a.id, b.id));
+  return parseHistory(history.filter(c => c.author.startsWith('o-'))).map(event => ({
+    ...event, line: firstLine(event.comment.text), stamp: commentStamp(event.comment.created_at),
+  }));
 }
 
 async function summary(epic: BeadId) {
@@ -598,9 +595,7 @@ async function summary(epic: BeadId) {
     for (const unit of targets.length ? targets : [task]) {
       const events = unit === task ? parentEvents : summaryEvents(await comments(unit.id));
       if (unit !== task) taskEvents.push(...events);
-      const last = events.findLast(({ name }) => name === 'settled' || name === 'handed-off');
-      results.push(unit.status !== 'closed' ? 'unsettled' : taskEnding(unit) ?? (
-        last?.name === 'handed-off' ? 'handed_off' : last && eventField(last.line, 'result') === 'succeeded' ? 'succeeded' : 'closed'));
+      results.push(taskOutcome(unit, events));
     }
   }
   const modes = epicEvents.filter(({ name }) => name === 'mode');
