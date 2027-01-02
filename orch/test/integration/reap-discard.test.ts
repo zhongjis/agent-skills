@@ -197,22 +197,28 @@ test('confirmed reap refuses a branch another open task records as target', asyn
   assert.ok(existsSync(f.dirty) && f.local('feature') && f.upstream('feature'));
 });
 
-test.each(['unchanged', 'local', 'remote'])('confirmed retry checks the remote tip recorded before PR closure (moved=%s)', async moved => {
+test.each(['unchanged', 'local', 'remote advance', 'remote rewrite'])('discard retry verifies both tips and records accepted changes (%s)', async moved => {
   const f = replacedWithPr();
-  f.git(f.wt, 'push', '-q', 'origin', 'feature');
-  f.git(f.wt, 'reset', '--hard', f.published);
+  if (moved !== 'remote advance') {
+    f.git(f.wt, 'push', '-q', 'origin', 'feature');
+    f.git(f.wt, 'reset', '--hard', f.published);
+  }
+  const initial = f.git(f.wt, 'rev-parse', 'HEAD');
+  const upstream = f.git(f.remote, 'rev-parse', 'feature');
   const hook = join(f.remote, 'hooks', 'pre-receive');
   writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
   const args = [...f.args, '--confirm-discard'];
   await f.run(args, {}, 3);
   assert.equal(f.prState(), 'CLOSED');
   rmSync(hook);
-  if (moved === 'remote') {
+  assert.match(f.receiptAtClose() ?? '', new RegExp(`^event=discarding .*head=${initial} upstream=${upstream}$`));
+  if (moved === 'remote rewrite') {
     f.git(f.repo, 'commit', '--allow-empty', '-qm', 'unexpected remote rewrite');
     f.git(f.repo, 'push', '-qf', 'origin', 'main:feature');
     assert.match((await f.run(args, {}, 1)).stderr, /^error=remote_tip_changed /);
     assert.ok(f.upstream('feature') && existsSync(f.wt));
   } else {
+    if (moved === 'remote advance') f.git(f.wt, 'push', '-q', 'origin', 'feature');
     if (moved === 'local') f.git(f.wt, 'commit', '--allow-empty', '-qm', 'new work after interruption');
     const current = f.git(f.wt, 'rev-parse', 'HEAD');
     assert.ok((await f.run(f.args, {}, 1)).stderr.includes(current));
@@ -220,7 +226,6 @@ test.each(['unchanged', 'local', 'remote'])('confirmed retry checks the remote t
     assert.ok(f.history(f.b).some(c => c.text.startsWith('event=discarding ') && c.text.includes(`head=${current} upstream=${f.tip}`)));
     assert.ok(!f.upstream('feature') && !existsSync(f.wt));
   }
-  assert.match(f.receiptAtClose() ?? '', new RegExp(`^event=discarding .*head=${f.published} upstream=${f.tip}$`));
 });
 
 test('confirmation does not authorize discarding a closed task without a canceled or replaced ending', async () => {
