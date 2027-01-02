@@ -167,9 +167,14 @@ The user in watch or the supervisor in auto squashes the reviewed head into the 
 The recorded local squash on the agreed target, identified by the reviewed head, pre-squash parent and resulting commit. The receipt still requires settlement.
 _Avoid_: Published or settled.
 
+**Task ending**:
+How a closed **Task bead** finished: done, canceled, replaced or handed off. Beads status says whether the bead is closed; an ending does not create a separate status.
+_Avoid_: Treating blocked work or uncertain evidence as an ending.
+
 **Settlement**:
-The **Orchestrator**’s confirmation of a task’s delivery outcome, including any required landing or release evidence.
+The **Orchestrator**’s guarded close of a done task, after checking the agreed delivery outcome and any required landing or release evidence.
+_Avoid_: Cancellation, replacement or handoff.
 
 **Settled**:
-Describes a task whose delivery outcome the **Orchestrator** has confirmed through **Settlement**.
+Describes a task closed through **Settlement**.
 _Avoid_: Idle, committed, merged or put away in Herdr as proof of settlement.

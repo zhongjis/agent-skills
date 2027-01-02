@@ -26,4 +26,4 @@ Keep acceptance and supervision here. Commit to worker branches only when assign
 
 ## Report delivery
 
-Use the [executive brief](../references/brief.md). Explain PR count changes and disclose retained resources. Use `orch epic status --summary` for requested totals and `--live` for status. Send the completion brief only after all agreed tasks settle successfully. Stay in mode.
+Use the [executive brief](../references/brief.md). Explain PR count changes and disclose retained resources. Use `orch epic status --summary` for requested totals and `--live` for status. Stay in mode.

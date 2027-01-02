@@ -37,9 +37,15 @@ Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the r
 
 [Conversation mode](adr/0005-conversation-ownership.md) persists independently of tracked work. Use `orch mode on --mode watch` for PRs the User merges, `orch mode status` to inspect settings and `orch mode off` to disable coordination. A new epic inherits saved settings. The default is manual, including after `--off`.
 
-Record agreed phases before settlement. Once all tasks and reviews are closed and required cleanup succeeds, the work epic closes. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
+Record agreed phases before the last task closes. The work epic closes once all tasks and reviews are closed and required cleanup succeeds. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
 
 Start a new epic with `orch epic start --name <slug>`. Use `--manual`, `--watch` or `--auto` to override saved settings. Name the active mode in the first reply. All modes accept `--max`. Watch and auto require GitHub. Task permissions survive changes to defaults.
+
+### Task endings
+
+Beads status records whether a task is open or closed. A task can close as done, canceled, replaced or handed off; closure alone does not prove delivery. Herdr keeps canceled, replaced and handed-off tasks out of the delivery progress count.
+
+Use `orch task settle <task>` for done work. Use `orch task cancel <task> --file <reason>` for cancellation, or `orch task cancel <task> --replaced-by <new-task>` for replacement, repeating `--replaced-by` for each successor. Cancellation and replacement retain the checkout, branch and PR for a separate cleanup decision. Dependents in the same epic wait on all replacements; unresolved dependencies on canceled or replaced work hold dispatch. See [Task endings](../skills/productivity/orchestrate-mode/references/task-endings.md) for approval, cleanup and tracker policy.
 
 ## Plan before orchestrating
 

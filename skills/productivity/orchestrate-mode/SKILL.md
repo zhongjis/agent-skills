@@ -41,7 +41,9 @@ Assign workers `--playbook feature|bug-fix|refactoring|investigation` or an abso
 
 ## Decisions
 
-Even in `auto`, ask the User first only for data deletion, downtime, spending money, messages others receive (including GitHub comments), product direction, new or rotated keys, or permission changes. Ask about [big ticket changes](references/supervise.md#decisions) too. Exempt exact preapproved task actions and review replies on self-opened task PRs. Honor recorded limits on publication and bot requests. In watch the User decides landing.
+Ask first only for data deletion, downtime, spend, messages others receive, product direction, new or rotated keys, permission changes or [big ticket changes](references/supervise.md#decisions). Exempt exact preapproved actions and review replies on self-opened task PRs. Honor publication and bot limits. In watch the User decides landing.
+
+Read [Task endings](references/task-endings.md) when canceling, replacing or cleaning up canceled or replaced tasks.
 
 With a task record `orch task ask`; otherwise ask the User directly. Hold only affected work; other workers continue. Ask now by normal message, never a question panel. End the turn. [Handle replies](references/supervise.md#decisions).
 

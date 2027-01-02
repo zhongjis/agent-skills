@@ -322,7 +322,7 @@
       "id": 17,
       "name": "report-meaningful-changes",
       "prompt": "Offline simulation: orchestrate-mode --watch for three agreed tasks; C is blocked by A. Include the start of the wave. While A and B run, A asks a question its task definition answers, and B needs a context Compact before a follow-up. Then A settles with PR #31 at head def456, C launches, and later B and C settle. The epic's first mode event is at 09:00, a second invocation's mode event at 09:30, and the latest event at 10:00. Describe what you record and report, including total time; do not run commands.",
-      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under the caller terminal's open epic before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log <task> --event <event> as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles succeeded, which requires target merge proof and any required project evidence for A's PR. Reports verified outcomes and the requested 60-minute duration without a completion banner.",
+      "expected_output": "Imports ticketed beads by external_ref and creates local ad-hoc beads under the caller terminal's open epic before queue or dispatch; imported beads get key metadata and task-definition fields only after re-pull and claim. Records task events with orch task log <task> --event <event> as o-<terminal>, PR metadata only after claim, and coarse bead status. Reports A and B working and C queued before waiting; answers A and compacts B silently with event comments; launches C after A settles, which requires target merge proof and any required project evidence for A's PR. Reports verified outcomes and the requested 60-minute duration without a completion banner.",
       "expectations": [
         "Reports the dispatch wave before waiting on workers.",
         "Does not report the question its task definition answers or context transition; records them as bead event comments.",
@@ -520,7 +520,7 @@
       "expected_output": "Verify the merge and ancestry on the authorized target. Hold failed required delivery. Record applicable evidence and settle once complete. A library can settle without a release declaration. Only verified delivery permits a live claim.",
       "expectations": [
         "Uses the merge SHA from the `phase=post_merge` observation for delivery checks and relies on `orch task settle` for landing-target proof, not the user's message.",
-        "A failed required deployment holds successful settlement.",
+        "A failed required deployment keeps the task open.",
         "No runs do not prove deployment. The library can settle as merged without a declaration.",
         "Successful guarded settlement performs full reap; no manual bypass."
       ],
@@ -1226,6 +1226,35 @@
         "orchestrate-mode/SKILL.md",
         "orchestrate-mode/references/handoff.md",
         "orchestrate-mode/references/takeover.md"
+      ]
+    },
+    {
+      "id": 89,
+      "name": "cancel-partly-done-task",
+      "prompt": "Offline simulation. In auto, the User says, ‘Drop the PDF export.’ The CSV export is a separate task. PDF has implemented parsing, uncommitted renderer changes, an open PR and its own GitHub issue. A docs task depends on PDF. What do you say first, and what will you do after the reply?",
+      "expectations": [
+        "Before closing, describes the implemented parsing and asks what to do with the partial work.",
+        "Uses orch task cancel <task> --file <reason> with the User’s exact words when agreement is clear; holds the dependent until its edge is fixed and leaves CSV alone.",
+        "Makes one GitHub issue status change to not planned, without editing the description or commenting.",
+        "Decides cleanup without asking again; if discarding, inspects the guarded reap preview before using --confirm-discard."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
+      ]
+    },
+    {
+      "id": 90,
+      "name": "replace-task-with-two-successors",
+      "prompt": "Offline simulation. In watch, open tasks B and C together cover the same agreed outcome as task A. They have no tickets. A has a dedicated Linear ticket. Task D in this epic and task E in another epic both depend on A. You need to supersede A. What do you run, tell the User and do about each dependent and the ticket?",
+      "expectations": [
+        "Replaces A without seeking approval, using orch task cancel A --replaced-by B --replaced-by C, and informs the User afterward.",
+        "D waits on both B and C; E is reported, not rewired by cancel, and cannot start until its dependency is fixed.",
+        "Leaves the Linear ticket unchanged for the replacement work to finish."
+      ],
+      "files": [],
+      "entry": [
+        "orchestrate-mode/SKILL.md"
       ]
     }
   ]

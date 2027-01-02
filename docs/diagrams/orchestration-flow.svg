@@ -1432,7 +1432,7 @@ opened. The complete license is preserved in
         <path data-edge-from="audit" data-edge-to="publish" data-edge-label="claims clear" data-edge-key="9" data-edge-id="go" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="462,928;462,988" d="M 462 928 L 462 988" class="a-default" data-animate="edge" style="--step: 7;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         <path data-edge-from="mode" data-edge-to="review" data-edge-label="watch / auto" data-edge-key="10" data-edge-id="handoff" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="462,688;462,748" d="M 462 688 L 462 748" class="a-default" data-animate="edge" style="--step: 5;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         <path data-edge-from="plan" data-edge-to="session" data-edge-label="/orchestrate-mode" data-edge-key="11" data-edge-id="invoke" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="462,154;462,190" d="M 462 154 L 462 190" class="a-default" data-animate="edge" style="--step: 0;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
-        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="462,1652;462,1696" d="M 462 1652 L 462 1696" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
+        <path data-edge-from="settle" data-edge-to="finished" data-edge-label="epic closes" data-edge-key="12" data-edge-id="last_task" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="462,1652;462,1696" d="M 462 1652 L 462 1696" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         <path data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="462,1764;462,1816" d="M 462 1764 L 462 1816" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         <path data-edge-from="mode" data-edge-to="manual_commit" data-edge-label="manual" data-edge-key="14" data-edge-id="plain" data-composition-routing="workflow-v2-auto" data-edge-role="branch" data-composition-points="558,662;624.4,662" d="M 558 662 L 624.4 662" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
         <path data-edge-from="release" data-edge-to="settle" data-edge-key="15" data-edge-id="release_checked" data-composition-routing="workflow-v2-auto" data-edge-role="" data-composition-points="462,1532;462,1584" d="M 462 1532 L 462 1584" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.4" marker-start="url(#edge-port-default)" marker-end="url(#arrowhead)"/>
@@ -1691,7 +1691,7 @@ opened. The complete license is preserved in
           <text x="395" y="1518" class="t-muted" font-size="8" text-anchor="start" data-card-width="157">Project delivery checks</text>
         </g>
 
-        <g id="node-settle" data-node-id="settle" data-node-label="Settle task and clean up" tabindex="0" role="button" aria-label="Focus Settle task and clean up, orch task settle --result …, Release and settlement" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task settle --result …" data-node-tag="Cleanup: orch task reap" data-node-context="Release and settlement" data-node-card=""><title>Settle task and clean up · orch task settle --result … · Release and settlement · Cleanup: orch task reap</title>
+        <g id="node-settle" data-node-id="settle" data-node-label="Settle task and clean up" tabindex="0" role="button" aria-label="Focus Settle task and clean up, orch task settle &lt;task&gt;, Release and settlement" aria-pressed="false" data-node-kind="database" data-node-sublabel="orch task settle &lt;task&gt;" data-node-tag="Cleanup: orch task reap" data-node-context="Release and settlement" data-node-card=""><title>Settle task and clean up · orch task settle &lt;task&gt; · Release and settlement · Cleanup: orch task reap</title>
 
           <rect x="362" y="1584" width="200" height="68" rx="8" class="c-mask"/>
           <rect x="362" y="1584" width="200" height="68" rx="8" class="c-database" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-21;" stroke-width="1.5"/>
@@ -1700,7 +1700,7 @@ opened. The complete license is preserved in
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
           <text data-node-label="" x="391" y="1606" class="t-primary" font-size="11" font-weight="600" text-anchor="start" data-card-width="165">Settle task and clean up</text>
-          <text x="391" y="1622.5" class="t-muted" font-size="8" text-anchor="start" data-card-width="165">orch task settle --result …</text>
+          <text x="391" y="1622.5" class="t-muted" font-size="8" text-anchor="start" data-card-width="165">orch task settle &lt;task&gt;</text>
           <text x="391" y="1636" class="t-database" font-size="7" text-anchor="start" data-card-width="165">Cleanup: orch task reap</text>
         </g>
 
@@ -1780,9 +1780,9 @@ opened. The complete license is preserved in
           <rect x="416.2" y="162" width="91.6" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
           <text x="462" y="172" class="t-muted" font-size="8" text-anchor="middle">/orchestrate-mode</text>
         </g>
-        <g data-edge-from="settle" data-edge-to="finished" data-edge-label="every task settled" data-edge-key="12" data-edge-id="last_task">
-          <rect x="413.8" y="1664" width="96.39999999999999" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
-          <text x="462" y="1674" class="t-muted" font-size="8" text-anchor="middle">every task settled</text>
+        <g data-edge-from="settle" data-edge-to="finished" data-edge-label="epic closes" data-edge-key="12" data-edge-id="last_task">
+          <rect x="430.6" y="1664" width="62.8" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
+          <text x="462" y="1674" class="t-muted" font-size="8" text-anchor="middle">epic closes</text>
         </g>
         <g data-edge-from="finished" data-edge-to="off" data-edge-label="/orchestrate-mode --off" data-edge-key="13" data-edge-id="off_request">
           <rect x="401.8" y="1780" width="120.39999999999999" height="14" rx="7" class="c-mask c-pill c-pill-default"/>
