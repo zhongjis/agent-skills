@@ -37,7 +37,7 @@ Choose a [scenario](../skills/productivity/orchestrate-mode/scenarios/) by the r
 
 [Conversation mode](adr/0005-conversation-ownership.md) persists independently of tracked work. Use `orch mode on --mode watch` for PRs the User merges, `orch mode status` to inspect settings and `orch mode off` to disable coordination. A new epic inherits saved settings. The default is manual, including after `--off`.
 
-Record agreed phases before the last task closes. The work epic closes once all tasks and reviews are closed and required cleanup succeeds. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
+Record agreed phases before the last task closes. For work across repositories, define sibling tasks with distinct keys in the same epic. The work epic closes once all tasks and reviews are closed and required cleanup succeeds. Use `orch epic history` to find completed work and `orch epic start --name fix --related <epic>` for a later related request. Herdr can retire and resume the thread independently.
 
 Start a new epic with `orch epic start --name <slug>`. Use `--manual`, `--watch` or `--auto` to override saved settings. Name the active mode in the first reply. All modes accept `--max`. Watch and auto require GitHub. Task permissions survive changes to defaults.
 
@@ -84,7 +84,7 @@ On worker and reviewer starts, rounds and sends, choose one installed skill with
 
 ## From agreement to delivery
 
-1. **Agree on scope.** Record the mode, limits, target and dependencies. The checkout base is independent of the landing target. Set `--review-plan <path>` for planned review, `--no-ci` only without CI and `--repo <path>` for another repository.
+1. **Agree on scope.** Record the mode, limits, target and dependencies. Give each waiting task one `blocks` edge per prerequisite: `bd dep add <waiting-id> <prerequisite-id> --type blocks`. The checkout base is independent of the landing target. Set `--review-plan <path>` for planned review, `--no-ci` only without CI and `--repo <path>` for another repository.
 2. **Verify the commit.** In manual, review only on request. Tell the User the tested commit is ready and keep the task open. For “open a PR”, record watch and continue with the same worker. If the lead made the commit, start a worker from the normal base and have it merge the lead’s branch. Review the whole branch before the first push. Follow the [review policy](../skills/productivity/orchestrate-mode/references/review-policy.md) for later rounds.
 3. **Check the result.** Without a plan, `pushed` and `pr-opened` wake the lead. Planned workers report `done` at the recorded limit. Audit claims and findings. Require a clear gate before announcing PR readiness. In watch the User merges. For “merge it”, record auto, gate and merge as lead. Ask before an unmentioned release.
 4. **Settle.** Collect gaps first. Success needs all active PRs merged on target or a [verified manual squash](../skills/productivity/orchestrate-mode/references/local-land.md). Otherwise use `--unlanded --file <reason>` to retain the branch and release dependents deliberately. Never count a closed unmerged PR. In auto always include release evidence or the User’s exclusion. See [settlement](../skills/productivity/orchestrate-mode/references/settle.md).

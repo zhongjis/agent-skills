@@ -114,7 +114,7 @@ const scenarios: Readonly<Record<string, (run: Run) => Promise<void>>> = {
     const epic = await bd(['create', '--type', 'epic', '--metadata', '{"repo":"/r","session":"t-x","source":""}', '--actor', 'o-t', '--silent', '--', 'Epic']);
     const child = await bd(['create', '--silent', '--allow-empty-description', '--body-file', '-', '--type', 'task', '--parent', epic, '--actor', 'o-t',
       '--title', 'Child', '--labels', 'a,b', '--acceptance', 'acc', '--design-file', file(dir, 'design', 'design\ntext\n'),
-      '--metadata', '{"repo":"/r","key":"k1","batch":true}', '--external-ref', 'linear:X-1'], 'body text');
+      '--metadata', '{"repo":"/r","key":"k1","fixture_flag":true}', '--external-ref', 'linear:X-1'], 'body text');
     const assigned = await bd(['create', '--title', 'Assigned', '--silent', '--assignee', 'w-a', '--status', 'in_progress', '--design', 'inline design']);
     await bd(['show', assigned, '--json']);
     await bd(['create', '--silent', '--allow-empty-description', '--body-file', '-', '--type', 'task', '--actor', 'w-a', '--title', 'Follow-up',
@@ -224,7 +224,7 @@ const scenarios: Readonly<Record<string, (run: Run) => Promise<void>>> = {
   'list filters: status, type, metadata, external ref, IDs, parentless, assignee and limits': async ({ bd }) => {
     const epic = await bd(['create', '--type', 'epic', '--metadata', '{"session":"t-x"}', '--actor', 'o-t', '--silent', '--', 'Session']);
     await bd(['create', '--type', 'epic', '--metadata', '{"session":"t-y"}', '--actor', 'o-t', '--silent', '--', 'Other session']);
-    const child = await bd(['create', 'Child', '--parent', epic, '--metadata', '{"worktree":"/w","batch":true}', '--external-ref', 'gh:7', '--silent']);
+    const child = await bd(['create', 'Child', '--parent', epic, '--metadata', '{"worktree":"/w","fixture_flag":true}', '--external-ref', 'gh:7', '--silent']);
     const done = await bd(['create', 'Done', '--silent']);
     const held = await bd(['create', 'Held', '--silent', '--status', 'deferred']);
     await bd(['close', done]);
@@ -235,7 +235,7 @@ const scenarios: Readonly<Record<string, (run: Run) => Promise<void>>> = {
     await bd(['list', '--type', 'epic', '--has-metadata-key', 'session', '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
     await bd(['list', '--type', 'epic', '--metadata-field', 'session=t-x', '--status', 'open,in_progress,blocked,deferred', '--brief', '--limit', '0', '--json']);
     await bd(['list', '--all', '--limit', '0', '--brief', '--metadata-field', 'worktree=/w', '--json']);
-    await bd(['list', '--all', '--limit', '0', '--metadata-field', 'batch=true', '--json']);
+    await bd(['list', '--all', '--limit', '0', '--metadata-field', 'fixture_flag=true', '--json']);
     await bd(['list', '--all', '--limit', '0', '--external-ref', 'gh:7', '--json']);
     await bd(['list', '--all', '--limit', '0', '--id', `${child},${held}`, '--json']);
     await bd(['list', '--all', '--limit', '0', '--no-parent', '--metadata-field', 'session=t-y', '--json']);

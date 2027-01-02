@@ -424,19 +424,38 @@ test('status --live renders the worker rather than its reviewer and distinguishe
   assert.doesNotMatch(result.stdout, /r-review|xxxxx/);
 });
 
-test('status --summary counts batch targets and distinct merges and ignores review or worker events', async () => {
-  const ctx = testContext();
-  const batch = bead('batch', { parent: a.id });
-  const target = bead('target', { parent: batch.id, status: 'closed', metadata: { key: 'target' } });
-  const reviewer = bead('review', { parent: batch.id });
-  const f = sessionFixture(ctx, { beads: [a, batch, target, reviewer], comments: {
+function reviewedTaskFixture() {
+  const task = bead('task', { parent: a.id, status: 'closed', metadata: { key: 'delivery' } });
+  const review = bead('nested-review', { title: 'Review Delivery', parent: task.id, status: 'closed', metadata: { key: 'review' } });
+  const scoped = bead('scoped-review', { title: 'Review CLI', parent: task.id, status: 'closed', assignee: 'r-cli',
+    metadata: { scoped_epic: a.id, session: terminal, review_head: 'abcdef1' } });
+  const f = sessionFixture(testContext(), { beads: [a, task, review, scoped], comments: {
     [a.id]: [comment('m', 'event=mode flags=--auto --max 2 max=2'), comment('agreed', 'event=note prs_agreed=1')],
-    [target.id]: [comment('1', 'event=merged pr=https://example.invalid/pr/1'), comment('2', 'event=merged pr=https://example.invalid/pr/1'), comment('3', 'event=settled result=succeeded'), { ...comment('4', 'event=settled result=failed', '2026-01-01T00:07:02Z'), author: 'w-worker' }],
-    [reviewer.id]: [comment('5', 'event=merged pr=https://example.invalid/pr/2')],
+    [task.id]: [comment('1', 'event=merged pr=https://example.invalid/pr/1'), comment('2', 'event=merged pr=https://example.invalid/pr/1'),
+      comment('3', 'event=settled result=succeeded'), { ...comment('4', 'event=settled result=failed', '2026-01-01T00:07:02Z'), author: 'w-worker' }],
+    [review.id]: [comment('5', 'event=merged pr=https://example.invalid/pr/2', '2026-01-01T00:10:00Z'),
+      comment('6', 'event=settled result=succeeded', '2026-01-01T00:11:00Z')],
+    [scoped.id]: [{ ...comment('7', 'event=report kind=done'), author: 'r-cli' }],
   } });
+  return { f, task, scoped };
+}
+
+test('status --summary counts direct tasks and distinct merges and ignores review or worker events', async () => {
+  const { f } = reviewedTaskFixture();
   assert.deepEqual(await f.run(['epic', 'status', '--summary']), {
     status: 0, stdout: '1 tasks, 0h00m, 1 succeeded, PRs merged 1 of 1 agreed, max 2 working\n', stderr: '',
   });
+});
+
+test('status lists only direct tasks and shows scoped review reports only to the recipient', async () => {
+  const { f, task, scoped } = reviewedTaskFixture();
+  for (const recipient of [terminal, 't-other']) {
+    const out = await f.run(['epic', 'status', a.id, '--json'], { HC_TERMINAL_ID: recipient });
+    assert.equal(out.status, 0, out.stderr);
+    const { tasks, attention } = JSON.parse(out.stdout);
+    assert.deepEqual(tasks.map(({ id }: { id: string }) => id), [task.id]);
+    assert.deepEqual(attention, recipient === terminal ? [{ task: scoped.id, reason: 'report_waiting', comment: '7' }] : []);
+  }
 });
 
 test('status --all exposes another terminal without using the caller epic', async () => {
@@ -670,31 +689,37 @@ test('epic status highlights report, question, uncertain and unsettled merge att
 });
 
 for (const surface of ['status', 'context'] as const) {
-  test(`epic ${surface} recovers unsettled owner landings for tasks and batch children`, async () => {
+  test(`epic ${surface} recovers unsettled owner landings in direct task creation order`, async () => {
     const direct = bead('task-direct', { parent: a.id, status: 'closed' });
-    const batch = bead('batch', { parent: a.id, metadata: { batch: true } });
-    const child = bead('task-child', { parent: batch.id, assignee: 'w-task', metadata: { key: 'child' } });
-    const settled = bead('task-settled', { parent: batch.id, metadata: { key: 'settled' } });
+    const sibling = bead('task-sibling', { parent: a.id, created_at: '2026-01-02T00:00:00Z', assignee: 'w-task', metadata: { key: 'child' } });
+    const settled = bead('task-settled', { parent: a.id, metadata: { key: 'settled' } });
     const other = bead('task-other', { parent: a.id });
     const receipt = `event=landed target=main head=${'1'.repeat(40)} parent=${'2'.repeat(40)} sha=${'3'.repeat(40)}`;
-    const f = sessionFixture(testContext(), { beads: [a, direct, batch, child, settled, other], comments: {
+    const f = sessionFixture(testContext(), { beads: [a, sibling, settled, other, direct], comments: {
       [a.id]: [activeMode],
       [direct.id]: [comment('1', receipt)],
-      [child.id]: [comment('2', 'event=settled result=blocked'),
+      [sibling.id]: [comment('2', 'event=settled result=blocked'),
         { ...comment('3', 'event=report kind=ready-local'), author: 'w-task' }, comment('4', receipt),
         comment('5', 'event=acked report=3'), { ...comment('6', 'event=settled result=succeeded'), author: 'o-t-other' }],
       [settled.id]: [comment('7', receipt), comment('8', 'event=settled result=succeeded')],
       [other.id]: [{ ...comment('9', receipt), author: 'o-t-other' }],
     } });
+    const parentReads: string[] = [];
+    f.interceptBd((args, next) => {
+      const parent = args[0] === 'list' && args.includes('--parent') ? args[args.indexOf('--parent') + 1] : undefined;
+      if (parent) parentReads.push(parent);
+      return next();
+    });
     const out = await f.run(surface === 'status' ? ['epic', 'status', '--live', '--json'] : ['epic', 'context']);
     assert.equal(out.status, 0, out.stderr);
+    assert.deepEqual(parentReads, [a.id]);
     if (surface === 'status') {
       assert.deepEqual(JSON.parse(out.stdout).attention, [
         { task: direct.id, reason: 'landed_unsettled', comment: '1' },
-        { task: child.id, reason: 'landed_unsettled', comment: '4' },
+        { task: sibling.id, reason: 'landed_unsettled', comment: '4' },
       ]);
     } else {
-      assert.match(out.stdout, /Needs attention:\n- task-direct: landed but unsettled\n- task-child: landed but unsettled\n$/);
+      assert.match(out.stdout, /Needs attention:\n- task-direct: landed but unsettled\n- task-sibling: landed but unsettled\n$/);
     }
   });
 }

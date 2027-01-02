@@ -8,13 +8,13 @@ assert.ok(isBeadId(id));
 test('beads update emits guards, stdin body flags and ordered metadata mutations', () => {
   assert.deepEqual(updateArgs(id, {
     actor: 'o-fixture', ifStatus: 'open', ifAssignee: '', status: 'blocked', assignee: '', labels: 'one,two',
-    body: '', set: { blocked_reason: 'needs-user', key: 'ticket-42' }, unset: ['mode', 'orch_batch_refresh_abc'],
+    body: '', set: { blocked_reason: 'needs-user', key: 'ticket-42' }, unset: ['mode', 'delivery'],
     externalRef: 'linear:TICKET-42',
   }), [
     'update', id, '--if-status', 'open', '--if-assignee', '', '--actor', 'o-fixture',
     '--status', 'blocked', '--assignee', '', '--set-labels', 'one,two', '--body-file', '-', '--allow-empty-description',
     '--set-metadata', 'blocked_reason=needs-user', '--set-metadata', 'key=ticket-42',
-    '--unset-metadata', 'mode', '--unset-metadata', 'orch_batch_refresh_abc', '--external-ref', 'linear:TICKET-42',
+    '--unset-metadata', 'mode', '--unset-metadata', 'delivery', '--external-ref', 'linear:TICKET-42',
   ]);
 });
 

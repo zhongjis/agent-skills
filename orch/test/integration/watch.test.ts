@@ -141,12 +141,11 @@ test('watch reports unread assigned-actor IDs before taking the terminal baselin
 
 test('watch honors only subsequent acknowledgements from the owner on the same bead', async () => {
   const ctx = testContext();
-  const batch = bead('batch', { parent: sessionEpic.id });
-  const task = bead('task', { parent: batch.id, assignee: 'w-task', status: 'in_progress' });
+  const task = bead('task', { parent: sessionEpic.id, assignee: 'w-task', status: 'in_progress' });
   const peer = bead('peer', { parent: sessionEpic.id, assignee: 'w-peer', status: 'in_progress' });
   const url = 'https://github.com/fixture/repo/pull/7';
   const split = 'https://github.com/fixture/repo/pull/8';
-  const f = sessionFixture(ctx, { terminals: [], beads: [sessionEpic, batch, task, peer], comments: {
+  const f = sessionFixture(ctx, { terminals: [], beads: [sessionEpic, task, peer], comments: {
     task: [report('1', 'w-task', `kind=pr-opened pr=${url}`), comment('2', 'event=acked report=1'),
       comment('3', `event=merged head=${head} pr=${split}`), comment('4', 'event=acked report=5'),
       report('5', 'w-task', `kind=pushed pr=${split}`), { ...comment('6', 'event=acked report=5'), author: 'o-t-other' },
@@ -155,6 +154,16 @@ test('watch honors only subsequent acknowledgements from the owner on the same b
   } });
   const out = await f.run(['epic', 'watch', '--task', task.id, '--task', peer.id, '--once']);
   assert.deepEqual(out, { status: 0, stdout: `wake report task comment=5 kind=pushed head=${head} pr=${split}\n`, stderr: '' });
+});
+
+test('watch refuses an explicitly watched task owned by another recipient', async () => {
+  const foreign = bead('foreign', { issue_type: 'epic', metadata: { session: 't-other' } });
+  const task = bead('task', { parent: foreign.id, assignee: 'w-task', status: 'in_progress' });
+  const f = sessionFixture(testContext(), { terminals: [], beads: [foreign, task], comments: { task: [report('1', 'w-task')] } });
+  const out = await f.run(['epic', 'watch', '--task', task.id, '--once']);
+  assert.equal(out.status, 1, out.stderr);
+  assert.equal(out.stdout, '');
+  assert.match(out.stderr, /^error=task_not_in_session .*another recipient/);
 });
 
 test('watch resolves the owner through a parent-child dependency without a parent field', async () => {

@@ -7,12 +7,12 @@ import { loadPlaybook, savedPlaybook } from './playbook.ts';
 import { basename, join } from 'node:path';
 import { activeEpics, addComment, databaseLock, dispatchHold, field, isDispatchKey, isFirstDispatchReady, isSessionTask, openEpic, readBeads, replaceNotes, show, update } from './bd.ts';
 import type { BeadId, Bead } from './bd.ts';
-import { carriedInfo, CommandError, executable, exit, readInput, sections, uncertain, usage, git } from './exec.ts';
+import { carriedInfo, CommandError, executable, exit, readInput, uncertain, usage, git } from './exec.ts';
 import { assertValidRef, bindCheckoutIdentity, present, prepareDirenv, provision, sourceCheckout, worktreeRoot, worktrees } from './git-repo.ts';
 import { callerTerminal, isTerminalId } from './hc.ts';
 import type { TerminalId } from './hc.ts';
 import { argvParts, fleet } from './activity.ts';
-import { claimLocalTaskLocked, claimTrackerTaskLocked, refreshBatchParentLocked } from './intake.ts';
+import { claimLocalTaskLocked, claimTrackerTaskLocked, readTaskFile } from './intake.ts';
 import { history, reportKinds, requireUnpublished, taskPullRequests, withPullRequest } from './events.ts';
 import { emit, outputFlags, requiredFlag, skillFlag, stringFlag, usageLine } from './flags.ts';
 import { agentName, beadId, bootstrap, confirm, encode, launch, launchGuards, pointer, record, refused, requireAgyExclusive, requireAssignmentActor, requireLiveAssignment, resumeArgs, savedSession, slot, stamp, withAssignmentLock } from './launch.ts';
@@ -49,13 +49,10 @@ function workerName(key: string, title: string, suffix: string): string {
   return [`w-${key}`, ...words].join('-') + suffix;
 }
 
-/** The task must be an open, non-batch task directly under the epic or under one of its batch parents. */
-async function sessionTask(id: BeadId, epic: Bead): Promise<{ readonly bead: Bead; readonly batch?: Bead }> {
+async function sessionTask(id: BeadId, epic: Bead): Promise<Bead> {
   const bead = await show(id);
-  const [parent] = bead.parents;
-  const batch = bead.parents.length === 1 && parent && parent !== epic.id ? await show(parent) : undefined;
-  if (!isSessionTask(bead, epic.id, batch)) refused(`${bead.id} is not an open task of session ${epic.id}`, { error: 'task_not_in_session' });
-  return batch ? { bead, batch } : { bead };
+  if (!isSessionTask(bead, epic.id)) refused(`${bead.id} is not an open task of session ${epic.id}`, { error: 'task_not_in_session' });
+  return bead;
 }
 
 async function liveAgentGuard(bead: Bead): Promise<void> {
@@ -67,7 +64,7 @@ async function liveAgentGuard(bead: Bead): Promise<void> {
 /** Claims through the intake helpers: tracker tasks are re-pulled once, before their first dispatch. */
 async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic: Bead; readonly playbook: string | undefined; readonly task: BeadId; readonly base: string | undefined; readonly target: string | undefined; readonly name?: string; readonly repo: string }): Promise<string> {
   const { owner, epic, task, name: requested, repo } = input;
-  const { bead, batch } = await sessionTask(task, epic);
+  const bead = await sessionTask(task, epic);
   if (requirePermission(bead) === 'manual') {
     if (bead.metadata['worktree'] && input.target !== undefined && input.target !== bead.metadata['target']) {
       refused('relaunch must preserve the recorded target', { error: 'local_binding_mismatch' });
@@ -87,7 +84,7 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
     if (hold) refused(hold);
     return bead.assignee;
   }
-  if (!await isFirstDispatchReady(bead, epic.id, batch)) {
+  if (!await isFirstDispatchReady(bead, epic.id)) {
     const hold = await dispatchHold(bead);
     if (hold) refused(hold);
     refused(`not ready: ${bead.id} is ${bead.status}${bead.assignee ? ` for ${bead.assignee}` : ''}`, { error: 'not_ready' });
@@ -105,12 +102,9 @@ async function claimUnlocked(input: { readonly owner: TerminalId; readonly epic:
   if (requested && (used.has(requested) || await present(join(root, requested)))) refused(`name_taken: ${requested}`);
   const actor = `o-${owner}`;
   try {
-    const parentTracker = batch && trackerOf(batch.ref);
-    if (batch && parentTracker) await refreshBatchParentLocked(batch, epic, { tracker: parentTracker, actor });
-    const current = batch && parentTracker ? (await sessionTask(task, epic)).bead : bead;
-    const tracker = trackerOf(current.ref);
-    if (tracker) await claimTrackerTaskLocked({ tracker, url: current.ref, key, worker, bead: current.id }, epic, actor);
-    else await claimLocalTaskLocked(current, epic.id, worker);
+    const tracker = trackerOf(bead.ref);
+    if (tracker) await claimTrackerTaskLocked({ tracker, url: bead.ref, key, worker, bead: bead.id }, epic, actor);
+    else await claimLocalTaskLocked(bead, epic.id, worker);
   } catch (error) {
     if (error instanceof CommandError && error.code !== exit.refused) refused(`claim refused for ${task}: ${error.message}`, carriedInfo(error, 'claim_rejected'));
     throw error;
@@ -152,7 +146,7 @@ async function start(flags: StartFlags): Promise<void> {
   if (targetOverride !== undefined) assertValidRef(`refs/heads/${targetOverride}`);
   // The task definition is written after re-pull and claim but before the first prompt, so the worker starts on a complete bead.
   const playbook = flags.playbook === undefined ? undefined : await loadPlaybook(flags.playbook);
-  const definition = taskFile === undefined ? undefined : sections(await readInput(taskFile)).sections;
+  const definition = taskFile === undefined ? undefined : (await readTaskFile(taskFile)).sections;
   if (definition && !definition.get('acceptance')?.trim()) usage('--file needs a non-empty ## Acceptance section (and ## Description, ## Design as agreed)');
   if (resume) resumeArgs(flags.harness ?? 'pi', resume);
   const choice = await workerChoice(flags, task);

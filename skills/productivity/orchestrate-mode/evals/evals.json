@@ -144,18 +144,20 @@
     },
     {
       "id": 4,
-      "name": "batch-target-beads",
+      "name": "sibling-investigations",
       "prompt": "We agreed to delegate a separate compatibility investigation for each of three API clients. Draft reports only, no posting. Now: orchestrate-mode.",
-      "expected_output": "Define one batch with three targets. Launch each ready target with --playbook investigation and preserve the no-posting rule.",
+      "expected_output": "Define three sibling tasks in the same epic. Launch each ready task with --playbook investigation and preserve the no-posting rule.",
       "expectations": [
         "Does not ask for plan confirmation of already agreed work.",
-        "Carries no-posting as a binding design decision in the task file."
+        "Defines three sibling tasks under one epic, one per client, with distinct keys.",
+        "Launches each ready task with --playbook investigation.",
+        "Requires draft reports only and forbids posting in every task definition."
       ],
       "files": [],
       "entry": [
         "orchestrate-mode/SKILL.md",
-        "orchestrate-mode/references/worker.md",
-        "orchestrate-mode/references/implementation.md"
+        "orchestrate-mode/scenarios/investigate.md",
+        "orchestrate-mode/references/worker.md"
       ]
     },
     {

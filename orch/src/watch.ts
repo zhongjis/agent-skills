@@ -119,12 +119,7 @@ export async function observeBeads(ids: readonly BeadId[], options: {
     return rows;
   };
   const take = (beads: readonly Bead[]) => {
-    const added: BeadId[] = [];
-    for (const bead of beads) {
-      if (!found.has(bead.id)) added.push(bead.id);
-      found.set(bead.id, bead);
-    }
-    return added;
+    for (const bead of beads) found.set(bead.id, bead);
   };
   if (ids.length) take(await byIds(ids));
   if (options.inbox) {
@@ -134,11 +129,7 @@ export async function observeBeads(ids: readonly BeadId[], options: {
     const parentless = await readBeads([...listing, '--no-parent', ...metadataField('session', session)], runOptions);
     take(parentless.filter(row => /^r-/.test(row.assignee) && row.status !== 'closed'
       && (!row.metadata['scoped_epic'] || ids.some(id => id === row.metadata['scoped_epic']))));
-    let parents = ids;
-    while (parents.length) {
-      const descendants = await batches(parents, id => children(id, runOptions));
-      parents = take(descendants.flat()).filter(id => found.get(id)?.metadata['batch'] === true);
-    }
+    take((await batches(ids, id => children(id, runOptions))).flat());
   }
   const prior: Bead[] = [];
   if (caller && !options.inbox) for (const row of found.values()) {

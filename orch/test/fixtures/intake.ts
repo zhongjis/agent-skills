@@ -64,8 +64,8 @@ export function intakeFixture(ctx: Context, options?: { readonly real?: boolean 
   };
   const epic = create('Intake session', '--type', 'epic', '--metadata', '{"session":"t-orch"}');
   const fakes = intakeTools(execute, () => { clock += 1_000; });
-  const run = (args: readonly string[], overrides?: NodeJS.ProcessEnv) =>
-    runInProcess(args, { cwd, env: { ...env, ...overrides }, fakes });
+  const run = (args: readonly string[], overrides?: NodeJS.ProcessEnv, input?: string) =>
+    runInProcess(args, { cwd, env: { ...env, ...overrides }, fakes, ...(input !== undefined && { input }) });
   const file = (name: string) => join(dir, name);
   const read = (name: string) => existsSync(file(name)) ? readFileSync(file(name), 'utf8').trim() : '';
   const write = (name: string, data: string) => writeFileSync(file(name), data);

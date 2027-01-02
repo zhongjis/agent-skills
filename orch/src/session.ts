@@ -5,7 +5,7 @@ import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBindi
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
+import { isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isFirstDispatchReady, metadataField } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
 import { CommandError, sha256, stateDir, executable, run, inline, usage, git } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
@@ -348,7 +348,7 @@ export async function closeEpicIfDoneUnlocked(terminal: TerminalId, epic: BeadId
   if (session.metadata['session'] !== terminal || session.status === 'closed') return false;
   if (isConversation(terminal)) {
     if ((await openReviews(epic)).length) return false;
-    for (const { bead } of await epicTasks(epic)) {
+    for (const bead of await epicTasks(epic)) {
       if (bead.status !== 'closed' || bead.metadata['cleanup_pending']) return false;
     }
     await closeHandoffs([epic]);
@@ -473,10 +473,9 @@ async function statusView(epic: BeadId, live: boolean, options: { readonly histo
   const notes = (options.history ?? await comments(epic)).filter(({ text }) => /^event=note( |$)/.test(text)).length;
   const attention: Attention[] = [];
   const rows = [];
-  const targets = (await Promise.all(tasks.map(({ id }) => children(id)))).flat();
   const reviews = recipient && options.attention === 'all'
     ? (await readBeads(['list', '--all', '--limit', '0', ...metadataField('scoped_epic', epic)])).filter(r => reviewScope(r) === epic || r.session === owner) : [];
-  const all = [...tasks, ...targets, ...reviews];
+  const all = [...tasks, ...reviews];
   const inspect = recipient && (live || options.attention === 'all' && all.some(t => t.status !== 'closed' && /^[wr]-/.test(t.assignee)));
   const agents = inspect ? await observeTerminals(owner, []) : [];
   const histories = await Promise.all(all.map((task) => comments(task.id)));
@@ -589,14 +588,9 @@ async function summary(epic: BeadId) {
   const taskEvents: ReturnType<typeof summaryEvents> = [];
   const results: string[] = [];
   for (const task of tasks) {
-    const parentEvents = summaryEvents(await comments(task.id));
-    const targets = (await children(task.id)).filter(({ key }) => key !== undefined).toSorted(byCreation);
-    taskEvents.push(...parentEvents);
-    for (const unit of targets.length ? targets : [task]) {
-      const events = unit === task ? parentEvents : summaryEvents(await comments(unit.id));
-      if (unit !== task) taskEvents.push(...events);
-      results.push(taskOutcome(unit, events));
-    }
+    const events = summaryEvents(await comments(task.id));
+    taskEvents.push(...events);
+    results.push(taskOutcome(task, events));
   }
   const modes = epicEvents.filter(({ name }) => name === 'mode');
   const firstMode = modes[0];
@@ -628,26 +622,20 @@ function latestMode(history: readonly BeadComment[]): string | undefined {
   return summaryEvents(history).findLast(({ name }) => name === 'mode')?.line;
 }
 
-/** Every task bead of the epic, batch targets included, in creation order. */
-async function epicTasks(epic: BeadId): Promise<readonly { readonly bead: Bead; readonly batch: Bead | undefined }[]> {
+async function epicTasks(epic: BeadId): Promise<readonly Bead[]> {
   await show(epic, 'exists');
-  const list = (parent: BeadId) => readBeads(['list', '--parent', parent, '--all', '--limit', '0']);
-  const rows = await list(epic);
-  const tasks = rows.map((bead) => ({ bead, batch: undefined }));
-  const candidates = [...tasks, ...(await Promise.all(rows.filter((batch) => isBatchOf(batch, epic)).map(async (batch) =>
-    (await list(batch.id)).map((bead) => ({ bead, batch }))))).flat()];
-  return candidates.toSorted((a, b) => compareText(a.bead.created_at, b.bead.created_at) || compareText(a.bead.id, b.bead.id));
+  return (await readBeads(['list', '--parent', epic, '--all', '--limit', '0'])).toSorted(byCreation);
 }
 
 export async function listTasks(epic: BeadId) {
-  return (await epicTasks(epic)).map(({ bead: { id, key, title, status } }) => ({ id, key: key ?? null, title, status }));
+  return (await epicTasks(epic)).map(({ id, key, title, status }) => ({ id, key: key ?? null, title, status }));
 }
 
 export async function readyTasks(epic: BeadId) {
   const ready: { readonly id: BeadId; readonly key: string | null; readonly title: string }[] = [];
   for (const task of await epicTasks(epic)) {
-    const { id, key, title } = task.bead;
-    if (await isFirstDispatchReady(task.bead, epic, task.batch)) ready.push({ id, key: key ?? null, title });
+    const { id, key, title } = task;
+    if (await isFirstDispatchReady(task, epic)) ready.push({ id, key: key ?? null, title });
   }
   return ready;
 }

@@ -461,9 +461,7 @@ async function listAgents({ role, json }: Output & { role?: Role }) {
     const terms = terminals.filter(t => /^[wr]-/.test(t.name) && roleOf(t) !== 'council');
     const assigned = (await readBeads(['list', '--status', 'in_progress', '--limit', '0', ...metadataField('session', owner)])).filter(b => b.metadata['review_head']);
     for (const epic of await activeEpics(owner)) {
-      const tasks = await children(epic.id);
-      assigned.push(...tasks);
-      for (const batch of tasks.filter(t => t.metadata['batch'] === true)) assigned.push(...await children(batch.id));
+      assigned.push(...await children(epic.id));
     }
     for (const bead of assigned) {
       const name = bead.assignee;
@@ -506,7 +504,7 @@ async function assignedWork(name: string, owner: TerminalId, allowInactive = fal
   }
   const bead = await show(id ?? refused(`no current assignment for ${name}`, { error: 'current_bead_missing' }));
   if (bead.assignee !== name || (!resume && bead.status !== 'in_progress')) refused('assignment changed', { error: 'not_assigned' });
-  // Workers belong to an epic directly or through a single batch. Reviews record their owner directly.
+  // Workers belong to an epic directly. Reviews record their owner directly.
   const root = await workRoot(bead);
   if (root.metadata['session'] !== owner) refused('assignment belongs to another session', { error: 'agent_owner_mismatch' });
   return { bead, root };

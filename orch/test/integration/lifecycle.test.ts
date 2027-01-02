@@ -362,11 +362,8 @@ test('cancel closes the review and releases the worker but retains delivery asse
   assert.ok(!existsSync(worktree) && existsSync(f.wt)); assert.equal(f.status(),'closed');
 });
 
-test('replacing a started task retains the branch and PR and closes its completed batch', async () => {
+test('replacing a started task retains the branch and PR', async () => {
   const f = await setupSettlement(agentHarness(testContext()));
-  const batch = f.bd(['create', 'Batch', '--parent', f.epic, '--silent', '--metadata', '{"batch":true}']);
-  f.bd(['dep', 'remove', f.bead, f.epic]);
-  f.bd(['dep', 'add', f.bead, batch, '--type', 'parent-child']);
   const next = f.bd(['create', 'New approach', '--parent', f.epic, '--silent']);
   const replace = ['task', 'cancel', f.bead, '--replaced-by', next, '--json'];
   await f.run([...replace, '--replaced-by', f.bead], {}, 1);
@@ -375,7 +372,7 @@ test('replacing a started task retains the branch and PR and closes its complete
   assert.equal(result.ending, 'replaced');
   assert.deepEqual(result.kept, { worktree: f.wt, branch: 'feature', prs: [url] });
   assert.ok(existsSync(f.wt) && f.upstream('feature') && !f.state().some(t => t.name === f.name));
-  assert.equal(JSON.parse(f.bd(['show', batch, '--json']))[0].status, 'closed');
+  assert.equal(f.status(), 'closed');
   assert.deepEqual(JSON.parse((await f.run(replace)).stdout), result);
 });
 
@@ -401,7 +398,7 @@ for (const state of ['removed', 'detached']) test(`cancel releases the bound age
 
 test('cancel rejects open children, conflicting edges and changed replacements before writing', async () => {
   const f = await setupSettlement(agentHarness(testContext()));
-  const child = f.bd(['create', 'Child', '--parent', f.bead, '--silent']);
+  const child = f.bd(['create', 'Review child', '--parent', f.bead, '--silent']);
   const next = f.bd(['create', 'Next', '--parent', f.epic, '--silent']);
   const other = f.bd(['create', 'Other', '--parent', f.epic, '--silent']);
   const args = ['task', 'cancel', f.bead, '--replaced-by', next];

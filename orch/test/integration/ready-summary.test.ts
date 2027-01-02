@@ -121,9 +121,8 @@ test('summary refuses no mode or conflicting views and counts closed endings and
   const ctx = testContext();
   const epic = bead('summary', { issue_type: 'epic', metadata: { session: terminal } });
   const completed = bead('completed', { parent: epic.id, status: 'closed' });
-  const batch = bead('batch', { parent: epic.id });
-  const children = ['first', 'second', 'third'].map((key) => bead(key, { parent: batch.id, status: 'closed', metadata: { key, ending: key === 'second' ? 'replaced' : undefined } }));
-  const f = sessionFixture(ctx, { beads: [epic, completed, batch, ...children,
+  const siblings = ['first', 'second', 'third'].map(key => bead(key, { parent: epic.id, status: 'closed', metadata: { key, ending: key === 'second' ? 'replaced' : undefined } }));
+  const f = sessionFixture(ctx, { beads: [epic, completed, ...siblings,
     bead('canceled', { parent: epic.id, status: 'closed', metadata: { ending: 'canceled' } }),
     bead('legacy', { parent: epic.id, status: 'closed' }), bead('open', { parent: epic.id, metadata: { ending: 'canceled' } })] });
   assert.match((await f.run(['epic', 'status', epic.id, '--summary'])).stderr, /^error=session_mode_missing message="no event=mode/);

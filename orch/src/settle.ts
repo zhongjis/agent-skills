@@ -714,15 +714,6 @@ async function verifyPr(scope: Scope, { authorized, targets, target: expected }:
   refuse(`merge ${sha} is not on GitHub's ${targets.join(' or ')}`, 1, { error: 'pr_merge_not_on_target' });
 }
 
-async function completedBatch(task: Bead, epic: Bead) {
-  const parent = task.parents[0];
-  if (!parent || parent === epic.id) return;
-  const batch = await show(parent);
-  if (batch.metadata['batch'] !== true || batch.status === 'closed') return;
-  const siblings = await children(parent);
-  if (siblings.length && siblings.every(c => c.id === task.id || c.status === 'closed')) return parent;
-}
-
 type CancelFlags = { readonly json: boolean; readonly file?: string; readonly replacedBy: readonly string[] };
 
 async function cancelTask(flags: CancelFlags, id: string) {
@@ -734,12 +725,11 @@ async function cancelTask(flags: CancelFlags, id: string) {
   await locked(id, { json: flags.json, dryRun: false }, async (scope, facts) => {
     const { task, workers, urls } = facts;
     const actor = 'o-' + scope.owner;
-    if (task.issueType === 'epic' || task.metadata['review_agent'] || task.metadata['batch']) refuse('expected a task', 1, { error: 'not_task' });
+    if (task.issueType === 'epic' || task.metadata['review_agent']) refuse('expected a task', 1, { error: 'not_task' });
     if (task.status === 'closed' && taskEnding(task) !== ending) refuse('task already closed', 1, { error: 'task_closed' });
     if (task.assignee && task.assignee !== actor && !workers.has(task.assignee)) refuse('unexpected claimant ' + task.assignee, 1, { error: 'unexpected_claimant' });
-    if ((await children(task.id)).some(child => child.status !== 'closed')) refuse('close child tasks first', 1, { error: 'open_children' });
-    const waiters = (id: string) => readBeads(['dep', 'list', '--direction', 'up', '--type', 'blocks', id]);
-    const waiting = await waiters(task.id);
+    if ((await children(task.id)).some(child => child.status !== 'closed')) refuse('close open child beads first', 1, { error: 'open_children' });
+    const waiting = await readBeads(['dep', 'list', '--direction', 'up', '--type', 'blocks', task.id]);
     const broken: { task: string; title: string }[] = [];
     const move: Bead[] = [];
     for (const row of waiting) {
@@ -752,12 +742,6 @@ async function cancelTask(flags: CancelFlags, id: string) {
         }
       }
       broken.push({ task: row.id, title: row.title });
-    }
-    const parent = task.parents[0];
-    if (!replacements.length && parent && parent !== scope.epic.id && (await show(parent)).metadata['batch'] === true) {
-      for (const row of await waiters(parent)) {
-        if (row.status !== 'closed' && !broken.some(b => b.task === row.id)) broken.push({ task: row.id, title: row.title });
-      }
     }
     const recorded = task.deps.filter(d => d.type === 'supersedes').map(d => d.id);
     if (recorded.some(id => !replacements.includes(id)) || (task.status === 'closed' && recorded.length !== replacements.length)) {
@@ -786,8 +770,6 @@ async function cancelTask(flags: CancelFlags, id: string) {
     }
     if (task.status !== 'closed' || task.metadata['cleanup_pending']) {
       scope.writing();
-      const batch = await completedBatch(task, scope.epic);
-      if (batch) await close(batch, { actor });
       for (const review of await taskReviews(scope, task)) {
         await closeReviewUnlocked({ owner: scope.owner, id: review.id, dryRun: false, quiet: true }, scope.signal);
       }
@@ -851,14 +833,6 @@ async function settleTask(flags: SettleFlags, id: string) {
         await addComment(task.id, actor, text);
       }
     };
-    const closeTask = async (bead: Bead['id'], claimant: string) => {
-      if (dryRun) actions.push(`close ${bead}`);
-      else {
-        scope.writing();
-        await close(bead, { actor: claimant });
-      }
-      closed.push(bead);
-    };
     let projectedTask = task;
     if (flags.unlanded) {
       if (urls.length) await verifyPublication(task, events);
@@ -884,11 +858,14 @@ async function settleTask(flags: SettleFlags, id: string) {
     if (task.status !== 'closed') {
       const claimant = task.assignee || actor;
       if (claimant !== actor && !workers.has(claimant)) refuse(`unexpected claimant ${claimant}`, 1, { error: 'unexpected_claimant' });
-      await closeTask(task.id, claimant);
+      if (dryRun) actions.push(`close ${task.id}`);
+      else {
+        scope.writing();
+        await close(task.id, { actor: claimant });
+      }
+      closed.push(task.id);
       projectedTask = { ...task, status: 'closed' };
     }
-    const batch = await completedBatch(task, scope.epic);
-    if (batch) await closeTask(batch, actor);
     if (own.findLast(e=>e.name==='settled')?.fields.get('result') !== 'succeeded') {
       await comment(`event=settled result=succeeded${flags.unlanded ? ' unlanded=yes' : ''}${evidence?`\n\n${evidence}`:''}`);
     }

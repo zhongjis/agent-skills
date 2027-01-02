@@ -3,7 +3,7 @@ import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { testContext } from '../fixtures/context.ts';
 import { test } from 'bun:test';
-import { actor, agentFixture, caller } from '../fixtures/agent.ts';
+import { agentFixture, caller } from '../fixtures/agent.ts';
 import { github, setupSettlement, url } from '../fixtures/settle-github.ts';
 
 // Launch the real CLI with embedded bd and Git to cover the offline workflow and process boundaries.
@@ -158,32 +158,36 @@ test('settle preserves a signal exit before writing merge or close receipts', as
   assert.ok(!f.history(f.bead).some(e => /^event=(merged|settled|reaped)\b/.test(e.text)));
 });
 
-test('settle retries a batch parent after child close and serializes concurrent retries',async () =>{
-  const ctx = testContext();
-  const f=await setupSettlement(agentFixture(ctx),{pr:false});
+test('settle retries an interrupted receipt after close and serializes concurrent retries', async () => {
+  const f = await setupSettlement(agentFixture(testContext()), { pr: false });
   f.bd(['update', f.bead, '--set-metadata', 'delivery=local']);
-  const batch=f.bd(['create','batch','--silent','--type','epic','--parent',f.epic,'--metadata','{"batch":true}']);
-  f.bd(['update',f.bead,'--parent',batch]);
-  f.bd(['update',batch,'--claim','--actor','w-other']);
-  const args=['task','settle',f.bead,'--unlanded','--file',f.input('Local only')];
-  await f.run([...args,'--unknown'],{},2);
-  await f.run(args,{},3);
-  assert.equal(f.status(),'closed');
-  assert.notEqual(JSON.parse(f.bd(['show',batch,'--json']))[0].status,'closed');
-  f.bd(['update',batch,'--assignee',actor,'--actor','w-other']);
-  assert.deepEqual(await Promise.all([f.concurrent(args,{}),f.concurrent(args,{})]),[0,0]);
-  assert.equal(JSON.parse(f.bd(['show',batch,'--json']))[0].status,'closed');
-  assert.equal(f.history(f.bead).filter(e=>e.text.startsWith('event=settled')).length,1);
+  f.interposeBd(`if (process.env.INTERRUPT && args[0] === 'comments' && args[1] === 'add' && args.includes('--file')
+    && /^event=settled\\b/.test(readFileSync(args[args.indexOf('--file') + 1], 'utf8'))) {
+  console.error('interrupted settlement receipt');
+  process.exit(1);
+}
+process.stdout.write(bd(...args));`);
+  const args = ['task', 'settle', f.bead, '--unlanded', '--file', f.input('Local only')];
+  await f.run([...args, '--unknown'], {}, 2);
+  const interrupted = await f.run(args, { INTERRUPT: '1' }, 3);
+  assert.match(interrupted.stderr, /interrupted settlement receipt/);
+  assert.equal(f.status(), 'closed');
+  const receipts = () => f.history(f.bead).filter(e => e.text.startsWith('event=settled '));
+  assert.deepEqual(receipts(), []);
+
+  assert.deepEqual(await Promise.all([f.concurrent(args, {}), f.concurrent(args, {})]), [0, 0]);
+  assert.deepEqual(receipts().map(e => e.text), ['event=settled result=succeeded unlanded=yes\n\nLocal only']);
 });
 
 for (const count of [0, 1, 2]) test(`cancel rewires to ${count} replacements without releasing waiters early`, async () => {
   const f = agentFixture(testContext());
   const create = (key: string, parent = f.epic) => f.bd(['create', key, '--silent', '--parent', parent, '--metadata', JSON.stringify({ key, repo: f.repo })]);
-  const old = create('old'), waiter = create('publish');
+  const old = create('old'), waiter = create('publish'), sibling = create('independent');
   const other = create('external', f.bd(['create','Other','--silent','--type','epic']));
   const ticket = 'https://linear.app/fixture/issue/DEMO-7';
   f.bd(['update',old,'--external-ref',ticket]);
   const next = Array.from({length: count}, (_, i) => create('new-' + i));
+  f.bd(['dep','add',waiter,sibling]);
   for (const id of [waiter, other]) f.bd(['dep','add',id,old]);
   const show = (id: string) => JSON.parse(f.bd(['show',id,'--json']))[0];
   const links = (id: string, type = 'blocks') => show(id).dependencies.filter((d: {dependency_type: string}) => d.dependency_type === type).map((d: {id: string}) => d.id).sort();
@@ -193,7 +197,7 @@ for (const count of [0, 1, 2]) test(`cancel rewires to ${count} replacements wit
   if (count === 2) {
     f.interposeBd(`if (process.env.INTERRUPT && args[0] === 'dep' && args[1] === 'remove') process.exit(1); process.stdout.write(bd(...args));`);
     await f.run(args, { INTERRUPT: '1' }, 3);
-    assert.deepEqual(links(waiter), [old,...next].sort());
+    assert.deepEqual(links(waiter), [old,sibling,...next].sort());
     assert.equal(await ready(), false);
   }
   const result = JSON.parse((await f.run(args)).stdout);
@@ -206,34 +210,15 @@ for (const count of [0, 1, 2]) test(`cancel rewires to ${count} replacements wit
   assert.equal(show(old).close_reason, count ? 'Replaced by ' + next.join(', ') : reason);
   assert.deepEqual(links(old,'supersedes'), [...next].sort());
   assert.deepEqual(links(other), [old]);
-  assert.deepEqual(links(waiter), count ? [...next].sort() : [old]);
+  assert.deepEqual(links(waiter), [sibling, ...(count ? next : [old])].sort());
   assert.equal(await ready(), false);
   for (const id of next) {
     assert.equal(await ready(), false);
     f.bd(['close',id]);
   }
   if (!count) f.bd(['dep','remove',waiter,old]);
+  assert.deepEqual(links(waiter), [sibling, ...next].sort());
+  assert.equal(await ready(), false);
+  f.bd(['close',sibling]);
   assert.equal(await ready(), true);
-});
-
-for (const replaced of [false, true]) test(`cancel reports and holds batch waiters without changing batch edges (replaced=${replaced})`, async () => {
-  const f = agentFixture(testContext());
-  const create = (title: string, parent = f.epic, batch = false) => f.bd(['create', title, '--silent', '--parent', parent,
-    '--metadata', JSON.stringify({ key: title, repo: f.repo, mode: 'watch', delivery: 'none', batch })]);
-  const batch = create('batch', f.epic, true), child = create('child', batch), waiter = create('publish');
-  const sibling = !replaced && create('sibling', batch);
-  f.bd(['dep', 'add', waiter, batch]);
-  const edges = () => JSON.parse(f.bd(['show', waiter, '--json']))[0].dependencies.map((d: { id: string }) => d.id);
-  const before = edges();
-  const next = create('replacement');
-  const flags = replaced ? ['--replaced-by', next] : ['--file', f.input('Drop')];
-  const result = JSON.parse((await f.run(['task', 'cancel', child, '--json', ...flags])).stdout);
-  assert.deepEqual(result.broken_dependencies, replaced ? [] : [{ task: waiter, title: 'publish' }]);
-  if (sibling) await f.run(['task', 'settle', sibling, '--unlanded', '--file', f.input('Keep')]);
-  assert.equal(JSON.parse(f.bd(['show', batch, '--json']))[0].status, 'closed');
-  assert.deepEqual(edges(), before);
-  assert.ok(!(await f.run(['task', 'ls', '--ready'])).stdout.split('\n').includes(waiter));
-  if (replaced) f.bd(['close', next]);
-  else f.bd(['dep', 'remove', waiter, batch]);
-  assert.ok((await f.run(['task', 'ls', '--ready'])).stdout.split('\n').includes(waiter));
 });

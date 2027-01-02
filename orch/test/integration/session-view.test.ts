@@ -87,18 +87,18 @@ test('task ls --ready lists only dispatchable children with closed blocking prer
   });
 });
 
-test.each(['open', 'canceled', 'done'])('batch readiness follows replacement chains to a %s endpoint', async ending => {
-  const replaced = (id: string, parent: string, next: string) => bead(id, { parent, status: 'closed', metadata: { ending: 'replaced' },
-    dependencies: [{ type: 'supersedes', depends_on_id: next }] });
-  const f = sessionFixture(testContext(), { beads: [epic,
-    bead('batch', { parent: epic.id, status: 'closed', metadata: { batch: true } }),
-    replaced('original', 'batch', 'middle'), replaced('middle', epic.id, 'last'),
-    bead('last', { parent: epic.id, status: ending === 'open' ? 'open' : 'closed', metadata: ending === 'canceled' ? { ending } : {} }),
-    bead('publish', { parent: epic.id, dependencies: [{ type: 'blocks', depends_on_id: 'batch' }] }),
-  ] });
+test.each(['open', 'canceled', 'replaced', 'succeeded'])('readiness checks both direct prerequisites when the second is %s', async ending => {
+  const blocks = (depends_on_id: string) => ({ type: 'blocks', depends_on_id });
+  const first = bead('first', { parent: epic.id, status: 'closed' });
+  const successor = bead('successor', { parent: epic.id, status: 'closed' });
+  const second = bead('second', { parent: epic.id, status: ending === 'open' ? 'open' : 'closed',
+    metadata: { ending: ending === 'open' ? 'canceled' : ending },
+    dependencies: ending === 'replaced' ? [{ type: 'supersedes', depends_on_id: successor.id }] : [] });
+  const waiter = bead('publish', { parent: epic.id, dependencies: [blocks(first.id), blocks(second.id)] });
+  const f = sessionFixture(testContext(), { beads: [epic, first, second, successor, waiter] });
   const out = await f.run(['task', 'ls', '--ready', '--epic', epic.id]);
   assert.equal(out.status, 0, out.stderr);
-  assert.equal(out.stdout.split('\n').includes('publish'), ending === 'done');
+  assert.deepEqual(out.stdout.trim().split('\n').filter(Boolean), ending === 'succeeded' ? [waiter.id] : ending === 'open' ? [second.id] : []);
 });
 
 test('task ls --ready refuses a child with an unclassifiable dependency', async () => {
@@ -111,20 +111,20 @@ test('task ls --ready refuses a child with an unclassifiable dependency', async 
   assert.match(out.stderr, /invalid dependency identity/);
 });
 
-test('task ls lists every epic task with its status, batch targets included, in creation order', async () => {
+test('task ls lists every direct epic task with its status, in creation order', async () => {
   const done = bead('z-done', { parent: epic.id, status: 'closed' });
-  const batch = bead('a-batch', { parent: epic.id, metadata: { batch: true, key: 'batch-key' }, created_at: '2026-01-02T00:00:00Z' });
-  const target = bead('m-target', { parent: batch.id, status: 'in_progress', created_at: '2026-01-03T00:00:00Z' });
-  const f = sessionFixture(testContext(), { beads: [epic, target, batch, done, bead('outside')] });
+  const pending = bead('a-pending', { parent: epic.id, metadata: { key: 'pending-key' }, created_at: '2026-01-02T00:00:00Z' });
+  const working = bead('m-working', { parent: epic.id, status: 'in_progress', created_at: '2026-01-03T00:00:00Z' });
+  const f = sessionFixture(testContext(), { beads: [epic, working, pending, done, bead('outside')] });
   assert.deepEqual(await f.run(['task', 'ls', '--epic', epic.id]), {
-    status: 0, stdout: 'z-done closed\na-batch open\nm-target in_progress\n', stderr: '',
+    status: 0, stdout: 'z-done closed\na-pending open\nm-working in_progress\n', stderr: '',
   });
   const out = await f.run(['task', 'ls', '--epic', epic.id, '--json']);
   assert.equal(out.status, 0, out.stderr);
   assert.deepEqual(JSON.parse(out.stdout), [
     { id: done.id, key: null, title: done.title, status: 'closed' },
-    { id: batch.id, key: 'batch-key', title: batch.title, status: 'open' },
-    { id: target.id, key: null, title: target.title, status: 'in_progress' },
+    { id: pending.id, key: 'pending-key', title: pending.title, status: 'open' },
+    { id: working.id, key: null, title: working.title, status: 'in_progress' },
   ]);
 });
 

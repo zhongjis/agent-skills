@@ -85,12 +85,8 @@ A root **Bead** grouping tasks and reviews for one or more outcomes, including w
 _Avoid_: Session epic, run, remote planning parent.
 
 **Task bead**:
-A **Bead** in the delivery role defining one agreed unit of work, whether imported from a **Ticket** (of any tracker type such as task, bug, or feature) or defined locally.
+A **Bead** directly under the **Work epic** defining one agreed unit of work, whether imported from a **Ticket** (of any tracker type such as task, bug, or feature) or defined locally.
 _Avoid_: Bare task, brief, or restricting delivery to one tracker issue type.
-
-**Batch target bead**:
-A local child of a batch ticket's task bead, defining the work for one target in that batch.
-_Avoid_: Duplicate ticket, batch task.
 
 **Task definition**:
 The bead's agreed outcome, acceptance criteria, decisions, context, boundaries, prerequisites, and deliverables.

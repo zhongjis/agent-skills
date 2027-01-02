@@ -3,7 +3,7 @@ import { checkReviewPlanAuthor, parsePlan, pinPlan, recordedReviewAuthor, review
 import { finding, plannedReviews } from './findings.ts';
 import { gate } from './task-gate.ts';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { addComment, bd, isBeadId, batchRefresh, batchRefreshKey, byRef, caller, databaseLock, field, inspectParents, isBatchOf, isFirstDispatchReady, isSessionTask, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder, workRoot } from './bd.ts';
+import { addComment, bd, isBeadId, byRef, caller, databaseLock, field, inspectParents, isFirstDispatchReady, isSessionTask, json, normalizeKey, object, openEpic, readBeads, requireUnclaimed, sessionId, show, slug as intakeImportSlug, create, dep, metadataField, supersede, update, dispatchKeyLimit, idList, isDispatchKey, textField, activeEpics, comments, sourceFolder, workRoot } from './bd.ts';
 import type { BeadId, Bead, JsonObject } from './bd.ts';
 import { carriedInfo, CommandError, executable, run, sha256, readInput, sections, uncertain, usage as taskUsage } from './exec.ts';
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
@@ -30,17 +30,14 @@ type Tracker = 'linear' | 'jira' | 'github';
 type Ticket = { readonly tracker: Tracker; readonly ref: string; readonly identifier: string; readonly owner: string; readonly repo: string };
 type ImportOptions = { readonly key: string; readonly adopt: string; readonly blocker: boolean; readonly worker: string };
 type Selection = { readonly repo?: string; readonly reviewPlan?: string; readonly mode?: Permission; readonly independentReview: boolean; readonly noCi: boolean };
-type InheritedAuthority = { readonly mode: Permission; readonly mode_words?: string };
 
-function taskAuthority(existing: Bead | undefined, requested: Selection, fallback: Permission | InheritedAuthority) {
+function taskAuthority(existing: Bead | undefined, requested: Selection, fallback: Permission) {
   const saved = existing?.metadata;
-  const inherited = typeof fallback === 'string' ? undefined : fallback;
-  const mode = existing ? requirePermission(existing) : typeof fallback === 'string' ? requested.mode ?? fallback : fallback.mode;
-  if (existing && !inherited && requested.mode && requested.mode !== mode) taskUsage('use orch task mode to change the recorded permission');
-  const words = existing ? JSON.stringify(modeWords(existing)) : inherited?.mode_words ?? '[]';
+  const mode = existing ? requirePermission(existing) : requested.mode ?? fallback;
+  if (existing && requested.mode && requested.mode !== mode) taskUsage('use orch task mode to change the recorded permission');
+  const words = existing ? JSON.stringify(modeWords(existing)) : '[]';
   const recorded = existing && reviewPlan(existing);
-  // A batch plan seeds its targets; a target's recorded plan survives reconciliation.
-  const plan = requested.reviewPlan && !(inherited && recorded) ? parsePlan(requested.reviewPlan) : recorded;
+  const plan = requested.reviewPlan ? parsePlan(requested.reviewPlan) : recorded;
   if (recorded && JSON.stringify(plan) !== JSON.stringify(recorded)) taskUsage('preserve the recorded review plan; use orch task amend-review');
   if (plan && existing) checkReviewPlanAuthor(plan, recordedReviewAuthor(existing));
   const independentReview = !!plan || requested.independentReview || saved?.['independent_review'] === 'yes';
@@ -99,7 +96,7 @@ function checkWorker(worker: string, key: string): void {
   }
 }
 
-async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<Bead> {
+async function pull(input: Ticket, actor: string): Promise<Bead> {
   const env = input.tracker === 'github' ? {
     ...process.env, GITHUB_TOKEN: (await run('gh', ['auth', 'token'])).trim(), GITHUB_OWNER: input.owner, GITHUB_REPO: input.repo,
   } : undefined;
@@ -120,7 +117,6 @@ async function pull(input: Ticket, actor: string, expected?: BeadId): Promise<Be
   let firstUpdated: string | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
     const current = await byRef(input.ref);
-    if (expected && current?.id !== expected) throw new CommandError(`reference no longer identifies ${expected}`, 13, '', { error: 'reference_identity_changed' });
     if (current) requireUnclaimed(current);
     const result = json(await bd(args, env ? { env } : undefined), 'pull');
     const stats = object(result) ? result['stats'] : undefined;
@@ -203,10 +199,7 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
   if (before) {
     requireUnclaimed(before);
     if (before.issueType === 'epic') throw new CommandError(`cannot import or adopt epic ${before.id}`, 1, '', { error: 'cannot_import_epic' });
-    if (context.dispatch) {
-      if (before.metadata['batch'] === true) throw new CommandError('batch parents are never claimed', 1, '', { error: 'cannot_claim_batch' });
-      requirePermission(before);
-    }
+    if (context.dispatch) requirePermission(before);
     await inspectParents(before, context);
   }
   const promote = before?.labels.includes('follow-up') && !before.parents.length && context.intake?.selection.mode
@@ -254,9 +247,7 @@ async function importLocked(input: Ticket, epic: Bead, context: ImportContext): 
     await addComment(current.id, context.actor, 'event=blocked reason=remote-closed');
     throw new CommandError(`remote closed: ${current.id} blocked; ask user before dispatch`, 1, '', { error: 'remote_closed' });
   }
-  const [parent] = current.parents;
-  const batch = parent && parent !== epic.id ? await show(parent) : undefined;
-  if (!await isFirstDispatchReady(current, epic.id, batch)) throw new CommandError(`not ready: ${current.id}; no claim`, 1, '', { error: 'not_ready' });
+  if (!await isFirstDispatchReady(current, epic.id)) throw new CommandError(`not ready: ${current.id}; no claim`, 1, '', { error: 'not_ready' });
   const bead = await claim(current, context.key, context.worker);
   return { bead, created };
 }
@@ -310,47 +301,8 @@ async function auditBodyChange(before: Bead, after: Bead, actor: string): Promis
   await addComment(after.id, actor, `event=note detail=remote body changed before dispatch\nBefore: ${body(before)}\nAfter: ${body(after)}`);
 }
 
-export async function refreshBatchParentLocked(parent: Bead, epic: Bead, source: { readonly tracker: Tracker; readonly actor: string }): Promise<void> {
-  const { tracker, actor } = source;
-  requireUnclaimed(parent);
-  const receipt = batchRefresh(epic, parent);
-  if (receipt?.phase === 'pending') throw new CommandError(`batch refresh completion is uncertain for ${parent.id}; inspect tracker state before resolving the receipt`, 2);
-  const marker = batchRefreshKey(parent.id);
-  const key = receipt?.key ?? field(parent.metadata, 'key');
-  if (!intakeImportSlug(key)) throw new CommandError(`missing batch key on ${parent.id}`, 1, '', { error: 'missing_batch_key' });
-  if (!receipt && (parent.status === 'closed' || parent.metadata['blocked_reason'])) throw new CommandError(`batch parent ${parent.id} is closed or held`, 1, '', { error: 'batch_not_ready' });
-  if (!receipt && parent.metadata['orch_batch_refreshed'] === parent.ref) return;
-  const input = await ticket(tracker, parent.ref);
-  if (input.ref !== parent.ref || (await byRef(input.ref))?.id !== parent.id) {
-    throw new CommandError(`batch parent ${parent.id} must own its canonical tracker reference ${input.ref}`, 1, '', { error: 'batch_ref_mismatch' });
-  }
-  const context = { epic: epic.id, actor, key, worker: '', blocker: false, adopt: '' };
-  await inspectParents(parent, context);
-  let refreshed = parent;
-  if (!receipt) {
-    await update(epic.id, { actor, set: { [marker]: `pending ${key} ${input.ref}` } });
-    refreshed = await pull(input, actor, parent.id);
-    if (refreshed.id !== parent.id) throw new CommandError(`pull changed bead identity for ${parent.id}`, 1, '', { error: 'pull_identity_changed' });
-    const saved = savedAuthority(parent);
-    if (Object.entries(saved).some(([key, value]) => refreshed.metadata[key] !== value)) await update(parent.id, { actor, set: saved });
-    await auditBodyChange(parent, refreshed, actor);
-    await update(epic.id, { actor, set: { [marker]: `pulled ${key} ${input.ref}` } });
-  }
-  await attachToSession(refreshed, epic, context);
-  const status = refreshed.status;
-  const held = status === 'closed' || Boolean(refreshed.metadata['blocked_reason']);
-  await update(parent.id, { actor, ifStatus: status, ifAssignee: refreshed.assignee, set: { batch: 'true', key,
-    ...(status === 'closed' && !refreshed.metadata['blocked_reason'] ? { blocked_reason: 'remote-closed' } : {}),
-    ...(held ? {} : { orch_batch_refreshed: input.ref }),
-  } });
-  await update(epic.id, { actor, unset: [marker] });
-  if (held) throw new CommandError(`batch parent ${parent.id} is closed or held after refresh`, 1, '', { error: 'batch_not_ready' });
-}
-
 export async function claimLocalTaskLocked(bead: Bead, epic: BeadId, worker: string): Promise<BeadId> {
-  const parent = bead.parents[0];
-  const batch = parent && parent !== epic ? await show(parent) : undefined;
-  if (!await isFirstDispatchReady(bead, epic, batch)) throw new CommandError(`not ready: ${bead.id}; no claim`, 1, '', { error: 'not_ready' });
+  if (!await isFirstDispatchReady(bead, epic)) throw new CommandError(`not ready: ${bead.id}; no claim`, 1, '', { error: 'not_ready' });
   const key = field(bead.metadata, 'key');
   if (!intakeImportSlug(key)) throw new CommandError(`missing task key on ${bead.id}`, 1, '', { error: 'missing_task_key' });
   checkWorker(worker, key);
@@ -370,23 +322,39 @@ type Definition = {
   readonly blockers: readonly BeadId[];
 };
 
-function definition(row: JsonObject, base?: Definition): Definition {
-  const localKey = textField(row, 'key');
-  const key = base ? `${base.key}-${localKey}` : localKey;
-  const title = textField(row, 'title', base?.title);
-  const description = textField(row, 'description', base?.description ?? '');
-  const acceptance = textField(row, 'acceptance', base?.acceptance ?? '').trim();
-  const design = textField(row, 'design', base?.design ?? '');
+async function addTask(row: Definition & { readonly external_ref?: string; readonly adopt?: string }, selection: Selection, json: boolean): Promise<void> {
+  const { key, title } = row;
+  const acceptance = row.acceptance.trim();
   if (!isDispatchKey(key)) {
-    const subject = base ? `combined key for target "${localKey}"` : 'task key';
-    throw new CommandError(`${subject} must be a lowercase slug (a-z, 0-9, - and _) of at most ${dispatchKeyLimit} characters, e.g. a2a-885`, 2);
+    throw new CommandError(`task key must be a lowercase slug (a-z, 0-9, - and _) of at most ${dispatchKeyLimit} characters, e.g. a2a-885`, 2);
   }
-  if (base && !intakeImportSlug(localKey)) throw new CommandError(`invalid target key: ${localKey}`, 2);
   if (!title.trim()) throw new CommandError('task needs a nonempty title', 1, '', { error: 'missing_task_title' });
   if (!acceptance) throw new CommandError('task acceptance criteria must not be empty', 1, '', { error: 'missing_acceptance' });
   if (Buffer.byteLength(acceptance) > 32_768) throw new CommandError('task acceptance criteria exceed 32 KiB', 1, '', { error: 'acceptance_too_large' });
-  const blockers = idList(row['blockers'] ?? [], 'blockers');
-  return { key, title, description, acceptance, design, blockers };
+  const def = { ...row, acceptance };
+  const ref = row.external_ref?.trim() ?? '';
+  const adopt = row.adopt ?? '';
+  if (adopt && !isBeadId(adopt)) throw new CommandError('invalid adoption epic ID', 1, '', { error: 'invalid_adoption_epic' });
+  const epic = await sessionId();
+  const { actor, terminal } = await caller();
+  const result = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
+    const root = await openEpic(epic, terminal);
+    for (const id of def.blockers) await show(id);
+    const keyed = await byKey(epic, def);
+    const referenced = ref ? await byRef(ref) : undefined;
+    if (keyed && ((keyed.ref && keyed.ref !== ref) || (referenced && keyed.id !== referenced.id))) {
+      throw new CommandError(`reconciliation conflict for key ${def.key}`, 1, '', { error: 'reconciliation_conflict' });
+    }
+    const match = referenced ?? keyed;
+    const existing = match && await show(match.id);
+    const previous = existing ? await inspectParents(existing, { epic, adopt }) : [];
+    const authority = taskAuthority(existing, selection, (await modeOfEpic(epic, terminal)).mode);
+    if (!existing || selection.repo) await requirePrHost({ mode: authority.mode, repo: authority.repo || field(root.metadata, 'repo') || process.cwd() });
+    const bead = await putTask(def, { parent: epic, actor, ref, authority, ...(existing ? { existing } : {}) });
+    if (previous.some((id) => id === adopt)) await addComment(bead, actor, `event=adopted from=${adopt}`);
+    return { bead };
+  });
+  emit(json, result, `Task ${result.bead}`);
 }
 
 async function byKey(parent: BeadId, { key, title }: Definition): Promise<Bead | undefined> {
@@ -403,7 +371,6 @@ type Placement = {
   readonly parent: BeadId;
   readonly actor: string;
   readonly ref?: string;
-  readonly batch?: boolean;
   readonly existing?: Bead;
   /** The task's own mode, which wins over the epic default when its worker starts. */
   readonly authority: ReturnType<typeof taskAuthority>;
@@ -420,14 +387,13 @@ async function putTask(def: Definition, placement: Placement): Promise<BeadId> {
   }
 }
 
-async function saveTask(def: Definition, { parent, actor, ref, batch, existing, authority: own }: Placement, file: string): Promise<BeadId> {
-  const metadata = { key: def.key, ...own, ...(own.review_plan && { review_plan: parsePlan(own.review_plan) }), ...(batch ? { batch: true } : {}) };
+async function saveTask(def: Definition, { parent, actor, ref, existing, authority: own }: Placement, file: string): Promise<BeadId> {
+  const metadata = { key: def.key, ...own, ...(own.review_plan && { review_plan: parsePlan(own.review_plan) }) };
   const fields = { actor, title: def.title, acceptance: def.acceptance, designFile: file, body: def.description };
   let id: BeadId;
   if (existing) {
     requireUnclaimed(existing);
     if (existing.issueType !== 'task' || existing.status === 'closed') throw new CommandError(`cannot redefine ${existing.id}`, 1, '', { error: 'task_not_redefinable' });
-    if ((existing.metadata['batch'] === true) !== Boolean(batch)) throw new CommandError(`cannot change batch role of ${existing.id}`, 1, '', { error: 'batch_role_conflict' });
     if (def.blockers.includes(existing.id)) throw new CommandError('a task cannot block itself', 1, '', { error: 'self_dependency' });
     await update(existing.id, { ...fields, set: { key: def.key, ...own, mode: field(existing.metadata, 'mode') }, ...(ref && !existing.ref ? { externalRef: ref } : {}) });
     for (const previous of existing.parents) {
@@ -444,55 +410,6 @@ async function saveTask(def: Definition, { parent, actor, ref, batch, existing, 
     }
   }
   return id;
-}
-
-async function addTask(row: JsonObject, selection: Selection, json: boolean): Promise<void> {
-  const base = definition(row);
-  const ref = textField(row, 'external_ref', '').trim();
-  const adopt = textField(row, 'adopt', '');
-  if (adopt && !isBeadId(adopt)) throw new CommandError('invalid adoption epic ID', 1, '', { error: 'invalid_adoption_epic' });
-  const rawTargets: unknown = row['targets'] ?? [];
-  if (!Array.isArray(rawTargets)) throw new CommandError('targets must be an array', 1, '', { error: 'invalid_batch_targets' });
-  const targets = rawTargets.map((entry: unknown) => {
-    if (!object(entry)) throw new CommandError('expected a target object', 1, '', { error: 'invalid_batch_target' });
-    const target = definition(entry, base);
-    return { ...target, blockers: [...new Set([...base.blockers, ...target.blockers])] };
-  });
-  if (new Set(targets.map((target) => target.key)).size !== targets.length) throw new CommandError('duplicate target key', 1, '', { error: 'duplicate_target_key' });
-  const epic = await sessionId();
-  const { actor, terminal } = await caller();
-  const result = await withLocks({ group: { kind: 'epic', id: epic }, repo: await databaseLock() }, async () => {
-    const root = await openEpic(epic, terminal);
-    for (const id of new Set([...base.blockers, ...targets.flatMap((target) => target.blockers)])) await show(id);
-    const keyed = await byKey(epic, base);
-    const referenced = ref ? await byRef(ref) : undefined;
-    if (keyed && ((keyed.ref && keyed.ref !== ref) || (referenced && keyed.id !== referenced.id))) {
-      throw new CommandError(`reconciliation conflict for key ${base.key}`, 1, '', { error: 'reconciliation_conflict' });
-    }
-    const match = referenced ?? keyed;
-    const existing = match && await show(match.id);
-    const previous = existing ? await inspectParents(existing, { epic, adopt }) : [];
-    const children = new Map<string, Bead>();
-    if (existing) {
-      for (const target of targets) {
-        const keyedChild = await byKey(existing.id, target);
-        if (keyedChild) children.set(target.key, await show(keyedChild.id));
-      }
-    }
-    const authority = taskAuthority(existing, selection, (await modeOfEpic(epic, terminal)).mode);
-    if (!existing || selection.repo) await requirePrHost({ mode: authority.mode, repo: authority.repo || field(root.metadata, 'repo') || process.cwd() });
-    const childSelection = { ...selection, ...(authority.repo && { repo: authority.repo }), ...(authority.review_plan && { reviewPlan: authority.review_plan }), independentReview: authority.independent_review === 'yes', noCi: authority.no_ci === 'yes' };
-    const childAuthorities = targets.map(target => ({ target, authority: taskAuthority(children.get(target.key), childSelection, authority) }));
-    const bead = await putTask(base, { parent: epic, actor, ref, batch: targets.length > 0, authority, ...(existing ? { existing } : {}) });
-    if (previous.some((id) => id === adopt)) await addComment(bead, actor, `event=adopted from=${adopt}`);
-    const ids: BeadId[] = [];
-    for (const { target, authority } of childAuthorities) {
-      const child = children.get(target.key);
-      ids.push(await putTask(target, { parent: bead, actor, authority, ...(child ? { existing: child } : {}) }));
-    }
-    return { bead, targets: ids };
-  });
-  emit(json, result, [`Task ${result.bead}`, ...result.targets.map(id => `  Target ${id}`)].join('\n'));
 }
 
 const kinds = { pi: 'pi', claude: 'claude', 'claude-code': 'claude', codex: 'codex', antigravity: 'agy', agy: 'agy', grok: 'grok', copilot: 'copilot' } as const;
@@ -581,13 +498,11 @@ function proof(metadata: JsonObject): Peer | undefined {
   if (hostId.test(tab) && isTerminalId(terminal) && hostId.test(terminal)) return { tab, terminal };
 }
 
-async function openSourceTasks(bead: Bead, epic: BeadId | undefined): Promise<readonly Bead[]> {
+function openSourceTask(bead: Bead, epic: BeadId | undefined): Bead {
   if (!epic || !bead.parents.includes(epic) || bead.status === 'closed' || bead.issueType !== 'task') {
     throw new CommandError(`${bead.id} is not an open task under ${epic}`, 1, '', { error: 'invalid_handoff_task' });
   }
-  if (bead.metadata['batch'] !== true) return [bead];
-  const children = await readBeads(['list', '--parent', bead.id, '--all', '--limit', '0']);
-  return [bead, ...children.filter((child) => child.status !== 'closed')];
+  return bead;
 }
 
 async function recordCut(id: BeadId, peer: Peer, pointers: Pointers): Promise<void> {
@@ -598,7 +513,7 @@ async function recordCut(id: BeadId, peer: Peer, pointers: Pointers): Promise<vo
       const before = await show(source);
       if (!before.deps.some((dep) => dep.type === 'supersedes' && dep.id === id) &&
           !(await show(id)).deps.some((dep) => dep.type === 'supersedes' && dep.id === source)) {
-        await verifyOverlap(await openSourceTasks(before, pointers.epic));
+        await verifyOverlap([openSourceTask(before, pointers.epic)]);
         await supersede(source, id, { actor: pointers.actor });
       }
     }
@@ -642,7 +557,7 @@ async function handoff(input: JsonObject, mode: HandoffMode, json: boolean): Pro
     await requireAgyExclusive(kind);
     const sources: Bead[] = [];
     for (const task of tasks) {
-      sources.push(...await openSourceTasks(await show(task), epic));
+      sources.push(openSourceTask(await show(task), epic));
     }
     await verifyOverlap(sources);
     const space = (await layout()).find((candidate) => candidate.tabs.some((tab) => tab.terminals.includes(addressOf(terminal))));
@@ -703,9 +618,14 @@ async function taskRepo(path: string): Promise<string> {
   }
 }
 
+export async function readTaskFile(file: string) {
+  const doc = sections(await readInput(file));
+  if (doc.sections.has('targets')) taskUsage('## Targets is unsupported. Add one task per target under the same epic and give each waiter a blocks edge per prerequisite.');
+  return doc;
+}
+
 async function addFromFile(values: Selection & { readonly json: boolean; readonly file: string; readonly key?: string }): Promise<void> {
-  const body = await readInput(values.file);
-  const doc = sections(body);
+  const doc = await readTaskFile(values.file);
   if (!doc.title) taskUsage(taskTitleUsage);
   await requireOrchestrator();
   const key = slug(doc.title);
@@ -714,13 +634,8 @@ async function addFromFile(values: Selection & { readonly json: boolean; readonl
   if (explicitKey === undefined && !key) taskUsage('file needs # Title');
   const boundary = key.lastIndexOf('-', dispatchKeyLimit);
   const dispatchKey = explicitKey ?? (key.length <= dispatchKeyLimit ? key : key.slice(0, boundary > 0 ? boundary : dispatchKeyLimit));
-  const targets = (doc.sections.get('targets') ?? '').split('\n').filter((line) => line.trim()).map((line) => {
-    const name = /^-\s+(.+)$/.exec(line)?.[1];
-    if (!name || !slug(name)) taskUsage('## Targets needs one - <target> per line');
-    return { key: slug(name), title: `${doc.title}: ${name}` };
-  });
   await addTask({ title: doc.title, key: dispatchKey, description: doc.sections.get('description') ?? '',
-    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', targets }, await readPlan(values), values.json);
+    acceptance: doc.sections.get('acceptance') ?? '', design: doc.sections.get('design') ?? '', blockers: [] }, await readPlan(values), values.json);
 }
 
 async function followUpFromFile(values: { readonly file: string; readonly json: boolean }): Promise<void> {
@@ -792,8 +707,8 @@ const taskMode = buildCommand({
       const task = await show(id);
       const [parent] = task.parents;
       const intake = task.status === 'open' && !task.assignee && task.issueType !== 'epic' && !task.metadata['review_head']
-        && (isBatchOf(task, epic) || (!parent && task.ref && !task.session && !modeWords(task)));
-      if (!intake && !isSessionTask(task, epic, parent && parent !== epic ? await show(parent) : undefined)) {
+        && !parent && task.ref && !task.session && !modeWords(task);
+      if (!intake && !isSessionTask(task, epic)) {
         throw new CommandError(id + ' is not an open task of ' + epic, 1, '', { error: 'task_not_in_session' });
       }
       const repo = field(task.metadata, 'repo') || field(root.metadata, 'repo') || process.cwd();
@@ -823,9 +738,7 @@ const amendReviewCommand = buildCommand({
     await withLocks({ session: owner, group: { kind: 'epic', id: epic } }, async () => {
       await openEpic(epic, owner);
       const task = await show(id);
-      const [parent] = task.parents;
-      const batch = parent && parent !== epic ? await show(parent) : undefined;
-      if (!isSessionTask(task, epic, batch)) {
+      if (!isSessionTask(task, epic)) {
         throw new CommandError(`${id} is not an open task of ${epic}`, 1, '', { error: 'task_not_in_session' });
       }
       const before = reviewPlan(task);

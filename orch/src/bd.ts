@@ -24,13 +24,13 @@ export function bd(args: readonly string[], options?: RunOptions): Promise<strin
 }
 
 export type MetaKey =
-  | 'agent_harness' | 'base' | 'batch' | 'blocked_question' | 'blocked_reason' | 'branch' | 'checkout_identity'
+  | 'agent_harness' | 'base' | 'blocked_question' | 'blocked_reason' | 'branch' | 'checkout_identity'
   | 'handoff_receipt' | 'handoff_signature' | 'handoff_tab' | 'handoff_terminal' | 'head_sha' | 'key'
   | 'independent_review' | 'merged_sha' | 'mode_words' | 'mode' | 'model' | 'model_id' | 'model_effort' | 'requested_model' | 'no_ci'
-  | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
+  | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
   | 'review_agent' | 'review_base' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from' | 'review_range'
   | 'review_head' | 'review_plan' | 'review_request' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
-  | 'previous_owners' | 'ending' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+  | 'previous_owners' | 'ending' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree';
 
 type Fields = {
   readonly actor: string;
@@ -256,25 +256,22 @@ export async function inboxBeads(args: readonly string[], owner: TerminalId, opt
   const meta = (row: JsonObject) => object(row['metadata']) ? row['metadata'] : {};
   const roots = all.filter(row => row['issue_type'] === 'epic' && meta(row)['session'] === owner);
   const owned = new Set(roots.map(row => row['id']).filter(isBeadId));
-  const belongs = (row: JsonObject, parents: Set<BeadId>, direct: boolean) => {
+  const children = all.filter(row => {
     if (row['issue_type'] === 'epic') return false;
     const metadata = meta(row);
     const session = metadata['session'];
     if (isTerminalId(session)) {
       const scope = reviewScope({ metadata, session });
-      if (scope) return direct && owned.has(scope);
+      if (scope) return owned.has(scope);
     }
     if (session !== undefined && session !== owner) return false;
     const deps = row['dependencies'];
     const link = Array.isArray(deps) && deps.find(d => object(d) && (d['dependency_type'] ?? d['type']) === 'parent-child');
     const parent = row['parent'] ?? (link ? link.id ?? link.depends_on_id : undefined);
-    if (parent != null) return isBeadId(parent) && parents.has(parent);
-    return direct && session === owner && typeof row['assignee'] === 'string' && row['assignee'].startsWith('r-');
-  };
-  const children = all.filter(row => belongs(row, owned, true));
-  const batches = new Set(children.filter(row => meta(row)['batch'] === true).map(row => row['id']).filter(isBeadId));
-  const tasks = batches.size ? all.filter(row => belongs(row, batches, false)) : [];
-  return decodeBeads([...roots, ...children, ...tasks]);
+    if (parent != null) return isBeadId(parent) && owned.has(parent);
+    return session === owner && typeof row['assignee'] === 'string' && row['assignee'].startsWith('r-');
+  });
+  return decodeBeads([...roots, ...children]);
 }
 
 function decodeBeads(input: readonly unknown[]): readonly Bead[] {
@@ -376,14 +373,9 @@ export async function workRoot(bead: Bead): Promise<Bead> {
   return bead;
 }
 
-export function isBatchOf(bead: Bead, epic: BeadId): boolean {
-  return bead.metadata['batch'] === true && bead.parents.length === 1 && bead.parents[0] === epic;
-}
-
-export function isSessionTask(bead: Bead, epic: BeadId, batch?: Bead): boolean {
-  const [parent] = bead.parents;
-  return bead.parents.length === 1 && (parent === epic || (batch?.id === parent && batch !== undefined && isBatchOf(batch, epic)))
-    && bead.issueType !== 'epic' && bead.metadata['batch'] !== true && !['closed', 'deferred'].includes(bead.status);
+export function isSessionTask(bead: Bead, epic: BeadId): boolean {
+  return bead.parents.length === 1 && bead.parents[0] === epic
+    && bead.issueType !== 'epic' && !['closed', 'deferred'].includes(bead.status);
 }
 
 export function taskEnding(task: Bead) {
@@ -400,25 +392,11 @@ export async function dispatchHold(bead: Bead): Promise<string | undefined> {
     if (prerequisite.status !== 'closed') return `prerequisite_open: ${dep.id} blocks ${bead.id}`;
     const ending = taskEnding(prerequisite);
     if (ending) return `prerequisite_${ending}: ${dep.id} blocks ${bead.id}`;
-    if (prerequisite.metadata['batch'] === true) {
-      const pending = [...await children(dep.id)];
-      const visited = new Set<BeadId>();
-      for (const child of pending) {
-        if (visited.has(child.id)) continue;
-        visited.add(child.id);
-        if (child.status !== 'closed') return `prerequisite_open: ${child.id} blocks ${bead.id}`;
-        if (taskEnding(child) === 'canceled') return `prerequisite_canceled: ${child.id} in ${dep.id} blocks ${bead.id}`;
-        if (taskEnding(child) !== 'replaced') continue;
-        for (const link of child.deps) {
-          if (link.type === 'supersedes' && !visited.has(link.id)) pending.push(await show(link.id));
-        }
-      }
-    }
   }
 }
 
-export async function isFirstDispatchReady(bead: Bead, epic: BeadId, batch?: Bead): Promise<boolean> {
-  return isSessionTask(bead, epic, batch) && bead.status === 'open' && !bead.assignee && !await dispatchHold(bead);
+export async function isFirstDispatchReady(bead: Bead, epic: BeadId): Promise<boolean> {
+  return isSessionTask(bead, epic) && bead.status === 'open' && !bead.assignee && !await dispatchHold(bead);
 }
 
 export function normalizeKey(key: string): string {
@@ -427,22 +405,6 @@ export function normalizeKey(key: string): string {
     throw new CommandError(`--key must be a slug (a-z, 0-9 and -) of at most ${dispatchKeyLimit} characters, e.g. a2a-885`, 2);
   }
   return normalized;
-}
-
-const batchRefreshPrefix = 'orch_batch_refresh_';
-
-export function batchRefreshKey(id: BeadId): `${typeof batchRefreshPrefix}${string}` {
-  return `${batchRefreshPrefix}${Buffer.from(id).toString('hex')}`;
-}
-
-export function batchRefresh(epic: Bead, parent: Bead) {
-  const receipt = field(epic.metadata, batchRefreshKey(parent.id));
-  if (!receipt) return;
-  const [phase, key, ref] = receipt.split(' ');
-  if ((phase !== 'pending' && phase !== 'pulled') || !key || !slug(key) || !ref || ref !== parent.ref) {
-    throw new CommandError(`batch refresh receipt disagrees with ${parent.id}`, 1, '', { error: 'batch_refresh_mismatch' });
-  }
-  return { phase, key };
 }
 
 export async function byRef(ref: string): Promise<Bead | undefined> {

@@ -74,11 +74,10 @@ export function taskOutcome(task: Bead, events: readonly Recorded[]) {
     : last?.fields.get('result') === 'succeeded' ? 'succeeded' : 'closed');
 }
 
-/** Takeover requires completion evidence; a handed-off batch may leave open children. */
+/** Takeover requires completion evidence. */
 export function finished(epic: Bead, task: Bead, log: readonly BeadComment[]): boolean {
   const outcome = taskOutcome(task, parseHistory(log.filter(c => ownsReceipt(epic, c.author))));
-  return outcome === 'succeeded' || outcome === 'canceled' || outcome === 'replaced'
-    || (outcome === 'handed_off' && task.metadata['batch'] !== true);
+  return outcome === 'succeeded' || outcome === 'canceled' || outcome === 'replaced' || outcome === 'handed_off';
 }
 
 export async function currentReports(bead: BeadId, name: string, root: Bead, head?: string, signal?: AbortSignal) {

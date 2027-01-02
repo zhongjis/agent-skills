@@ -717,6 +717,26 @@ test('worker start refuses while a blocking prerequisite is open', async () => {
   assert.equal(f.calls('run').length, 0);
 });
 
+for (const launch of ['first start', 'restart']) test.each(['canceled', 'replaced'])(`worker refuses a direct %s prerequisite on ${launch}`, async ending => {
+  const f = setup(testContext());
+  const prerequisite = f.bd(['create', 'First', '--silent', '--parent', f.epic]);
+  if (ending === 'replaced') {
+    const successor = f.bd(['create', 'Successor', '--silent', '--parent', f.epic]);
+    f.bd(['supersede', prerequisite, '--with', successor]);
+    f.bd(['close', successor]);
+  } else f.bd(['close', prerequisite]);
+  if (launch === 'restart') {
+    await f.start();
+    f.save();
+  }
+  f.bd(['dep', 'add', f.task, prerequisite, '--type', 'blocks']);
+  f.bd(['update', prerequisite, '--set-metadata', 'ending=' + ending]);
+  const held = new RegExp(`^error=prerequisite_${ending} message="${prerequisite} blocks ${f.task}"`);
+  assert.match((await f.start([], {}, 1)).stderr, held);
+  if (launch === 'first start') assert.equal(f.show(f.task).assignee ?? '', '');
+  assert.equal(f.calls('run').length, launch === 'restart' ? 1 : 0);
+});
+
 test('worker start refuses a claim lost to a race and launches nothing', async () => {
   const ctx = testContext();
   const f = setup(ctx);
@@ -815,6 +835,28 @@ test('worker names add task-title words that fit 32 characters', async () => {
   assert.equal(JSON.parse((await f.start()).stdout).name, 'w-a2a-961-retry-authentication');
 });
 
+test('worker start refuses an obsolete launch definition before pull, claim or launch', async () => {
+  const f = setup(testContext(), 'demo-42', ['--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
+  const pulls = join(f.dir, 'pulls');
+  f.interceptBd((args, next) => {
+    if (args[0] === 'linear' && args[1] === 'pull') appendFileSync(pulls, args.join(' ') + '\n');
+    return next();
+  });
+  const before = () => [f.show(f.task), f.history(f.task), f.git(f.repo, 'worktree', 'list', '--porcelain'), f.state()];
+  const expected = before();
+  const path = f.input('# Ship it\n## Acceptance\nWorks\n## Targets\n- eu');
+
+  const out = await f.start(['--json', '--file', path], {}, 2);
+
+  assert.equal(out.stdout, '');
+  const { code, exit, message } = JSON.parse(out.stderr).error;
+  assert.deepEqual({ code, exit, message }, { code: 'usage', exit: 2,
+    message: '## Targets is unsupported. Add one task per target under the same epic and give each waiter a blocks edge per prerequisite.' });
+  assert.equal(existsSync(pulls), false);
+  assert.equal(f.calls('run').length, 0);
+  assert.deepEqual(before(), expected);
+});
+
 test('a Linear bug appears ready and re-pulls only before first dispatch', async () => {
   const ctx = testContext();
   const f = setup(ctx, 'demo-42', ['--type', 'bug', '--external-ref', 'https://linear.app/fixture/issue/DEMO-42']);
@@ -851,17 +893,16 @@ test('worker start restores tracker task authority after a refresh replaces meta
   assert.deepEqual({ mode, delivery, no_ci, independent_review }, authority);
 });
 
-test('task ls --ready and worker start share batch child eligibility', async () => {
-  const ctx = testContext();
-  const f = setup(ctx);
-  f.bd(['update', f.task, '--set-metadata', 'batch=true']);
-  const task = f.bd(['create', 'Batch target', '--silent', '--parent', f.task, '--metadata', '{"key":"target","mode":"watch","delivery":"pr"}']);
-  const held = f.bd(['create', 'Held target', '--silent', '--parent', f.task, '--metadata', '{"key":"held","mode":"watch","delivery":"pr","blocked_reason":"needs-user"}']);
-  assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout.trim(), task);
-  assert.match((await f.start([], {}, 1)).stderr, /^error=task_not_in_session /);
-  assert.match((await f.run(['agent', 'start', 'worker', '--task', held, '--playbook', 'feature', '--base', 'main'], {}, 1)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
-  const out = JSON.parse((await f.run(['agent', 'start', 'worker', '--json', '--task', task, '--playbook', 'feature', '--base', 'main'])).stdout);
-  assert.equal(out.name, 'w-target-batch');
+test('task ls --ready and worker start share direct task eligibility', async () => {
+  const f = setup(testContext());
+  const held = f.bd(['create', 'Held sibling', '--silent', '--parent', f.epic, '--metadata', '{"key":"held","mode":"watch","delivery":"pr","blocked_reason":"needs-user"}']);
+  const review = f.bd(['create', 'Review Ship it', '--silent', '--parent', f.task, '--metadata', '{"key":"review","mode":"watch","delivery":"pr"}']);
+  assert.equal((await f.run(['task', 'ls', '--ready', '--epic', f.epic])).stdout, f.task + '\n');
+  const start = (id: string) => f.run(['agent', 'start', 'worker', '--task', id, '--playbook', 'feature', '--base', 'main'], {}, 1);
+  assert.match((await start(review)).stderr, /^error=task_not_in_session /);
+  assert.match((await start(held)).stderr, /error=held message="[^"]*blocked_reason=needs-user/);
+  const { task, name } = JSON.parse((await f.start()).stdout);
+  assert.deepEqual({ task, name }, { task: f.task, name: 'w-ship' });
 });
 
 test('worker start dispatches an unchanged tracker task whose re-pulls both skip', async () => {

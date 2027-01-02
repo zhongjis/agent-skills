@@ -130,6 +130,16 @@ test('a paused worker task moves with its epic, checkout and commits, and the ne
   assert.match((await f.run(take, b, 1)).stderr, /checkout is not on its branch/);
   f.git(worktree, 'checkout', '-q', '-');
 
+  for (const ending of ['canceled', 'replaced']) {
+    const ended = f.bd(['create', 'Ended ' + ending, '--silent', '--parent', epic, '--metadata', JSON.stringify({ ending })]);
+    f.bd(['close', ended]);
+  }
+  const unexplained = f.bd(['create', 'Unexplained close', '--silent', '--parent', epic]);
+  f.bd(['close', unexplained]);
+  f.bd(['comments', 'add', unexplained, 'event=settled result=succeeded', '--actor', 'o-unrelated']);
+  assert.match((await f.run(take, b, 1)).stderr, new RegExp(`${unexplained} lacks completion evidence`));
+  f.bd(['comments', 'add', unexplained, 'event=settled result=succeeded', '--actor', `o-${source}`]);
+
   const preview = (await f.run([...take.slice(0, -1), '--text'], b)).stdout;
   assert.ok(preview.includes(`paused ${name} at ${worktree}`), preview);
 
