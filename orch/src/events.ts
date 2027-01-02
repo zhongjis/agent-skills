@@ -1,4 +1,4 @@
-import { comments, isBeadId, object, ownsReceipt, show } from './bd.ts';
+import { taskEnding, comments, isBeadId, object, ownsReceipt, show } from './bd.ts';
 import type { Bead, BeadComment, BeadId } from './bd.ts';
 import { CommandError } from './exec.ts';
 import type { TerminalId } from './hc.ts';
@@ -67,8 +67,9 @@ export function parseHistory(rows: readonly BeadComment[]) {
   });
 }
 
-/** A closed task counts as finished when its owner settled it as succeeded or handed it to a peer. A handed-off batch may leave open children. */
+/** Takeover requires completion evidence; a handed-off batch may leave open children. */
 export function finished(epic: Bead, task: Bead, log: readonly BeadComment[]): boolean {
+  if (taskEnding(task)) return true;
   const last = log.filter(c => ownsReceipt(epic, c.author)).map(parseEvent)
     .findLast(event => event?.name === 'settled' || event?.name === 'handed-off');
   return last?.name === 'handed-off' ? task.metadata['batch'] !== true : last?.fields.get('result') === 'succeeded';

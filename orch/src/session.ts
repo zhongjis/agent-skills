@@ -5,7 +5,7 @@ import { addressOf, bindingOf, callerId, currentOwner, isConversation, saveBindi
 import { mkdir, readFile, rename, rm, writeFile, access, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
+import { taskEnding, isBeadId, reviewScope, previousOwners, ownsReceipt, activeEpics, addComment, bd, beads, children, close, create, dep, field, json, object, readBeads, show, comments, isBatchOf, isFirstDispatchReady, metadataField } from './bd.ts';
 import type { BeadId, Bead, BeadComment } from './bd.ts';
 import { CommandError, sha256, stateDir, executable, run, inline, usage, git } from './exec.ts';
 import { hc, isTerminalId } from './hc.ts';
@@ -14,7 +14,7 @@ import { constants, existsSync } from 'node:fs';
 import { githubRepoOf, sourceOrigins } from './git-repo.ts';
 import { listener, prNotice, problem, resetDeliveries } from './notifications.ts';
 import { encode, type TerminalFact } from './activity.ts';
-import { byCommentId, byCommentCreation, commentStamp, eventField, finished, parseEvent, parseHistory, recordedFacts, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
+import { byCommentId, byCommentCreation, commentStamp, eventField, parseEvent, parseHistory, recordedFacts, taskPullRequests, unreadReports, wakesLead, isActiveMode } from './events.ts';
 import { assets, playbooks, savedPlaybook } from './playbook.ts';
 import { workerAssignment } from './launch.ts';
 import { agentFact, observeTerminals, watch } from './watch.ts';
@@ -350,8 +350,6 @@ export async function closeEpicIfDoneUnlocked(terminal: TerminalId, epic: BeadId
     if ((await openReviews(epic)).length) return false;
     for (const { bead } of await epicTasks(epic)) {
       if (bead.status !== 'closed' || bead.metadata['cleanup_pending']) return false;
-      if (bead.issueType === 'epic') continue;
-      if (!finished(session, bead, await comments(bead.id))) return false;
     }
     await closeHandoffs([epic]);
     await close(epic, { actor: `o-${terminal}` });
@@ -596,16 +594,13 @@ async function summary(epic: BeadId) {
   for (const task of tasks) {
     const parentEvents = summaryEvents(await comments(task.id));
     const targets = (await children(task.id)).filter(({ key }) => key !== undefined).toSorted(byCreation);
-    const units = targets.length > 0 ? [] : [parentEvents];
-    for (const event of parentEvents) taskEvents.push(event);
-    for (const target of targets) {
-      const events = summaryEvents(await comments(target.id));
-      for (const event of events) taskEvents.push(event);
-      units.push(events);
-    }
-    for (const events of units) {
-      const settled = events.findLast(({ name }) => name === 'settled');
-      results.push((settled && eventField(settled.line, 'result')) ?? 'unsettled');
+    taskEvents.push(...parentEvents);
+    for (const unit of targets.length ? targets : [task]) {
+      const events = unit === task ? parentEvents : summaryEvents(await comments(unit.id));
+      if (unit !== task) taskEvents.push(...events);
+      const last = events.findLast(({ name }) => name === 'settled' || name === 'handed-off');
+      results.push(unit.status !== 'closed' ? 'unsettled' : taskEnding(unit) ?? (
+        last?.name === 'handed-off' ? 'handed_off' : last && eventField(last.line, 'result') === 'succeeded' ? 'succeeded' : 'closed'));
     }
   }
   const modes = epicEvents.filter(({ name }) => name === 'mode');
@@ -628,8 +623,8 @@ async function summary(epic: BeadId) {
   const minutes = String(Math.floor((duration % 3_600) / 60)).padStart(2, '0');
   const count = (result: string) => results.filter((value) => value === result).length;
   return { epic, tasks: results.length, duration: `${hours}h${minutes}m`,
-    succeeded: count('succeeded'), failed: count('failed'), blocked: count('blocked'),
-    abandoned: count('abandoned'), uncertain: count('uncertain'), unsettled: count('unsettled'),
+    succeeded: count('succeeded'), canceled: count('canceled'), replaced: count('replaced'),
+    handed_off: count('handed_off'), closed: count('closed'), unsettled: count('unsettled'),
     prs_merged: merged.size, prs_agreed: agreed === undefined ? null : Number(agreed), max: max === 'none' ? null : max ?? null,
     agreedText: agreed };
 }
@@ -688,8 +683,8 @@ async function showStatus(mode: StatusMode | undefined, explicit: BeadId | undef
     const { agreedText, ...data } = await summary(epic);
     emit(json, data, [
       `${data.tasks} tasks`, data.duration,
-      ...(['succeeded', 'failed', 'blocked'] as const).map((result) => `${data[result]} ${result}`),
-      ...(['abandoned', 'uncertain', 'unsettled'] as const).filter((result) => data[result] > 0).map((result) => `${data[result]} ${result}`),
+      `${data.succeeded} succeeded`,
+      ...(['canceled', 'replaced', 'handed_off', 'closed', 'unsettled'] as const).filter(key => data[key] > 0).map(key => `${data[key]} ${key.replace('_', ' ')}`),
       `PRs merged ${data.prs_merged}${agreedText === undefined ? ' (no agreed count)' : ` of ${agreedText} agreed`}`,
       ...(data.max === null ? [] : [`max ${data.max} working`]),
     ].join(', '));

@@ -30,7 +30,7 @@ export type MetaKey =
   | 'orch_batch_refreshed' | 'orch_definition' | 'orch_intent' | 'pr_url' | 'prs' | 'repo' | 'playbook' | 'resume_kind' | 'resume_session'
   | 'review_agent' | 'review_base' | 'review_base_ref' | 'review_brief' | 'review_excluded' | 'review_from' | 'review_range'
   | 'review_head' | 'review_plan' | 'review_request' | 'review_previous' | 'review_round' | 'review_scope' | 'review_task' | 'reviewer' | 'round'
-  | 'previous_owners' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
+  | 'previous_owners' | 'ending' | 'cleanup_pending' | 'same_family' | 'scoped_epic' | 'session' | 'source' | 'delivery' | 'target' | 'worktree' | `orch_batch_refresh_${string}`;
 
 type Fields = {
   readonly actor: string;
@@ -78,17 +78,17 @@ export function replaceNotes(id: BeadId, assignment: { readonly actor: string; r
   return bd(['update', id, '--if-status', 'in_progress', '--if-assignee', assignment.actor, '--actor', assignment.actor, '--notes', assignment.notes, '--force']);
 }
 
-type Close = { readonly actor: string; readonly reason?: string };
+type Close = { readonly actor: string; readonly reason?: string; readonly force?: boolean };
 
 export function closeArgs(id: BeadId, options: Close): readonly string[] {
-  return ['close', '--actor', options.actor, ...flag('--reason', options.reason), '--', id];
+  return ['close', '--actor', options.actor, ...(options.force ? ['--force'] : []), ...flag('--reason', options.reason), '--', id];
 }
 
 export function close(id: BeadId, options: Close): Promise<string> {
   return bd(closeArgs(id, options));
 }
 
-type DepType = 'parent-child' | 'blocks' | 'discovered-from';
+type DepType = 'supersedes' | 'parent-child' | 'blocks' | 'discovered-from';
 
 export const dep = {
   add(id: BeadId, target: BeadId, options: { readonly actor: string; readonly type: DepType }): Promise<string> {
@@ -386,11 +386,20 @@ export function isSessionTask(bead: Bead, epic: BeadId, batch?: Bead): boolean {
     && bead.issueType !== 'epic' && bead.metadata['batch'] !== true && !['closed', 'deferred'].includes(bead.status);
 }
 
+export function taskEnding(task: Bead) {
+  const ending = task.metadata['ending'];
+  return task.status === 'closed' && (ending === 'canceled' || ending === 'replaced') ? ending : undefined;
+}
+
 export async function dispatchHold(bead: Bead): Promise<string | undefined> {
   const reason = bead.metadata['blocked_reason'];
   if (reason) return `held: ${bead.id} has blocked_reason=${String(reason)}`;
   for (const dep of bead.deps) {
-    if (dep.type === 'blocks' && (dep.status || (await show(dep.id)).status) !== 'closed') return `prerequisite_open: ${dep.id} blocks ${bead.id}`;
+    if (dep.type !== 'blocks') continue;
+    const prerequisite = await show(dep.id);
+    const ending = taskEnding(prerequisite);
+    if (ending) return `prerequisite_${ending}: ${dep.id} blocks ${bead.id}`;
+    if (prerequisite.status !== 'closed') return `prerequisite_open: ${dep.id} blocks ${bead.id}`;
   }
 }
 

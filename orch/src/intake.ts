@@ -16,7 +16,7 @@ import type { TerminalId } from './hc.ts';
 import { listTasks, readyTasks } from './session.ts';
 import { eventField, byCommentCreation, parseEvent, parseHistory, recordedFacts, taskPullRequests } from './events.ts';
 import { assignedAgent, modeOfEpic, requireAgyExclusive, requireLiveAssignment } from './launch.ts';
-import { settle, reapCommand } from './settle.ts';
+import { cancel, settle, reapCommand } from './settle.ts';
 import { maybeTerminal } from './activity.ts';
 import { ack, answer, ask, followUp, log } from './records.ts';
 import { permissions, type Permission, emit, isTaskMode, outputFlags, modeFlags, modeOf, type ModeFlags, requiredFlag, stringFlag, usageLine } from './flags.ts';
@@ -941,6 +941,6 @@ export const routes = buildRouteMap({
   docs: { brief: 'Manage orchestration tasks.' },
   routes: {
     import: importCommand, add: addCommand, mode: taskMode, amendReview: amendReviewCommand, show: showCommand, ls: lsCommand,
-    log, ack, ask, answer, finding, gate, settle, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
+    log, ack, ask, answer, finding, gate, settle, cancel, reap: reapCommand, followUp: followUpCommand, handoff: handoffCommand,
   },
 });

@@ -383,17 +383,18 @@ export class FakeBd {
 
   #dep(args: readonly string[], actor: (parsed: Parsed) => string): ToolResult {
     const verb = args[1];
-    const parsed = parse(args.slice(2), { values: ['--type', '--actor'], switches: ['--json'] });
+    const parsed = parse(args.slice(2), { values: ['--type', '--actor', '--direction'], switches: ['--json'] });
     const [id, target, ...rest] = parsed.positionals;
     if (verb === 'list') {
       this.#requireJson(parsed, args);
       const ids = parsed.positionals, type = parsed.one('--type');
       if (!ids.length || parsed.has('--actor')) return this.#unmodeled(args);
-      const deps = this.#deps.filter((dep) => ids.includes(dep.issue_id) && (type === undefined || dep.type === type));
+      const up = parsed.one('--direction') === 'up';
+      const deps = this.#deps.filter((dep) => ids.includes(up ? dep.depends_on_id : dep.issue_id) && (type === undefined || dep.type === type));
       // One subject lists the dependency issues; several list the raw dependency records.
       if (ids.length > 1) return ok(json(deps.map((dep) => ({ ...dep, metadata: '{}' }))));
       return ok(json(deps.flatMap((dep) => {
-        const issue = this.#issues.get(dep.depends_on_id);
+        const issue = this.#issues.get(up ? dep.issue_id : dep.depends_on_id);
         return issue ? [{ ...this.#row(issue, true), dependency_type: dep.type }] : [];
       })));
     }

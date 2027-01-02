@@ -34,7 +34,7 @@ test('a replacement terminal settles the original worker and starts linked work 
   assert.match(await run('epic','context'), /test-work.*in_progress/);
   const recovered = JSON.parse(await run('task','show',bead,'--json'));
   assert.deepEqual([recovered.mode, recovered.mode_words], ['manual', []]);
-  const settle = ['task','settle',bead,'--text','--result','succeeded','--unlanded','--file', f.input('Keep branch')];
+  const settle = ['task','settle',bead,'--text','--unlanded','--file', f.input('Keep branch')];
   const resumed = f.state();
   save(...resumed.map(row => row.address === address ? { ...row, labels: { orch: 'other' } } : row));
   assert.match(await run(...settle), /cleanup pending/);
@@ -73,8 +73,12 @@ test('a task the orchestrator does itself settles without a worker and closes it
   await run('mode','on','--mode','auto');
   const { epic } = JSON.parse(await run('epic','start','--name','own-ticket','--json'));
   const { bead } = JSON.parse(await run('task','add','--json','--mode','manual','--file', f.input('# Own ticket\n\n## Acceptance\nReleased.')));
+  const old = f.bd(['create','Earlier approach','--parent',epic,'--silent']);
+  await run('task','cancel',old,'--replaced-by',bead);
   assert.match(await run('epic','context'), /own-ticket/);
-  assert.match(await run('task','settle',bead,'--text','--result','succeeded','--unlanded','--file', f.input('User accepted local work.')), /cleanup done/);
+  assert.match(await run('task','settle',bead,'--text','--unlanded','--file', f.input('User accepted local work.')), /cleanup done/);
   const status = (id: string) => JSON.parse(f.bd(['show',id,'--json']))[0].status;
   assert.deepEqual([status(bead), status(epic)], ['closed', 'closed']);
+  const counts = JSON.parse(await run('epic','status',epic,'--summary','--json'));
+  assert.deepEqual([counts.succeeded, counts.replaced, counts.unsettled], [1, 1, 0]);
 });

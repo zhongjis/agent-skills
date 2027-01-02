@@ -52,7 +52,7 @@ if (args[0] === 'show' && args[1] === ${JSON.stringify(bead)}) {
   for (const row of rows) if (row.status === 'closed') row.closed_at = ${JSON.stringify(closed)};
   console.log(JSON.stringify(rows));
 } else process.stdout.write(output);`);
-  assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded', '--file', f.input('Release verified.')])).stdout, /cleanup done/);
+  assert.match((await f.run(['task', 'settle', bead, '--file', f.input('Release verified.')])).stdout, /cleanup done/);
   assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
   assert.ok(!existsSync(worktree));
   const conversation = await f.run(['agent', 'send', name, '--file', f.input('Explain the fix.')]);
@@ -90,7 +90,7 @@ test('supervised local squash settles and reaps without an origin', async () => 
   const sha = f.git(f.repo, 'rev-parse', 'HEAD');
   await f.run([...log, '--event', 'landed', '--field', `parent=${parent}`, '--field', `sha=${sha}`]);
   f.git(f.repo, 'commit', '--allow-empty', '-qm', 'later');
-  const settle = ['task', 'settle', bead, '--result', 'succeeded'];
+  const settle = ['task', 'settle', bead];
   assert.match((await f.run([...settle, '--dry-run'])).stdout, /would delete local branch/);
   assert.ok(existsSync(worktree));
   assert.equal(f.git(f.repo, 'rev-parse', branch), head);
@@ -127,7 +127,7 @@ console.log(JSON.stringify({from:base,size:{level:'low',files:1}}));`, { mode: 0
       await f.run(['agent', 'report', '--kind', 'done', '--head', head, '--file', f.input('Clean local branch.')], { HC_TERMINAL_ID: rev.address, ORCH_BEAD: rev.review, BEADS_ACTOR: rev.name });
       assert.match((await f.run(['agent', 'result', rev.name])).stdout, /Clean local branch/);
       await f.run(['agent', 'close', rev.name]);
-      assert.match((await f.run(['task', 'settle', bead, '--result', 'succeeded', '--unlanded', '--file', f.input('Retain local work')])).stdout, /cleanup done/);
+      assert.match((await f.run(['task', 'settle', bead, '--unlanded', '--file', f.input('Retain local work')])).stdout, /cleanup done/);
       assert.equal(JSON.parse(f.bd(['show', bead, '--json']))[0].status, 'closed');
       assert.ok(existsSync(worktree));
     })(),
@@ -152,7 +152,7 @@ test('settle preserves a signal exit before writing merge or close receipts', as
   const ctx = testContext();
   const f = await setupSettlement(agentFixture(ctx));
   f.squash();
-  const out = await f.run(['task', 'settle', f.bead, '--result', 'succeeded'], { SETTLE_INTERRUPT: '1' }, 143);
+  const out = await f.run(['task', 'settle', f.bead], { SETTLE_INTERRUPT: '1' }, 143);
   assert.match(out.stderr, /interrupted by SIGTERM/);
   assert.equal(f.status(), 'in_progress');
   assert.ok(!f.history(f.bead).some(e => /^event=(merged|settled|reaped)\b/.test(e.text)));
@@ -165,7 +165,7 @@ test('settle retries a batch parent after child close and serializes concurrent 
   const batch=f.bd(['create','batch','--silent','--type','epic','--parent',f.epic,'--metadata','{"batch":true}']);
   f.bd(['update',f.bead,'--parent',batch]);
   f.bd(['update',batch,'--claim','--actor','w-other']);
-  const args=['task','settle',f.bead,'--result','succeeded','--unlanded','--file',f.input('Local only')];
+  const args=['task','settle',f.bead,'--unlanded','--file',f.input('Local only')];
   await f.run([...args,'--unknown'],{},2);
   await f.run(args,{},3);
   assert.equal(f.status(),'closed');
@@ -174,4 +174,44 @@ test('settle retries a batch parent after child close and serializes concurrent 
   assert.deepEqual(await Promise.all([f.concurrent(args,{}),f.concurrent(args,{})]),[0,0]);
   assert.equal(JSON.parse(f.bd(['show',batch,'--json']))[0].status,'closed');
   assert.equal(f.history(f.bead).filter(e=>e.text.startsWith('event=settled')).length,1);
+});
+
+for (const count of [0, 1, 2]) test(`cancel rewires to ${count} replacements without releasing waiters early`, async () => {
+  const f = agentFixture(testContext());
+  const create = (key: string, parent = f.epic) => f.bd(['create', key, '--silent', '--parent', parent, '--metadata', JSON.stringify({ key, repo: f.repo })]);
+  const old = create('old'), waiter = create('publish');
+  const other = create('external', f.bd(['create','Other','--silent','--type','epic']));
+  const ticket = 'https://linear.app/fixture/issue/DEMO-7';
+  f.bd(['update',old,'--external-ref',ticket]);
+  const next = Array.from({length: count}, (_, i) => create('new-' + i));
+  for (const id of [waiter, other]) f.bd(['dep','add',id,old]);
+  const show = (id: string) => JSON.parse(f.bd(['show',id,'--json']))[0];
+  const links = (id: string, type = 'blocks') => show(id).dependencies.filter((d: {dependency_type: string}) => d.dependency_type === type).map((d: {id: string}) => d.id).sort();
+  const ready = async () => (await f.run(['task','ls','--ready','--epic',f.epic])).stdout.split('\n').includes(waiter);
+  const reason = 'User: drop this';
+  const args = ['task','cancel',old,'--json', ...(count ? next.flatMap(id => ['--replaced-by',id]) : ['--file',f.input(reason)])];
+  if (count === 2) {
+    f.interposeBd(`if (process.env.INTERRUPT && args[0] === 'dep' && args[1] === 'remove') process.exit(1); process.stdout.write(bd(...args));`);
+    await f.run(args, { INTERRUPT: '1' }, 3);
+    assert.deepEqual(links(waiter), [old,...next].sort());
+    assert.equal(await ready(), false);
+  }
+  const result = JSON.parse((await f.run(args)).stdout);
+  assert.deepEqual(result, { task: old, ending: count ? 'replaced' : 'canceled', ticket,
+    kept: { branch: null, worktree: null, prs: [] }, broken_dependencies: [
+      ...count ? [] : [{ task: waiter, title: 'publish' }], { task: other, title: 'external' },
+    ].sort((a,b) => a.task.localeCompare(b.task)) });
+  assert.equal(show(old).status, 'closed');
+  assert.equal(show(old).metadata.ending, result.ending);
+  assert.equal(show(old).close_reason, count ? 'Replaced by ' + next.join(', ') : reason);
+  assert.deepEqual(links(old,'supersedes'), [...next].sort());
+  assert.deepEqual(links(other), [old]);
+  assert.deepEqual(links(waiter), count ? [...next].sort() : [old]);
+  assert.equal(await ready(), false);
+  for (const id of next) {
+    assert.equal(await ready(), false);
+    f.bd(['close',id]);
+  }
+  if (!count) f.bd(['dep','remove',waiter,old]);
+  assert.equal(await ready(), true);
 });

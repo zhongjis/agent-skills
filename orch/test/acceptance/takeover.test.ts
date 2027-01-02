@@ -147,7 +147,7 @@ test('a paused worker task moves with its epic, checkout and commits, and the ne
   // An unrelated lead cannot supersede a report.
   f.bd(['comments', 'add', task, `event=re-instructed agent=${name}`, '--actor', 'o-unrelated']);
   assert.equal(JSON.parse((await f.run(['agent', 'result', name, '--json'], b)).stdout).kind, 'done');
-  await f.runIn(f.repo, ['task', 'settle', task, '--result', 'succeeded', '--unlanded', '--file', f.input('Keep local work')], b);
+  await f.runIn(f.repo, ['task', 'settle', task, '--unlanded', '--file', f.input('Keep local work')], b);
   assert.equal(JSON.parse(f.bd(['show', task, '--json']))[0].status, 'closed');
   // The handed-off side task does not keep the finished epic open.
   assert.equal(JSON.parse(f.bd(['show', epic, '--json']))[0].status, 'closed');

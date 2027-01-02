@@ -68,7 +68,7 @@ test('status --all JSON returns an empty list when no epic is active', async () 
 
 test('summary JSON reports counts, elapsed time and the supervision cap', async () => {
   const epic = bead('summary-json', { issue_type: 'epic', metadata: { session: terminal } });
-  const task = bead('merged-task', { parent: epic.id });
+  const task = bead('merged-task', { parent: epic.id, status: 'closed' });
   const f = sessionFixture(testContext(), { beads: [epic, task, bead('open-task', { parent: epic.id })], comments: {
     [epic.id]: [comment('1', 'event=mode flags=--watch --max 2 max=2'), comment('2', 'event=note prs_agreed=3')],
     [task.id]: [comment('3', 'event=merged pr=https://github.com/fixture/repo/pull/42'),
@@ -76,8 +76,8 @@ test('summary JSON reports counts, elapsed time and the supervision cap', async 
   } });
   const out = await f.run(['epic', 'status', '--summary', '--json']);
   assert.equal(out.status, 0, out.stderr);
-  assert.deepEqual(JSON.parse(out.stdout), { epic: epic.id, tasks: 2, duration: '1h02m', succeeded: 1, failed: 0,
-    blocked: 0, abandoned: 0, uncertain: 0, unsettled: 1, prs_merged: 1, prs_agreed: 3, max: '2' });
+  assert.deepEqual(JSON.parse(out.stdout), { epic: epic.id, tasks: 2, duration: '1h02m', succeeded: 1, canceled: 0,
+    replaced: 0, handed_off: 0, closed: 0, unsettled: 1, prs_merged: 1, prs_agreed: 3, max: '2' });
 });
 
 test('status row and summary render a history larger than one argument', async () => {
@@ -97,7 +97,7 @@ test('status row and summary render a history larger than one argument', async (
 test('summary uses full-precision event order, excludes pre-mode merges and ignores attributes inside quoted values', async () => {
   const ctx = testContext();
   const epic = bead('timed-session', { issue_type: 'epic', metadata: { session: terminal } });
-  const task = bead('timed-task', { parent: epic.id });
+  const task = bead('timed-task', { parent: epic.id, status: 'closed' });
   const f = sessionFixture(ctx, { beads: [epic, task], comments: {
     [epic.id]: [
       comment('1', 'event=mode flags=--watch max=2', '2026-01-01T00:00:00.900Z'),
@@ -114,24 +114,24 @@ test('summary uses full-precision event order, excludes pre-mode merges and igno
     ],
   } });
   const out = await f.run(['epic', 'status', epic.id, '--summary']);
-  assert.deepEqual(out, { status: 0, stdout: '1 tasks, 1h15m, 1 succeeded, 0 failed, 0 blocked, PRs merged 0 of 1 agreed, max 3 working\n', stderr: '' });
+  assert.deepEqual(out, { status: 0, stdout: '1 tasks, 1h15m, 1 succeeded, PRs merged 0 of 1 agreed, max 3 working\n', stderr: '' });
 });
 
-test('summary refuses no mode or conflicting views and totals blocked and unsettled tasks', async () => {
+test('summary refuses no mode or conflicting views and counts closed endings and ignores pending metadata', async () => {
   const ctx = testContext();
   const epic = bead('summary', { issue_type: 'epic', metadata: { session: terminal } });
-  const completed = bead('completed', { parent: epic.id });
+  const completed = bead('completed', { parent: epic.id, status: 'closed' });
   const batch = bead('batch', { parent: epic.id });
-  const children = ['first', 'second', 'third'].map((key) => bead(key, { parent: batch.id, metadata: { key } }));
-  const f = sessionFixture(ctx, { beads: [epic, completed, batch, ...children, bead('open', { parent: epic.id })] });
+  const children = ['first', 'second', 'third'].map((key) => bead(key, { parent: batch.id, status: 'closed', metadata: { key, ending: key === 'second' ? 'replaced' : undefined } }));
+  const f = sessionFixture(ctx, { beads: [epic, completed, batch, ...children, bead('open', { parent: epic.id, metadata: { ending: 'canceled' } })] });
   assert.match((await f.run(['epic', 'status', epic.id, '--summary'])).stderr, /^error=session_mode_missing message="no event=mode/);
   assert.match((await f.run(['epic', 'status', epic.id, '--live', '--summary'])).stderr, /usage/);
   f.save({ ...f.read(), comments: {
     [epic.id]: [comment('1', 'event=mode flags=--auto max=none'), comment('2', 'event=note prs_agreed=2')],
     [completed.id]: [comment('3', 'event=merged pr=https://example.invalid/pr/1'), comment('4', 'event=settled result=succeeded')],
     first: [comment('5', 'event=merged pr=https://example.invalid/pr/2'), comment('6', 'event=settled result=succeeded')],
-    second: [comment('7', 'event=settled result=blocked')],
+    third: [comment('7', 'event=handed-off handoff=peer')],
   } });
   const out = await f.run(['epic', 'status', epic.id, '--summary']);
-  assert.deepEqual(out, { status: 0, stdout: '5 tasks, 0h00m, 2 succeeded, 0 failed, 1 blocked, 2 unsettled, PRs merged 2 of 2 agreed\n', stderr: '' });
+  assert.deepEqual(out, { status: 0, stdout: '5 tasks, 0h00m, 2 succeeded, 1 replaced, 1 handed off, 1 unsettled, PRs merged 2 of 2 agreed\n', stderr: '' });
 });

@@ -72,7 +72,7 @@ async function localLanding(empty = false) {
   f.bd(['comments', 'add', f.task, `event=report kind=ready-local head=${head}`, '--actor', 'w-ship']);
   const log = (event: string, ...fields: string[]) => f.run(['task', 'log', f.task, '--event', event, '--field', 'target=main', '--field', `head=${head}`, ...fields.flatMap(field => ['--field', field])]);
   const audit = () => log('claims', 'result=clear', 'report=' + f.history(f.task).findLast(e => e.author === 'w-ship')?.id);
-  const settle = (status = 0) => f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, status);
+  const settle = (status = 0) => f.run(['task', 'settle', f.task], {}, status);
   const land = async () => {
     await audit();
     f.git(f.repo, 'merge', '--squash', head);
@@ -189,7 +189,7 @@ test('delivery guards reject publication for none and incomplete settlement for 
   assert.match(report.stderr, /local_publication_denied/);
   assert.match((await f.run(['task', 'gate', f.task], {}, 1)).stderr, /no_landing/);
   f.bd(['update', f.task, '--set-metadata', 'delivery=pr']);
-  assert.match((await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1)).stderr, /published_pr_missing/);
+  assert.match((await f.run(['task', 'settle', f.task], {}, 1)).stderr, /published_pr_missing/);
   assert.equal(f.show(f.task).status, 'in_progress');
 });
 
@@ -216,22 +216,11 @@ for (const [kind, flags] of [['done', []], ['pushed', []], ['pr-opened', ['--pr'
   });
 }
 
-for (const result of ['failed', 'blocked', 'uncertain']) {
-  test(`task settle records ${result} without recorded task authority`, async () => {
-    const f = setup(testContext());
-    await f.start();
-    f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
-    await f.run(['task', 'settle', f.task, '--result', result]);
-    assert.ok(f.history(f.task).some(event => event.text === `event=settled result=${result}`));
-    assert.notEqual(f.show(f.task).status, 'closed');
-  });
-}
-
 test('task settle refuses success without recorded task authority', async () => {
   const f = setup(testContext());
   await f.start();
   f.bd(['update', f.task, '--unset-metadata', 'mode', '--unset-metadata', 'delivery']);
-  const out = await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1);
+  const out = await f.run(['task', 'settle', f.task], {}, 1);
   assert.match(out.stderr, /task_authority_missing.*orch task mode/);
   assert.equal(f.show(f.task).status, 'in_progress');
 });
@@ -250,7 +239,7 @@ async function plannedSettlement() {
     return id;
   };
   const env = { HC_TERMINAL_ID: `addr-${f.name}`, BEADS_ACTOR: f.name, ORCH_BEAD: f.bead };
-  const settle = (status = 0) => f.run(['task', 'settle', f.bead, '--result', 'succeeded', '--dry-run'], {}, status);
+  const settle = (status = 0) => f.run(['task', 'settle', f.bead, '--dry-run'], {}, status);
   f.squash();
   return { ...f, review, settle, env };
 }
@@ -295,7 +284,7 @@ for (const [reason, code] of Object.entries({ missing: 'local_proof_missing', em
       if (reason === 'tip') f.git(f.worktree, 'commit', '--allow-empty', '-qm', 'new work');
       await f.log('landed', `parent=${f.parent}`, `sha=${sha}`);
     }
-    const out = await f.run(['task', 'settle', f.task, '--result', 'succeeded'], {}, 1);
+    const out = await f.run(['task', 'settle', f.task], {}, 1);
     assert.ok(out.stderr.startsWith(`error=${code} `), out.stderr);
     assert.equal(f.show(f.task).status, 'in_progress');
   });
@@ -390,7 +379,7 @@ test('local delivery rejects publication evidence at gate, log, relaunch and set
   const f = await localLanding();
   await f.land();
   f.bd(['update', f.task, '--set-metadata', 'pr_url=https://github.com/example/repo/pull/1']);
-  for (const args of [['gate', f.task, '--local'], ['settle', f.task, '--result', 'succeeded'], ['log', f.task, '--event', 'landed', '--field', 'target=main', '--field', 'head=' + f.head, '--field', 'parent=' + f.parent, '--field', 'sha=' + f.head]]) {
+  for (const args of [['gate', f.task, '--local'], ['settle', f.task], ['log', f.task, '--event', 'landed', '--field', 'target=main', '--field', 'head=' + f.head, '--field', 'parent=' + f.parent, '--field', 'sha=' + f.head]]) {
     assert.match((await f.run(['task', ...args], {}, 1)).stderr, /local_publication_conflict/);
   }
   f.save();
@@ -470,7 +459,7 @@ test('worker starts, relaunches and settles in the repository recorded on its ta
   f.bd(['comments', 'add', f.task, `event=report kind=ready-local head=${f.git(worktree, 'rev-parse', 'HEAD')}`, '--actor', 'w-ship']);
   const report = f.history(f.task).at(-1)?.id;
   await f.run(['task', 'log', f.task, '--event', 'claims', '--field', `head=${f.git(worktree, 'rev-parse', 'HEAD')}`, '--field', 'result=clear', '--field', `report=${report}`]);
-  await f.run(['task', 'settle', f.task, '--result', 'succeeded', '--unlanded', '--file', f.input('Keep local')]);
+  await f.run(['task', 'settle', f.task, '--unlanded', '--file', f.input('Keep local')]);
   assert.equal(f.show(f.task).status, 'closed');
   assert.notEqual(f.git(repo, 'branch', '--list', 'w-ship'), '');
 });
@@ -1045,8 +1034,8 @@ test('planned manual local squash lands and settles from an audited done report'
   f.git(f.repo,'merge','--squash',f.head);
   f.git(f.repo,'commit','-qm','squash');
   await f.log('landed','parent=' + f.parent,'sha=' + f.git(f.repo,'rev-parse','HEAD'),'report=' + comment);
-  await f.run(['task','settle',f.task,'--result','succeeded','--dry-run'],proof);
-  await f.run(['task','settle',f.task,'--result','succeeded'],proof);
+  await f.run(['task','settle',f.task,'--dry-run'],proof);
+  await f.run(['task','settle',f.task],proof);
   assert.equal(existsSync(join(f.repo,'.git','FETCH_HEAD')),false);
   assert.equal(f.show(f.task).status,'closed');
 });

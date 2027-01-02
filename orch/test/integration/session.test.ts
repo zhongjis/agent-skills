@@ -427,7 +427,7 @@ test('status --live renders the worker rather than its reviewer and distinguishe
 test('status --summary counts batch targets and distinct merges and ignores review or worker events', async () => {
   const ctx = testContext();
   const batch = bead('batch', { parent: a.id });
-  const target = bead('target', { parent: batch.id, metadata: { key: 'target' } });
+  const target = bead('target', { parent: batch.id, status: 'closed', metadata: { key: 'target' } });
   const reviewer = bead('review', { parent: batch.id });
   const f = sessionFixture(ctx, { beads: [a, batch, target, reviewer], comments: {
     [a.id]: [comment('m', 'event=mode flags=--auto --max 2 max=2'), comment('agreed', 'event=note prs_agreed=1')],
@@ -435,7 +435,7 @@ test('status --summary counts batch targets and distinct merges and ignores revi
     [reviewer.id]: [comment('5', 'event=merged pr=https://example.invalid/pr/2')],
   } });
   assert.deepEqual(await f.run(['epic', 'status', '--summary']), {
-    status: 0, stdout: '1 tasks, 0h00m, 1 succeeded, 0 failed, 0 blocked, PRs merged 1 of 1 agreed, max 2 working\n', stderr: '',
+    status: 0, stdout: '1 tasks, 0h00m, 1 succeeded, PRs merged 1 of 1 agreed, max 2 working\n', stderr: '',
   });
 });
 

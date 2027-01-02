@@ -512,7 +512,7 @@ test.each(['repair','target-only','fast-forward','ff-target-only','ff-rebase-tar
   f.git(f.repo,'merge',scenario === 'fast-forward' || scenario.startsWith('ff-') ? '--ff-only' : '--no-ff','-qm','merged',head);
   f.git(f.repo,'push','-q','origin','main');
   f.pr({state:'MERGED',baseRefOid,headRefOid:head,mergeCommit:{oid:f.git(f.repo,'rev-parse','HEAD')}});
-  const out = await f.run(['task','settle',f.bead,'--result','succeeded','--dry-run'], { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') }, scenario.endsWith('target-only') || scenario === 'ff-unknown' ? 1 : 0);
+  const out = await f.run(['task','settle',f.bead,'--dry-run'], { ORCH_REVIEW_DIFF: join(import.meta.dir,'../../../skills/engineering/axis-review/scripts/review-diff.sh') }, scenario.endsWith('target-only') || scenario === 'ff-unknown' ? 1 : 0);
   if (scenario === 'ff-unknown') assert.match(out.stderr, /review_held/);
   if (scenario.endsWith('target-only')) assert.match(out.stderr, /finding_fix_unverified/);
 });
