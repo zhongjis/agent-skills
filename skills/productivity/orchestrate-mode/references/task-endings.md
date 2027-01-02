@@ -5,7 +5,7 @@
 - **Cancel:** Get the User’s agreement in every mode. If the User drops partly completed work, first say what is already done and ask what to do with it. Quote the User’s words in the reason file: `orch task cancel <task> --file <reason>`.
 - **Replace:** When new open tasks cover the same outcome, replace without asking and tell the User afterward. Run `orch task cancel <task> --replaced-by <new-task>`; repeat `--replaced-by <new-task>` for each successor.
 
-Resolve `broken_dependencies` before starting those tasks. Other epics’ edges stay unchanged. A canceled child holds waiters until you remove their batch dependency. A replaced child holds them without listing them until all successors finish. Link new work instead of reopening.
+Resolve `broken_dependencies` before starting those tasks. Other epics’ edges stay unchanged. A replaced child holds waiters without listing them until all successors are Done. If a child or successor is canceled, remove the waiter’s batch dependency to release it. Link new work instead of reopening.
 
 ## Retained resources
 
