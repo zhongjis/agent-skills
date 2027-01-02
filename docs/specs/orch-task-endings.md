@@ -48,10 +48,10 @@ Every ending closes the task in Beads.
 
 ## 4. Canceling and replacing
 
-The command works on started and unstarted tasks. It closes the task and its open reviews and releases their agents. It keeps the worktree, branch and PR.
+The command works on started and unstarted tasks. It refuses tasks with open children before writing. It closes the task and its open reviews and releases their agents. It keeps the worktree, branch and PR.
 
 - **Replaced:** tasks in the same epic that waited on the old task now wait on all the new ones. The new tasks must exist and be open. `orch` adds the new dependencies before it removes the old ones.
-- **Batch:** keep dependencies on the batch unchanged, even across epics. A canceled child puts the batch’s waiters on the broken list until the orchestrator removes the dependency. A replaced child holds waiters until its replacements finish.
+- **Batch:** keep dependencies on the batch unchanged, even across epics. A canceled child puts the batch’s waiters on the broken list until the orchestrator removes the dependency. Follow replacement chains. An open or canceled endpoint holds waiters without listing them on replacement.
 - **Canceled:** the waiting tasks are listed, and `orch` does not start them until the orchestrator fixes their dependencies.
 - **Tasks in other epics** are only listed, never changed. The same start rule applies to them.
 
@@ -73,7 +73,9 @@ The response states facts and gives no instructions:
 }
 ```
 
-**Cleanup.** `orch task reap <task> --full <branch>` on a canceled or replaced task first refuses and lists what would be lost: uncommitted files, commits that have not landed, and the open PR. With `--confirm-discard` it deletes all of it, which also closes the PR, and records the last commit ID on the task. The existing checks that the worktree, branch and repository belong to the task still apply.
+**Cleanup.** On canceled or replaced tasks, `orch task reap <task> --full <branch>` previews uncommitted files, unlanded commits and open PRs on the branch, including unrecorded ones.
+It refuses a branch used as an open PR base or another open task’s target. Ownership checks still apply.
+With `--confirm-discard`, it records current local and remote tips before closing PRs and deleting the worktree and branches.
 
 **Epics.** `orch` follows Beads: an epic can close when all its tasks are closed. The extra check that each one succeeded is removed. The existing checks for open reviews and pending cleanup stay.
 
