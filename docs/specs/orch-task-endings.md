@@ -43,7 +43,7 @@ Every ending closes the task in Beads.
 | Handed off | `orch task handoff` | As today |
 
 - `settle` loses `--result`, with no alias. Its landing checks and other options do not change.
-- `ending` is one metadata field written with the close, so `orch` and Herdr do not have to guess from the wording of a reason.
+- Under the existing lock, rewire dependencies first, then set `ending` and close with the reason in two ordered writes. Readers honor `ending` only on closed tasks. Rerun an interrupted cancel to finish it.
 - A canceled or replaced task is not reopened. If the work is wanted again, a new task links to the old one.
 
 ## 4. Canceling and replacing
