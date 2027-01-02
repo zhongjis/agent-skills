@@ -51,6 +51,7 @@ Every ending closes the task in Beads.
 The command works on started and unstarted tasks. It closes the task and its open reviews and releases their agents. It keeps the worktree, branch and PR.
 
 - **Replaced:** tasks in the same epic that waited on the old task now wait on all the new ones. The new tasks must exist and be open. `orch` adds the new dependencies before it removes the old ones.
+- **Batch:** keep dependencies on the batch unchanged, even across epics. A canceled child puts the batch’s waiters on the broken list until the orchestrator removes the dependency. A replaced child holds waiters until its replacements finish.
 - **Canceled:** the waiting tasks are listed, and `orch` does not start them until the orchestrator fixes their dependencies.
 - **Tasks in other epics** are only listed, never changed. The same start rule applies to them.
 
@@ -94,8 +95,9 @@ The response states facts and gives no instructions:
 
 ## 6. Herdr app
 
-- Canceled and replaced tasks stay visible in gray with a neutral mark and the reason, or the title of the new task.
+- Canceled and replaced tasks stay visible in gray with a neutral mark and the reason, or “Replaced by: <title>” on the card, in the detail and on the map.
 - Canceled, replaced and handed-off tasks are left out of the progress count. The sidebar says, for example, "all done · 10 replaced".
+- Count a batch’s children, not the parent. Exclude tasks closed without a known outcome from progress and name them separately, for example “all done · 10 closed”.
 - The sidebar, panel, map and session list use one rule for the color and count of an ending. Endings are never red.
 - Old `failed`, `blocked` and `uncertain` results on closed tasks show as plain "Closed". No old records are changed.
 

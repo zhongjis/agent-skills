@@ -43,10 +43,10 @@ Remove `--delivery` and its seven values. `orch` shows what has happened, and th
 3. **Limits in words.** The stored words hold limits that the mode cannot express, such as "merge, but do not release" or "squash into `main` locally". The command accepts an unchanged mode to record a new limit. `orch` shows every entry in order beside the mode, to the worker and to the lead, including after compaction. A limit applies until a later entry lifts it. Re-importing a ticket keeps the mode and the words.
 4. **Publishing.** `orch` refuses push and PR reports on a `manual` task.
 5. **Local squash.** `orch task gate --local` selects the local proof explicitly. It is allowed only in `manual`. The lead squashes only when the stored words ask for it.
-6. **Closing.** `orch task settle --result succeeded` needs every active PR merged on the recorded target, or a verified local squash.
+6. **Settlement.** `orch task settle <task>` needs every active PR merged on the recorded target, or a verified local squash. See [Task endings](orch-task-endings.md#3-endings) for other ways a task closes.
    - In `auto`, `--file` is always required. It holds either the release proof or a quote of the User's words that exclude a release. The lead judges the content. `orch` only checks that it is not empty.
    - Any other successful close needs `--unlanded` and a written reason. It keeps the branch.
-   - Closing lets dependent tasks start and land. With `--unlanded` that is a deliberate choice, and the reason says so.
+   - Settlement lets dependent tasks start and land. With `--unlanded` that is a deliberate choice, and the reason says so.
    - An open PR may be closed out with `--unlanded`, for example after "only open the PR". An active PR that was closed without merging never counts as success. A PR that the worker replaced is ignored.
 
 `orch` cannot stop `git push` or `gh pr merge`. It records the permission and checks reports, the gate and settlement against it. The accepted cost is that an unusual limit is a sentence the lead must follow, not a value `orch` can check.

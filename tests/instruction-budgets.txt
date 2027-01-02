@@ -13,6 +13,7 @@
 650 skills/productivity/orchestrate-mode/references/review-before-delivery.md
 450 skills/productivity/orchestrate-mode/references/pull-request.md
 450 skills/productivity/orchestrate-mode/references/settle.md
+300 skills/productivity/orchestrate-mode/references/task-endings.md
 810 skills/productivity/orchestrate-mode/references/supervise.md
 350 skills/productivity/orchestrate-mode/references/tickets.md
 220 orch/contracts/common.md
