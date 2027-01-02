@@ -397,9 +397,20 @@ export async function dispatchHold(bead: Bead): Promise<string | undefined> {
   for (const dep of bead.deps) {
     if (dep.type !== 'blocks') continue;
     const prerequisite = await show(dep.id);
+    if (prerequisite.status !== 'closed') return `prerequisite_open: ${dep.id} blocks ${bead.id}`;
     const ending = taskEnding(prerequisite);
     if (ending) return `prerequisite_${ending}: ${dep.id} blocks ${bead.id}`;
-    if (prerequisite.status !== 'closed') return `prerequisite_open: ${dep.id} blocks ${bead.id}`;
+    if (prerequisite.metadata['batch'] === true) {
+      for (const child of await children(dep.id)) {
+        if (taskEnding(child) === 'canceled') return `prerequisite_canceled: ${child.id} in ${dep.id} blocks ${bead.id}`;
+        if (taskEnding(child) !== 'replaced') continue;
+        for (const link of child.deps) {
+          if (link.type !== 'supersedes') continue;
+          const replacement = await show(link.id);
+          if (replacement.status !== 'closed' || taskEnding(replacement)) return `prerequisite_replaced: ${link.id} blocks ${bead.id}`;
+        }
+      }
+    }
   }
 }
 

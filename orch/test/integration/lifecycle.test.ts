@@ -379,6 +379,46 @@ test('replacing a started task retains the branch and PR and closes its complete
   assert.deepEqual(JSON.parse((await f.run(replace)).stdout), result);
 });
 
+for (const state of ['removed', 'detached']) test(`cancel releases the bound agent after a post-close interruption with a ${state} checkout`, async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  if (state === 'removed') f.git(f.repo, 'worktree', 'remove', f.wt);
+  else f.git(f.wt, 'checkout', '-q', '--detach');
+  const args = ['task', 'cancel', f.bead, '--file', f.input('Stop'), '--json'];
+  const worker = f.terminal(f.name, f.bead);
+  f.save({ ...worker, argv: ['env', 'ORCH_BEAD=other-1', 'pi'] });
+  await f.run(args, {}, 3);
+  assert.equal(f.status(), 'closed');
+  assert.ok(f.state().some(t => t.name === f.name));
+  f.save(worker);
+  const result = await f.run(args, { AGENT_COMPOSE: state === 'removed' ? f.repo : f.wt });
+  assert.equal(JSON.parse(result.stdout).ending, 'canceled');
+  assert.equal(JSON.parse(f.bd(['show', f.bead, '--json']))[0].metadata.cleanup_pending, undefined);
+  assert.equal(f.calls('ps', 'docker').length, 0);
+  assert.ok(!f.state().some(t => t.name === f.name));
+  assert.equal(existsSync(f.wt), state === 'detached');
+  assert.equal(f.git(f.repo, 'rev-parse', 'feature'), f.tip);
+});
+
+test('cancel rejects open children, conflicting edges and changed replacements before writing', async () => {
+  const f = await setupSettlement(agentHarness(testContext()));
+  const child = f.bd(['create', 'Child', '--parent', f.bead, '--silent']);
+  const next = f.bd(['create', 'Next', '--parent', f.epic, '--silent']);
+  const other = f.bd(['create', 'Other', '--parent', f.epic, '--silent']);
+  const args = ['task', 'cancel', f.bead, '--replaced-by', next];
+  const unchanged = async (flags: string[], code: string) => {
+    const snapshot = () => [f.bd(['show', f.bead, '--json']), f.history(f.bead), f.state()];
+    const before = snapshot();
+    assert.ok((await f.run(flags, {}, 1)).stderr.includes(code));
+    assert.deepEqual(snapshot(), before);
+  };
+  await unchanged(['task', 'cancel', f.bead, '--file', f.input('Drop')], 'open_children');
+  f.bd(['close', child]);
+  f.bd(['dep', 'add', f.bead, other]);
+  await unchanged([...args, '--replaced-by', other], 'dependency_conflict');
+  await f.run(args);
+  await unchanged([...args, '--replaced-by', other], 'replacement_mismatch');
+});
+
 test('settle on a review bead names orch agent close', async () => {
   const f = await setupSettlement(agentHarness(testContext()));
   const review = f.bd(['create', 'Review', '--silent', '--metadata', JSON.stringify({ session: caller, review_agent: 'r-review', review_head: f.tip, repo: f.repo, worktree: f.repo })]);

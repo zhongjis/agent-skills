@@ -161,9 +161,9 @@ export async function planResources(root: string, scope: ProcessScope): Promise<
   return [...browser, ...containers, ...processes];
 }
 
-export async function cleanResources(root:string, name:string, options: ProcessScope & { readonly signal: AbortSignal }) {
+export async function cleanResources(root:string | undefined, name:string, options: ProcessScope & { readonly signal: AbortSignal }) {
   const { bead, signal: cancellation } = options;
-  const stopped = [...await closeBrowser(name), ...await compose(root, false)];
+  const stopped = [...await closeBrowser(name), ...(root ? await compose(root, false) : [])];
   const victims = await processesToStop(options);
   for (const pid of victims) { cancellation.throwIfAborted(); signal(pid, 'SIGTERM'); }
   let alive = victims;

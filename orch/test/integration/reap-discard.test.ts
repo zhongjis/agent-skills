@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'bun:test';
 import { testContext } from '../fixtures/context.ts';
@@ -20,39 +20,58 @@ function canceledLocal(ending: 'canceled' | 'replaced') {
   return { ...f, tip, dirty };
 }
 
-function replacedWithPr(ref = 'feature') {
+function replacedWithPr({ ref = 'feature', base = 'main', recorded = true, merged = false } = {}) {
   const f = setup(testContext());
   f.set('ending', 'replaced');
   f.set('target', 'main');
-  f.set('prs', JSON.stringify([url]));
+  f.set('prs', JSON.stringify(recorded ? [url] : []));
   f.close();
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'landed ancestor');
-  const landed = f.git(f.wt, 'rev-parse', 'HEAD');
+  const ancestor = f.git(f.wt, 'rev-parse', 'HEAD');
   f.git(f.wt, 'push', '-q', 'origin', 'HEAD:main');
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'published task commit');
   const published = f.git(f.wt, 'rev-parse', 'HEAD');
   f.git(f.wt, 'push', '-q', 'origin', 'feature');
+  if (merged) {
+    f.git(f.repo, 'merge', '--ff-only', ancestor);
+    f.git(f.repo, 'commit', '--allow-empty', '-qm', 'squash of the published task commit');
+    f.git(f.repo, 'push', '-q', 'origin', 'main');
+  }
+  const landed = f.git(f.remote, 'rev-parse', 'main');
   f.git(f.wt, 'commit', '--allow-empty', '-qm', 'unpublished task commit');
   const tip = f.git(f.wt, 'rev-parse', 'HEAD');
   const dirty = join(f.wt, 'uncommitted.txt');
   writeFileSync(dirty, 'uncommitted work');
-  let state = 'open';
+  let state = merged ? 'MERGED' : 'OPEN', reads = 0, receiptAtClose: string | undefined;
+  const currentPr = () => ({ url, state, headRefName: ref, headRefOid: f.git(f.remote, 'rev-parse', 'feature'),
+    headRepository: { nameWithOwner: 'fixture/target' }, baseRefName: base, mergeCommit: merged ? { oid: landed } : null });
   f.tools.set('gh', (args) => {
-    if (args.length === 2 && args[0] === 'api' && args[1] === 'repos/fixture/target/pulls/7') {
-      return { code: 0, stdout: JSON.stringify({ html_url: url, state,
-        head: { ref, sha: published, repo: { full_name: 'fixture/target' } }, merged: false }), stderr: '' };
+    if (args[0] === 'api') {
+      assert.deepEqual(args.slice(0, 4), ['api', 'graphql', '--paginate', '--slurp']);
+      reads++;
+      const pr = currentPr();
+      const page = (nodes: readonly ReturnType<typeof currentPr>[], hasNextPage: boolean) => ({ data: { repository: {
+        nameWithOwner: 'fixture/target', pullRequests: { nodes, pageInfo: { hasNextPage } },
+        ...(recorded ? { p7: pr } : {}), t0: { target: { oid: landed } },
+      } } });
+      const fork = { ...pr, url: new URL('8', url).href, state: 'OPEN', baseRefName: 'main', headRefName: 'feature',
+        headRepository: { nameWithOwner: 'fixture/fork' } };
+      const pages = [page([fork], true), page(state === 'OPEN' ? [pr] : [], false)];
+      return { code: 0, stdout: JSON.stringify(pages), stderr: '' };
     }
     assert.deepEqual(args, ['pr', 'close', url]);
-    state = 'closed';
+    receiptAtClose = f.history(f.b).at(-1)?.text;
+    state = 'CLOSED';
     return { code: 0, stdout: '', stderr: '' };
   });
-  return { ...f, tip, published, landed, dirty, prState: () => state };
+  return { ...f, tip, published, landed, dirty, prState: () => state, reads: () => reads, receiptAtClose: () => receiptAtClose };
 }
 
 test('reap lists the uncommitted files, unlanded commits and open PR without discarding anything', async () => {
   const f = replacedWithPr();
-  appendFileSync(join(f.repo, '.git', 'info', 'exclude'), '\nignored.txt\n');
-  writeFileSync(join(f.wt, 'ignored.txt'), 'ignored work');
+  appendFileSync(join(f.repo, '.git', 'info', 'exclude'), '\nignored/\n');
+  mkdirSync(join(f.wt, 'ignored'));
+  writeFileSync(join(f.wt, 'ignored', 'hidden.txt'), 'ignored work');
   writeFileSync(join(f.wt, 'staged.txt'), 'staged work');
   f.git(f.wt, 'add', 'staged.txt');
   const record = () => f.bd(['show', f.b, '--json']);
@@ -61,13 +80,14 @@ test('reap lists the uncommitted files, unlanded commits and open PR without dis
   const { stderr } = await f.run([...f.args, '--json'], {}, 1);
   const error = JSON.parse(stderr).error;
   assert.equal(error.code, 'discard_confirmation_required');
-  for (const loss of ['uncommitted.txt', 'staged.txt', 'ignored.txt', f.tip, f.published, url]) assert.ok(error.message.includes(loss), error.message);
-  assert.ok(!error.message.includes(f.landed), error.message);
+  for (const loss of ['uncommitted.txt', 'staged.txt', 'ignored/', f.tip, f.published, url]) assert.ok(error.message.includes(loss), error.message);
+  assert.ok(!error.message.includes('hidden.txt') && !error.message.includes(f.landed), error.message);
+  assert.match(error.message, /^Open PRs:\n[\s\S]+\nUnlanded commits:\n[\s\S]+\nUncommitted paths:/);
   assert.equal(readFileSync(f.dirty, 'utf8'), 'uncommitted work');
   assert.equal(work(), files);
   assert.equal(f.git(f.repo, 'rev-parse', 'feature'), f.tip);
   assert.equal(f.git(f.remote, 'rev-parse', 'feature'), f.published);
-  assert.equal(f.prState(), 'open');
+  assert.equal(f.prState(), 'OPEN');
   assert.equal(record(), before);
   assert.deepEqual(f.history(f.b), history);
 });
@@ -76,7 +96,7 @@ test('confirmed reap discards the worktree and both refs, closes the open PR and
   const f = replacedWithPr();
   await f.run([...f.args, '--confirm-discard']);
   assert.ok(!existsSync(f.wt) && !f.local('feature') && !f.upstream('feature'));
-  assert.equal(f.prState(), 'closed');
+  assert.equal(f.prState(), 'CLOSED');
   assert.equal(f.git(f.remote, 'rev-parse', 'main'), f.landed);
   assert.ok(f.history(f.b).some(c => c.text.startsWith('event=reaped ') && c.text.includes(`head=${f.tip}`)));
 });
@@ -126,11 +146,73 @@ test('confirmation cannot override the recorded checkout identity or branch', as
   assert.ok(existsSync(f.dirty) && f.local('feature'));
 });
 
-test('confirmed reap refuses a PR from another branch without changing local or remote work', async () => {
-  const f = replacedWithPr('other');
+test('confirmed reap refuses a recorded PR from another branch without changing local or remote work', async () => {
+  const f = replacedWithPr({ ref: 'other' });
   assert.match((await f.run([...f.args, '--confirm-discard'], {}, 1)).stderr, /^error=pr_head_mismatch /);
-  assert.equal(f.prState(), 'open');
+  assert.equal(f.prState(), 'OPEN');
   assert.ok(existsSync(f.dirty) && f.local('feature') && f.upstream('feature'));
+});
+
+test('reap discovers an unrecorded open PR in one query and includes it in the loss preview', async () => {
+  const f = replacedWithPr({ recorded: false });
+  const { stderr } = await f.run(f.args, {}, 1);
+  assert.ok(stderr.includes(url), stderr);
+  assert.equal(f.reads(), 1);
+});
+
+test('reap excludes an already merged PR head after proving its squash is on the landing branch', async () => {
+  const f = replacedWithPr({ merged: true });
+  const { stderr } = await f.run(f.args, {}, 1);
+  assert.match(stderr, /^error=discard_confirmation_required /);
+  assert.ok(stderr.includes(f.tip) && !stderr.includes(f.published), stderr);
+  assert.equal(f.reads(), 1);
+});
+
+test('confirmed reap closes an unrecorded open head PR', async () => {
+  const f = replacedWithPr({ recorded: false });
+  await f.run([...f.args, '--confirm-discard']);
+  assert.equal(f.prState(), 'CLOSED');
+  assert.equal(f.reads(), 1);
+});
+
+test('confirmed reap refuses a branch used as an unrecorded PR base', async () => {
+  const f = replacedWithPr({ ref: 'stacked', base: 'feature', recorded: false });
+  const { stderr } = await f.run([...f.args, '--confirm-discard'], {}, 1);
+  assert.match(stderr, /^error=landing_branch_protected /);
+  assert.ok(stderr.includes(url) && f.prState() === 'OPEN');
+  assert.ok(existsSync(f.dirty) && f.local('feature') && f.upstream('feature'));
+});
+
+test('confirmed reap refuses a branch another open task records as target', async () => {
+  const f = replacedWithPr();
+  const stacked = f.create('w-stacked');
+  f.bd(['update', stacked, '--set-metadata', 'target=feature']);
+  const { stderr } = await f.run([...f.args, '--confirm-discard'], {}, 1);
+  assert.match(stderr, /^error=landing_branch_protected /);
+  assert.ok(stderr.includes(stacked) && f.prState() === 'OPEN');
+  assert.ok(existsSync(f.dirty) && f.local('feature') && f.upstream('feature'));
+});
+
+test.each([false, true])('confirmed retry checks the remote tip recorded before PR closure (moved=%s)', async moved => {
+  const f = replacedWithPr();
+  f.git(f.wt, 'push', '-q', 'origin', 'feature');
+  f.git(f.wt, 'reset', '--hard', f.published);
+  const hook = join(f.remote, 'hooks', 'pre-receive');
+  writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const args = [...f.args, '--confirm-discard'];
+  await f.run(args, {}, 3);
+  assert.equal(f.prState(), 'CLOSED');
+  rmSync(hook);
+  if (moved) {
+    f.git(f.repo, 'commit', '--allow-empty', '-qm', 'unexpected remote rewrite');
+    f.git(f.repo, 'push', '-qf', 'origin', 'main:feature');
+    assert.match((await f.run(args, {}, 1)).stderr, /^error=remote_tip_changed /);
+    assert.ok(f.upstream('feature') && existsSync(f.wt));
+  } else {
+    await f.run(args);
+    assert.ok(!f.upstream('feature') && !existsSync(f.wt));
+  }
+  assert.match(f.receiptAtClose() ?? '', new RegExp(`^event=discarding .*head=${f.published} upstream=${f.tip}$`));
 });
 
 test('confirmation does not authorize discarding a closed task without a canceled or replaced ending', async () => {

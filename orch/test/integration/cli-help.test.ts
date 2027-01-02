@@ -223,6 +223,7 @@ test('retired forms fail with structured usage errors before dispatch', async ()
     ['epic', 'start', '--name', 'demo', '--scoped'],
     ['epic', 'status', '--all-sessions'], ['epic', 'watch', '--bead', 'task-1'], ['epic', 'context', 'orchestrator'], ['epic', 'context', 'agent'],
     ['agent', 'list'], ['agent', 'read', 'w-example'], ['agent', 'stop', 'w-example'], ['agent', 'send', 'w-example', '--file', 'x', '--fresh'],
+    ['task', 'settle', 'task-1', '--result', 'succeeded'],
     ['task', 'ready'], ['task', 'ready', '--epic', 'epic-1'], ['task', 'handoff', '--file', 'x', '--watch'], ['task', 'handoff', '--file', 'x', '--auto'],
     ['gh', 'status', '--pr', '42'], ['gh', 'watch', '--pr', '42'], ['gh', 'status', '--task', 'task-1'], ['gh', 'watch', '--commit', 'abc1234'],
     ['gh', 'status', 'pr', '42', '--until', 'ready'], ['gh', 'watch', 'commit', 'abc1234', '--until', 'checks'], ['gh', 'status', 'pr', '42', '--workflow', 'ship.yml'],
