@@ -43,6 +43,14 @@
       "source": "vercel-labs/before-and-after",
       "sourceType": "github"
     },
+    "beui-pro": {
+      "commit": "75999bbd147c53f70fda508a5c66d60d97ecb0d2",
+      "computedHash": "4c777837270cf20c6b16044636f0b2e36bbdb998febd922e2dfba31aee58e504",
+      "installMode": "copy",
+      "skillPath": "skills/beui-pro/SKILL.md",
+      "source": "starc007/ui-components",
+      "sourceType": "github"
+    },
     "bro": {
       "commit": "37a77f767cd0a409a746e00bff005f6a9166d218",
       "computedHash": "f20a76d629ff552e85205507bcab051cc33667943f2c5bb5879b0475f26c7429",

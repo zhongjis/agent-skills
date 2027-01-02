@@ -14,6 +14,7 @@ Use `/orchestrate-mode` to ask for independent advice, plan, review, investigate
 | --- | --- |
 | `skills/` | Authored/adapted (logical common unless routed) |
 | `.agents/skills/` | Vendored common plus project-local projections |
+| `.agents/licenses/` | Upstream notices for vendored skills that ship without one |
 | `.claude/skills/` | Physical Claude Code |
 | `.pi/skills/` | Physical Pi |
 

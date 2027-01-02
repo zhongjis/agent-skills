@@ -1,5 +1,6 @@
 {
   personal = [
+    "beui-pro"
     "linear"
     "lark-base"
     "lark-doc"
