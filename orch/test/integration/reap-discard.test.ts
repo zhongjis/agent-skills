@@ -190,10 +190,14 @@ test('confirmed reap refuses a branch another open task records as target', asyn
   const { stderr } = await f.run([...f.args, '--confirm-discard'], {}, 1);
   assert.match(stderr, /^error=landing_branch_protected /);
   assert.ok(stderr.includes(stacked) && f.prState() === 'OPEN');
+  f.bd(['update', stacked, '--set-metadata', 'repo=' + join(f.dir, 'deleted')]);
+  const missing = await f.run([...f.args, '--confirm-discard'], {}, 1);
+  assert.match(missing.stderr, /^error=landing_branch_protected /);
+  assert.ok(missing.stderr.includes(stacked) && f.prState() === 'OPEN');
   assert.ok(existsSync(f.dirty) && f.local('feature') && f.upstream('feature'));
 });
 
-test.each([false, true])('confirmed retry checks the remote tip recorded before PR closure (moved=%s)', async moved => {
+test.each(['unchanged', 'local', 'remote'])('confirmed retry checks the remote tip recorded before PR closure (moved=%s)', async moved => {
   const f = replacedWithPr();
   f.git(f.wt, 'push', '-q', 'origin', 'feature');
   f.git(f.wt, 'reset', '--hard', f.published);
@@ -203,13 +207,17 @@ test.each([false, true])('confirmed retry checks the remote tip recorded before 
   await f.run(args, {}, 3);
   assert.equal(f.prState(), 'CLOSED');
   rmSync(hook);
-  if (moved) {
+  if (moved === 'remote') {
     f.git(f.repo, 'commit', '--allow-empty', '-qm', 'unexpected remote rewrite');
     f.git(f.repo, 'push', '-qf', 'origin', 'main:feature');
     assert.match((await f.run(args, {}, 1)).stderr, /^error=remote_tip_changed /);
     assert.ok(f.upstream('feature') && existsSync(f.wt));
   } else {
+    if (moved === 'local') f.git(f.wt, 'commit', '--allow-empty', '-qm', 'new work after interruption');
+    const current = f.git(f.wt, 'rev-parse', 'HEAD');
+    assert.ok((await f.run(f.args, {}, 1)).stderr.includes(current));
     await f.run(args);
+    assert.ok(f.history(f.b).some(c => c.text.startsWith('event=discarding ') && c.text.includes(`head=${current} upstream=${f.tip}`)));
     assert.ok(!f.upstream('feature') && !existsSync(f.wt));
   }
   assert.match(f.receiptAtClose() ?? '', new RegExp(`^event=discarding .*head=${f.published} upstream=${f.tip}$`));

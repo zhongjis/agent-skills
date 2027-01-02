@@ -235,7 +235,7 @@ async function discardFacts({ repo, proofGit }: Scope, { task, urls }: Pick<Fact
   for (const other of stacked) {
     if (other.id === task.id || other.status === 'closed' || other.issueType === 'epic') continue;
     const source = field(other.metadata, 'repo') || field((await rootEpic(other)).metadata, 'repo');
-    if (!source || await repoOf(source) === repo || (authorized && githubRepoOf(await sourceOrigins(source)) === authorized)) {
+    if (!source || !await present(source) || await repoOf(source) === repo || (authorized && githubRepoOf(await sourceOrigins(source)) === authorized)) {
       refuse(`cannot delete ${branch}: landing target of ${other.id}`, 1, { error: 'landing_branch_protected' });
     }
   }
@@ -471,9 +471,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
     if (!entry && localTip && localTip !== lastDiscard) {
       refuse('cleanup pending: missing worktree; cannot prove ownership of remaining ref', 1, { error: 'remaining_ref_unattributed' });
     }
-    if (lastDiscard && localTip && localTip !== lastDiscard) refuse('local tip changed after discard was recorded', 1, { error: 'local_tip_changed' });
     const recordedUpstream = checkpoint?.get('upstream');
-    if (recordedUpstream && upstream && upstream !== recordedUpstream) refuse(`remote tip changed: ${ref}`, 1, { error: 'remote_tip_changed' });
     const { landed, openPrs: discovered } = await discardFacts(scope, { task, urls }, branch, targets, base, authorized, upstream);
     openPrs = discovered;
     const basePin = /@([a-f0-9]{40})$/.exec(field(task.metadata, 'base'))?.[1];
@@ -518,7 +516,7 @@ async function reapUnlocked(scope: Scope, { task, events, workers, urls }: Facts
     refuse(`primary branch ${branch} checked out elsewhere`, 1, { error: 'checked_out_elsewhere' });
   }
   if (!await localTipMatches(repo, pinned) && discard) refuse('local branch disappeared', 1, { error: 'local_tip_changed' });
-  if (discardBinding && !checkpoint && !dryRun) {
+  if (discardBinding && !dryRun && (lastDiscard !== tip || checkpoint?.get('upstream') !== (upstream || 'none'))) {
     writing();
     await addComment(bead, `o-${owner}`, `event=discarding checkout=${discardBinding} head=${tip} upstream=${upstream || 'none'}`);
   }
