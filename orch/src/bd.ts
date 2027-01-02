@@ -401,13 +401,16 @@ export async function dispatchHold(bead: Bead): Promise<string | undefined> {
     const ending = taskEnding(prerequisite);
     if (ending) return `prerequisite_${ending}: ${dep.id} blocks ${bead.id}`;
     if (prerequisite.metadata['batch'] === true) {
-      for (const child of await children(dep.id)) {
+      const pending = [...await children(dep.id)];
+      const visited = new Set<BeadId>();
+      for (const child of pending) {
+        if (visited.has(child.id)) continue;
+        visited.add(child.id);
+        if (child.status !== 'closed') return `prerequisite_open: ${child.id} blocks ${bead.id}`;
         if (taskEnding(child) === 'canceled') return `prerequisite_canceled: ${child.id} in ${dep.id} blocks ${bead.id}`;
         if (taskEnding(child) !== 'replaced') continue;
         for (const link of child.deps) {
-          if (link.type !== 'supersedes') continue;
-          const replacement = await show(link.id);
-          if (replacement.status !== 'closed' || taskEnding(replacement)) return `prerequisite_replaced: ${link.id} blocks ${bead.id}`;
+          if (link.type === 'supersedes' && !visited.has(link.id)) pending.push(await show(link.id));
         }
       }
     }

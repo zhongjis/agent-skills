@@ -87,6 +87,20 @@ test('task ls --ready lists only dispatchable children with closed blocking prer
   });
 });
 
+test.each(['open', 'canceled', 'done'])('batch readiness follows replacement chains to a %s endpoint', async ending => {
+  const replaced = (id: string, parent: string, next: string) => bead(id, { parent, status: 'closed', metadata: { ending: 'replaced' },
+    dependencies: [{ type: 'supersedes', depends_on_id: next }] });
+  const f = sessionFixture(testContext(), { beads: [epic,
+    bead('batch', { parent: epic.id, status: 'closed', metadata: { batch: true } }),
+    replaced('original', 'batch', 'middle'), replaced('middle', epic.id, 'last'),
+    bead('last', { parent: epic.id, status: ending === 'open' ? 'open' : 'closed', metadata: ending === 'canceled' ? { ending } : {} }),
+    bead('publish', { parent: epic.id, dependencies: [{ type: 'blocks', depends_on_id: 'batch' }] }),
+  ] });
+  const out = await f.run(['task', 'ls', '--ready', '--epic', epic.id]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.equal(out.stdout.split('\n').includes('publish'), ending === 'done');
+});
+
 test('task ls --ready refuses a child with an unclassifiable dependency', async () => {
   const ctx = testContext();
   const task = bead('task', { parent: epic.id, dependencies: [{ depends_on_id: 'outside' }] });
